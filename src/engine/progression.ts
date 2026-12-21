@@ -1,0 +1,770 @@
+import { ENEMY_BY_ID, LEGACY_ENEMY_ID_MAP } from '../config/enemies';
+import { LEVEL_DEFS } from '../config/levels';
+import { DEFAULT_UNLOCKED_TOWERS, TOWER_BY_ID } from '../config/towers';
+import {
+  getTotalUpgradeSpentForRank,
+  getUpgradeRankCost,
+  LEGACY_V3_UPGRADE_COSTS,
+  UPGRADE_BY_ID,
+} from '../config/upgrades';
+import {
+  EnemyArchetype,
+  GameMode,
+  HighScoreEntry,
+  LevelDef,
+  LevelStarRecord,
+  PlayerModifiers,
+  SaveData,
+} from '../config/types';
+import { MAX_HIGH_SCORE_ENTRIES, recordHighScoreInSave } from './scoring';
+
+export const SAVE_STORAGE_KEY = 'swarmfront_td_save_v1';
+export const SAVE_SCHEMA_VERSION = 4;
+export const STARS_PER_LEVEL = 5;
+
+function toSafeNonNegInt(val: unknown): number {
+  return typeof val === 'number' && Number.isFinite(val)
+    ? Math.max(0, Math.floor(val))
+    : 0;
+}
+
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+function hasOwn(obj: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+export function createDefaultSave(): SaveData {
+  return {
+    version: SAVE_SCHEMA_VERSION,
+    unlockedTowers: [...DEFAULT_UNLOCKED_TOWERS],
+    upgradeRanks: {},
+    biomassBank: 0,
+    levelStars: {},
+    highScores: {},
+    seenEnemies: [],
+    autoWave: false,
+  };
+}
+
+function normalizeLevelRecord(
+  raw: Partial<LevelStarRecord> | undefined | null
+): LevelStarRecord {
+  const rec = isPlainObject(raw) ? (raw as Partial<LevelStarRecord>) : undefined;
+  return {
+    normalClear: Boolean(rec?.normalClear),
+    perfectHp: Boolean(rec?.perfectHp),
+    speedClear: Boolean(rec?.speedClear),
+    hardcoreClear: Boolean(rec?.hardcoreClear),
+    endlessStar: Boolean(rec?.endlessStar),
+    bestClearSeconds:
+      typeof rec?.bestClearSeconds === 'number' &&
+      Number.isFinite(rec.bestClearSeconds)
+        ? Math.max(0, Math.round(rec.bestClearSeconds))
+        : null,
+    bestPeakSwarm: toSafeNonNegInt(rec?.bestPeakSwarm),
+    bestBiomass: toSafeNonNegInt(rec?.bestBiomass),
+  };
+}
+
+/**
+ * Loads and safely migrates SaveData:
+ * - v1/v2 -> v4: Clears old Star-purchased upgrades so Stars return to Tower Unlocks,
+ *   and initializes Biomass cleanly.
+ * - v3 -> v4: Automatically refunds 100% of Biomass spent on legacy one-time
+ *   `purchasedUpgrades` directly into `biomassBank` and starts repeatable `upgradeRanks` clean.
+ * - v4: Sanitizes `upgradeRanks` keys & bounds (`0..node.maxRank`).
+ * Any malformed, missing, or corrupted fields fall back safely to clean defaults.
+ */
+export function migrateSaveData(rawParsed: unknown): SaveData {
+  try {
+    if (!isPlainObject(rawParsed)) {
+      return createDefaultSave();
+    }
+    const parsed = rawParsed as Partial<SaveData> & {
+      version?: unknown;
+      purchasedUpgrades?: unknown;
+    };
+    const version =
+      typeof parsed.version === 'number' && Number.isFinite(parsed.version)
+        ? parsed.version
+        : 0;
+    const isCurrentSchema = version === SAVE_SCHEMA_VERSION;
+    const isLegacyV3 = version === 3;
+
+    const unlockedSet = new Set<string>([
+      ...DEFAULT_UNLOCKED_TOWERS,
+      ...(Array.isArray(parsed.unlockedTowers)
+        ? parsed.unlockedTowers.filter(
+            (id): id is string => typeof id === 'string' && hasOwn(TOWER_BY_ID, id)
+          )
+        : []),
+    ]);
+
+    const upgradeRanks: Record<string, number> = {};
+    let biomassBank = 0;
+
+    if (isCurrentSchema) {
+      biomassBank = toSafeNonNegInt(parsed.biomassBank);
+      if (isPlainObject(parsed.upgradeRanks)) {
+        for (const [nodeId, rawRank] of Object.entries(parsed.upgradeRanks)) {
+          if (!hasOwn(UPGRADE_BY_ID, nodeId)) continue;
+          const node = UPGRADE_BY_ID[nodeId];
+          const maxSanitized =
+            typeof node.maxRank === 'number' && Number.isFinite(node.maxRank)
+              ? Math.floor(node.maxRank)
+              : 500;
+          const clampedRank = Math.min(maxSanitized, toSafeNonNegInt(rawRank));
+          if (clampedRank > 0) {
+            upgradeRanks[nodeId] = clampedRank;
+          }
+        }
+      }
+    } else if (isLegacyV3) {
+      // Preserve banked Biomass AND refund 100% of Biomass spent on legacy v3 upgrades
+      let legacyRefund = 0;
+      if (Array.isArray(parsed.purchasedUpgrades)) {
+        const seenLegacy = new Set<string>();
+        for (const rawId of parsed.purchasedUpgrades) {
+          if (
+            typeof rawId === 'string' &&
+            !seenLegacy.has(rawId) &&
+            hasOwn(LEGACY_V3_UPGRADE_COSTS, rawId)
+          ) {
+            seenLegacy.add(rawId);
+            legacyRefund += LEGACY_V3_UPGRADE_COSTS[rawId];
+          }
+        }
+      }
+      biomassBank = toSafeNonNegInt(parsed.biomassBank) + legacyRefund;
+    }
+
+    const levelStars: Record<string, LevelStarRecord> = {};
+    if (isPlainObject(parsed.levelStars)) {
+      for (const [lvlId, rec] of Object.entries(parsed.levelStars)) {
+        if (typeof lvlId !== 'string' || lvlId.length === 0) continue;
+        levelStars[lvlId] = normalizeLevelRecord(rec as Partial<LevelStarRecord>);
+      }
+    }
+
+    const highScores: Record<string, HighScoreEntry[]> = {};
+    if (isPlainObject(parsed.highScores)) {
+      for (const [key, entries] of Object.entries(parsed.highScores)) {
+        if (!Array.isArray(entries)) continue;
+        const migrated: HighScoreEntry[] = [];
+        for (const rawEntry of entries) {
+          if (!isPlainObject(rawEntry)) continue;
+          const legacy = rawEntry as Partial<HighScoreEntry> & {
+            biomassCleared?: unknown;
+          };
+          const biomass = toSafeNonNegInt(
+            typeof legacy.biomass === 'number'
+              ? legacy.biomass
+              : legacy.biomassCleared
+          );
+          const kills = toSafeNonNegInt(legacy.kills);
+          if (biomass <= 0 && kills <= 0) continue;
+          migrated.push({
+            biomass,
+            kills,
+            waveReached: toSafeNonNegInt(legacy.waveReached),
+            dateIso:
+              typeof legacy.dateIso === 'string' && legacy.dateIso.length > 0
+                ? legacy.dateIso
+                : new Date().toISOString(),
+            victory: Boolean(legacy.victory),
+          });
+        }
+        migrated.sort((a, b) => {
+          if (b.biomass !== a.biomass) return b.biomass - a.biomass;
+          if (b.kills !== a.kills) return b.kills - a.kills;
+          return b.waveReached - a.waveReached;
+        });
+        if (migrated.length > 0) {
+          highScores[key] = migrated.slice(0, MAX_HIGH_SCORE_ENTRIES);
+        }
+      }
+    }
+
+    const seenEnemies: EnemyArchetype[] = Array.isArray(parsed.seenEnemies)
+      ? Array.from(
+          new Set(
+            parsed.seenEnemies
+              .map((rawId) => {
+                if (typeof rawId !== 'string') return null;
+                if (hasOwn(ENEMY_BY_ID, rawId)) return rawId as EnemyArchetype;
+                if (hasOwn(LEGACY_ENEMY_ID_MAP, rawId)) {
+                  return LEGACY_ENEMY_ID_MAP[rawId];
+                }
+                return null;
+              })
+              .filter((id): id is EnemyArchetype => id !== null)
+          )
+        )
+      : [];
+
+    return {
+      version: SAVE_SCHEMA_VERSION,
+      unlockedTowers: Array.from(unlockedSet),
+      upgradeRanks,
+      biomassBank,
+      levelStars,
+      highScores,
+      seenEnemies,
+      autoWave: Boolean(parsed.autoWave),
+    };
+  } catch {
+    return createDefaultSave();
+  }
+}
+
+export function loadSaveData(): SaveData {
+  try {
+    if (typeof window === 'undefined') {
+      return createDefaultSave();
+    }
+    const storage = window.localStorage;
+    if (!storage) {
+      return createDefaultSave();
+    }
+    const raw = storage.getItem(SAVE_STORAGE_KEY);
+    if (!raw) return createDefaultSave();
+    const parsed: unknown = JSON.parse(raw);
+    const migrated = migrateSaveData(parsed);
+    // Persist immediately if upgraded from an older schema version or repaired from malformed shape
+    if (
+      !isPlainObject(parsed) ||
+      parsed.version !== SAVE_SCHEMA_VERSION ||
+      typeof parsed.biomassBank !== 'number' ||
+      !Number.isFinite(parsed.biomassBank) ||
+      !Array.isArray(parsed.unlockedTowers) ||
+      !isPlainObject(parsed.upgradeRanks) ||
+      !isPlainObject(parsed.levelStars) ||
+      !isPlainObject(parsed.highScores) ||
+      !Array.isArray(parsed.seenEnemies)
+    ) {
+      persistSaveData(migrated);
+    }
+    return migrated;
+  } catch {
+    return resetSaveData();
+  }
+}
+
+export function persistSaveData(save: SaveData): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(save));
+    }
+  } catch {
+    // Ignore quota/private-mode storage errors silently
+  }
+}
+
+export function resetSaveData(): SaveData {
+  const clean = createDefaultSave();
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(SAVE_STORAGE_KEY);
+      window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(clean));
+    }
+  } catch {
+    // Ignore restricted/private-mode storage errors silently
+  }
+  return clean;
+}
+
+/**
+ * Produces a clean default SaveData wipe (0 Stars, 0 Biomass, starter towers only,
+ * empty Skill Tree, empty High Scores, empty Field Manual) while preserving basic UI
+ * preferences such as `autoWave`.
+ */
+export function resetProgressPreservingSettings(currentSave?: SaveData | null): SaveData {
+  const clean = createDefaultSave();
+  return {
+    ...clean,
+    autoWave: Boolean(currentSave?.autoWave),
+  };
+}
+
+/**
+ * Performs a clean localStorage wipe and reinitializes defaults while preserving UI
+ * preferences like `autoWave`.
+ */
+export function resetProgressAndPersist(currentSave?: SaveData | null): SaveData {
+  const clean = resetProgressPreservingSettings(currentSave);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(SAVE_STORAGE_KEY);
+      window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(clean));
+    }
+  } catch {
+    // Ignore restricted/private-mode storage errors silently
+  }
+  return clean;
+}
+
+export function getLevelRecord(save: SaveData, levelId: string): LevelStarRecord {
+  const record = isPlainObject(save?.levelStars)
+    ? save.levelStars[levelId]
+    : undefined;
+  return normalizeLevelRecord(record);
+}
+
+export function countLevelStars(record: LevelStarRecord): number {
+  return (
+    (record.normalClear ? 1 : 0) +
+    (record.perfectHp ? 1 : 0) +
+    (record.speedClear ? 1 : 0) +
+    (record.hardcoreClear ? 1 : 0) +
+    (record.endlessStar ? 1 : 0)
+  );
+}
+
+export function getTotalEarnedStars(save: SaveData): number {
+  let total = 0;
+  for (const level of LEVEL_DEFS) {
+    total += countLevelStars(getLevelRecord(save, level.id));
+  }
+  return total;
+}
+
+export function getMaxPossibleStars(): number {
+  return LEVEL_DEFS.length * STARS_PER_LEVEL;
+}
+
+export function getStarsSpentOnTowers(save: SaveData): number {
+  let spent = 0;
+  const unlocked = Array.isArray(save?.unlockedTowers) ? save.unlockedTowers : [];
+  for (const towerId of unlocked) {
+    const def = hasOwn(TOWER_BY_ID, towerId) ? TOWER_BY_ID[towerId] : undefined;
+    if (def && !def.unlockedByDefault) {
+      spent += def.starUnlockCost;
+    }
+  }
+  return spent;
+}
+
+/**
+ * Stars are spent EXCLUSIVELY on Tower Unlocks (never on Skill Tree upgrades).
+ */
+export function getAvailableStars(save: SaveData): number {
+  return Math.max(0, getTotalEarnedStars(save) - getStarsSpentOnTowers(save));
+}
+
+/**
+ * Biomass balance available to spend on Skill Tree upgrades.
+ */
+export function getAvailableBiomass(save: SaveData): number {
+  return toSafeNonNegInt(save?.biomassBank);
+}
+
+export function getUpgradeRank(save: SaveData, nodeId: string): number {
+  const node = hasOwn(UPGRADE_BY_ID, nodeId) ? UPGRADE_BY_ID[nodeId] : undefined;
+  if (!node) return 0;
+  const ranks = isPlainObject(save?.upgradeRanks) ? save.upgradeRanks : undefined;
+  if (!ranks || !hasOwn(ranks, nodeId)) return 0;
+  const raw = toSafeNonNegInt(ranks[nodeId]);
+  if (typeof node.maxRank === 'number' && Number.isFinite(node.maxRank)) {
+    return Math.min(Math.floor(node.maxRank), raw);
+  }
+  return raw;
+}
+
+export function getNextUpgradeCost(
+  save: SaveData,
+  nodeId: string
+): number | null {
+  const node = hasOwn(UPGRADE_BY_ID, nodeId) ? UPGRADE_BY_ID[nodeId] : undefined;
+  if (!node) return null;
+  const rank = getUpgradeRank(save, nodeId);
+  if (
+    typeof node.maxRank === 'number' &&
+    Number.isFinite(node.maxRank) &&
+    rank >= node.maxRank
+  ) {
+    return null;
+  }
+  return getUpgradeRankCost(node, rank);
+}
+
+export function getTotalUpgradeRanks(save: SaveData): number {
+  const ranks = isPlainObject(save?.upgradeRanks) ? save.upgradeRanks : undefined;
+  if (!ranks) return 0;
+  let total = 0;
+  for (const nodeId of Object.keys(ranks)) {
+    total += getUpgradeRank(save, nodeId);
+  }
+  return total;
+}
+
+export function getBiomassSpentOnUpgrades(save: SaveData): number {
+  const ranks = isPlainObject(save?.upgradeRanks) ? save.upgradeRanks : undefined;
+  if (!ranks) return 0;
+  let spent = 0;
+  for (const nodeId of Object.keys(ranks)) {
+    const node = hasOwn(UPGRADE_BY_ID, nodeId) ? UPGRADE_BY_ID[nodeId] : undefined;
+    if (!node) continue;
+    const rank = getUpgradeRank(save, nodeId);
+    if (rank > 0) {
+      spent += getTotalUpgradeSpentForRank(node, rank);
+    }
+  }
+  return spent;
+}
+
+export function bankBiomassInSave(save: SaveData, amount: number): SaveData {
+  const safeAdd = toSafeNonNegInt(amount);
+  if (safeAdd <= 0) return save;
+  return {
+    ...save,
+    biomassBank: getAvailableBiomass(save) + safeAdd,
+  };
+}
+
+export function isLevelUnlocked(save: SaveData, levelIndex: number): boolean {
+  if (levelIndex <= 0) return true;
+  const prevLevel = LEVEL_DEFS[levelIndex - 1];
+  if (!prevLevel) return false;
+  return countLevelStars(getLevelRecord(save, prevLevel.id)) >= 1;
+}
+
+export function isHardcoreUnlocked(save: SaveData, levelId: string): boolean {
+  return getLevelRecord(save, levelId).normalClear;
+}
+
+export function isEndlessUnlocked(save: SaveData, levelId: string): boolean {
+  return getLevelRecord(save, levelId).hardcoreClear;
+}
+
+export function markEnemySeenInSave(
+  save: SaveData,
+  enemyId: EnemyArchetype
+): SaveData {
+  const seen = Array.isArray(save?.seenEnemies) ? save.seenEnemies : [];
+  if (seen.includes(enemyId)) return save;
+  return {
+    ...save,
+    seenEnemies: [...seen, enemyId],
+  };
+}
+
+export function awardEndlessStarInSave(
+  save: SaveData,
+  levelId: string,
+  biomassEarned: number
+): { nextSave: SaveData; newlyAwarded: boolean } {
+  const prev = getLevelRecord(save, levelId);
+  const safeBio = toSafeNonNegInt(biomassEarned);
+  if (prev.endlessStar && prev.bestBiomass >= safeBio) {
+    return { nextSave: save, newlyAwarded: false };
+  }
+  const merged: LevelStarRecord = {
+    ...prev,
+    endlessStar: true,
+    bestBiomass: Math.max(prev.bestBiomass, safeBio),
+  };
+  return {
+    nextSave: {
+      ...save,
+      levelStars: {
+        ...save.levelStars,
+        [levelId]: merged,
+      },
+    },
+    newlyAwarded: !prev.endlessStar,
+  };
+}
+
+export function canUnlockTower(save: SaveData, towerId: string): boolean {
+  const def = hasOwn(TOWER_BY_ID, towerId) ? TOWER_BY_ID[towerId] : undefined;
+  if (!def) return false;
+  const unlocked = Array.isArray(save?.unlockedTowers) ? save.unlockedTowers : [];
+  if (unlocked.includes(towerId)) return false;
+  return getAvailableStars(save) >= def.starUnlockCost;
+}
+
+export function unlockTowerInSave(save: SaveData, towerId: string): SaveData {
+  if (!canUnlockTower(save, towerId)) return save;
+  const unlocked = Array.isArray(save?.unlockedTowers) ? save.unlockedTowers : [];
+  return {
+    ...save,
+    unlockedTowers: [...unlocked, towerId],
+  };
+}
+
+export function areUpgradePrereqsMet(save: SaveData, nodeId: string): boolean {
+  const node = hasOwn(UPGRADE_BY_ID, nodeId) ? UPGRADE_BY_ID[nodeId] : undefined;
+  if (!node) return false;
+  if (!node.requires || node.requires.length === 0) return true;
+  for (const req of node.requires) {
+    if (getUpgradeRank(save, req) < 1) return false;
+  }
+  return true;
+}
+
+export function canPurchaseUpgrade(save: SaveData, nodeId: string): boolean {
+  const node = hasOwn(UPGRADE_BY_ID, nodeId) ? UPGRADE_BY_ID[nodeId] : undefined;
+  if (!node) return false;
+  const currentRank = getUpgradeRank(save, nodeId);
+  if (
+    typeof node.maxRank === 'number' &&
+    Number.isFinite(node.maxRank) &&
+    currentRank >= node.maxRank
+  ) {
+    return false;
+  }
+  if (!areUpgradePrereqsMet(save, nodeId)) return false;
+  const nextCost = getUpgradeRankCost(node, currentRank);
+  return getAvailableBiomass(save) >= nextCost;
+}
+
+export function buyUpgradeInSave(save: SaveData, nodeId: string): SaveData {
+  if (!canPurchaseUpgrade(save, nodeId)) return save;
+  const node = UPGRADE_BY_ID[nodeId];
+  const currentRank = getUpgradeRank(save, nodeId);
+  const nextCost = getUpgradeRankCost(node, currentRank);
+  const prevRanks = isPlainObject(save?.upgradeRanks) ? save.upgradeRanks : {};
+  return {
+    ...save,
+    biomassBank: Math.max(0, getAvailableBiomass(save) - nextCost),
+    upgradeRanks: {
+      ...prevRanks,
+      [nodeId]: currentRank + 1,
+    },
+  };
+}
+
+/**
+ * 1-tap Free Respec: refunds 100% of Biomass spent across all upgrade ranks
+ * back into biomassBank while preserving all unlocked towers and earned level stars.
+ */
+export function respecUpgradesInSave(save: SaveData): SaveData {
+  const refund = getBiomassSpentOnUpgrades(save);
+  const totalRanks = getTotalUpgradeRanks(save);
+  if (refund <= 0 && totalRanks === 0) return save;
+  return {
+    ...save,
+    biomassBank: getAvailableBiomass(save) + refund,
+    upgradeRanks: {},
+  };
+}
+
+export function computePlayerModifiers(save: SaveData): PlayerModifiers {
+  let fireRatePct = 0;
+  let damagePct = 0;
+  let aoeRadiusPct = 0;
+  let rangePct = 0;
+  let startingCashPct = 0;
+  let barricadeDiscountPct = 0;
+  let slowDurationPct = 0;
+  let statusMasteryPct = 0;
+  let bountyPct = 0;
+  let bonusBaseHp = 0;
+  let armorPierceBonus = 0;
+
+  const ranks = isPlainObject(save?.upgradeRanks) ? save.upgradeRanks : undefined;
+  if (ranks) {
+    for (const nodeId of Object.keys(ranks)) {
+      const node = hasOwn(UPGRADE_BY_ID, nodeId)
+        ? UPGRADE_BY_ID[nodeId]
+        : undefined;
+      if (!node) continue;
+      const rank = getUpgradeRank(save, nodeId);
+      if (rank <= 0) continue;
+      const e = node.effect;
+      fireRatePct += (e.fireRatePct ?? 0) * rank;
+      damagePct += (e.damagePct ?? 0) * rank;
+      aoeRadiusPct += (e.aoeRadiusPct ?? 0) * rank;
+      rangePct += (e.rangePct ?? 0) * rank;
+      startingCashPct += (e.startingCashPct ?? 0) * rank;
+      barricadeDiscountPct += (e.barricadeDiscountPct ?? 0) * rank;
+      slowDurationPct += (e.slowDurationPct ?? 0) * rank;
+      statusMasteryPct += (e.statusMasteryPct ?? 0) * rank;
+      bountyPct += (e.bountyPct ?? 0) * rank;
+      bonusBaseHp += (e.bonusBaseHp ?? 0) * rank;
+      armorPierceBonus += (e.armorPierceBonus ?? 0) * rank;
+    }
+  }
+
+  return {
+    fireRateMult: 1 + fireRatePct,
+    damageMult: 1 + damagePct,
+    aoeRadiusMult: 1 + aoeRadiusPct,
+    rangeMult: 1 + rangePct,
+    startingCashMult: 1 + startingCashPct,
+    barricadeCostMult: Math.max(0.25, 1 - barricadeDiscountPct),
+    slowDurationMult: 1 + slowDurationPct,
+    statusMasteryMult: 1 + statusMasteryPct,
+    bountyMult: 1 + bountyPct,
+    bonusBaseHp,
+    armorPierceBonus: Math.min(0.85, armorPierceBonus),
+  };
+}
+
+export function recordLevelVictory(
+  save: SaveData,
+  level: LevelDef,
+  mode: GameMode,
+  baseHp: number,
+  maxBaseHp: number,
+  elapsedSeconds: number,
+  peakSwarm: number,
+  biomassEarned = 0
+): {
+  nextSave: SaveData;
+  starsEarnedThisRun: {
+    normalClear: boolean;
+    perfectHp: boolean;
+    speedClear: boolean;
+    hardcoreClear: boolean;
+    endlessStar: boolean;
+  };
+  newStarsCount: number;
+} {
+  const prev = getLevelRecord(save, level.id);
+  const safeBio = toSafeNonNegInt(biomassEarned);
+  const starsEarnedThisRun = {
+    normalClear: true,
+    perfectHp: baseHp >= maxBaseHp,
+    speedClear: elapsedSeconds <= level.challenges.speedParSeconds,
+    hardcoreClear: mode === 'hardcore',
+    endlessStar:
+      mode === 'endless' &&
+      safeBio >= level.challenges.endlessBiomassThreshold,
+  };
+
+  const merged: LevelStarRecord = {
+    normalClear: prev.normalClear || starsEarnedThisRun.normalClear,
+    perfectHp: prev.perfectHp || starsEarnedThisRun.perfectHp,
+    speedClear: prev.speedClear || starsEarnedThisRun.speedClear,
+    hardcoreClear: prev.hardcoreClear || starsEarnedThisRun.hardcoreClear,
+    endlessStar: prev.endlessStar || starsEarnedThisRun.endlessStar,
+    bestClearSeconds:
+      prev.bestClearSeconds === null
+        ? Math.round(elapsedSeconds)
+        : Math.min(prev.bestClearSeconds, Math.round(elapsedSeconds)),
+    bestPeakSwarm: Math.max(prev.bestPeakSwarm, toSafeNonNegInt(peakSwarm)),
+    bestBiomass: Math.max(prev.bestBiomass, safeBio),
+  };
+
+  const newStarsCount = countLevelStars(merged) - countLevelStars(prev);
+  const nextSave: SaveData = {
+    ...save,
+    levelStars: {
+      ...save.levelStars,
+      [level.id]: merged,
+    },
+  };
+
+  return { nextSave, starsEarnedThisRun, newStarsCount };
+}
+
+/**
+ * Records a completed run (Victory, Defeat, or Retired Endless run):
+ * - Banks 100% of harvested Biomass into persistent `biomassBank` (even on Defeat!)
+ * - Updates 5-star progression (including Star 5 in Endless once biomass threshold is met)
+ * - Records the run into the Top-5 Biomass High Score Board.
+ */
+export function recordRunCompletion(
+  save: SaveData,
+  params: {
+    level: LevelDef;
+    mode: GameMode;
+    victory: boolean;
+    baseHp: number;
+    maxBaseHp: number;
+    elapsedSeconds: number;
+    waveReached: number;
+    kills: number;
+    biomassEarned: number;
+    peakSwarm: number;
+    dateIso?: string;
+  }
+): {
+  nextSave: SaveData;
+  starsEarnedThisRun: {
+    normalClear: boolean;
+    perfectHp: boolean;
+    speedClear: boolean;
+    hardcoreClear: boolean;
+    endlessStar: boolean;
+  };
+  newStarsCount: number;
+  isPersonalBest: boolean;
+  highScoreRank: number | null;
+} {
+  const safeBiomass = toSafeNonNegInt(params.biomassEarned);
+  const safeKills = toSafeNonNegInt(params.kills);
+
+  // Always bank harvested Biomass (Victory, Defeat, or Endless retire)
+  let workingSave = bankBiomassInSave(save, safeBiomass);
+  let starsEarnedThisRun = {
+    normalClear: false,
+    perfectHp: false,
+    speedClear: false,
+    hardcoreClear: false,
+    endlessStar: false,
+  };
+  let newStarsCount = 0;
+
+  if (params.victory && params.mode !== 'endless') {
+    const res = recordLevelVictory(
+      workingSave,
+      params.level,
+      params.mode,
+      params.baseHp,
+      params.maxBaseHp,
+      params.elapsedSeconds,
+      params.peakSwarm,
+      safeBiomass
+    );
+    workingSave = res.nextSave;
+    starsEarnedThisRun = res.starsEarnedThisRun;
+    newStarsCount = res.newStarsCount;
+  } else {
+    const prev = getLevelRecord(workingSave, params.level.id);
+    const earnedEndless =
+      params.mode === 'endless' &&
+      safeBiomass >= params.level.challenges.endlessBiomassThreshold;
+    starsEarnedThisRun.endlessStar = earnedEndless;
+
+    const merged: LevelStarRecord = {
+      ...prev,
+      endlessStar: prev.endlessStar || earnedEndless,
+      bestPeakSwarm: Math.max(prev.bestPeakSwarm, toSafeNonNegInt(params.peakSwarm)),
+      bestBiomass: Math.max(prev.bestBiomass, safeBiomass),
+    };
+    newStarsCount = countLevelStars(merged) - countLevelStars(prev);
+    workingSave = {
+      ...workingSave,
+      levelStars: {
+        ...workingSave.levelStars,
+        [params.level.id]: merged,
+      },
+    };
+  }
+
+  const scoreRes = recordHighScoreInSave(
+    workingSave,
+    params.level.id,
+    params.mode,
+    {
+      biomass: safeBiomass,
+      kills: safeKills,
+      waveReached: toSafeNonNegInt(params.waveReached),
+      dateIso: params.dateIso ?? new Date().toISOString(),
+      victory: params.victory,
+    }
+  );
+
+  return {
+    nextSave: scoreRes.nextSave,
+    starsEarnedThisRun,
+    newStarsCount,
+    isPersonalBest: scoreRes.isPersonalBest,
+    highScoreRank: scoreRes.rank,
+  };
+}

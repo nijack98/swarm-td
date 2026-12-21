@@ -1,0 +1,6145 @@
+import { ENEMY_BY_CODE, ENEMY_BY_ID } from '../config/enemies';
+import {
+  LEVEL_BY_ID,
+  LEVEL_DEFS,
+  computeWaveBalance,
+  getWaveDefForRun,
+} from '../config/levels';
+import { TOWER_BY_ID } from '../config/towers';
+import {
+  ActiveBossHudInfo,
+  BarricadeSlotDef,
+  EnemyArchetype,
+  GameMode,
+  HudSnapshot,
+  InspectedTowerInfo,
+  LevelDef,
+  MapObstacleDef,
+  PendingPlacementInfo,
+  PlayerModifiers,
+  RunOutcome,
+  SaveData,
+  ScreenState,
+  SimSpeed,
+  TargetPriority,
+  TerrainShape,
+  TowerTrackId,
+  TowerTrackRanks,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from '../config/types';
+import { TacticalAudio } from './audio';
+import { Camera2D } from './camera';
+import {
+  computeEffectiveBurnDps,
+  computeEffectiveMoveSpeed,
+  resolveEnemyDamage,
+} from './combat';
+import {
+  BARRICADE_SNAP_RADIUS,
+  clipRayToTallObstacles,
+  computeObstacleShadowWedge,
+  computePendingDragSensitivity,
+  distSqPointToSegment,
+  findNearestOpenBarricadeSlot,
+  findNextMultiPlacePosition,
+  hasLineOfSight,
+  normalizeBarricadeSlots,
+  validateTowerPlacement,
+} from './mapGeometry';
+import {
+  CompiledGraph,
+  RouteTable,
+  compileLevelGraph,
+  computeRouteTable,
+  pickNextDirectedEdge,
+  validateBarricadePlacement,
+} from './pathfinding';
+import {
+  ENEMY_POOL_CAPACITY,
+  ENEMY_STATS,
+  ENEMY_TYPE_CODE,
+  EnemyPool,
+  FLOATING_TEXT_COLORS,
+  FloatingTextPool,
+  PARTICLE_FLAME,
+  PARTICLE_PALETTE,
+  PARTICLE_RING,
+  PARTICLE_SPARK,
+  PROJ_BULLET,
+  PROJ_CRYO_RING,
+  PROJ_MORTAR,
+  PROJ_NAVAL_BULLET,
+  PROJ_RAIL,
+  ParticlePool,
+  ProjectilePool,
+} from './pools';
+import {
+  awardEndlessStarInSave,
+  bankBiomassInSave,
+  computePlayerModifiers,
+  getLevelRecord,
+  markEnemySeenInSave,
+  recordRunCompletion,
+} from './progression';
+import {
+  AUTO_WAVE_BREATHER_SECONDS,
+  computeDecayingEarlyBonus,
+  computeKillBiomass,
+  computeVictoryBiomassBonus,
+  computeWaveProgress,
+  shouldTriggerVictory,
+} from './scoring';
+import { SPEED_NOTCHES, computeSimulationSubsteps } from './simClock';
+import { SpatialHashGrid } from './spatialGrid';
+import {
+  MORTAR_DEFAULT_MIN_RANGE,
+  RAILGUN_CORE_RATIO,
+  clampMortarTargetPoint,
+  computeDefaultRailgunAimAngle,
+  computeInitialMortarTargetPoint,
+  getRailgunAcquisitionRange,
+  getRailgunDamageFalloffMultiplier,
+  isPointInRailgunAcquisitionCore,
+  sampleMortarImpactPoint,
+  validateMortarTargetPoint,
+} from './towerAiming';
+import {
+  computeSellRefund,
+  countPurchasedTrackUpgrades,
+  createDefaultTrackRanks,
+  getCheapestAvailableTrackCost,
+  getMaxTrackUpgrades,
+  getNextTrackUpgradeCost,
+  normalizeTrackRanks,
+  resolveTowerCombatStats,
+} from './towerTracks';
+
+interface PlacedTower {
+  instanceId: number;
+  x: number;
+  y: number;
+  footprintRadius: number;
+  towerId: string;
+  trackRanks: TowerTrackRanks;
+  angle: number;
+  cooldown: number;
+  recoil: number;
+  shotCounter: number;
+  flameVisualTimer: number;
+  targetPriority: TargetPriority;
+  kills: number;
+  totalInvested: number;
+  barricadeSlotId: string | null;
+  /** Mortar persistent target-zone coordinates in world space. */
+  mortarTargetX: number | null;
+  mortarTargetY: number | null;
+  /** Railgun locked directional cone angle in radians. */
+  railgunAimAngle: number | null;
+}
+
+interface ActiveSpawnStream {
+  enemyType: EnemyArchetype;
+  remaining: number;
+  spawnInterval: number;
+  timer: number;
+  spawnNodeIndices: number[];
+  spawnCursor: number;
+  hpMult: number;
+  speedMult: number;
+  killRewardMult: number;
+  armorBonus: number;
+  isStressTest?: boolean;
+}
+
+interface PendingPlacementInternal {
+  towerId: string;
+  phase: 'dragging' | 'locked' | 'aiming';
+  worldX: number;
+  worldY: number;
+  /** Virtual cursor for smooth 0.35x barricade slot snapping while locked. */
+  cursorX: number;
+  cursorY: number;
+  /** Stage 2 locked cone aim angle for Railgun. */
+  aimAngle: number;
+  /** Stage 2 target-zone coordinates for Mortar. */
+  targetX: number | null;
+  targetY: number | null;
+  snappedBarricadeSlotId: string | null;
+  valid: boolean;
+  affordable: boolean;
+  cost: number;
+  invalidReason: string | null;
+  lastEmittedKey: string;
+}
+
+export interface EngineCallbacks {
+  onHudUpdate: (snapshot: HudSnapshot) => void;
+  onInspectorChange: (inspected: InspectedTowerInfo | null) => void;
+  onPendingPlacementChange: (pending: PendingPlacementInfo | null) => void;
+  onToast: (message: string, tone: 'error' | 'info' | 'success') => void;
+  onRunComplete: (outcome: RunOutcome, nextSave: SaveData) => void;
+  onFirstSeenEnemy: (enemyType: EnemyArchetype, nextSave: SaveData) => void;
+  onSaveUpdated?: (nextSave: SaveData) => void;
+}
+
+const PRIORITY_CYCLE: TargetPriority[] = [
+  'first',
+  'closest',
+  'strongest',
+  'densest',
+];
+
+const DEFAULT_MODIFIERS: PlayerModifiers = {
+  fireRateMult: 1,
+  damageMult: 1,
+  aoeRadiusMult: 1,
+  rangeMult: 1,
+  startingCashMult: 1,
+  barricadeCostMult: 1,
+  slowDurationMult: 1,
+  statusMasteryMult: 1,
+  bountyMult: 1,
+  bonusBaseHp: 0,
+  armorPierceBonus: 0,
+};
+
+/** Relative drag fine-tuning sensitivity in PENDING_PLACEMENT mode. */
+export const PRECISION_DRAG_SENSITIVITY = 0.35;
+
+export class SwarmEngine {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly callbacks: EngineCallbacks;
+  private readonly audio = new TacticalAudio();
+
+  // Pre-allocated zero-GC simulation pools & spatial hash
+  private readonly enemies = new EnemyPool(ENEMY_POOL_CAPACITY);
+  private readonly projectiles = new ProjectilePool();
+  private readonly particles = new ParticlePool();
+  private readonly floatingTexts = new FloatingTextPool();
+  private readonly spatialGrid = new SpatialHashGrid(ENEMY_POOL_CAPACITY, 50);
+  private readonly queryBuf = new Int32Array(512);
+
+  // Offscreen static terrain cache (water, roads, obstacles, spawns, base)
+  private terrainCache: HTMLCanvasElement | null = null;
+  private terrainDirty = true;
+
+  // Full-bleed 2D Camera (pan, pinch-to-zoom, wheel zoom, orientation auto-fit)
+  private readonly camera = new Camera2D();
+  private cssWidth = 1000;
+  private cssHeight = 620;
+  private dpr = 1;
+  private resizeObserver: ResizeObserver | null = null;
+
+  // Multi-touch & mouse gesture tracking
+  private readonly activePointers = new Map<number, { x: number; y: number }>();
+  private gestureStartX = 0;
+  private gestureStartY = 0;
+  private gestureDragged = false;
+  private pinchGestureActive = false;
+  private pendingDragStartCursorX = 0;
+  private pendingDragStartCursorY = 0;
+  private pendingDragSensitivity = PRECISION_DRAG_SENSITIVITY;
+  private lastPinchDist = 0;
+  private lastPinchMidX = 0;
+  private lastPinchMidY = 0;
+
+  // Game & level state
+  private screen: ScreenState = 'title';
+  private attractMode = true;
+  private isPrepPhase = false;
+  private level: LevelDef = LEVEL_DEFS[0];
+  private barricadeSlots: BarricadeSlotDef[] = [];
+  private tallObstacles: MapObstacleDef[] = [];
+  private mode: GameMode = 'normal';
+  private saveSnapshot: SaveData;
+  private modifiers: PlayerModifiers = DEFAULT_MODIFIERS;
+
+  private graph: CompiledGraph;
+  private routeTable: RouteTable;
+  private blockedEdgeIds = new Set<string>();
+  private placedTowers: PlacedTower[] = [];
+  private nextTowerInstanceId = 1;
+  // Zero-GC scratch buffers for ordered near-to-far Railgun pierce resolution
+  private readonly railHitIdx = new Int32Array(16);
+  private readonly railHitProj = new Float32Array(16);
+
+  // Economy, wave, and Biomass state
+  private cash = 220;
+  private baseHp = 20;
+  private maxBaseHp = 20;
+  private currentWaveIdx = 0;
+  private waveClearAwardedForWave = 0;
+  private spawningComplete = false;
+  private activeStreams: ActiveSpawnStream[] = [];
+  private nextWaveCountdown = 0;
+  private autoWave = false;
+  private waitingBetweenWaves = false;
+  private currentWaveTotalEnemies = 0;
+  private currentWaveProgressPeak = 0;
+  private elapsedSeconds = 0;
+  private totalKills = 0;
+  private biomassEarned = 0;
+  private runBanked = false;
+  private endlessStarEarnedThisRun = false;
+  private peakSwarm = 0;
+  private speed: SimSpeed = 1;
+  private lastNonZeroSpeed: Exclude<SimSpeed, 0> = 1;
+  private spawnRngSeed = 1337;
+  private seenEnemiesSet = new Set<EnemyArchetype>();
+
+  // Bloons-style Drop & Lock + Multi-Place ("Stamp Mode") + Inspector state
+  private pendingPlacement: PendingPlacementInternal | null = null;
+  private multiPlaceEnabled = false;
+  private inspectedTowerId: number | null = null;
+  private retargetingMortar = false;
+  private retargetDraftWorld: { x: number; y: number } | null = null;
+  private hoveredTowerId: number | null = null;
+  private rejectedBarricadeSlotId: string | null = null;
+  private rejectedFlashTimer = 0;
+  private lastBlockedToastSlotId: string | null = null;
+
+  // Visual juice
+  private baseHitFlash = 0;
+  private shakeTrauma = 0;
+  private hitstopTimer = 0;
+  private visualTime = 0;
+  private attractSpawnTimer = 0;
+
+  // Loop & FPS telemetry
+  private rafId = 0;
+  private lastFrameTime = 0;
+  private fpsFrames = 0;
+  private fpsTimer = 0;
+  private currentFps = 60;
+  private hudEmitTimer = 0;
+  private destroyed = false;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    initialSave: SaveData,
+    callbacks: EngineCallbacks
+  ) {
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) {
+      throw new Error('Could not acquire 2D context for SwarmEngine');
+    }
+    this.ctx = ctx;
+    this.saveSnapshot = initialSave;
+    this.autoWave = Boolean(initialSave.autoWave);
+    this.seenEnemiesSet = new Set<EnemyArchetype>(initialSave.seenEnemies ?? []);
+    this.modifiers = computePlayerModifiers(initialSave);
+    this.callbacks = callbacks;
+
+    this.graph = compileLevelGraph(this.level);
+    this.routeTable = computeRouteTable(this.graph, this.blockedEdgeIds);
+
+    this.setupResize();
+    this.setupPointerListeners();
+    this.enterMenuIdle();
+  }
+
+  private startLoop(): void {
+    if (this.destroyed || this.rafId !== 0) return;
+    this.lastFrameTime = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== 0) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+  }
+
+  private clearCanvasToStaticGround(): void {
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    if (w <= 0 || h <= 0) return;
+    this.ctx.save();
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.ctx.fillStyle = '#090e14';
+    this.ctx.fillRect(0, 0, w, h);
+    this.ctx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  // Public Control API (called by React shell)
+  // -------------------------------------------------------------------------
+
+  updateSave(save: SaveData): void {
+    this.saveSnapshot = save;
+    this.autoWave = Boolean(save.autoWave);
+    this.seenEnemiesSet = new Set<EnemyArchetype>(save.seenEnemies ?? []);
+    this.modifiers = computePlayerModifiers(save);
+  }
+
+  setAutoWave(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (this.autoWave === next) return;
+    this.autoWave = next;
+    const nextSave: SaveData = {
+      ...this.saveSnapshot,
+      autoWave: next,
+    };
+    this.saveSnapshot = nextSave;
+    this.callbacks.onSaveUpdated?.(nextSave);
+
+    const hasMoreWaves =
+      this.mode === 'endless' || this.currentWaveIdx < this.level.waves.length;
+    if (this.waitingBetweenWaves && hasMoreWaves) {
+      this.nextWaveCountdown = next ? AUTO_WAVE_BREATHER_SECONDS : 0;
+    } else if (!next) {
+      this.nextWaveCountdown = 0;
+    }
+    this.emitHud(true);
+  }
+
+  toggleAutoWave(): boolean {
+    this.setAutoWave(!this.autoWave);
+    return this.autoWave;
+  }
+
+  /**
+   * Places the engine in a zero-CPU, zero-audio idle state for the Main Menu.
+   * No rAF simulation loop, enemy spawning, or Web Audio triggers run until a real match starts.
+   */
+  enterMenuIdle(): void {
+    this.bankProgressOnAbandon();
+    this.stopLoop();
+    this.audio.setEnabled(false);
+    this.screen = 'title';
+    this.attractMode = false;
+    this.placedTowers = [];
+    this.nextTowerInstanceId = 1;
+    this.blockedEdgeIds.clear();
+    this.enemies.reset();
+    this.projectiles.reset();
+    this.particles.reset();
+    this.floatingTexts.reset();
+    this.spatialGrid.clear();
+    this.activeStreams = [];
+    this.isPrepPhase = true;
+    this.spawningComplete = false;
+    this.waitingBetweenWaves = false;
+    this.nextWaveCountdown = 0;
+    this.currentWaveIdx = 0;
+    this.currentWaveTotalEnemies = 0;
+    this.currentWaveProgressPeak = 0;
+    this.elapsedSeconds = 0;
+    this.totalKills = 0;
+    this.biomassEarned = 0;
+    this.peakSwarm = 0;
+    this.retargetingMortar = false;
+    this.retargetDraftWorld = null;
+    this.cancelPendingPlacement();
+    this.clearInspection();
+    this.clearCanvasToStaticGround();
+    this.emitHud(true);
+  }
+
+  startAttractMode(): void {
+    this.enterMenuIdle();
+  }
+
+  startLevel(levelId: string, mode: GameMode): void {
+    const levelDef = LEVEL_BY_ID[levelId] ?? LEVEL_DEFS[0];
+    this.attractMode = false;
+    this.screen = 'playing';
+    this.speed = 1;
+    this.lastNonZeroSpeed = 1;
+    this.multiPlaceEnabled = false;
+    this.audio.setEnabled(true);
+    this.loadLevelInternal(levelDef, mode, false);
+    this.cancelPendingPlacement();
+    this.clearInspection();
+    this.emitHud(true);
+    this.startLoop();
+  }
+
+  restartCurrentLevel(): void {
+    this.bankProgressOnAbandon();
+    this.startLevel(this.level.id, this.mode);
+  }
+
+  /**
+   * Cleanly ends an active Endless run, banking all harvested Biomass and recording the High Score.
+   */
+  retireEndlessRun(): void {
+    if (!this.isInteractiveMatch() || this.mode !== 'endless') return;
+    this.finishRun(false, true);
+  }
+
+  private bankProgressOnAbandon(): void {
+    if (this.attractMode || this.runBanked) return;
+    const harvested = Math.round(this.biomassEarned);
+    if (harvested <= 0) return;
+    this.runBanked = true;
+    const nextSave = bankBiomassInSave(this.saveSnapshot, harvested);
+    this.saveSnapshot = nextSave;
+    this.callbacks.onSaveUpdated?.(nextSave);
+  }
+
+  private isInteractiveMatch(): boolean {
+    return (
+      !this.attractMode &&
+      (this.screen === 'playing' || this.screen === 'paused')
+    );
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.screen !== 'playing' && this.screen !== 'paused') return;
+    if (paused) {
+      if (this.speed !== 0) {
+        this.lastNonZeroSpeed = this.speed;
+      }
+      this.speed = 0;
+      this.screen = 'paused';
+    } else {
+      this.speed = this.lastNonZeroSpeed;
+      this.screen = 'playing';
+    }
+    this.emitHud(true);
+  }
+
+  togglePause(): void {
+    if (this.screen === 'playing') this.setPaused(true);
+    else if (this.screen === 'paused') this.setPaused(false);
+  }
+
+  setSpeed(speed: SimSpeed): void {
+    if (speed === 0) {
+      if (this.screen === 'playing' || this.screen === 'paused') {
+        this.setPaused(true);
+      } else {
+        this.speed = 0;
+        this.emitHud(true);
+      }
+      return;
+    }
+
+    this.speed = speed;
+    this.lastNonZeroSpeed = speed;
+    if (this.screen === 'paused') {
+      this.screen = 'playing';
+    }
+    this.emitHud(true);
+  }
+
+  cycleSpeed(): void {
+    const idx = SPEED_NOTCHES.indexOf(this.speed);
+    const next = SPEED_NOTCHES[(idx + 1) % SPEED_NOTCHES.length];
+    this.setSpeed(next);
+  }
+
+  setMultiPlaceEnabled(enabled: boolean): void {
+    if (this.multiPlaceEnabled === enabled) return;
+    this.multiPlaceEnabled = enabled;
+    if (this.pendingPlacement) {
+      this.revalidatePendingPlacement(true);
+    }
+  }
+
+  toggleMultiPlace(): void {
+    this.setMultiPlaceEnabled(!this.multiPlaceEnabled);
+  }
+
+  toggleMute(): boolean {
+    const muted = this.audio.toggleMute();
+    this.emitHud(true);
+    return muted;
+  }
+
+  resetCameraView(): void {
+    this.camera.resetToFit();
+    this.emitHud(true);
+  }
+
+  getCameraDebugState(): {
+    x: number;
+    y: number;
+    zoom: number;
+    relZoom: number;
+    minZoom: number;
+    maxZoom: number;
+  } {
+    return {
+      x: this.camera.x,
+      y: this.camera.y,
+      zoom: this.camera.zoom,
+      relZoom: this.camera.getRelativeZoom(),
+      minZoom: this.camera.minZoom,
+      maxZoom: this.camera.maxZoom,
+    };
+  }
+
+  getDebugSnapshot(): {
+    screen: ScreenState;
+    paused: boolean;
+    mode: GameMode;
+    speed: SimSpeed;
+    cash: number;
+    baseHp: number;
+    maxBaseHp: number;
+    wave: number;
+    totalWaves: number;
+    spawningComplete: boolean;
+    elapsedSeconds: number;
+    activeEnemies: number;
+    activePoolEnemies: number;
+    totalKills: number;
+    biomassEarned: number;
+    biomassBank: number;
+    endlessStarEarned: boolean;
+    sampleEnemy: { x: number; y: number } | null;
+    towerCount: number;
+    towers: {
+      id: number;
+      towerId: string;
+      x: number;
+      y: number;
+      trackRanks: TowerTrackRanks;
+      priority: TargetPriority;
+      mortarTargetX: number | null;
+      mortarTargetY: number | null;
+      railgunAimAngle: number | null;
+    }[];
+    barricadeSlots: { id: string; x: number; y: number }[];
+    pending: PendingPlacementInfo | null;
+    inspectedId: number | null;
+    inspectedTotalInvested: number | null;
+    inspectedSellRefund: number | null;
+    retargetingMortar: boolean;
+    rafActive: boolean;
+    audioEnabled: boolean;
+    audioContextCreated: boolean;
+    muted: boolean;
+    shakeTrauma: number;
+    activeFloatingTexts: number;
+  } {
+    let sampleEnemy: { x: number; y: number } | null = null;
+    for (let k = 0; k < this.enemies.activeCount; k++) {
+      const idx = this.enemies.activeList[k];
+      if (this.enemies.koTimer[idx] <= 0) {
+        sampleEnemy = {
+          x: Math.round(this.enemies.x[idx] * 100) / 100,
+          y: Math.round(this.enemies.y[idx] * 100) / 100,
+        };
+        break;
+      }
+    }
+    const pendingDef = this.pendingPlacement
+      ? TOWER_BY_ID[this.pendingPlacement.towerId]
+      : null;
+    return {
+      screen: this.screen,
+      paused: this.screen === 'paused' || this.speed === 0,
+      mode: this.mode,
+      speed: this.speed,
+      cash: Math.round(this.cash),
+      baseHp: Math.round(this.baseHp),
+      maxBaseHp: Math.round(this.maxBaseHp),
+      wave: this.currentWaveIdx,
+      totalWaves: this.level.waves.length,
+      spawningComplete: this.spawningComplete,
+      elapsedSeconds: Math.round(this.elapsedSeconds * 1000) / 1000,
+      activeEnemies: this.enemies.aliveCount,
+      activePoolEnemies: this.enemies.activeCount,
+      totalKills: this.totalKills,
+      biomassEarned: Math.round(this.biomassEarned),
+      biomassBank: this.saveSnapshot.biomassBank,
+      endlessStarEarned: this.endlessStarEarnedThisRun,
+      sampleEnemy,
+      towerCount: this.placedTowers.length,
+      towers: this.placedTowers.map((t) => ({
+        id: t.instanceId,
+        towerId: t.towerId,
+        x: Math.round(t.x * 10) / 10,
+        y: Math.round(t.y * 10) / 10,
+        trackRanks: normalizeTrackRanks(t.trackRanks),
+        priority: t.targetPriority,
+        mortarTargetX: t.mortarTargetX !== null ? Math.round(t.mortarTargetX * 10) / 10 : null,
+        mortarTargetY: t.mortarTargetY !== null ? Math.round(t.mortarTargetY * 10) / 10 : null,
+        railgunAimAngle:
+          t.railgunAimAngle !== null ? Math.round(t.railgunAimAngle * 1000) / 1000 : null,
+      })),
+      barricadeSlots: this.barricadeSlots.map((s) => ({
+        id: s.id,
+        x: s.x,
+        y: s.y,
+      })),
+      pending: this.pendingPlacement
+        ? {
+            towerId: this.pendingPlacement.towerId,
+            phase: this.pendingPlacement.phase,
+            worldX: Math.round(this.pendingPlacement.worldX * 10) / 10,
+            worldY: Math.round(this.pendingPlacement.worldY * 10) / 10,
+            aimAngle: this.pendingPlacement.aimAngle,
+            targetX:
+              this.pendingPlacement.targetX !== null
+                ? Math.round(this.pendingPlacement.targetX * 10) / 10
+                : null,
+            targetY:
+              this.pendingPlacement.targetY !== null
+                ? Math.round(this.pendingPlacement.targetY * 10) / 10
+                : null,
+            minRange: pendingDef?.minRange ?? null,
+            valid: this.pendingPlacement.valid,
+            affordable: this.pendingPlacement.affordable,
+            cost: this.pendingPlacement.cost,
+            invalidReason: this.pendingPlacement.invalidReason,
+            snappedBarricadeSlotId: this.pendingPlacement.snappedBarricadeSlotId,
+            multiPlace: this.multiPlaceEnabled,
+          }
+        : null,
+      inspectedId: this.inspectedTowerId,
+      inspectedTotalInvested:
+        this.inspectedTowerId !== null
+          ? (this.findTowerByInstanceId(this.inspectedTowerId)?.totalInvested ?? null)
+          : null,
+      inspectedSellRefund:
+        this.inspectedTowerId !== null
+          ? computeSellRefund(
+              this.findTowerByInstanceId(this.inspectedTowerId)?.totalInvested ?? 0
+            )
+          : null,
+      retargetingMortar: this.retargetingMortar,
+      rafActive: this.rafId !== 0,
+      audioEnabled: this.audio.isEnabled(),
+      audioContextCreated: this.audio.hasContext(),
+      muted: this.audio.isMuted(),
+      shakeTrauma: Math.round(this.shakeTrauma * 1000) / 1000,
+      activeFloatingTexts: this.floatingTexts.countActive(),
+    };
+  }
+
+  worldToClient(wx: number, wy: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    const local = this.camera.worldToScreen(wx, wy);
+    return {
+      x: rect.left + local.x,
+      y: rect.top + local.y,
+    };
+  }
+
+  callNextWaveEarly(): void {
+    if (!this.isInteractiveMatch()) return;
+    this.audio.unlockFromGesture();
+    const waveDef = getWaveDefForRun(this.level, this.currentWaveIdx, this.mode);
+    if (!waveDef) return;
+    if (this.screen === 'paused') {
+      this.setPaused(false);
+    }
+    const { bonus } = this.computeLiveEarlyCallBonus();
+    this.isPrepPhase = false;
+    this.waitingBetweenWaves = false;
+    this.nextWaveCountdown = 0;
+    if (bonus > 0) {
+      this.cash += bonus;
+      const baseIdx = this.graph.baseNodeIndices[0] ?? 0;
+      const baseNode = this.graph.nodes[baseIdx];
+      if (baseNode) {
+        this.floatingTexts.spawn(
+          baseNode.x,
+          Math.max(42, baseNode.y - 36),
+          `+$${bonus}`,
+          1,
+          1.2,
+          -30
+        );
+      }
+    }
+    this.launchWave(this.currentWaveIdx);
+    this.audio.playWaveStart();
+    if (bonus > 0) {
+      this.callbacks.onToast(
+        `Wave ${waveDef.waveNumber} deployed (+$${bonus} early bonus)`,
+        'info'
+      );
+    }
+    this.emitHud(true);
+  }
+
+  triggerStressSwarm(count = 500): void {
+    if (!this.isInteractiveMatch()) return;
+    if (this.screen === 'paused') {
+      this.setPaused(false);
+    }
+    if (this.isPrepPhase) {
+      this.isPrepPhase = false;
+    }
+    const refWaveIdx = Math.max(0, this.currentWaveIdx - 1);
+    const bal = computeWaveBalance(this.level, refWaveIdx, this.mode);
+    this.spawningComplete = false;
+    this.activeStreams.push({
+      enemyType: 'shambler',
+      remaining: count,
+      spawnInterval: 0.008,
+      timer: 0,
+      spawnNodeIndices: [...this.graph.spawnNodeIndices],
+      spawnCursor: 0,
+      hpMult: bal.hpMult,
+      speedMult: bal.speedMult,
+      killRewardMult: bal.killRewardMult,
+      armorBonus: bal.armorBonus,
+      isStressTest: true,
+    });
+    this.audio.playWaveStart();
+    this.callbacks.onToast(`Stress Surge: +${count} Shamblers incoming!`, 'info');
+    this.emitHud(true);
+  }
+
+  // -------------------------------------------------------------------------
+  // Bloons-Style Drop & Lock Placement API
+  // -------------------------------------------------------------------------
+
+  /**
+   * Begins dragging a tower directly out of the Tower Tray onto the canvas.
+   */
+  beginTrayDrag(towerId: string, clientX: number, clientY: number): void {
+    if (!this.isInteractiveMatch()) return;
+    const def = TOWER_BY_ID[towerId];
+    if (!def || !this.saveSnapshot.unlockedTowers.includes(towerId)) return;
+
+    this.clearInspection();
+    this.lastBlockedToastSlotId = null;
+    const world = this.clientToWorld(clientX, clientY);
+    this.pendingPlacement = {
+      towerId,
+      phase: 'dragging',
+      worldX: world.x,
+      worldY: world.y,
+      cursorX: world.x,
+      cursorY: world.y,
+      aimAngle: 0,
+      targetX: null,
+      targetY: null,
+      snappedBarricadeSlotId: null,
+      valid: false,
+      affordable: false,
+      cost: this.getEffectiveBuildCost(towerId),
+      invalidReason: null,
+      lastEmittedKey: '',
+    };
+    this.revalidatePendingPlacement(true);
+  }
+
+  /**
+   * Updates live ghost position during initial tray drag (1:1 under pointer).
+   */
+  updateTrayDrag(clientX: number, clientY: number): void {
+    const p = this.pendingPlacement;
+    if (!p || p.phase !== 'dragging') return;
+    const world = this.clientToWorld(clientX, clientY);
+    p.cursorX = world.x;
+    p.cursorY = world.y;
+    p.worldX = world.x;
+    p.worldY = world.y;
+    this.revalidatePendingPlacement(false);
+  }
+
+  /**
+   * Releases initial tray drag: if over the canvas, locks into `PENDING_PLACEMENT`
+   * (does NOT buy yet!). If released outside the canvas (back over tray), cancels.
+   */
+  endTrayDrag(clientX: number, clientY: number): void {
+    const p = this.pendingPlacement;
+    if (!p || p.phase !== 'dragging') return;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const insideCanvas =
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom;
+
+    if (!insideCanvas) {
+      this.cancelPendingPlacement();
+      return;
+    }
+
+    const world = this.clientToWorld(clientX, clientY);
+    const def = TOWER_BY_ID[p.towerId];
+    const r = def ? def.footprintRadius : 16;
+    p.phase = 'locked';
+    p.cursorX = Math.max(r, Math.min(WORLD_WIDTH - r, world.x));
+    p.cursorY = Math.max(r, Math.min(WORLD_HEIGHT - r, world.y));
+    p.worldX = p.cursorX;
+    p.worldY = p.cursorY;
+    this.revalidatePendingPlacement(true);
+  }
+
+  /**
+   * 1-tap accessibility / quick placement from tray: drops ghost directly into
+   * `PENDING_PLACEMENT` at a convenient visible spot (water center for water towers,
+   * nearest open slot for barricades, or camera center for land towers).
+   */
+  startPendingPlacement(towerId: string): void {
+    if (!this.isInteractiveMatch()) return;
+    const def = TOWER_BY_ID[towerId];
+    if (!def || !this.saveSnapshot.unlockedTowers.includes(towerId)) return;
+
+    this.clearInspection();
+    this.lastBlockedToastSlotId = null;
+
+    let initX = this.camera.x;
+    let initY = this.camera.y;
+
+    if (def.placementType === 'barricade') {
+      const occupied = this.getOccupiedBarricadeSlotIds();
+      const openSlots = this.barricadeSlots.filter((s) => !occupied.has(s.id));
+      const validOpen = openSlots.filter(
+        (s) =>
+          validateBarricadePlacement(this.graph, this.blockedEdgeIds, s.blocksEdges)
+            .valid
+      );
+      const candidates = validOpen.length > 0 ? validOpen : openSlots;
+      const openSlot = findNearestOpenBarricadeSlot(
+        this.camera.x,
+        this.camera.y,
+        candidates,
+        occupied
+      );
+      if (openSlot) {
+        initX = openSlot.x;
+        initY = openSlot.y;
+      }
+    } else if (def.placementType === 'water' && this.level.waterZones.length > 0) {
+      const center = this.getShapeCenter(this.level.waterZones[0].shape);
+      initX = center.x;
+      initY = center.y;
+    } else {
+      initX = Math.max(def.footprintRadius, Math.min(WORLD_WIDTH - def.footprintRadius, initX));
+      initY = Math.max(def.footprintRadius, Math.min(WORLD_HEIGHT - def.footprintRadius, initY));
+    }
+
+    this.pendingPlacement = {
+      towerId,
+      phase: 'locked',
+      worldX: initX,
+      worldY: initY,
+      cursorX: initX,
+      cursorY: initY,
+      aimAngle: 0,
+      targetX: null,
+      targetY: null,
+      snappedBarricadeSlotId: null,
+      valid: false,
+      affordable: false,
+      cost: this.getEffectiveBuildCost(towerId),
+      invalidReason: null,
+      lastEmittedKey: '',
+    };
+    this.revalidatePendingPlacement(true);
+  }
+
+  /**
+   * Moves locked ghost tower using relative screen-space delta.
+   * Dual-speed behavior: grabbing directly on the ghost tower (or any barricade)
+   * moves 1:1 with cursor/finger speed; dragging outside the ghost uses 0.35x precision nudge.
+   */
+  nudgePendingPlacementByScreenDelta(
+    dxScreen: number,
+    dyScreen: number,
+    sensitivityOverride?: number
+  ): void {
+    const p = this.pendingPlacement;
+    if (!p || p.phase !== 'locked') return;
+    const def = TOWER_BY_ID[p.towerId];
+    if (!def) return;
+
+    const sensitivity =
+      sensitivityOverride ??
+      (def.placementType === 'barricade' ? 1.0 : PRECISION_DRAG_SENSITIVITY);
+    const scale = sensitivity / Math.max(0.15, this.camera.zoom);
+    const r = def.footprintRadius;
+    p.cursorX = Math.max(r, Math.min(WORLD_WIDTH - r, p.cursorX + dxScreen * scale));
+    p.cursorY = Math.max(r, Math.min(WORLD_HEIGHT - r, p.cursorY + dyScreen * scale));
+    p.worldX = p.cursorX;
+    p.worldY = p.cursorY;
+    this.revalidatePendingPlacement(false);
+  }
+
+  setPendingAimAngle(angleRad: number): void {
+    const p = this.pendingPlacement;
+    if (!p || p.phase !== 'aiming') return;
+    const def = TOWER_BY_ID[p.towerId];
+    if (!def || def.archetype !== 'railgun') return;
+    p.aimAngle = angleRad;
+    this.revalidatePendingPlacement(false);
+  }
+
+  aimPendingTowardWorld(worldX: number, worldY: number): void {
+    const p = this.pendingPlacement;
+    if (!p || p.phase !== 'aiming') return;
+    const def = TOWER_BY_ID[p.towerId];
+    if (!def) return;
+    if (def.archetype === 'railgun') {
+      const dx = worldX - p.worldX;
+      const dy = worldY - p.worldY;
+      if (dx * dx + dy * dy > 4) {
+        p.aimAngle = Math.atan2(dy, dx);
+        this.revalidatePendingPlacement(false);
+      }
+    } else if (def.archetype === 'mortar') {
+      this.setPendingMortarTarget(worldX, worldY);
+    }
+  }
+
+  setPendingMortarTarget(worldX: number, worldY: number): void {
+    const p = this.pendingPlacement;
+    if (!p || p.phase !== 'aiming') return;
+    const def = TOWER_BY_ID[p.towerId];
+    if (!def || def.archetype !== 'mortar') return;
+    const clamped = clampMortarTargetPoint(worldX, worldY);
+    p.targetX = clamped.x;
+    p.targetY = clamped.y;
+    p.aimAngle = Math.atan2(clamped.y - p.worldY, clamped.x - p.worldX);
+    this.revalidatePendingPlacement(false);
+  }
+
+  cancelPendingPlacement(): void {
+    if (this.pendingPlacement) {
+      this.pendingPlacement = null;
+      this.lastBlockedToastSlotId = null;
+      this.callbacks.onPendingPlacementChange(null);
+    }
+  }
+
+  confirmPendingPlacement(): boolean {
+    const p = this.pendingPlacement;
+    if (
+      !p ||
+      (p.phase !== 'locked' && p.phase !== 'aiming') ||
+      !this.isInteractiveMatch()
+    ) {
+      return false;
+    }
+    const def = TOWER_BY_ID[p.towerId];
+    if (!def) return false;
+
+    this.revalidatePendingPlacement(true);
+    const cost = this.getEffectiveBuildCost(p.towerId);
+
+    if (this.cash < cost) {
+      this.audio.playError();
+      this.callbacks.onToast(`Need $${cost} to build ${def.name}`, 'error');
+      return false;
+    }
+
+    // 2-Stage Placement: Stage 1 ('locked') -> Stage 2 ('aiming') for Railgun & Mortar ($0 spent yet!)
+    if (
+      p.phase === 'locked' &&
+      (def.archetype === 'railgun' || def.archetype === 'mortar')
+    ) {
+      if (!p.valid) {
+        this.audio.playError();
+        this.callbacks.onToast(p.invalidReason ?? 'Invalid placement', 'error');
+        return false;
+      }
+      p.phase = 'aiming';
+      if (def.archetype === 'railgun') {
+        p.aimAngle = computeDefaultRailgunAimAngle(p.worldX, p.worldY, this.level);
+        p.targetX = null;
+        p.targetY = null;
+      } else {
+        const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
+        const initTarget = computeInitialMortarTargetPoint(p.worldX, p.worldY, minR);
+        p.targetX = initTarget.x;
+        p.targetY = initTarget.y;
+        p.aimAngle = Math.atan2(initTarget.y - p.worldY, initTarget.x - p.worldX);
+      }
+      this.revalidatePendingPlacement(true);
+      return true;
+    }
+
+    if (def.placementType === 'barricade') {
+      const slot = this.barricadeSlots.find((s) => s.id === p.snappedBarricadeSlotId);
+      if (!slot) {
+        this.audio.playError();
+        this.callbacks.onToast('Snap onto an open # Barricade Slot', 'error');
+        return false;
+      }
+      const check = validateBarricadePlacement(
+        this.graph,
+        this.blockedEdgeIds,
+        slot.blocksEdges
+      );
+      if (!check.valid || !check.route) {
+        this.rejectedBarricadeSlotId = slot.id;
+        this.rejectedFlashTimer = 0.85;
+        this.audio.playError();
+        this.callbacks.onToast(check.reason ?? 'Cannot block all paths!', 'error');
+        return false;
+      }
+
+      for (const eid of slot.blocksEdges) {
+        this.blockedEdgeIds.add(eid);
+      }
+      this.routeTable = check.route;
+      this.rerouteActiveEnemiesAfterMazeChange();
+      this.terrainDirty = true;
+
+      this.cash -= cost;
+      const placed: PlacedTower = {
+        instanceId: this.nextTowerInstanceId++,
+        x: slot.x,
+        y: slot.y,
+        footprintRadius: def.footprintRadius,
+        towerId: def.id,
+        trackRanks: createDefaultTrackRanks(),
+        angle: 0,
+        cooldown: 0,
+        recoil: 0,
+        shotCounter: 0,
+        flameVisualTimer: 0,
+        targetPriority: 'first',
+        kills: 0,
+        totalInvested: cost,
+        barricadeSlotId: slot.id,
+        mortarTargetX: null,
+        mortarTargetY: null,
+        railgunAimAngle: null,
+      };
+      this.placedTowers.push(placed);
+      this.spawnBuildSparks(slot.x, slot.y, 0);
+      this.audio.playBuild();
+
+      if (this.multiPlaceEnabled) {
+        const occupied = this.getOccupiedBarricadeSlotIds();
+        const openSlots = this.barricadeSlots.filter((s) => !occupied.has(s.id));
+        const validOpen = openSlots.filter(
+          (s) =>
+            validateBarricadePlacement(this.graph, this.blockedEdgeIds, s.blocksEdges)
+              .valid
+        );
+        const candidates = validOpen.length > 0 ? validOpen : openSlots;
+        const nextSlot = findNearestOpenBarricadeSlot(
+          slot.x,
+          slot.y,
+          candidates,
+          occupied
+        );
+        if (nextSlot) {
+          p.cursorX = nextSlot.x;
+          p.cursorY = nextSlot.y;
+          p.worldX = nextSlot.x;
+          p.worldY = nextSlot.y;
+          this.lastBlockedToastSlotId = null;
+          this.revalidatePendingPlacement(true);
+        } else {
+          this.cancelPendingPlacement();
+          this.callbacks.onToast('All barricade slots occupied', 'info');
+        }
+      } else {
+        this.cancelPendingPlacement();
+      }
+      this.emitHud(true);
+      return true;
+    }
+
+    if (!p.valid) {
+      this.audio.playError();
+      this.callbacks.onToast(p.invalidReason ?? 'Invalid placement', 'error');
+      return false;
+    }
+
+    this.cash -= cost;
+    const defaultPriority: TargetPriority =
+      def.archetype === 'railgun'
+        ? 'strongest'
+        : def.archetype === 'mortar' || def.archetype === 'flamethrower'
+          ? 'densest'
+          : 'first';
+
+    const mortarTargetX =
+      def.archetype === 'mortar'
+        ? p.targetX ??
+          computeInitialMortarTargetPoint(
+            p.worldX,
+            p.worldY,
+            def.minRange ?? MORTAR_DEFAULT_MIN_RANGE
+          ).x
+        : null;
+    const mortarTargetY =
+      def.archetype === 'mortar'
+        ? p.targetY ??
+          computeInitialMortarTargetPoint(
+            p.worldX,
+            p.worldY,
+            def.minRange ?? MORTAR_DEFAULT_MIN_RANGE
+          ).y
+        : null;
+    const railgunAimAngle = def.archetype === 'railgun' ? p.aimAngle : null;
+    const initialAngle =
+      def.archetype === 'railgun'
+        ? p.aimAngle
+        : def.archetype === 'mortar' && mortarTargetX !== null && mortarTargetY !== null
+          ? Math.atan2(mortarTargetY - p.worldY, mortarTargetX - p.worldX)
+          : 0;
+
+    const placed: PlacedTower = {
+      instanceId: this.nextTowerInstanceId++,
+      x: p.worldX,
+      y: p.worldY,
+      footprintRadius: def.footprintRadius,
+      towerId: def.id,
+      trackRanks: createDefaultTrackRanks(),
+      angle: initialAngle,
+      cooldown: 0,
+      recoil: 0,
+      shotCounter: 0,
+      flameVisualTimer: 0,
+      targetPriority: defaultPriority,
+      kills: 0,
+      totalInvested: cost,
+      barricadeSlotId: null,
+      mortarTargetX,
+      mortarTargetY,
+      railgunAimAngle,
+    };
+    this.placedTowers.push(placed);
+    this.spawnBuildSparks(
+      placed.x,
+      placed.y,
+      def.archetype === 'cryo' || def.archetype === 'gunboat' ? 3 : 0
+    );
+    this.audio.playBuild();
+
+    if (this.multiPlaceEnabled) {
+      const nextSpot = findNextMultiPlacePosition(
+        placed.x,
+        placed.y,
+        def.footprintRadius,
+        def.placementType,
+        this.level,
+        this.placedTowers
+      );
+      p.phase = 'locked';
+      p.cursorX = nextSpot.x;
+      p.cursorY = nextSpot.y;
+      p.worldX = nextSpot.x;
+      p.worldY = nextSpot.y;
+      p.targetX = null;
+      p.targetY = null;
+      this.revalidatePendingPlacement(true);
+    } else {
+      this.cancelPendingPlacement();
+    }
+    this.emitHud(true);
+    return true;
+  }
+
+  private revalidatePendingPlacement(forceEmit: boolean): void {
+    const p = this.pendingPlacement;
+    if (!p) return;
+    const def = TOWER_BY_ID[p.towerId];
+    if (!def) return;
+
+    const cost = this.getEffectiveBuildCost(p.towerId);
+    const affordable = this.cash >= cost;
+    p.cost = cost;
+    p.affordable = affordable;
+
+    if (p.phase === 'aiming') {
+      p.snappedBarricadeSlotId = null;
+      if (def.archetype === 'mortar') {
+        const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
+        const tx = p.targetX ?? p.worldX;
+        const ty = p.targetY ?? p.worldY;
+        const check = validateMortarTargetPoint(p.worldX, p.worldY, tx, ty, minR);
+        p.valid = check.valid;
+        p.invalidReason = !check.valid
+          ? check.reason
+          : !affordable
+            ? `Insufficient funds (Need $${cost})`
+            : null;
+      } else {
+        p.valid = true;
+        p.invalidReason = affordable ? null : `Insufficient funds (Need $${cost})`;
+      }
+    } else if (def.placementType === 'barricade') {
+      const occupied = this.getOccupiedBarricadeSlotIds();
+      const hasAnyOpen = this.barricadeSlots.some((s) => !occupied.has(s.id));
+      const nearest = findNearestOpenBarricadeSlot(
+        p.cursorX,
+        p.cursorY,
+        this.barricadeSlots,
+        occupied,
+        BARRICADE_SNAP_RADIUS
+      );
+      if (!hasAnyOpen) {
+        p.snappedBarricadeSlotId = null;
+        p.worldX = p.cursorX;
+        p.worldY = p.cursorY;
+        p.valid = false;
+        p.invalidReason = 'No open barricade slots';
+      } else if (!nearest) {
+        p.snappedBarricadeSlotId = null;
+        p.worldX = p.cursorX;
+        p.worldY = p.cursorY;
+        p.valid = false;
+        p.invalidReason = 'Move to or tap an open # slot';
+        this.lastBlockedToastSlotId = null;
+      } else {
+        p.snappedBarricadeSlotId = nearest.id;
+        p.worldX = nearest.x;
+        p.worldY = nearest.y;
+        const bfs = validateBarricadePlacement(
+          this.graph,
+          this.blockedEdgeIds,
+          nearest.blocksEdges
+        );
+        if (!bfs.valid) {
+          p.valid = false;
+          p.invalidReason = bfs.reason ?? 'Cannot block all paths!';
+          if (p.phase === 'locked' && this.lastBlockedToastSlotId !== nearest.id) {
+            this.lastBlockedToastSlotId = nearest.id;
+            this.rejectedBarricadeSlotId = nearest.id;
+            this.rejectedFlashTimer = 0.85;
+            this.audio.playError();
+            this.callbacks.onToast('Cannot block all paths!', 'error');
+          }
+        } else {
+          p.valid = true;
+          p.invalidReason = affordable ? null : `Insufficient funds (Need $${cost})`;
+          this.lastBlockedToastSlotId = null;
+        }
+      }
+    } else {
+      p.snappedBarricadeSlotId = null;
+      const res = validateTowerPlacement(
+        p.worldX,
+        p.worldY,
+        def.footprintRadius,
+        def.placementType,
+        this.level,
+        this.placedTowers
+      );
+      p.valid = res.valid;
+      p.invalidReason = !res.valid
+        ? res.reason ?? 'Invalid spot'
+        : !affordable
+          ? `Insufficient funds (Need $${cost})`
+          : null;
+    }
+
+    const emitKey = `${p.towerId}|${p.phase}|${p.valid ? 1 : 0}|${p.affordable ? 1 : 0}|${p.cost}|${p.invalidReason ?? ''}|${p.snappedBarricadeSlotId ?? ''}|${this.multiPlaceEnabled ? 1 : 0}|${p.targetX !== null ? Math.round(p.targetX) : 'n'}|${p.targetY !== null ? Math.round(p.targetY) : 'n'}`;
+    if (forceEmit || emitKey !== p.lastEmittedKey) {
+      p.lastEmittedKey = emitKey;
+      this.callbacks.onPendingPlacementChange({
+        towerId: p.towerId,
+        phase: p.phase,
+        worldX: p.worldX,
+        worldY: p.worldY,
+        aimAngle: p.aimAngle,
+        targetX: p.targetX,
+        targetY: p.targetY,
+        minRange: def.minRange ?? null,
+        valid: p.valid,
+        affordable: p.affordable,
+        cost: p.cost,
+        invalidReason: p.invalidReason,
+        snappedBarricadeSlotId: p.snappedBarricadeSlotId,
+        multiPlace: this.multiPlaceEnabled,
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Placed Tower Inspector, Radial Wheel & Independent Track Upgrade API
+  // -------------------------------------------------------------------------
+
+  clearInspection(): void {
+    if (this.inspectedTowerId !== null || this.retargetingMortar) {
+      this.inspectedTowerId = null;
+      this.retargetingMortar = false;
+      this.retargetDraftWorld = null;
+      this.callbacks.onInspectorChange(null);
+    }
+  }
+
+  inspectTowerById(instanceId: number): void {
+    if (!this.isInteractiveMatch()) return;
+    const found = this.placedTowers.find((t) => t.instanceId === instanceId);
+    if (!found) return;
+    this.cancelPendingPlacement();
+    this.retargetingMortar = false;
+    this.retargetDraftWorld = null;
+    this.inspectedTowerId = found.instanceId;
+    this.emitInspector();
+  }
+
+  beginMortarRetarget(): boolean {
+    if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st) return false;
+    const def = TOWER_BY_ID[st.towerId];
+    if (!def || def.archetype !== 'mortar') return false;
+    const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
+    const fallback = computeInitialMortarTargetPoint(st.x, st.y, minR);
+    this.retargetingMortar = true;
+    this.retargetDraftWorld = {
+      x: st.mortarTargetX ?? fallback.x,
+      y: st.mortarTargetY ?? fallback.y,
+    };
+    this.emitInspector();
+    return true;
+  }
+
+  cancelMortarRetarget(): void {
+    if (!this.retargetingMortar) return;
+    this.retargetingMortar = false;
+    this.retargetDraftWorld = null;
+    this.emitInspector();
+  }
+
+  setMortarRetargetDraft(worldX: number, worldY: number): boolean {
+    if (!this.retargetingMortar || this.inspectedTowerId === null) return false;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st) return false;
+    const clamped = clampMortarTargetPoint(worldX, worldY);
+    this.retargetDraftWorld = clamped;
+    st.angle = Math.atan2(clamped.y - st.y, clamped.x - st.x);
+    this.emitInspector();
+    return true;
+  }
+
+  confirmMortarRetarget(): boolean {
+    if (
+      !this.isInteractiveMatch() ||
+      !this.retargetingMortar ||
+      this.inspectedTowerId === null ||
+      !this.retargetDraftWorld
+    ) {
+      return false;
+    }
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st) return false;
+    const def = TOWER_BY_ID[st.towerId];
+    if (!def || def.archetype !== 'mortar') return false;
+    const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
+    const check = validateMortarTargetPoint(
+      st.x,
+      st.y,
+      this.retargetDraftWorld.x,
+      this.retargetDraftWorld.y,
+      minR
+    );
+    if (!check.valid) {
+      this.audio.playError();
+      this.callbacks.onToast(check.reason ?? 'Too close (minimum range)', 'error');
+      return false;
+    }
+    st.mortarTargetX = this.retargetDraftWorld.x;
+    st.mortarTargetY = this.retargetDraftWorld.y;
+    st.angle = Math.atan2(st.mortarTargetY - st.y, st.mortarTargetX - st.x);
+    this.retargetingMortar = false;
+    this.retargetDraftWorld = null;
+    this.audio.playBuild();
+    this.emitInspector();
+    return true;
+  }
+
+  setMortarTargetPoint(worldX: number, worldY: number): boolean {
+    if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st) return false;
+    const def = TOWER_BY_ID[st.towerId];
+    if (!def || def.archetype !== 'mortar') return false;
+    const clamped = clampMortarTargetPoint(worldX, worldY);
+    const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
+    const check = validateMortarTargetPoint(st.x, st.y, clamped.x, clamped.y, minR);
+    if (!check.valid) {
+      this.audio.playError();
+      return false;
+    }
+    st.mortarTargetX = clamped.x;
+    st.mortarTargetY = clamped.y;
+    st.angle = Math.atan2(clamped.y - st.y, clamped.x - st.x);
+    this.retargetingMortar = false;
+    this.retargetDraftWorld = null;
+    this.emitInspector();
+    return true;
+  }
+
+  upgradeInspectedTowerTrack(trackId: TowerTrackId): boolean {
+    if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st) return false;
+    const def = TOWER_BY_ID[st.towerId];
+    if (!def || def.archetype === 'barricade' || !def.tracks) return false;
+
+    st.trackRanks = normalizeTrackRanks(st.trackRanks);
+    const cost = getNextTrackUpgradeCost(def, st.trackRanks, trackId);
+    if (cost === null) return false;
+
+    if (this.cash < cost) {
+      this.audio.playError();
+      this.callbacks.onToast(`Need $${cost} to upgrade ${def.name}`, 'error');
+      return false;
+    }
+
+    this.cash -= cost;
+    st.trackRanks[trackId] += 1;
+    st.totalInvested += cost;
+    this.spawnBuildSparks(st.x, st.y, trackId === 'uniquePerk' ? 0 : 6, 14);
+    this.audio.unlockFromGesture();
+    this.audio.playUpgrade();
+    this.emitInspector();
+    this.emitHud(true);
+    return true;
+  }
+
+  sellInspectedTower(): boolean {
+    if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    const idx = this.placedTowers.findIndex((t) => t.instanceId === this.inspectedTowerId);
+    if (idx < 0) return false;
+    const st = this.placedTowers[idx];
+
+    const refund = computeSellRefund(st.totalInvested);
+    this.cash += refund;
+    this.placedTowers.splice(idx, 1);
+
+    if (st.barricadeSlotId) {
+      const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
+      if (slot) {
+        for (const eid of slot.blocksEdges) {
+          this.blockedEdgeIds.delete(eid);
+        }
+        this.routeTable = computeRouteTable(this.graph, this.blockedEdgeIds);
+        this.rerouteActiveEnemiesAfterMazeChange();
+        this.terrainDirty = true;
+      }
+    }
+
+    this.audio.playSell();
+    this.clearInspection();
+    this.emitHud(true);
+    return true;
+  }
+
+  cycleInspectedPriority(): void {
+    if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st || st.barricadeSlotId !== null) return;
+    const def = TOWER_BY_ID[st.towerId];
+    if (!def || def.archetype === 'mortar' || def.archetype === 'railgun') return;
+    const curIdx = PRIORITY_CYCLE.indexOf(st.targetPriority);
+    st.targetPriority = PRIORITY_CYCLE[(curIdx + 1) % PRIORITY_CYCLE.length];
+    this.emitInspector();
+  }
+
+  getEffectiveBuildCost(towerId: string): number {
+    const def = TOWER_BY_ID[towerId];
+    if (!def) return 999;
+    if (def.archetype === 'barricade') {
+      return Math.max(10, Math.round(def.buildCost * this.modifiers.barricadeCostMult));
+    }
+    return def.buildCost;
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.stopLoop();
+    this.audio.setEnabled(false);
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+    }
+    window.removeEventListener('orientationchange', this.handleOrientationChange);
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.removeEventListener('pointermove', this.handlePointerMove);
+    this.canvas.removeEventListener('pointerup', this.handlePointerUp);
+    this.canvas.removeEventListener('pointercancel', this.handlePointerUp);
+    this.canvas.removeEventListener('pointerleave', this.handlePointerLeave);
+    this.canvas.removeEventListener('wheel', this.handleWheel);
+  }
+
+  // -------------------------------------------------------------------------
+  // Internal Level Setup & Attract Mode
+  // -------------------------------------------------------------------------
+
+  private loadLevelInternal(level: LevelDef, mode: GameMode, isAttract: boolean): void {
+    this.level = level;
+    this.barricadeSlots = normalizeBarricadeSlots(level);
+    this.tallObstacles = level.mapObstacles.filter((o) => o.blocksLOS);
+    this.mode = mode;
+    this.graph = compileLevelGraph(level);
+    this.blockedEdgeIds.clear();
+    this.routeTable = computeRouteTable(this.graph, this.blockedEdgeIds);
+    this.placedTowers = [];
+    this.nextTowerInstanceId = 1;
+
+    this.enemies.reset();
+    this.projectiles.reset();
+    this.particles.reset();
+    this.floatingTexts.reset();
+    this.spatialGrid.clear();
+
+    this.modifiers = isAttract
+      ? DEFAULT_MODIFIERS
+      : computePlayerModifiers(this.saveSnapshot);
+
+    this.maxBaseHp = level.baseHp + (isAttract ? 0 : this.modifiers.bonusBaseHp);
+    this.baseHp = this.maxBaseHp;
+    this.cash = Math.round(level.startingCash * this.modifiers.startingCashMult);
+
+    this.currentWaveIdx = 0;
+    this.waveClearAwardedForWave = 0;
+    this.spawningComplete = false;
+    this.isPrepPhase = !isAttract;
+    this.activeStreams = [];
+    this.nextWaveCountdown = 0;
+    this.waitingBetweenWaves = false;
+    this.currentWaveTotalEnemies = 0;
+    this.currentWaveProgressPeak = 0;
+    this.elapsedSeconds = 0;
+    this.totalKills = 0;
+    this.biomassEarned = 0;
+    this.runBanked = false;
+    this.endlessStarEarnedThisRun =
+      mode === 'endless' ? getLevelRecord(this.saveSnapshot, level.id).endlessStar : false;
+    this.peakSwarm = 0;
+    this.retargetingMortar = false;
+    this.retargetDraftWorld = null;
+    this.rejectedBarricadeSlotId = null;
+    this.rejectedFlashTimer = 0;
+    this.baseHitFlash = 0;
+    this.shakeTrauma = 0;
+    this.hitstopTimer = 0;
+    this.terrainDirty = true;
+
+    this.camera.resetToFit();
+
+    if (isAttract) {
+      this.setupAttractDemo();
+    }
+  }
+
+  private setupAttractDemo(): void {
+    // Seal upper and lower outer lanes on Level 1 to showcase Hard Maze center kill-zone + Gunboat in water!
+    for (const slotId of ['b1', 'b3']) {
+      const slot = this.barricadeSlots.find((s) => s.id === slotId);
+      if (!slot) continue;
+      for (const eid of slot.blocksEdges) this.blockedEdgeIds.add(eid);
+      this.placedTowers.push({
+        instanceId: this.nextTowerInstanceId++,
+        x: slot.x,
+        y: slot.y,
+        footprintRadius: TOWER_BY_ID.barricade.footprintRadius,
+        towerId: 'barricade',
+        trackRanks: createDefaultTrackRanks(),
+        angle: 0,
+        cooldown: 0,
+        recoil: 0,
+        shotCounter: 0,
+        flameVisualTimer: 0,
+        targetPriority: 'first',
+        kills: 0,
+        totalInvested: 35,
+        barricadeSlotId: slot.id,
+        mortarTargetX: null,
+        mortarTargetY: null,
+        railgunAimAngle: null,
+      });
+    }
+
+    const demoTowers: {
+      towerId: string;
+      x: number;
+      y: number;
+      ranks: TowerTrackRanks;
+      mortarTarget?: { x: number; y: number };
+      railgunAngle?: number;
+    }[] = [
+      {
+        towerId: 'gunboat',
+        x: 500,
+        y: 216,
+        ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
+      },
+      {
+        towerId: 'pyro',
+        x: 432,
+        y: 365,
+        ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
+      },
+      {
+        towerId: 'vulcan',
+        x: 580,
+        y: 365,
+        ranks: { damage: 3, fireRate: 3, coreStat: 2, uniquePerk: 2 },
+      },
+      {
+        towerId: 'cryo',
+        x: 355,
+        y: 256,
+        ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
+      },
+      {
+        towerId: 'mortar',
+        x: 645,
+        y: 420,
+        ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 2 },
+        mortarTarget: { x: 485, y: 310 },
+      },
+      {
+        towerId: 'railgun',
+        x: 878,
+        y: 215,
+        ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
+        railgunAngle: Math.atan2(310 - 215, 500 - 878),
+      },
+    ];
+
+    for (const item of demoTowers) {
+      const def = TOWER_BY_ID[item.towerId];
+      if (!def) continue;
+      this.placedTowers.push({
+        instanceId: this.nextTowerInstanceId++,
+        x: item.x,
+        y: item.y,
+        footprintRadius: def.footprintRadius,
+        towerId: item.towerId,
+        trackRanks: normalizeTrackRanks(item.ranks),
+        angle: item.railgunAngle ?? 0,
+        cooldown: 0,
+        recoil: 0,
+        shotCounter: 0,
+        flameVisualTimer: 0,
+        targetPriority: item.towerId === 'railgun' ? 'strongest' : 'first',
+        kills: 0,
+        totalInvested: 100,
+        barricadeSlotId: null,
+        mortarTargetX: item.mortarTarget?.x ?? null,
+        mortarTargetY: item.mortarTarget?.y ?? null,
+        railgunAimAngle: item.railgunAngle ?? null,
+      });
+    }
+
+    this.routeTable = computeRouteTable(this.graph, this.blockedEdgeIds);
+    this.terrainDirty = true;
+    this.attractSpawnTimer = 0;
+
+    for (let i = 0; i < 42; i++) {
+      const demoType: EnemyArchetype =
+        i % 15 === 0
+          ? 'field_medic'
+          : i % 11 === 0
+            ? 'riot_shielder'
+            : i % 9 === 0
+              ? 'armored_brute'
+              : i % 7 === 0
+                ? 'hazmat'
+                : i % 4 === 0
+                  ? 'sprinter'
+                  : 'shambler';
+      this.spawnEnemyOnGraph(
+        demoType,
+        this.graph.spawnNodeIndices[i % this.graph.spawnNodeIndices.length],
+        1.0,
+        1.0
+      );
+    }
+  }
+
+  private awardWaveClearBonusIfEligible(showToast: boolean): void {
+    if (this.attractMode || this.currentWaveIdx <= 0) return;
+    if (this.waveClearAwardedForWave >= this.currentWaveIdx) return;
+
+    const clearedWaveIdx = this.currentWaveIdx - 1;
+    const bal = computeWaveBalance(this.level, clearedWaveIdx, this.mode);
+    this.waveClearAwardedForWave = this.currentWaveIdx;
+
+    if (bal.waveClearBonus > 0) {
+      this.cash += bal.waveClearBonus;
+      if (showToast) {
+        this.callbacks.onToast(
+          `Wave ${this.currentWaveIdx} cleared (+$${bal.waveClearBonus} bonus)`,
+          'success'
+        );
+      }
+      this.emitHud(true);
+    }
+  }
+
+  private getCurrentWaveRemainingToSpawn(): number {
+    let remaining = 0;
+    for (let i = 0; i < this.activeStreams.length; i++) {
+      const s = this.activeStreams[i];
+      if (!s.isStressTest) {
+        remaining += s.remaining;
+      }
+    }
+    return remaining;
+  }
+
+  private computeCurrentWaveProgress(): number {
+    if (this.isPrepPhase || this.currentWaveIdx <= 0) return 0;
+    if (this.waitingBetweenWaves) {
+      this.currentWaveProgressPeak = 1;
+      return 1;
+    }
+    const progress = computeWaveProgress({
+      totalWaveEnemies: this.currentWaveTotalEnemies,
+      remainingToSpawn: this.getCurrentWaveRemainingToSpawn(),
+      aliveEnemies: this.enemies.aliveCount,
+      previousPeakProgress: this.currentWaveProgressPeak,
+    });
+    this.currentWaveProgressPeak = progress;
+    return progress;
+  }
+
+  private computeLiveEarlyCallBonus(): {
+    bonus: number;
+    maxBonus: number;
+    progress: number;
+  } {
+    const hasMoreWaves =
+      this.mode === 'endless' || this.currentWaveIdx < this.level.waves.length;
+    if (!hasMoreWaves || this.isPrepPhase || this.currentWaveIdx <= 0) {
+      return {
+        bonus: 0,
+        maxBonus: 0,
+        progress: this.isPrepPhase ? 0 : 1,
+      };
+    }
+    const nextWave = getWaveDefForRun(this.level, this.currentWaveIdx, this.mode);
+    if (!nextWave) {
+      return { bonus: 0, maxBonus: 0, progress: 1 };
+    }
+    const maxBonus = Math.max(0, Math.round(nextWave.earlyBonus));
+    if (this.waitingBetweenWaves) {
+      return { bonus: 0, maxBonus, progress: 1 };
+    }
+    const progress = this.computeCurrentWaveProgress();
+    const bonus = computeDecayingEarlyBonus(maxBonus, progress);
+    return { bonus, maxBonus, progress };
+  }
+
+  private launchWave(waveIndex: number): void {
+    const waveDef = getWaveDefForRun(this.level, waveIndex, this.mode);
+    if (!waveDef) return;
+    // Ensure calling the next wave early never forfeits the previous wave's clear bonus
+    this.awardWaveClearBonusIfEligible(false);
+
+    const prevRemaining = this.getCurrentWaveRemainingToSpawn();
+    const prevAlive = this.enemies.aliveCount;
+
+    this.currentWaveIdx = waveIndex + 1;
+    this.spawningComplete = false;
+    this.waitingBetweenWaves = false;
+    this.nextWaveCountdown = 0;
+
+    const bal = computeWaveBalance(this.level, waveIndex, this.mode);
+    let addedCount = 0;
+
+    for (const group of waveDef.groups) {
+      const spawnIndices =
+        group.spawnNodeIds && group.spawnNodeIds.length > 0
+          ? group.spawnNodeIds
+              .map((id) => this.graph.nodeIndexById[id])
+              .filter((idx) => idx !== undefined)
+          : [...this.graph.spawnNodeIndices];
+
+      const def = ENEMY_BY_ID[group.enemyType];
+      // Preserve authored boss counts (never round 1 boss up to 2 on Hardcore)
+      const totalCount = def?.isBoss
+        ? Math.max(1, group.count)
+        : Math.max(1, Math.round(group.count * bal.countMult));
+      const interval = Math.max(0.012, group.spawnInterval / bal.spawnRateMult);
+      addedCount += totalCount;
+
+      this.activeStreams.push({
+        enemyType: group.enemyType,
+        remaining: totalCount,
+        spawnInterval: interval,
+        timer: group.delay,
+        spawnNodeIndices: spawnIndices,
+        spawnCursor: 0,
+        hpMult: bal.hpMult,
+        speedMult: bal.speedMult,
+        killRewardMult: bal.killRewardMult,
+        armorBonus: bal.armorBonus,
+      });
+    }
+
+    this.currentWaveTotalEnemies = Math.max(1, addedCount + prevRemaining + prevAlive);
+    this.currentWaveProgressPeak = 0;
+  }
+
+  // -------------------------------------------------------------------------
+  // Main Loop (Fixed-Timestep Substepping + Clamped dt)
+  // -------------------------------------------------------------------------
+
+  private loop = (now: number): void => {
+    if (this.destroyed || this.screen === 'title') {
+      this.rafId = 0;
+      return;
+    }
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const rawDt = Math.min(Math.max((now - this.lastFrameTime) / 1000, 0), 0.05);
+    this.lastFrameTime = now;
+
+    this.fpsFrames++;
+    this.fpsTimer += rawDt;
+    if (this.fpsTimer >= 0.45) {
+      this.currentFps = Math.round(this.fpsFrames / this.fpsTimer);
+      this.fpsFrames = 0;
+      this.fpsTimer = 0;
+    }
+
+    if (this.rejectedFlashTimer > 0) {
+      this.rejectedFlashTimer = Math.max(0, this.rejectedFlashTimer - rawDt);
+    }
+    if (this.baseHitFlash > 0) {
+      this.baseHitFlash = Math.max(0, this.baseHitFlash - rawDt);
+    }
+    if (this.shakeTrauma > 0) {
+      this.shakeTrauma = Math.max(0, this.shakeTrauma - rawDt * 2.8);
+    }
+
+    if (this.screen === 'playing' || this.attractMode) {
+      this.floatingTexts.step(rawDt);
+      if (this.hitstopTimer > 0 && !this.attractMode) {
+        this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
+      } else {
+        const plan = computeSimulationSubsteps(rawDt, this.speed, this.attractMode);
+        for (let s = 0; s < plan.count; s++) {
+          this.stepSimulation(plan.stepDt);
+          // Immediately halt remaining substeps if auto-pause, defeat, or victory occurred
+          if (!this.attractMode && this.screen !== 'playing') {
+            break;
+          }
+        }
+      }
+    }
+
+    this.render();
+
+    this.hudEmitTimer += rawDt;
+    if (this.hudEmitTimer >= 0.1) {
+      this.hudEmitTimer = 0;
+      if (this.pendingPlacement) {
+        this.revalidatePendingPlacement(false);
+      }
+      if (this.inspectedTowerId !== null) {
+        this.emitInspector();
+      }
+      this.emitHud(false);
+    }
+  };
+
+  private stepSimulation(dt: number): void {
+    this.visualTime += dt;
+
+    if (this.attractMode) {
+      this.attractSpawnTimer -= dt;
+      if (this.attractSpawnTimer <= 0 && this.enemies.aliveCount < 160) {
+        this.attractSpawnTimer = 0.09;
+        const r = this.nextSeed();
+        const type: EnemyArchetype =
+          r % 23 === 0
+            ? 'field_medic'
+            : r % 19 === 0
+              ? 'riot_shielder'
+              : r % 13 === 0
+                ? 'armored_brute'
+                : r % 9 === 0
+                  ? 'hazmat'
+                  : r % 4 === 0
+                    ? 'sprinter'
+                    : 'shambler';
+        const spawnIdx =
+          this.graph.spawnNodeIndices[r % this.graph.spawnNodeIndices.length];
+        this.spawnEnemyOnGraph(type, spawnIdx, 1.15, 1.0);
+      }
+    } else if (!this.isPrepPhase) {
+      this.elapsedSeconds += dt;
+      const hasMoreWaves =
+        this.mode === 'endless' || this.currentWaveIdx < this.level.waves.length;
+
+      for (let i = this.activeStreams.length - 1; i >= 0; i--) {
+        const s = this.activeStreams[i];
+        s.timer -= dt;
+        while (s.timer <= 0 && s.remaining > 0) {
+          const spawnNodeIdx =
+            s.spawnNodeIndices[s.spawnCursor % s.spawnNodeIndices.length];
+          s.spawnCursor++;
+          this.spawnEnemyOnGraph(
+            s.enemyType,
+            spawnNodeIdx,
+            s.hpMult,
+            s.speedMult,
+            s.killRewardMult,
+            s.armorBonus
+          );
+          s.remaining--;
+          s.timer += s.spawnInterval;
+          if (!this.attractMode && this.screen !== 'playing') {
+            break;
+          }
+        }
+        if (s.remaining <= 0) {
+          this.activeStreams.splice(i, 1);
+        }
+        if (!this.attractMode && this.screen !== 'playing') {
+          break;
+        }
+      }
+
+      // Explicitly track when ALL authored waves have finished spawning
+      this.spawningComplete =
+        this.mode !== 'endless' &&
+        this.currentWaveIdx >= this.level.waves.length &&
+        this.activeStreams.length === 0;
+
+      // Freeze immediately on the exact tick a First-Seen Enemy Alert auto-paused
+      if (this.screen !== 'playing') {
+        return;
+      }
+
+      // Auto-Wave Breather when current wave is cleared and AUTO: ON (no early-call bonus on auto-start)
+      if (this.currentWaveIdx > 0 && hasMoreWaves && this.waitingBetweenWaves) {
+        if (this.autoWave) {
+          this.nextWaveCountdown = Math.max(0, this.nextWaveCountdown - dt);
+          if (this.nextWaveCountdown <= 0) {
+            this.waitingBetweenWaves = false;
+            this.launchWave(this.currentWaveIdx);
+            this.audio.playWaveStart();
+            this.emitHud(true);
+          }
+        } else {
+          this.nextWaveCountdown = 0;
+        }
+      }
+    }
+
+    this.stepEnemies(dt);
+    // Abort immediately if base breach froze the simulation into Defeat
+    if (!this.attractMode && this.screen !== 'playing') {
+      return;
+    }
+
+    this.stepTurrets(dt);
+    this.stepProjectiles(dt);
+    this.stepParticles(dt);
+
+    if (this.enemies.aliveCount > this.peakSwarm) {
+      this.peakSwarm = this.enemies.aliveCount;
+    }
+
+    if (!this.attractMode && !this.isPrepPhase && this.currentWaveIdx > 0) {
+      this.computeCurrentWaveProgress();
+    }
+
+    if (
+      !this.attractMode &&
+      this.screen === 'playing' &&
+      this.baseHp > 0 &&
+      this.currentWaveIdx > 0 &&
+      this.activeStreams.length === 0 &&
+      this.enemies.aliveCount === 0
+    ) {
+      const hasMoreWaves =
+        this.mode === 'endless' || this.currentWaveIdx < this.level.waves.length;
+      if (this.waveClearAwardedForWave < this.currentWaveIdx) {
+        this.awardWaveClearBonusIfEligible(hasMoreWaves);
+      }
+      if (hasMoreWaves && !this.waitingBetweenWaves) {
+        this.waitingBetweenWaves = true;
+        this.currentWaveProgressPeak = 1;
+        this.nextWaveCountdown = this.autoWave ? AUTO_WAVE_BREATHER_SECONDS : 0;
+        this.emitHud(true);
+      }
+    }
+
+    // Strict Final Wave Clear Condition: ONLY trigger Victory when ALL waves have finished
+    // spawning (spawningComplete === true) AND zero enemies remain active on the field (baseHp > 0).
+    if (
+      shouldTriggerVictory({
+        attractMode: this.attractMode,
+        screen: this.screen,
+        mode: this.mode,
+        spawningComplete: this.spawningComplete,
+        aliveEnemies: this.enemies.aliveCount,
+        activeEnemies: this.enemies.activeCount,
+        baseHp: this.baseHp,
+      })
+    ) {
+      this.finishRun(true);
+    }
+  }
+
+  private spawnEnemyOnGraph(
+    archetype: EnemyArchetype,
+    spawnNodeIdx: number,
+    hpMult: number,
+    speedMult: number,
+    killRewardMult = 1.0,
+    armorBonus = 0
+  ): void {
+    const idx = this.enemies.allocate();
+    if (idx === -1) return;
+
+    const code = ENEMY_TYPE_CODE[archetype];
+    const def = ENEMY_BY_ID[archetype];
+    const baseStats = ENEMY_STATS[code];
+    const seed = this.nextSeed();
+    const edgeOpt = pickNextDirectedEdge(this.routeTable, spawnNodeIdx, seed);
+    if (!edgeOpt) {
+      this.enemies.release(idx);
+      return;
+    }
+
+    const edge = this.graph.edges[edgeOpt.edgeIdx];
+    const laneJitter = def.isBoss ? 0 : ((seed % 21) - 10) * 1.15;
+    const speedJitter = def.isBoss ? 1 : 0.94 + (seed % 13) / 100;
+    const sx = edgeOpt.forward ? edge.ax : edge.bx;
+    const sy = edgeOpt.forward ? edge.ay : edge.by;
+
+    this.enemies.type[idx] = code;
+    this.enemies.isBoss[idx] = def.isBoss ? 1 : 0;
+    this.enemies.hp[idx] = baseStats.hp * hpMult;
+    this.enemies.maxHp[idx] = baseStats.hp * hpMult;
+    this.enemies.armor[idx] = Math.min(0.78, baseStats.armor + armorBonus);
+    this.enemies.flatArmor[idx] =
+      baseStats.flatArmor +
+      (armorBonus > 0 && baseStats.flatArmor > 0 ? Math.round(armorBonus * 15) : 0);
+    this.enemies.burnResistance[idx] = baseStats.burnResistance;
+    this.enemies.frontalReduction[idx] = baseStats.frontalReduction;
+    this.enemies.baseSpeed[idx] = baseStats.speed * speedMult * speedJitter;
+    this.enemies.bounty[idx] = baseStats.bounty * killRewardMult;
+    this.enemies.baseDamage[idx] = baseStats.baseDamage;
+    this.enemies.radius[idx] = def.isBoss
+      ? baseStats.radius
+      : baseStats.radius * (0.94 + (seed % 7) * 0.02);
+    this.enemies.seed[idx] = seed;
+
+    if (def.healInterval && def.healInterval > 0) {
+      this.enemies.abilityTimer[idx] = def.healInterval * 0.55;
+    } else if (def.abilityInterval && def.abilityInterval > 0) {
+      this.enemies.abilityTimer[idx] = def.abilityInterval * 0.45;
+    }
+
+    this.enemies.edgeIdx[idx] = edgeOpt.edgeIdx;
+    this.enemies.edgeForward[idx] = edgeOpt.forward ? 1 : 0;
+    this.enemies.edgeProgress[idx] = 0;
+    this.enemies.laneOffset[idx] = laneJitter;
+    this.enemies.x[idx] = sx + edge.nx * laneJitter;
+    this.enemies.y[idx] = sy + edge.ny * laneJitter;
+    this.enemies.angle[idx] = Math.atan2(
+      edgeOpt.forward ? edge.uy : -edge.uy,
+      edgeOpt.forward ? edge.ux : -edge.ux
+    );
+    this.enemies.distToBase[idx] =
+      this.routeTable.distToBase[edgeOpt.targetNodeIdx] + edge.length;
+
+    if (def.isBoss && !this.attractMode) {
+      this.callbacks.onToast(`BOSS INCOMING: ${def.name}`, 'error');
+    }
+
+    // First-Seen Enemy Alert: immediately auto-pause & notify React encyclopedia
+    if (!this.attractMode && !this.seenEnemiesSet.has(archetype)) {
+      this.seenEnemiesSet.add(archetype);
+      this.saveSnapshot = markEnemySeenInSave(this.saveSnapshot, archetype);
+      this.setPaused(true);
+      this.callbacks.onFirstSeenEnemy(archetype, this.saveSnapshot);
+    }
+  }
+
+  /**
+   * Spawns a boss-summoned minion slightly behind its parent on the exact active graph edge.
+   * Counts directly toward aliveCount so victory waits until every minion is eliminated.
+   */
+  private spawnMinionNearEnemy(
+    parentIdx: number,
+    archetype: EnemyArchetype,
+    offsetBack: number,
+    hpMult: number,
+    speedMult: number,
+    armorBonus: number
+  ): void {
+    const idx = this.enemies.allocate();
+    if (idx === -1) return;
+
+    const pool = this.enemies;
+    const code = ENEMY_TYPE_CODE[archetype];
+    const def = ENEMY_BY_ID[archetype];
+    const baseStats = ENEMY_STATS[code];
+    const seed = this.nextSeed();
+
+    const eIdx = pool.edgeIdx[parentIdx];
+    const edge = this.graph.edges[eIdx];
+    const forward = pool.edgeForward[parentIdx] === 1;
+    const prog = Math.max(0, pool.edgeProgress[parentIdx] - offsetBack);
+    const laneJitter = ((seed % 21) - 10) * 1.1;
+    const t = edge.length > 0 ? prog / edge.length : 0;
+    const baseX = forward
+      ? edge.ax + (edge.bx - edge.ax) * t
+      : edge.bx + (edge.ax - edge.bx) * t;
+    const baseY = forward
+      ? edge.ay + (edge.by - edge.ay) * t
+      : edge.by + (edge.ay - edge.by) * t;
+    const wx = baseX + edge.nx * laneJitter;
+    const wy = baseY + edge.ny * laneJitter;
+    const targetNodeIdx = forward ? edge.toIdx : edge.fromIdx;
+
+    pool.type[idx] = code;
+    pool.isBoss[idx] = 0;
+    pool.hp[idx] = baseStats.hp * hpMult;
+    pool.maxHp[idx] = baseStats.hp * hpMult;
+    pool.armor[idx] = Math.min(0.78, baseStats.armor + armorBonus);
+    pool.flatArmor[idx] = baseStats.flatArmor;
+    pool.burnResistance[idx] = baseStats.burnResistance;
+    pool.frontalReduction[idx] = baseStats.frontalReduction;
+    pool.baseSpeed[idx] = baseStats.speed * speedMult * (0.95 + (seed % 11) / 100);
+    pool.bounty[idx] = Math.max(1, baseStats.bounty * 0.5);
+    pool.baseDamage[idx] = baseStats.baseDamage;
+    pool.radius[idx] = baseStats.radius * (0.94 + (seed % 7) * 0.02);
+    pool.seed[idx] = seed;
+
+    pool.edgeIdx[idx] = eIdx;
+    pool.edgeForward[idx] = forward ? 1 : 0;
+    pool.edgeProgress[idx] = prog;
+    pool.laneOffset[idx] = laneJitter;
+    pool.x[idx] = wx;
+    pool.y[idx] = wy;
+    pool.angle[idx] = pool.angle[parentIdx];
+    pool.distToBase[idx] =
+      this.routeTable.distToBase[targetNodeIdx] + Math.max(0, edge.length - prog);
+
+    this.spatialGrid.insert(idx, wx, wy);
+
+    if (!this.attractMode && !this.seenEnemiesSet.has(archetype)) {
+      this.seenEnemiesSet.add(archetype);
+      this.saveSnapshot = markEnemySeenInSave(this.saveSnapshot, archetype);
+      this.setPaused(true);
+      this.callbacks.onFirstSeenEnemy(archetype, this.saveSnapshot);
+    }
+  }
+
+  private rerouteActiveEnemiesAfterMazeChange(): void {
+    const pool = this.enemies;
+    const edges = this.graph.edges;
+    const distTable = this.routeTable.distToBase;
+    const blockedMask = this.routeTable.blockedEdgeMask;
+
+    for (let k = 0; k < pool.activeCount; k++) {
+      const idx = pool.activeList[k];
+      if (pool.koTimer[idx] > 0) continue;
+      const eIdx = pool.edgeIdx[idx];
+      const edge = edges[eIdx];
+      const forward = pool.edgeForward[idx] === 1;
+      const targetNode = forward ? edge.toIdx : edge.fromIdx;
+      const originNode = forward ? edge.fromIdx : edge.toIdx;
+
+      const isBlocked = blockedMask[eIdx] === 1;
+      const targetDist = distTable[targetNode];
+      const originDist = distTable[originNode];
+
+      if (isBlocked || !Number.isFinite(targetDist) || originDist + 10 < targetDist) {
+        if (Number.isFinite(originDist)) {
+          pool.edgeForward[idx] = forward ? 0 : 1;
+          pool.edgeProgress[idx] = Math.max(0, edge.length - pool.edgeProgress[idx]);
+          pool.angle[idx] = Math.atan2(
+            forward ? -edge.uy : edge.uy,
+            forward ? -edge.ux : edge.ux
+          );
+          pool.distToBase[idx] = originDist + (edge.length - pool.edgeProgress[idx]);
+        }
+      } else {
+        pool.distToBase[idx] = targetDist + Math.max(0, edge.length - pool.edgeProgress[idx]);
+      }
+    }
+  }
+
+  private stepEnemies(dt: number): void {
+    const pool = this.enemies;
+    const edges = this.graph.edges;
+    const nodes = this.graph.nodes;
+    const distTable = this.routeTable.distToBase;
+
+    this.spatialGrid.clear();
+
+    for (let k = pool.activeCount - 1; k >= 0; k--) {
+      const idx = pool.activeList[k];
+
+      if (pool.koTimer[idx] > 0) {
+        pool.koTimer[idx] -= dt;
+        if (pool.koTimer[idx] <= 0) {
+          pool.release(idx);
+        }
+        continue;
+      }
+
+      if (pool.hitFlash[idx] > 0) {
+        pool.hitFlash[idx] = Math.max(0, pool.hitFlash[idx] - dt);
+      }
+
+      // Zero-GC Status Effect Timers
+      if (pool.burnTimer[idx] > 0) {
+        const burnDt = Math.min(dt, pool.burnTimer[idx]);
+        pool.burnTimer[idx] -= dt;
+        const dps = pool.burnDps[idx];
+        if (pool.burnTimer[idx] <= 0) {
+          pool.burnTimer[idx] = 0;
+          pool.burnDps[idx] = 0;
+        }
+        if (dps > 0 && burnDt > 0) {
+          this.applyDamageToEnemy(idx, dps * burnDt, 1, null, {
+            isBurnTick: true,
+            isFireDamage: true,
+            isAoE: true,
+          });
+          if (pool.active[idx] === 0 || pool.koTimer[idx] > 0) {
+            continue;
+          }
+        }
+      }
+
+      if (pool.slowTimer[idx] > 0) {
+        pool.slowTimer[idx] -= dt;
+        if (pool.slowTimer[idx] <= 0) {
+          pool.slowTimer[idx] = 0;
+          pool.slowFactor[idx] = 0;
+        }
+      }
+
+      if (pool.shredTimer[idx] > 0) {
+        pool.shredTimer[idx] -= dt;
+        if (pool.shredTimer[idx] <= 0) {
+          pool.shredTimer[idx] = 0;
+          pool.shredAmount[idx] = 0;
+        }
+      }
+
+      if (pool.stunTimer[idx] > 0) {
+        pool.stunTimer[idx] -= dt;
+        if (pool.stunTimer[idx] <= 0) {
+          pool.stunTimer[idx] = 0;
+        }
+      }
+
+      if (pool.rallyTimer[idx] > 0) {
+        pool.rallyTimer[idx] -= dt;
+        if (pool.rallyTimer[idx] <= 0) {
+          pool.rallyTimer[idx] = 0;
+          pool.rallyMult[idx] = 1;
+        }
+      }
+
+      if (pool.bioShieldTimer[idx] > 0) {
+        pool.bioShieldTimer[idx] -= dt;
+        if (pool.bioShieldTimer[idx] <= 0) {
+          pool.bioShieldTimer[idx] = 0;
+          pool.bioShieldHp[idx] = 0;
+        }
+      }
+
+      const speed = computeEffectiveMoveSpeed(
+        pool.baseSpeed[idx],
+        pool.slowTimer[idx],
+        pool.slowFactor[idx],
+        pool.stunTimer[idx],
+        pool.rallyTimer[idx],
+        pool.rallyMult[idx]
+      );
+
+      if (speed <= 0) {
+        // Stunned in place — still targetable in spatial grid
+        this.spatialGrid.insert(idx, pool.x[idx], pool.y[idx]);
+        continue;
+      }
+
+      let eIdx = pool.edgeIdx[idx];
+      let edge = edges[eIdx];
+      let forward = pool.edgeForward[idx] === 1;
+      let prog = pool.edgeProgress[idx] + speed * dt;
+      let reachedBase = false;
+
+      let hops = 0;
+      while (prog >= edge.length && hops < 4) {
+        prog -= edge.length;
+        const arrivedNodeIdx = forward ? edge.toIdx : edge.fromIdx;
+        if (nodes[arrivedNodeIdx].kind === 'base') {
+          reachedBase = true;
+          break;
+        }
+        const nextOpt = pickNextDirectedEdge(
+          this.routeTable,
+          arrivedNodeIdx,
+          pool.seed[idx] + hops * 7
+        );
+        if (!nextOpt) {
+          reachedBase = true;
+          break;
+        }
+        eIdx = nextOpt.edgeIdx;
+        edge = edges[eIdx];
+        forward = nextOpt.forward;
+        hops++;
+      }
+
+      if (reachedBase) {
+        const dmg = pool.baseDamage[idx];
+        pool.release(idx);
+        if (!this.attractMode && this.screen === 'playing') {
+          this.baseHp = Math.max(0, this.baseHp - dmg);
+          this.baseHitFlash = 0.35;
+          this.shakeTrauma = Math.min(0.9, this.shakeTrauma + 0.38);
+          this.audio.playBaseHit();
+          if (this.baseHp <= 0) {
+            // Freeze simulation cleanly and display dedicated BASE BREACHED Defeat Overlay
+            this.baseHp = 0;
+            this.speed = 0;
+            this.audio.playDefeat();
+            this.finishRun(false);
+            return;
+          }
+        }
+        continue;
+      }
+
+      pool.edgeIdx[idx] = eIdx;
+      pool.edgeForward[idx] = forward ? 1 : 0;
+      pool.edgeProgress[idx] = prog;
+
+      const t = prog / edge.length;
+      const dir = forward ? 1 : -1;
+      const baseX = forward
+        ? edge.ax + (edge.bx - edge.ax) * t
+        : edge.bx + (edge.ax - edge.bx) * t;
+      const baseY = forward
+        ? edge.ay + (edge.by - edge.ay) * t
+        : edge.by + (edge.ay - edge.by) * t;
+
+      const offset = pool.laneOffset[idx];
+      const wx = baseX + edge.nx * offset;
+      const wy = baseY + edge.ny * offset;
+
+      pool.x[idx] = wx;
+      pool.y[idx] = wy;
+      pool.angle[idx] = Math.atan2(edge.uy * dir, edge.ux * dir);
+
+      const targetNodeIdx = forward ? edge.toIdx : edge.fromIdx;
+      pool.distToBase[idx] = distTable[targetNodeIdx] + (edge.length - prog);
+
+      this.spatialGrid.insert(idx, wx, wy);
+    }
+
+    // Second lightweight pass: Field Medic heal pulse & Boss active abilities
+    const bal = computeWaveBalance(
+      this.level,
+      Math.max(0, this.currentWaveIdx - 1),
+      this.mode
+    );
+    const snapshotCount = pool.activeCount;
+    for (let k = snapshotCount - 1; k >= 0; k--) {
+      const idx = pool.activeList[k];
+      if (pool.koTimer[idx] > 0 || pool.stunTimer[idx] > 0) continue;
+
+      const code = pool.type[idx];
+      // Only Field Medic (5), Breach Commander (7), and Hazmat Siege-Walker (8) have active abilities
+      if (code !== 5 && code !== 7 && code !== 8) continue;
+
+      const def = ENEMY_BY_CODE[code];
+      if (!def) continue;
+      const wx = pool.x[idx];
+      const wy = pool.y[idx];
+
+      if (code === 5 && def.healInterval && def.healRadius && def.healAmount) {
+        pool.abilityTimer[idx] -= dt;
+        if (pool.abilityTimer[idx] <= 0) {
+          pool.abilityTimer[idx] = def.healInterval;
+          const nearbyCount = this.spatialGrid.queryRadius(
+            wx,
+            wy,
+            def.healRadius,
+            pool,
+            this.queryBuf
+          );
+          let healedAny = false;
+          for (let i = 0; i < nearbyCount; i++) {
+            const ally = this.queryBuf[i];
+            if (pool.hp[ally] < pool.maxHp[ally]) {
+              pool.hp[ally] = Math.min(pool.maxHp[ally], pool.hp[ally] + def.healAmount);
+              healedAny = true;
+            }
+          }
+          if (healedAny || nearbyCount > 1) {
+            this.particles.spawn(PARTICLE_RING, wx, wy, 0, 0, 0.36, def.healRadius, 7);
+          }
+        }
+      } else if (code === 7 && def.abilityInterval) {
+        // Breach Commander: Rally Pulse + Sprinter Squad Deployment
+        pool.abilityTimer[idx] -= dt;
+        if (pool.abilityTimer[idx] <= 0) {
+          pool.abilityTimer[idx] = def.abilityInterval;
+          const rallyRadius = def.rallyRadius ?? 145;
+          const rallyDur = def.rallyDuration ?? 3.6;
+          const rallyMult = def.rallySpeedMult ?? 1.38;
+          const nearbyCount = this.spatialGrid.queryRadius(
+            wx,
+            wy,
+            rallyRadius,
+            pool,
+            this.queryBuf
+          );
+          for (let i = 0; i < nearbyCount; i++) {
+            const ally = this.queryBuf[i];
+            pool.rallyTimer[ally] = Math.max(pool.rallyTimer[ally], rallyDur);
+            pool.rallyMult[ally] = Math.max(pool.rallyMult[ally], rallyMult);
+          }
+          this.particles.spawn(PARTICLE_RING, wx, wy, 0, 0, 0.42, rallyRadius, 8);
+
+          const summonCount = def.spawnMinionCount ?? 4;
+          const summonType = def.spawnMinionType ?? 'sprinter';
+          for (let m = 0; m < summonCount; m++) {
+            this.spawnMinionNearEnemy(
+              idx,
+              summonType,
+              14 + m * 10,
+              bal.hpMult,
+              bal.speedMult,
+              bal.armorBonus
+            );
+          }
+          if (!this.attractMode && this.screen !== 'playing') {
+            return;
+          }
+        }
+      } else if (code === 8) {
+        // Hazmat Siege-Walker: Periodic Bio-Shield + <50% HP Hazmat Burst
+        if (def.abilityInterval) {
+          pool.abilityTimer[idx] -= dt;
+          if (pool.abilityTimer[idx] <= 0) {
+            pool.abilityTimer[idx] = def.abilityInterval;
+            const scaleRatio = Math.max(1, pool.maxHp[idx] / def.hp);
+            const shieldAmt = (def.bioShieldAmount ?? 550) * scaleRatio;
+            pool.bioShieldHp[idx] = shieldAmt;
+            pool.bioShieldMaxHp[idx] = shieldAmt;
+            pool.bioShieldTimer[idx] = def.bioShieldDuration ?? 4.5;
+            this.particles.spawn(PARTICLE_RING, wx, wy, 0, 0, 0.44, 58, 9);
+          }
+        }
+
+        if (
+          (pool.phaseFlags[idx] & 1) === 0 &&
+          pool.hp[idx] <= pool.maxHp[idx] * 0.5
+        ) {
+          pool.phaseFlags[idx] |= 1;
+          const burstCount = def.halfHpBurstCount ?? 6;
+          const burstType = def.halfHpBurstType ?? 'hazmat';
+          for (let m = 0; m < burstCount; m++) {
+            this.spawnMinionNearEnemy(
+              idx,
+              burstType,
+              12 + m * 9,
+              bal.hpMult,
+              bal.speedMult,
+              bal.armorBonus
+            );
+          }
+          this.particles.spawn(PARTICLE_RING, wx, wy, 0, 0, 0.48, 80, 9);
+          if (!this.attractMode) {
+            this.callbacks.onToast(
+              'Siege-Walker breached 50% — 6 Hazmat deployed!',
+              'error'
+            );
+          }
+          if (!this.attractMode && this.screen !== 'playing') {
+            return;
+          }
+        }
+      }
+    }
+  }
+
+  private stepTurrets(dt: number): void {
+    const mods = this.modifiers;
+    const ex = this.enemies.x;
+    const ey = this.enemies.y;
+    const tallObs = this.tallObstacles;
+
+    for (let s = 0; s < this.placedTowers.length; s++) {
+      const st = this.placedTowers[s];
+      const def = TOWER_BY_ID[st.towerId];
+      if (!def || def.archetype === 'barricade') continue;
+
+      if (st.recoil > 0) st.recoil = Math.max(0, st.recoil - dt * 6);
+      if (st.flameVisualTimer > 0) st.flameVisualTimer = Math.max(0, st.flameVisualTimer - dt);
+      if (st.cooldown > 0) st.cooldown -= dt;
+
+      // High-performance gate: NEVER run spatial or LOS queries until ready to fire!
+      if (st.cooldown > 0) continue;
+
+      const stats = resolveTowerCombatStats(def, st.trackRanks, mods);
+      const effRange = stats.range;
+      const effFireRate = Math.max(0.1, stats.fireRate);
+      const effDamage = stats.damage;
+      const effSplash = Math.max(20, stats.splashRadius);
+      const effPierce = stats.armorPierce;
+      const needsLos = !def.ignoresLOS && tallObs.length > 0;
+      const sx = st.x;
+      const sy = st.y;
+
+      // Cryo turret pulses radially whenever any visible enemy enters range
+      if (def.archetype === 'cryo') {
+        const hitCount = this.spatialGrid.queryRadius(
+          sx,
+          sy,
+          effSplash,
+          this.enemies,
+          this.queryBuf
+        );
+        if (hitCount > 0) {
+          let affected = 0;
+          for (let i = 0; i < hitCount; i++) {
+            const eIdx = this.queryBuf[i];
+            if (needsLos && !hasLineOfSight(sx, sy, ex[eIdx], ey[eIdx], tallObs)) {
+              continue;
+            }
+            this.enemies.slowTimer[eIdx] = Math.max(
+              this.enemies.slowTimer[eIdx],
+              stats.slowDuration
+            );
+            this.enemies.slowFactor[eIdx] = Math.max(
+              this.enemies.slowFactor[eIdx],
+              stats.slowFactor
+            );
+            if (stats.shredAmount > 0 && stats.shredDuration > 0) {
+              this.enemies.shredTimer[eIdx] = Math.max(
+                this.enemies.shredTimer[eIdx],
+                stats.shredDuration
+              );
+              this.enemies.shredAmount[eIdx] = Math.max(
+                this.enemies.shredAmount[eIdx],
+                stats.shredAmount
+              );
+            }
+            if (stats.stunDuration > 0 && this.enemies.isBoss[eIdx] !== 1) {
+              this.enemies.stunTimer[eIdx] = Math.max(
+                this.enemies.stunTimer[eIdx],
+                stats.stunDuration
+              );
+            }
+            this.applyDamageToEnemy(eIdx, effDamage, effPierce, st, { isAoE: true });
+            affected++;
+          }
+          if (affected > 0) {
+            const pIdx = this.projectiles.allocate();
+            if (pIdx !== -1) {
+              this.projectiles.kind[pIdx] = PROJ_CRYO_RING;
+              this.projectiles.x[pIdx] = sx;
+              this.projectiles.y[pIdx] = sy;
+              this.projectiles.splashRadius[pIdx] = effSplash;
+              this.projectiles.duration[pIdx] = 0.34;
+            }
+            st.cooldown = 1 / effFireRate;
+            st.recoil = 1;
+            st.shotCounter += 1;
+            this.audio.playShot('cryo');
+          }
+        }
+        continue;
+      }
+
+      // Mortar fires globally onto its manually targeted blast zone (with shrinking scatter)
+      if (def.archetype === 'mortar') {
+        const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
+        const fallback = computeInitialMortarTargetPoint(sx, sy, minR);
+        const targetX = st.mortarTargetX ?? fallback.x;
+        const targetY = st.mortarTargetY ?? fallback.y;
+        const senseRadius = stats.scatterRadius + effSplash + 55;
+        const nearbyCount = this.spatialGrid.queryRadius(
+          targetX,
+          targetY,
+          senseRadius,
+          this.enemies,
+          this.queryBuf
+        );
+        if (nearbyCount === 0) continue;
+
+        st.angle = Math.atan2(targetY - sy, targetX - sx);
+        st.cooldown = 1 / effFireRate;
+        st.recoil = 1;
+        st.shotCounter += 1;
+
+        const salvoCount = stats.mortarSalvoCount;
+        for (let shell = 0; shell < salvoCount; shell++) {
+          const pIdx = this.projectiles.allocate();
+          if (pIdx === -1) break;
+          const impact = sampleMortarImpactPoint(
+            targetX,
+            targetY,
+            stats.scatterRadius,
+            Math.random(),
+            Math.random()
+          );
+          const dist = Math.hypot(impact.x - sx, impact.y - sy);
+          const flightTime = Math.max(
+            0.35,
+            Math.min(1.2, dist / Math.max(220, stats.projectileSpeed))
+          );
+          const shellDamage =
+            shell === 0 ? effDamage : effDamage * stats.mortarSecondShellMult;
+
+          this.projectiles.kind[pIdx] = PROJ_MORTAR;
+          this.projectiles.startX[pIdx] = sx;
+          this.projectiles.startY[pIdx] = sy;
+          this.projectiles.x[pIdx] = sx;
+          this.projectiles.y[pIdx] = sy;
+          this.projectiles.targetX[pIdx] = impact.x;
+          this.projectiles.targetY[pIdx] = impact.y;
+          this.projectiles.damage[pIdx] = shellDamage;
+          this.projectiles.armorPierce[pIdx] = effPierce;
+          this.projectiles.splashRadius[pIdx] = effSplash;
+          this.projectiles.stunDuration[pIdx] = stats.stunDuration;
+          this.projectiles.duration[pIdx] = flightTime + shell * 0.12;
+          this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+        }
+        this.audio.playShot('mortar');
+        continue;
+      }
+
+      // Railgun acquires targets ONLY within its locked 80% full-damage core cone & clear LOS
+      if (def.archetype === 'railgun') {
+        const lockedAngle = st.railgunAimAngle ?? st.angle;
+        const coneWidth = stats.coneAngleRad;
+        const acqRange = getRailgunAcquisitionRange(effRange);
+        const candCount = this.spatialGrid.queryRadius(
+          sx,
+          sy,
+          acqRange,
+          this.enemies,
+          this.queryBuf
+        );
+        let bestIdx = -1;
+        let bestScore = -Infinity;
+        for (let i = 0; i < candCount; i++) {
+          const eIdx = this.queryBuf[i];
+          if (
+            !isPointInRailgunAcquisitionCore(
+              sx,
+              sy,
+              lockedAngle,
+              coneWidth,
+              effRange,
+              ex[eIdx],
+              ey[eIdx]
+            )
+          ) {
+            continue;
+          }
+          if (needsLos && !hasLineOfSight(sx, sy, ex[eIdx], ey[eIdx], tallObs)) {
+            continue;
+          }
+          const score =
+            this.enemies.maxHp[eIdx] * 1.4 -
+            this.enemies.distToBase[eIdx] * 0.25 +
+            (this.enemies.isBoss[eIdx] === 1 ? 5000 : 0);
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = eIdx;
+          }
+        }
+        if (bestIdx === -1) continue;
+
+        const tx = ex[bestIdx];
+        const ty = ey[bestIdx];
+        const fireAngle = Math.atan2(ty - sy, tx - sx);
+        st.angle = fireAngle;
+        st.cooldown = 1 / effFireRate;
+        st.recoil = 1;
+        st.shotCounter += 1;
+
+        const dirX = Math.cos(fireAngle);
+        const dirY = Math.sin(fireAngle);
+        const maxBeamLen = effRange;
+        const beamLen = needsLos
+          ? clipRayToTallObstacles(sx, sy, dirX, dirY, maxBeamLen, tallObs)
+          : maxBeamLen;
+        const endX = sx + dirX * beamLen;
+        const endY = sy + dirY * beamLen;
+
+        const beamCand = this.spatialGrid.queryRadius(
+          sx + dirX * (beamLen * 0.5),
+          sy + dirY * (beamLen * 0.5),
+          beamLen * 0.55,
+          this.enemies,
+          this.queryBuf
+        );
+        // Zero-GC near-to-far insertion sort of up to pierceCount enemies along the ray
+        const maxHits = Math.min(stats.pierceCount, this.railHitIdx.length);
+        let hitCount = 0;
+        for (let i = 0; i < beamCand; i++) {
+          const eIdx = this.queryBuf[i];
+          const px = ex[eIdx] - sx;
+          const py = ey[eIdx] - sy;
+          const proj = px * dirX + py * dirY;
+          if (proj < 0 || proj > beamLen) continue;
+          const perpDist = Math.abs(px * -dirY + py * dirX);
+          if (perpDist > this.enemies.radius[eIdx] + 9) continue;
+
+          if (hitCount < maxHits) {
+            let pos = hitCount++;
+            while (pos > 0 && this.railHitProj[pos - 1] > proj) {
+              this.railHitProj[pos] = this.railHitProj[pos - 1];
+              this.railHitIdx[pos] = this.railHitIdx[pos - 1];
+              pos--;
+            }
+            this.railHitProj[pos] = proj;
+            this.railHitIdx[pos] = eIdx;
+          } else if (proj < this.railHitProj[maxHits - 1]) {
+            let pos = maxHits - 1;
+            while (pos > 0 && this.railHitProj[pos - 1] > proj) {
+              this.railHitProj[pos] = this.railHitProj[pos - 1];
+              this.railHitIdx[pos] = this.railHitIdx[pos - 1];
+              pos--;
+            }
+            this.railHitProj[pos] = proj;
+            this.railHitIdx[pos] = eIdx;
+          }
+        }
+
+        for (let i = 0; i < hitCount; i++) {
+          const eIdx = this.railHitIdx[i];
+          const proj = this.railHitProj[i];
+          const falloffMult = getRailgunDamageFalloffMultiplier(proj, effRange);
+          if (falloffMult <= 0) continue;
+
+          this.enemies.shredTimer[eIdx] = Math.max(
+            this.enemies.shredTimer[eIdx],
+            stats.shredDuration
+          );
+          this.enemies.shredAmount[eIdx] = Math.max(
+            this.enemies.shredAmount[eIdx],
+            stats.shredAmount
+          );
+          const isHeavy =
+            this.enemies.isBoss[eIdx] === 1 || this.enemies.armor[eIdx] >= 0.25;
+          const baseDmg = isHeavy ? effDamage * stats.bossHeavyBonusMult : effDamage;
+          const dmg = baseDmg * falloffMult;
+          this.applyDamageToEnemy(eIdx, dmg, effPierce, st, {
+            toSourceX: sx - ex[eIdx],
+            toSourceY: sy - ey[eIdx],
+          });
+        }
+
+        const pIdx = this.projectiles.allocate();
+        if (pIdx !== -1) {
+          this.projectiles.kind[pIdx] = PROJ_RAIL;
+          this.projectiles.startX[pIdx] = sx + dirX * 18;
+          this.projectiles.startY[pIdx] = sy + dirY * 18;
+          this.projectiles.targetX[pIdx] = endX;
+          this.projectiles.targetY[pIdx] = endY;
+          this.projectiles.vx[pIdx] = sx;
+          this.projectiles.vy[pIdx] = sy;
+          this.projectiles.splashRadius[pIdx] = effRange;
+          this.projectiles.duration[pIdx] = stats.perkRank >= 3 ? 0.34 : 0.24;
+        }
+        this.audio.playShot('railgun');
+        continue;
+      }
+
+      const targetIdx = this.spatialGrid.findBestTarget(
+        sx,
+        sy,
+        effRange,
+        st.targetPriority,
+        this.enemies,
+        effSplash,
+        needsLos ? tallObs : undefined
+      );
+      if (targetIdx === -1) continue;
+
+      const tx = ex[targetIdx];
+      const ty = ey[targetIdx];
+      st.angle = Math.atan2(ty - sy, tx - sx);
+      st.cooldown = 1 / effFireRate;
+      st.recoil = 1;
+      st.shotCounter += 1;
+
+      if (def.archetype === 'kinetic') {
+        const pSpeed = stats.projectileSpeed || 700;
+        const dx = tx - sx;
+        const dy = ty - sy;
+        const dist = Math.hypot(dx, dy) || 1;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const nx = -uy;
+        const ny = ux;
+        const twinBurst = stats.perkRank >= 2 && st.shotCounter % 4 === 0;
+        const shrapnelShot = stats.perkRank >= 3 && st.shotCounter % 3 === 0;
+        const barrels = twinBurst ? [-3.5, 3.5] : [0];
+
+        for (const offset of barrels) {
+          const pIdx = this.projectiles.allocate();
+          if (pIdx === -1) continue;
+          const muzzleX = sx + ux * 14 + nx * offset;
+          const muzzleY = sy + uy * 14 + ny * offset;
+          this.projectiles.kind[pIdx] = PROJ_BULLET;
+          this.projectiles.x[pIdx] = muzzleX;
+          this.projectiles.y[pIdx] = muzzleY;
+          this.projectiles.startX[pIdx] = muzzleX;
+          this.projectiles.startY[pIdx] = muzzleY;
+          this.projectiles.vx[pIdx] = ux * pSpeed;
+          this.projectiles.vy[pIdx] = uy * pSpeed;
+          this.projectiles.damage[pIdx] = effDamage;
+          this.projectiles.armorPierce[pIdx] = effPierce;
+          this.projectiles.splashRadius[pIdx] = shrapnelShot ? 34 * mods.aoeRadiusMult : 0;
+          this.projectiles.duration[pIdx] = Math.min(0.55, dist / pSpeed + 0.08);
+          this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
+          this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+        }
+        this.audio.playShot('kinetic');
+      } else if (def.archetype === 'gunboat') {
+        const pSpeed = stats.projectileSpeed || 760;
+        const dx = tx - sx;
+        const dy = ty - sy;
+        const dist = Math.hypot(dx, dy) || 1;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const nx = -uy;
+        const ny = ux;
+        const offsets = stats.perkRank >= 2 ? [-5.5, 0, 5.5] : [-4.5, 4.5];
+        const perShellDmg =
+          stats.perkRank >= 2 ? effDamage * 0.48 : effDamage * 0.55;
+        const navalSplash = stats.splashRadius > 0 ? stats.splashRadius : 0;
+
+        for (const b of offsets) {
+          const pIdx = this.projectiles.allocate();
+          if (pIdx === -1) continue;
+          const muzzleX = sx + ux * 16 + nx * b;
+          const muzzleY = sy + uy * 16 + ny * b;
+          this.projectiles.kind[pIdx] = PROJ_NAVAL_BULLET;
+          this.projectiles.x[pIdx] = muzzleX;
+          this.projectiles.y[pIdx] = muzzleY;
+          this.projectiles.startX[pIdx] = muzzleX;
+          this.projectiles.startY[pIdx] = muzzleY;
+          this.projectiles.vx[pIdx] = ux * pSpeed;
+          this.projectiles.vy[pIdx] = uy * pSpeed;
+          this.projectiles.damage[pIdx] = perShellDmg;
+          this.projectiles.armorPierce[pIdx] = effPierce;
+          this.projectiles.splashRadius[pIdx] = navalSplash;
+          this.projectiles.stunDuration[pIdx] = stats.perkRank >= 3 ? 0.25 : 0;
+          this.projectiles.duration[pIdx] = Math.min(0.6, dist / pSpeed + 0.09);
+          this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
+          this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+        }
+        this.audio.playShot('gunboat');
+      } else if (def.archetype === 'flamethrower') {
+        st.flameVisualTimer = 0.22;
+        const coneRange = effRange * mods.aoeRadiusMult;
+        const halfCone = stats.coneAngleRad * 0.5;
+        const dirX = Math.cos(st.angle);
+        const dirY = Math.sin(st.angle);
+        const cosThresh = Math.cos(halfCone);
+
+        const candCount = this.spatialGrid.queryRadius(
+          sx,
+          sy,
+          coneRange,
+          this.enemies,
+          this.queryBuf
+        );
+        for (let i = 0; i < candCount; i++) {
+          const eIdx = this.queryBuf[i];
+          const dx = ex[eIdx] - sx;
+          const dy = ey[eIdx] - sy;
+          const dist = Math.hypot(dx, dy) || 1;
+          const dot = (dx * dirX + dy * dirY) / dist;
+          if (dot >= cosThresh || dist < 24) {
+            if (needsLos && !hasLineOfSight(sx, sy, ex[eIdx], ey[eIdx], tallObs)) {
+              continue;
+            }
+            const effBurnDps = computeEffectiveBurnDps(
+              stats.burnDps,
+              this.enemies.burnResistance[eIdx]
+            );
+            if (effBurnDps > 0) {
+              this.enemies.burnTimer[eIdx] = Math.max(
+                this.enemies.burnTimer[eIdx],
+                stats.burnDuration
+              );
+              this.enemies.burnDps[eIdx] = Math.max(
+                this.enemies.burnDps[eIdx],
+                effBurnDps
+              );
+              if (stats.perkRank >= 3) {
+                this.enemies.slowTimer[eIdx] = Math.max(
+                  this.enemies.slowTimer[eIdx],
+                  1.4
+                );
+                this.enemies.slowFactor[eIdx] = Math.max(
+                  this.enemies.slowFactor[eIdx],
+                  0.2
+                );
+              }
+            }
+            this.applyDamageToEnemy(eIdx, effDamage, effPierce, st, {
+              isFireDamage: true,
+              isAoE: true,
+            });
+          }
+        }
+        const nozzleDist = 12;
+        for (let f = 0; f < 7; f++) {
+          const laneFrac = (f + 0.5) / 7 - 0.5;
+          const jitter = (Math.random() - 0.5) * (halfCone * 0.3);
+          const spread = st.angle + laneFrac * halfCone * 1.88 + jitter;
+          const fx = Math.cos(spread);
+          const fy = Math.sin(spread);
+          const maxRay = needsLos
+            ? clipRayToTallObstacles(sx, sy, fx, fy, coneRange, tallObs)
+            : coneRange;
+          const targetReach = maxRay * (0.95 + Math.random() * 0.05);
+          if (targetReach <= nozzleDist + 4) continue;
+          const staggerOffset = (f % 3) * (targetReach - nozzleDist) * 0.14;
+          const spawnDist = Math.min(targetReach - 4, nozzleDist + staggerOffset);
+          const travelDist = Math.max(4, targetReach - spawnDist);
+          const spd = Math.max(250, (coneRange / 0.28) * (0.86 + Math.random() * 0.28));
+          const life = Math.min(0.42, Math.max(0.05, travelDist / spd));
+          this.particles.spawn(
+            PARTICLE_FLAME,
+            sx + fx * spawnDist,
+            sy + fy * spawnDist,
+            fx * spd,
+            fy * spd,
+            life,
+            3.6 + Math.random() * 2.2,
+            f % 3 === 0 ? 0 : 1
+          );
+        }
+        this.audio.playShot('flamethrower');
+      }
+    }
+  }
+
+  private findTowerByInstanceId(instanceId: number): PlacedTower | null {
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      if (this.placedTowers[i].instanceId === instanceId) {
+        return this.placedTowers[i];
+      }
+    }
+    return null;
+  }
+
+  private stepProjectiles(dt: number): void {
+    const p = this.projectiles;
+    for (let k = p.activeCount - 1; k >= 0; k--) {
+      const idx = p.activeList[k];
+      p.elapsed[idx] += dt;
+      const kind = p.kind[idx];
+
+      if (kind === PROJ_RAIL || kind === PROJ_CRYO_RING) {
+        if (p.elapsed[idx] >= p.duration[idx]) {
+          p.release(idx);
+        }
+        continue;
+      }
+
+      if (kind === PROJ_BULLET || kind === PROJ_NAVAL_BULLET) {
+        const prevX = p.x[idx];
+        const prevY = p.y[idx];
+        const nextX = prevX + p.vx[idx] * dt;
+        const nextY = prevY + p.vy[idx] * dt;
+        p.x[idx] = nextX;
+        p.y[idx] = nextY;
+
+        // Swept segment-vs-circle hit query prevents fast projectiles from tunneling at high speeds
+        const hitRadius = 15;
+        const hitRadiusSq = hitRadius * hitRadius;
+        const segHalfLen = Math.hypot(nextX - prevX, nextY - prevY) * 0.5;
+        const midX = (prevX + nextX) * 0.5;
+        const midY = (prevY + nextY) * 0.5;
+        const hitCount = this.spatialGrid.queryRadius(
+          midX,
+          midY,
+          hitRadius + segHalfLen,
+          this.enemies,
+          this.queryBuf
+        );
+
+        let targetIdx = -1;
+        let bestDistSq = hitRadiusSq;
+        for (let i = 0; i < hitCount; i++) {
+          const eIdx = this.queryBuf[i];
+          const dSq = distSqPointToSegment(
+            this.enemies.x[eIdx],
+            this.enemies.y[eIdx],
+            prevX,
+            prevY,
+            nextX,
+            nextY
+          );
+          if (dSq <= bestDistSq) {
+            bestDistSq = dSq;
+            targetIdx = eIdx;
+          }
+        }
+
+        if (targetIdx !== -1) {
+          const srcId = p.sourceSlotIdx[idx];
+          const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+          const hitX = this.enemies.x[targetIdx];
+          const hitY = this.enemies.y[targetIdx];
+          const res = this.applyDamageToEnemy(
+            targetIdx,
+            p.damage[idx],
+            p.armorPierce[idx],
+            st,
+            {
+              toSourceX: p.startX[idx] - hitX,
+              toSourceY: p.startY[idx] - hitY,
+            }
+          );
+          // Optional splash & concussive slow from Gunboat Track C / Destroyer Retrofit or Vulcan Shrapnel
+          const bulletSplash = p.splashRadius[idx];
+          const bulletSlow = kind === PROJ_NAVAL_BULLET ? p.stunDuration[idx] : 0;
+          if (bulletSlow > 0 && this.enemies.active[targetIdx] === 1 && this.enemies.koTimer[targetIdx] <= 0) {
+            this.enemies.slowTimer[targetIdx] = Math.max(this.enemies.slowTimer[targetIdx], 1.2);
+            this.enemies.slowFactor[targetIdx] = Math.max(this.enemies.slowFactor[targetIdx], bulletSlow);
+          }
+          if (bulletSplash > 0) {
+            const splashCount = this.spatialGrid.queryRadius(
+              hitX,
+              hitY,
+              bulletSplash,
+              this.enemies,
+              this.queryBuf
+            );
+            for (let si = 0; si < splashCount; si++) {
+              const eIdx = this.queryBuf[si];
+              if (eIdx === targetIdx) continue;
+              this.applyDamageToEnemy(eIdx, p.damage[idx] * 0.55, p.armorPierce[idx], st, {
+                isAoE: true,
+              });
+              if (bulletSlow > 0 && this.enemies.active[eIdx] === 1 && this.enemies.koTimer[eIdx] <= 0) {
+                this.enemies.slowTimer[eIdx] = Math.max(this.enemies.slowTimer[eIdx], 1.1);
+                this.enemies.slowFactor[eIdx] = Math.max(this.enemies.slowFactor[eIdx], bulletSlow);
+              }
+            }
+            this.particles.spawn(
+              PARTICLE_RING,
+              hitX,
+              hitY,
+              0,
+              0,
+              0.2,
+              bulletSplash,
+              kind === PROJ_NAVAL_BULLET ? 3 : 0
+            );
+          }
+          this.particles.spawn(
+            PARTICLE_SPARK,
+            hitX,
+            hitY,
+            (Math.random() - 0.5) * 90,
+            (Math.random() - 0.5) * 90,
+            0.16,
+            res.frontalBlocked ? 3.1 : 2.4,
+            res.frontalBlocked ? 3 : kind === PROJ_NAVAL_BULLET ? 3 : 0
+          );
+          p.release(idx);
+          continue;
+        }
+
+        if (p.elapsed[idx] >= p.duration[idx]) {
+          p.release(idx);
+        }
+        continue;
+      }
+
+      if (kind === PROJ_MORTAR) {
+        const t = Math.min(1, p.elapsed[idx] / p.duration[idx]);
+        p.x[idx] = p.startX[idx] + (p.targetX[idx] - p.startX[idx]) * t;
+        p.y[idx] = p.startY[idx] + (p.targetY[idx] - p.startY[idx]) * t;
+
+        if (t >= 1) {
+          const ex = p.targetX[idx];
+          const ey = p.targetY[idx];
+          const splash = p.splashRadius[idx];
+          const stunBase = p.stunDuration[idx];
+          const hitCount = this.spatialGrid.queryRadius(
+            ex,
+            ey,
+            splash,
+            this.enemies,
+            this.queryBuf
+          );
+          const srcId = p.sourceSlotIdx[idx];
+          const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+          for (let i = 0; i < hitCount; i++) {
+            const eIdx = this.queryBuf[i];
+            const dist = Math.hypot(this.enemies.x[eIdx] - ex, this.enemies.y[eIdx] - ey);
+            const falloff = Math.max(0.45, 1 - (dist / splash) * 0.5);
+            this.applyDamageToEnemy(
+              eIdx,
+              p.damage[idx] * falloff,
+              p.armorPierce[idx],
+              st,
+              { isAoE: true }
+            );
+            // Concussion Stun in inner blast zone (Bosses resist 60% of stun duration)
+            if (
+              stunBase > 0 &&
+              dist <= splash * 0.8 &&
+              this.enemies.active[eIdx] === 1 &&
+              this.enemies.koTimer[eIdx] <= 0
+            ) {
+              const effStun =
+                this.enemies.isBoss[eIdx] === 1 ? stunBase * 0.4 : stunBase;
+              this.enemies.stunTimer[eIdx] = Math.max(
+                this.enemies.stunTimer[eIdx],
+                effStun
+              );
+            }
+          }
+
+          this.particles.spawn(PARTICLE_RING, ex, ey, 0, 0, 0.32, splash, 5);
+          for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * Math.PI * 2 + Math.random() * 0.65;
+            const spd = 55 + Math.random() * 95;
+            this.particles.spawn(
+              PARTICLE_SPARK,
+              ex,
+              ey,
+              Math.cos(a) * spd,
+              Math.sin(a) * spd,
+              0.24 + Math.random() * 0.12,
+              3.0,
+              i === 0 ? 10 : i % 2 === 0 ? 1 : 5
+            );
+          }
+          if (!this.attractMode) {
+            this.shakeTrauma = Math.min(0.65, this.shakeTrauma + 0.16);
+          }
+          this.audio.playExplosion();
+          p.release(idx);
+        }
+      }
+    }
+  }
+
+  private applyDamageToEnemy(
+    eIdx: number,
+    rawDamage: number,
+    armorPierce: number,
+    sourceTower: PlacedTower | null,
+    opts?: {
+      isFireDamage?: boolean;
+      isBurnTick?: boolean;
+      isAoE?: boolean;
+      toSourceX?: number;
+      toSourceY?: number;
+    }
+  ): { frontalBlocked: boolean; shieldAbsorbed: number } {
+    const pool = this.enemies;
+    if (pool.active[eIdx] === 0 || pool.koTimer[eIdx] > 0) {
+      return { frontalBlocked: false, shieldAbsorbed: 0 };
+    }
+
+    const res = resolveEnemyDamage({
+      rawDamage,
+      armor: pool.armor[eIdx],
+      flatArmor: pool.flatArmor[eIdx],
+      armorPierce,
+      shredAmount: pool.shredTimer[eIdx] > 0 ? pool.shredAmount[eIdx] : 0,
+      isFireDamage: Boolean(opts?.isFireDamage),
+      burnResistance: opts?.isBurnTick ? 0 : pool.burnResistance[eIdx],
+      isAoE: Boolean(opts?.isAoE),
+      frontalReduction: pool.frontalReduction[eIdx],
+      enemyAngle: pool.angle[eIdx],
+      toSourceX: opts?.toSourceX,
+      toSourceY: opts?.toSourceY,
+      bioShieldHp: pool.bioShieldHp[eIdx],
+    });
+
+    pool.bioShieldHp[eIdx] = res.remainingShieldHp;
+    if (res.hpDamage > 0) {
+      pool.hp[eIdx] -= res.hpDamage;
+      // Keep hitFlash snappy (~48ms) and only on direct hits (not periodic burn ticks)
+      if (!opts?.isBurnTick) {
+        pool.hitFlash[eIdx] = 0.048;
+      }
+    } else if (res.shieldAbsorbed > 0) {
+      pool.hitFlash[eIdx] = Math.max(pool.hitFlash[eIdx], 0.035);
+    }
+
+    if (pool.hp[eIdx] <= 0) {
+      const code = pool.type[eIdx];
+      const isBoss = pool.isBoss[eIdx] === 1;
+      const isHeavy = isBoss || code === 3 || code === 4;
+      pool.markKo(eIdx, isHeavy ? 0.24 : 0.16);
+      this.totalKills++;
+      if (sourceTower) sourceTower.kills++;
+      let awardedBounty = 0;
+      if (!this.attractMode) {
+        const bounty = Math.max(0.5, pool.bounty[eIdx] * this.modifiers.bountyMult);
+        awardedBounty = bounty;
+        this.cash += bounty;
+
+        const baseBiomass = ENEMY_STATS[code]?.biomassValue ?? 10;
+        this.biomassEarned += computeKillBiomass(
+          baseBiomass,
+          Math.max(1, this.currentWaveIdx),
+          this.mode
+        );
+
+        // Award Star 5 live during Endless Mode once Biomass harvested passes level threshold
+        if (
+          this.mode === 'endless' &&
+          !this.endlessStarEarnedThisRun &&
+          this.biomassEarned >= this.level.challenges.endlessBiomassThreshold
+        ) {
+          this.endlessStarEarnedThisRun = true;
+          const awarded = awardEndlessStarInSave(
+            this.saveSnapshot,
+            this.level.id,
+            Math.round(this.biomassEarned)
+          );
+          this.saveSnapshot = awarded.nextSave;
+          this.callbacks.onSaveUpdated?.(this.saveSnapshot);
+          this.callbacks.onToast(
+            `★ Endless Star Earned! (${this.level.challenges.endlessBiomassThreshold.toLocaleString()} Biomass)`,
+            'success'
+          );
+        }
+      }
+
+      const burst = isBoss ? 10 : isHeavy ? 4 : 2 + (eIdx & 1);
+      const ex = pool.x[eIdx];
+      const ey = pool.y[eIdx];
+      for (let i = 0; i < burst; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 42 + Math.random() * (isBoss ? 135 : 68);
+        this.particles.spawn(
+          PARTICLE_SPARK,
+          ex,
+          ey,
+          Math.cos(a) * spd,
+          Math.sin(a) * spd,
+          0.2 + Math.random() * 0.12,
+          isBoss ? 3.8 : 2.2,
+          isBoss && i % 2 === 0 ? 0 : 2
+        );
+      }
+      if (isBoss && !this.attractMode) {
+        this.hitstopTimer = 0.04;
+        this.shakeTrauma = Math.min(0.85, this.shakeTrauma + 0.34);
+        this.particles.spawn(PARTICLE_RING, ex, ey, 0, 0, 0.4, 56, 2);
+        this.audio.playBossKill();
+        const bossCash = Math.max(1, Math.round(awardedBounty));
+        this.floatingTexts.spawn(ex, ey - 14, `+$${bossCash}`, 0, 1.25, -34);
+      } else if (!this.attractMode) {
+        this.audio.playEnemyKill();
+      }
+    }
+
+    return {
+      frontalBlocked: res.frontalBlocked,
+      shieldAbsorbed: res.shieldAbsorbed,
+    };
+  }
+
+  private stepParticles(dt: number): void {
+    const pt = this.particles;
+    const cap = pt.capacity;
+    for (let i = 0; i < cap; i++) {
+      if (pt.active[i] === 0) continue;
+      pt.life[i] -= dt;
+      if (pt.life[i] <= 0) {
+        pt.active[i] = 0;
+        continue;
+      }
+      pt.x[i] += pt.vx[i] * dt;
+      pt.y[i] += pt.vy[i] * dt;
+      // Keep Pyro flame jet streams at constant velocity so they travel exact 95-100% LOS-clipped range
+      if (pt.kind[i] !== PARTICLE_FLAME) {
+        pt.vx[i] *= 0.94;
+        pt.vy[i] *= 0.94;
+      }
+    }
+  }
+
+  private finishRun(victory: boolean, retired = false): void {
+    if (this.runBanked) return;
+    this.runBanked = true;
+    this.screen = victory ? 'victory' : 'defeat';
+    this.speed = 0;
+    this.cancelPendingPlacement();
+    this.clearInspection();
+
+    const victoryBiomassBonus =
+      victory && this.mode !== 'endless'
+        ? computeVictoryBiomassBonus(
+            this.baseHp,
+            this.maxBaseHp,
+            this.mode,
+            this.level.index
+          )
+        : 0;
+
+    if (victory) {
+      this.audio.playVictory();
+    }
+
+    const finalBiomass = Math.round(this.biomassEarned) + victoryBiomassBonus;
+    this.biomassEarned = finalBiomass;
+
+    const res = recordRunCompletion(this.saveSnapshot, {
+      level: this.level,
+      mode: this.mode,
+      victory,
+      baseHp: this.baseHp,
+      maxBaseHp: this.maxBaseHp,
+      elapsedSeconds: this.elapsedSeconds,
+      waveReached: this.currentWaveIdx,
+      kills: this.totalKills,
+      biomassEarned: finalBiomass,
+      peakSwarm: this.peakSwarm,
+    });
+
+    this.saveSnapshot = res.nextSave;
+    this.modifiers = computePlayerModifiers(res.nextSave);
+
+    const outcome: RunOutcome = {
+      victory,
+      retired,
+      levelId: this.level.id,
+      levelName: this.level.name,
+      mode: this.mode,
+      elapsedSeconds: this.elapsedSeconds,
+      baseHp: this.baseHp,
+      maxBaseHp: this.maxBaseHp,
+      waveReached: this.currentWaveIdx,
+      totalWaves: this.level.waves.length,
+      totalKills: this.totalKills,
+      biomassEarned: finalBiomass,
+      victoryBiomassBonus,
+      biomassBankAfter: res.nextSave.biomassBank,
+      isPersonalBest: res.isPersonalBest,
+      highScoreRank: res.highScoreRank,
+      peakSwarm: this.peakSwarm,
+      starsEarnedThisRun: res.starsEarnedThisRun,
+      newStarsCount: res.newStarsCount,
+    };
+
+    this.emitHud(true);
+    this.callbacks.onRunComplete(outcome, res.nextSave);
+  }
+
+  // -------------------------------------------------------------------------
+  // High-FPS Canvas Rendering (Water, Roads, Low/Tall Obstacles, Ghost & LOS)
+  // -------------------------------------------------------------------------
+
+  private traceTerrainShape(g: CanvasRenderingContext2D, shape: TerrainShape): void {
+    g.beginPath();
+    if (shape.kind === 'rect') {
+      g.rect(shape.x, shape.y, shape.width, shape.height);
+    } else if (shape.kind === 'circle') {
+      g.arc(shape.x, shape.y, shape.radius, 0, Math.PI * 2);
+    } else {
+      const pts = shape.points;
+      if (pts.length > 0) {
+        g.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+          g.lineTo(pts[i].x, pts[i].y);
+        }
+        g.closePath();
+      }
+    }
+  }
+
+  private rebuildTerrainCache(): void {
+    if (!this.terrainCache) {
+      this.terrainCache = document.createElement('canvas');
+    }
+    const cache = this.terrainCache;
+    cache.width = WORLD_WIDTH;
+    cache.height = WORLD_HEIGHT;
+    const g = cache.getContext('2d');
+    if (!g) return;
+
+    g.clearRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+    // Subtle sector perimeter frame
+    g.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+    g.lineWidth = 1.5;
+    g.strokeRect(4, 4, WORLD_WIDTH - 8, WORLD_HEIGHT - 8);
+
+    // 1. Water Zones (rendered under roads so bridges cleanly span rivers/canals)
+    for (const wz of this.level.waterZones) {
+      g.save();
+      this.traceTerrainShape(g, wz.shape);
+      g.fillStyle = '#0c2c42';
+      g.fill();
+      g.strokeStyle = '#0ea5e9';
+      g.lineWidth = 2.2;
+      g.stroke();
+
+      // Subtle inner depth ripple & clipped diagonal water wave hatch
+      g.clip();
+      g.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+      g.lineWidth = 1.4;
+      g.beginPath();
+      for (let wy = 10; wy < WORLD_HEIGHT; wy += 18) {
+        for (let wx = 0; wx < WORLD_WIDTH; wx += 44) {
+          g.moveTo(wx, wy);
+          g.quadraticCurveTo(wx + 11, wy - 4, wx + 22, wy);
+        }
+      }
+      g.stroke();
+      g.restore();
+    }
+
+    // 2. Road outer trench border
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    for (let i = 0; i < this.graph.edges.length; i++) {
+      const edge = this.graph.edges[i];
+      const blocked = this.routeTable.blockedEdgeMask[i] === 1;
+      g.strokeStyle = blocked ? '#1f161b' : '#263547';
+      g.lineWidth = 42;
+      g.beginPath();
+      g.moveTo(edge.ax, edge.ay);
+      g.lineTo(edge.bx, edge.by);
+      g.stroke();
+    }
+
+    // 3. Road inner tarmac surface
+    for (let i = 0; i < this.graph.edges.length; i++) {
+      const edge = this.graph.edges[i];
+      const blocked = this.routeTable.blockedEdgeMask[i] === 1;
+      g.strokeStyle = blocked ? '#161115' : '#182330';
+      g.lineWidth = 34;
+      g.beginPath();
+      g.moveTo(edge.ax, edge.ay);
+      g.lineTo(edge.bx, edge.by);
+      g.stroke();
+
+      g.save();
+      g.setLineDash([8, 12]);
+      g.strokeStyle = blocked
+        ? 'rgba(239, 68, 68, 0.28)'
+        : 'rgba(148, 163, 184, 0.16)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(edge.ax, edge.ay);
+      g.lineTo(edge.bx, edge.by);
+      g.stroke();
+      g.restore();
+    }
+
+    // 4. Junction hubs
+    for (const node of this.graph.nodes) {
+      if (node.kind === 'junction') {
+        g.fillStyle = '#182330';
+        g.beginPath();
+        g.arc(node.x, node.y, 17, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+        g.lineWidth = 1.5;
+        g.stroke();
+      }
+    }
+
+    // 5. Map Obstacles (Low obstacles baked into terrain cache; Tall LOS blocks also draw above Pyro cones)
+    for (const obs of this.level.mapObstacles) {
+      if (obs.kind === 'tall') {
+        this.renderTallObstacle(g, obs);
+      } else {
+        g.save();
+        // Low Obstacle (blocksPlacement only, shoot over): warm amber-brown rubble / crates / crater
+        this.traceTerrainShape(g, obs.shape);
+        g.fillStyle = '#29221c';
+        g.fill();
+        g.strokeStyle = '#78716c';
+        g.lineWidth = 1.6;
+        g.setLineDash([4, 3]);
+        g.stroke();
+        g.setLineDash([]);
+
+        if (obs.shape.kind === 'rect') {
+          const { x, y, width, height } = obs.shape;
+          g.strokeStyle = 'rgba(168, 162, 158, 0.35)';
+          g.lineWidth = 1.2;
+          g.strokeRect(x + 4, y + 4, width - 8, height - 8);
+          g.beginPath();
+          g.moveTo(x + 4, y + 4);
+          g.lineTo(x + width - 4, y + height - 4);
+          g.moveTo(x + width - 4, y + 4);
+          g.lineTo(x + 4, y + height - 4);
+          g.stroke();
+        } else {
+          g.strokeStyle = 'rgba(168, 162, 158, 0.35)';
+          g.lineWidth = 1.2;
+          g.beginPath();
+          g.arc(obs.shape.x, obs.shape.y, obs.shape.radius * 0.58, 0, Math.PI * 2);
+          g.stroke();
+        }
+        g.restore();
+      }
+    }
+
+    // 6. Spawn portals
+    for (const spawnIdx of this.graph.spawnNodeIndices) {
+      const n = this.graph.nodes[spawnIdx];
+      g.fillStyle = '#291219';
+      g.beginPath();
+      g.arc(n.x, n.y, 24, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#ef4444';
+      g.lineWidth = 2.5;
+      g.stroke();
+
+      g.fillStyle = '#ef4444';
+      g.beginPath();
+      g.moveTo(n.x + 9, n.y);
+      g.lineTo(n.x - 6, n.y - 8);
+      g.lineTo(n.x - 6, n.y + 8);
+      g.closePath();
+      g.fill();
+    }
+
+    // 7. Base bastion
+    for (const baseIdx of this.graph.baseNodeIndices) {
+      const n = this.graph.nodes[baseIdx];
+      g.fillStyle = '#0d2621';
+      g.beginPath();
+      g.arc(n.x, n.y, 31, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#10b981';
+      g.lineWidth = 3;
+      g.stroke();
+
+      g.fillStyle = '#10b981';
+      g.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const px = n.x + Math.cos(a) * 14;
+        const py = n.y + Math.sin(a) * 14;
+        if (i === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.closePath();
+      g.fill();
+    }
+
+    this.terrainDirty = false;
+  }
+
+  private render(): void {
+    if (this.terrainDirty) {
+      this.rebuildTerrainCache();
+    }
+
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    // Full-bleed dark tactical surface
+    ctx.fillStyle = '#0e151d';
+    ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.shakeTrauma > 0) {
+      const mag = this.shakeTrauma * this.shakeTrauma * 6.5;
+      shakeX = (Math.random() - 0.5) * mag;
+      shakeY = (Math.random() - 0.5) * mag;
+    }
+
+    ctx.translate(this.cssWidth * 0.5 + shakeX, this.cssHeight * 0.5 + shakeY);
+    ctx.scale(this.camera.zoom, this.camera.zoom);
+    ctx.translate(-this.camera.x, -this.camera.y);
+
+    // 0. World-aligned full-bleed tactical grid
+    const vis = this.camera.getVisibleWorldBounds();
+    const gridStep = 50;
+    const startX = Math.floor(vis.minX / gridStep) * gridStep;
+    const endX = Math.ceil(vis.maxX / gridStep) * gridStep;
+    const startY = Math.floor(vis.minY / gridStep) * gridStep;
+    const endY = Math.ceil(vis.maxY / gridStep) * gridStep;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+    ctx.lineWidth = 1 / this.camera.zoom;
+    ctx.beginPath();
+    for (let gx = startX; gx <= endX; gx += gridStep) {
+      ctx.moveTo(gx, startY);
+      ctx.lineTo(gx, endY);
+    }
+    for (let gy = startY; gy <= endY; gy += gridStep) {
+      ctx.moveTo(startX, gy);
+      ctx.lineTo(endX, gy);
+    }
+    ctx.stroke();
+
+    // 1. Static cached terrain (water zones, roads, low/tall obstacles, spawns, base)
+    if (this.terrainCache) {
+      ctx.drawImage(this.terrainCache, 0, 0);
+    }
+
+    // 2. Highlight water shorelines softly when placing a Water tower
+    if (this.pendingPlacement) {
+      const pDef = TOWER_BY_ID[this.pendingPlacement.towerId];
+      if (pDef && pDef.placementType === 'water') {
+        for (const wz of this.level.waterZones) {
+          ctx.save();
+          this.traceTerrainShape(ctx, wz.shape);
+          ctx.fillStyle = 'rgba(6, 182, 212, 0.14)';
+          ctx.fill();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2.8;
+          ctx.setLineDash([8, 5]);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    // 3. Animated directional chevrons along open BFS routes
+    this.renderOpenRouteChevrons(ctx);
+
+    // 4. Range & LOS dead-zone overlay for inspected tower OR pending ghost (under towers so footprints stay crisp)
+    this.renderRangeAndLosOverlays(ctx);
+
+    // 4b. Subtle Pyro flame cones & outward flame streaks rendered strictly UNDER Tall LOS blocks and enemies
+    this.renderPyroFlameCones(ctx);
+    this.renderFlameParticles(ctx);
+
+    // 4c. Tall LOS Obstacles rendered ABOVE Pyro cones/sparks so walls are never buried under flames
+    if (this.tallObstacles.length > 0) {
+      for (const obs of this.tallObstacles) {
+        this.renderTallObstacle(ctx, obs);
+      }
+    }
+
+    // 5. Fixed # Barricade Slots (open sockets) & All Placed Towers
+    this.renderBarricadeSlots(ctx);
+    this.renderPlacedTowers(ctx);
+
+    // 6. Batched high-contrast geometric Swarm Enemies (always crisp above Pyro flames)
+    this.renderEnemiesBatched(ctx);
+
+    // 7. Projectiles, Railgun beams, Cryo rings, Mortar shells
+    this.renderProjectiles(ctx);
+
+    // 8. Non-flame Pooled Particles (impacts, explosions, rings) & Floating Cash Pops
+    this.renderParticles(ctx);
+    this.renderFloatingTexts(ctx);
+
+    // 9. Ghost Tower & exact footprint outline in PENDING_PLACEMENT / tray-drag
+    this.renderPendingPlacementGhost(ctx);
+
+    // 10. Peripheral damage flash
+    if (this.baseHitFlash > 0) {
+      ctx.strokeStyle = `rgba(239, 68, 68, ${this.baseHitFlash * 1.1})`;
+      ctx.lineWidth = 18;
+      ctx.strokeRect(9, 9, WORLD_WIDTH - 18, WORLD_HEIGHT - 18);
+    }
+
+    ctx.restore();
+  }
+
+  private renderOpenRouteChevrons(ctx: CanvasRenderingContext2D): void {
+    const phase = (this.visualTime * 48) % 64;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+
+    for (let n = 0; n < this.routeTable.optionsByNode.length; n++) {
+      const opts = this.routeTable.optionsByNode[n];
+      if (!opts || opts.length === 0) continue;
+      const bestDist = opts[0].totalDist;
+      for (let i = 0; i < opts.length; i++) {
+        const opt = opts[i];
+        if (opt.totalDist > bestDist * 1.18) break;
+        const edge = this.graph.edges[opt.edgeIdx];
+        const dir = opt.forward ? 1 : -1;
+        const ux = edge.ux * dir;
+        const uy = edge.uy * dir;
+        const sx = opt.forward ? edge.ax : edge.bx;
+        const sy = opt.forward ? edge.ay : edge.by;
+
+        for (let d = phase; d < edge.length - 16; d += 64) {
+          if (d < 16) continue;
+          const cx = sx + ux * d;
+          const cy = sy + uy * d;
+          ctx.moveTo(cx - ux * 5 - edge.nx * 5, cy - uy * 5 - edge.ny * 5);
+          ctx.lineTo(cx + ux * 4, cy + uy * 4);
+          ctx.lineTo(cx - ux * 5 + edge.nx * 5, cy - uy * 5 + edge.ny * 5);
+        }
+      }
+    }
+    ctx.stroke();
+  }
+
+  private renderBarricadeSlots(ctx: CanvasRenderingContext2D): void {
+    const placingBarricade =
+      this.pendingPlacement !== null &&
+      TOWER_BY_ID[this.pendingPlacement.towerId]?.placementType === 'barricade';
+    const snappedId = this.pendingPlacement?.snappedBarricadeSlotId ?? null;
+
+    for (const slot of this.barricadeSlots) {
+      const occupied = this.placedTowers.some((t) => t.barricadeSlotId === slot.id);
+      if (occupied) continue;
+
+      const isSnapped = placingBarricade && snappedId === slot.id;
+      const isRejected =
+        (this.rejectedBarricadeSlotId === slot.id && this.rejectedFlashTimer > 0) ||
+        (isSnapped && !this.pendingPlacement!.valid);
+
+      ctx.save();
+      ctx.translate(slot.x, slot.y);
+
+      // Highlight ring when dragging/placing a barricade
+      if (placingBarricade) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.visualTime * 7);
+        ctx.strokeStyle = isRejected
+          ? 'rgba(239, 68, 68, 0.9)'
+          : isSnapped
+            ? '#34d399'
+            : `rgba(250, 204, 21, ${0.45 + pulse * 0.45})`;
+        ctx.lineWidth = isSnapped ? 3 : 2;
+        ctx.beginPath();
+        ctx.roundRect(-24, -18, 48, 36, 7);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = isRejected
+        ? 'rgba(239, 68, 68, 0.35)'
+        : isSnapped
+          ? 'rgba(16, 185, 129, 0.25)'
+          : 'rgba(15, 23, 34, 0.76)';
+      ctx.strokeStyle = isRejected
+        ? '#ef4444'
+        : isSnapped
+          ? '#34d399'
+          : 'rgba(234, 179, 8, 0.7)';
+      ctx.lineWidth = isRejected || isSnapped ? 2.5 : 1.8;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.roundRect(-18, -13, 36, 26, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // '#' Barricade slot glyph
+      ctx.strokeStyle = isRejected
+        ? '#fca5a5'
+        : isSnapped
+          ? '#6ee7b7'
+          : 'rgba(234, 179, 8, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-7, -3);
+      ctx.lineTo(7, -3);
+      ctx.moveTo(-7, 3);
+      ctx.lineTo(7, 3);
+      ctx.moveTo(-3.5, -7);
+      ctx.lineTo(-3.5, 7);
+      ctx.moveTo(3.5, -7);
+      ctx.lineTo(3.5, 7);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  private renderPlacedTowers(ctx: CanvasRenderingContext2D): void {
+    const showAllFootprints = this.pendingPlacement !== null;
+
+    for (const st of this.placedTowers) {
+      const isSelected = st.instanceId === this.inspectedTowerId;
+      const isHovered = st.instanceId === this.hoveredTowerId;
+
+      if (st.barricadeSlotId !== null) {
+        this.renderPlacedBarricade(ctx, st, isSelected || isHovered);
+      } else {
+        const def = TOWER_BY_ID[st.towerId];
+        const normRanks = normalizeTrackRanks(st.trackRanks);
+        const totalUpgrades = def ? countPurchasedTrackUpgrades(def, normRanks) : 0;
+        this.renderTowerBody(
+          ctx,
+          st.x,
+          st.y,
+          st.towerId,
+          normRanks.uniquePerk,
+          totalUpgrades,
+          st.angle,
+          st.recoil,
+          st.flameVisualTimer,
+          isSelected,
+          isHovered,
+          1.0
+        );
+        if (showAllFootprints || isSelected) {
+          ctx.save();
+          ctx.strokeStyle = isSelected
+            ? 'rgba(248, 250, 252, 0.85)'
+            : 'rgba(148, 163, 184, 0.45)';
+          ctx.lineWidth = isSelected ? 2 : 1.3;
+          ctx.beginPath();
+          ctx.arc(st.x, st.y, st.footprintRadius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+  }
+
+  private renderPlacedBarricade(
+    ctx: CanvasRenderingContext2D,
+    st: PlacedTower,
+    highlighted: boolean
+  ): void {
+    ctx.save();
+    ctx.translate(st.x, st.y);
+    ctx.fillStyle = '#292211';
+    ctx.strokeStyle = highlighted ? '#f8fafc' : '#eab308';
+    ctx.lineWidth = highlighted ? 3 : 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-20, -14, 40, 28, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-12, -9);
+    ctx.lineTo(-4, 9);
+    ctx.moveTo(0, -9);
+    ctx.lineTo(8, 9);
+    ctx.moveTo(12, -9);
+    ctx.lineTo(16, 0);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(-15, -2.5, 30, 5);
+    ctx.restore();
+  }
+
+  private renderTowerBody(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    towerId: string,
+    perkRank: number,
+    totalUpgrades: number,
+    angle: number,
+    recoil: number,
+    flameVisualTimer: number,
+    isSelected: boolean,
+    isHovered: boolean,
+    alpha: number
+  ): void {
+    const def = TOWER_BY_ID[towerId];
+    if (!def) return;
+    const r = def.footprintRadius;
+    const perk = Math.max(0, Math.min(3, perkRank));
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+
+    // Base plate sized strictly to exact footprintRadius (no visual bloat past hitbox)
+    ctx.fillStyle = def.archetype === 'gunboat' ? '#0c2737' : '#18222f';
+    ctx.strokeStyle = isSelected
+      ? '#f8fafc'
+      : isHovered
+        ? '#38bdf8'
+        : perk >= 3
+          ? '#fbbf24'
+          : def.accentColor;
+    ctx.lineWidth = isSelected ? 2.6 : perk >= 2 ? 2.2 : 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(10, r - 1), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle inner evolution ring for upgraded Unique Perks
+    if (perk >= 1 && alpha >= 0.99) {
+      ctx.strokeStyle =
+        perk >= 3
+          ? 'rgba(251, 191, 36, 0.58)'
+          : perk >= 2
+            ? 'rgba(251, 191, 36, 0.36)'
+            : 'rgba(148, 163, 184, 0.34)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(7, r - 4), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Compact upgrade pips along base rim (amber for Unique Perk tiers)
+    if (alpha >= 0.99 && (perk > 0 || totalUpgrades > 0)) {
+      const pipCount = Math.min(3, Math.max(perk, totalUpgrades >= 6 ? 2 : totalUpgrades >= 2 ? 1 : 0));
+      for (let t = 0; t < pipCount; t++) {
+        const px = (t - (pipCount - 1) * 0.5) * 6;
+        ctx.fillStyle = t < perk ? '#fbbf24' : def.secondaryColor;
+        ctx.beginPath();
+        ctx.arc(px, r - 4.5, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    void flameVisualTimer;
+
+    ctx.rotate(angle);
+    const kick = -recoil * 3.2;
+
+    if (def.archetype === 'kinetic') {
+      const barrelLen = 13 + perk * 2.2;
+      ctx.fillStyle = perk >= 1 ? '#cbd5e1' : '#94a3b8';
+      if (perk >= 2) {
+        // Quad-barrel rotary cluster
+        ctx.fillRect(3 + kick, -6.5, barrelLen, 2.4);
+        ctx.fillRect(3 + kick, -2.5, barrelLen + 1.5, 2.4);
+        ctx.fillRect(3 + kick, 0.6, barrelLen + 1.5, 2.4);
+        ctx.fillRect(3 + kick, 4.1, barrelLen, 2.4);
+      } else {
+        ctx.fillRect(3 + kick, -5.5, barrelLen, 3.6);
+        ctx.fillRect(3 + kick, 1.9, barrelLen, 3.6);
+      }
+      if (perk >= 1) {
+        // Barrel stabilizer shroud
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(7 + kick, -6.8, 3.2, 13.6);
+      }
+      ctx.fillStyle = perk >= 3 ? '#fbbf24' : def.accentColor;
+      ctx.beginPath();
+      ctx.roundRect(-8, -8, 16, 16, 3.5);
+      ctx.fill();
+      if (perk >= 3) {
+        ctx.strokeStyle = '#fef3c7';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(-5, -5, 10, 10);
+      }
+    } else if (def.archetype === 'gunboat') {
+      ctx.fillStyle = perk >= 2 ? '#155e75' : '#0e7490';
+      ctx.strokeStyle = perk >= 3 ? '#fbbf24' : '#67e8f9';
+      ctx.lineWidth = perk >= 2 ? 1.8 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.lineTo(6, -10.5);
+      ctx.lineTo(-14, -9.5);
+      ctx.lineTo(-16, 0);
+      ctx.lineTo(-14, 9.5);
+      ctx.lineTo(6, 10.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      const gunLen = 15 + perk * 2;
+      ctx.fillStyle = '#cffafe';
+      if (perk >= 2) {
+        // Triple-broadside cruiser turret
+        ctx.fillRect(3 + kick, -6.2, gunLen, 2.6);
+        ctx.fillRect(4 + kick, -1.4, gunLen + 2, 2.8);
+        ctx.fillRect(3 + kick, 3.6, gunLen, 2.6);
+      } else {
+        ctx.fillRect(3 + kick, -5, gunLen, 3);
+        ctx.fillRect(3 + kick, 2, gunLen, 3);
+      }
+
+      ctx.fillStyle = perk >= 1 ? '#22d3ee' : '#06b6d4';
+      ctx.beginPath();
+      ctx.arc(-2, 0, perk >= 3 ? 7.2 : 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      if (perk >= 3) {
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(-5, 0, 3.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (def.archetype === 'flamethrower') {
+      ctx.fillStyle = perk >= 3 ? '#fde047' : '#fb923c';
+      ctx.fillRect(4 + kick, -4.5, 12 + perk * 1.5, 9);
+      if (perk >= 1) {
+        // Side thermal fan nozzles
+        ctx.fillStyle = '#fdba74';
+        ctx.fillRect(7 + kick, -7.2, 7, 2.5);
+        ctx.fillRect(7 + kick, 4.7, 7, 2.5);
+      }
+      ctx.fillStyle = perk >= 2 ? '#dc2626' : '#ea580c';
+      const tankR = perk >= 2 ? 5.2 : 4.5;
+      ctx.beginPath();
+      ctx.arc(-3.5, -6.5, tankR, 0, Math.PI * 2);
+      ctx.arc(-3.5, 6.5, tankR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fed7aa';
+      ctx.fillRect(-5.5, -4.5, 11, 9);
+    } else if (def.archetype === 'cryo') {
+      const spikes = perk >= 3 ? 8 : 6;
+      ctx.fillStyle = perk >= 2 ? '#38bdf8' : '#0ea5e9';
+      ctx.beginPath();
+      for (let k = 0; k < spikes; k++) {
+        const a = (k / spikes) * Math.PI * 2 + this.visualTime * (0.9 + perk * 0.25);
+        const cr = (k % 2 === 0 || perk < 2 ? 9.5 + perk * 0.8 : 6.5) + recoil * 2;
+        const px = Math.cos(a) * cr;
+        const py = Math.sin(a) * cr;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      if (perk >= 1) {
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      ctx.fillStyle = perk >= 3 ? '#fef08a' : '#e0f2fe';
+      ctx.beginPath();
+      ctx.arc(0, 0, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (def.archetype === 'railgun') {
+      const railLen = 20 + perk * 2.5;
+      ctx.fillStyle = '#c7d2fe';
+      ctx.fillRect(4 + kick, -5.8, railLen, 2.6);
+      ctx.fillRect(4 + kick, 3.2, railLen, 2.6);
+      if (perk >= 3) {
+        // Triple-rail Hyper-Lance core
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(4 + kick, -1.2, railLen + 2, 2.4);
+      } else {
+        ctx.fillStyle = '#6366f1';
+        ctx.fillRect(2 + kick, -1.5, 17 + perk * 1.5, 3);
+      }
+      if (perk >= 2) {
+        // Side capacitor fins
+        ctx.fillStyle = '#a5b4fc';
+        ctx.fillRect(-6, -10.5, 8, 2.6);
+        ctx.fillRect(-6, 7.9, 8, 2.6);
+      }
+      ctx.fillStyle = '#312e81';
+      ctx.strokeStyle = perk >= 3 ? '#fbbf24' : '#818cf8';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(-10, -7.5, 16, 15, 3);
+      ctx.fill();
+      ctx.stroke();
+    } else if (def.archetype === 'mortar') {
+      ctx.fillStyle = '#166534';
+      ctx.strokeStyle = perk >= 3 ? '#fbbf24' : '#4ade80';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (perk >= 2) {
+        // Twin-Tube Siege Battery barrels
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(1 + kick, -7.5, 17, 6);
+        ctx.fillRect(1 + kick, 1.5, 17, 6);
+        ctx.fillStyle = '#052e16';
+        ctx.beginPath();
+        ctx.arc(15 + kick, -4.5, 2.6, 0, Math.PI * 2);
+        ctx.arc(15 + kick, 4.5, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(1 + kick, -6, 17 + perk * 1.5, 12);
+        ctx.fillStyle = '#052e16';
+        ctx.beginPath();
+        ctx.arc(15 + kick + perk * 1.2, 0, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (perk >= 3) {
+        // Pinpoint laser rangefinder housing
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(-8, -4.5, 6.5, 9);
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(-2, 0, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Draws live range circle + geometric LOS dead-zone shading, Railgun locked cone,
+   * or Mortar minRange dead-zone + targetable blast/scatter zone.
+   */
+  private renderRangeAndLosOverlays(ctx: CanvasRenderingContext2D): void {
+    if (!this.isInteractiveMatch()) return;
+
+    let x = 0;
+    let y = 0;
+    let range = 0;
+    let ignoresLOS = true;
+    let accentValid = true;
+    let barricadeSlotId: string | null = null;
+    let mortarOverlay: {
+      minRange: number;
+      targetX: number | null;
+      targetY: number | null;
+      scatterRadius: number;
+      splashRadius: number;
+      targetValid: boolean;
+    } | null = null;
+    let railgunOverlay: {
+      aimAngle: number;
+      coneAngleRad: number;
+      range: number;
+      isAiming: boolean;
+    } | null = null;
+
+    if (this.pendingPlacement) {
+      const p = this.pendingPlacement;
+      const def = TOWER_BY_ID[p.towerId];
+      if (!def) return;
+      if (def.placementType === 'barricade') {
+        barricadeSlotId = p.snappedBarricadeSlotId;
+        accentValid = p.valid && p.affordable;
+      } else if (def.archetype === 'mortar') {
+        const stats = resolveTowerCombatStats(def, createDefaultTrackRanks(), this.modifiers);
+        x = p.worldX;
+        y = p.worldY;
+        accentValid = p.valid && p.affordable;
+        const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
+        const targetValid =
+          p.phase === 'aiming' && p.targetX !== null && p.targetY !== null
+            ? validateMortarTargetPoint(x, y, p.targetX, p.targetY, minR).valid
+            : true;
+        mortarOverlay = {
+          minRange: minR,
+          targetX: p.phase === 'aiming' ? p.targetX : null,
+          targetY: p.phase === 'aiming' ? p.targetY : null,
+          scatterRadius: stats.scatterRadius,
+          splashRadius: stats.splashRadius,
+          targetValid,
+        };
+      } else if (def.archetype === 'railgun') {
+        const stats = resolveTowerCombatStats(def, createDefaultTrackRanks(), this.modifiers);
+        x = p.worldX;
+        y = p.worldY;
+        range = stats.range;
+        ignoresLOS = false;
+        accentValid = p.valid && p.affordable;
+        if (p.phase === 'aiming') {
+          railgunOverlay = {
+            aimAngle: p.aimAngle,
+            coneAngleRad: stats.coneAngleRad,
+            range: stats.range,
+            isAiming: true,
+          };
+        }
+      } else {
+        const stats = resolveTowerCombatStats(def, createDefaultTrackRanks(), this.modifiers);
+        x = p.worldX;
+        y = p.worldY;
+        range = stats.range;
+        ignoresLOS = Boolean(def.ignoresLOS);
+        accentValid = p.valid && p.affordable;
+      }
+    } else if (this.inspectedTowerId !== null) {
+      const st = this.findTowerByInstanceId(this.inspectedTowerId);
+      if (!st) return;
+      if (st.barricadeSlotId) {
+        barricadeSlotId = st.barricadeSlotId;
+      } else {
+        const def = TOWER_BY_ID[st.towerId];
+        if (!def) return;
+        const stats = resolveTowerCombatStats(def, st.trackRanks, this.modifiers);
+        x = st.x;
+        y = st.y;
+        if (def.archetype === 'mortar') {
+          const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
+          const activeTx = this.retargetingMortar
+            ? this.retargetDraftWorld?.x ?? st.mortarTargetX
+            : st.mortarTargetX;
+          const activeTy = this.retargetingMortar
+            ? this.retargetDraftWorld?.y ?? st.mortarTargetY
+            : st.mortarTargetY;
+          const targetValid =
+            activeTx !== null && activeTy !== null
+              ? validateMortarTargetPoint(x, y, activeTx, activeTy, minR).valid
+              : true;
+          mortarOverlay = {
+            minRange: minR,
+            targetX: activeTx,
+            targetY: activeTy,
+            scatterRadius: stats.scatterRadius,
+            splashRadius: stats.splashRadius,
+            targetValid,
+          };
+        } else if (def.archetype === 'railgun') {
+          railgunOverlay = {
+            aimAngle: st.railgunAimAngle ?? st.angle,
+            coneAngleRad: stats.coneAngleRad,
+            range: stats.range,
+            isAiming: false,
+          };
+        } else {
+          range = stats.range;
+          ignoresLOS = Boolean(def.ignoresLOS);
+        }
+      }
+    } else {
+      return;
+    }
+
+    if (barricadeSlotId) {
+      const slot = this.barricadeSlots.find((s) => s.id === barricadeSlotId);
+      if (slot) {
+        ctx.save();
+        ctx.strokeStyle = accentValid
+          ? 'rgba(234, 179, 8, 0.58)'
+          : 'rgba(239, 68, 68, 0.85)';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        for (const eid of slot.blocksEdges) {
+          const eIdx = this.graph.edgeIndexById[eid];
+          if (eIdx === undefined) continue;
+          const e = this.graph.edges[eIdx];
+          ctx.moveTo(e.ax, e.ay);
+          ctx.lineTo(e.bx, e.by);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
+
+    // Mortar dead-zone ring (minRange) + targetable scatter/blast overlay
+    if (mortarOverlay) {
+      const { minRange, targetX, targetY, scatterRadius, splashRadius, targetValid } =
+        mortarOverlay;
+      ctx.save();
+
+      // Subtle dashed red/amber minimum-range dead-zone centered on the Mortar
+      ctx.beginPath();
+      ctx.arc(x, y, minRange, 0, Math.PI * 2);
+      ctx.fillStyle = targetValid
+        ? 'rgba(239, 68, 68, 0.055)'
+        : 'rgba(239, 68, 68, 0.16)';
+      ctx.fill();
+      ctx.strokeStyle = targetValid
+        ? 'rgba(248, 113, 113, 0.55)'
+        : 'rgba(239, 68, 68, 0.92)';
+      ctx.lineWidth = targetValid ? 1.5 : 2.1;
+      ctx.setLineDash([5, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Clean MIN 72u tag on top edge of dead-zone ring
+      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = targetValid
+        ? 'rgba(252, 165, 165, 0.85)'
+        : 'rgba(254, 202, 202, 0.98)';
+      ctx.fillText(`MIN ${Math.round(minRange)}u`, x, y - minRange - 8);
+
+      if (targetX !== null && targetY !== null) {
+        // Dashed trajectory arc line from Mortar to Target
+        ctx.strokeStyle = targetValid
+          ? 'rgba(74, 222, 128, 0.45)'
+          : 'rgba(248, 113, 113, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(targetX, targetY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Outer scatter+splash preview ring
+        const outerR = scatterRadius + splashRadius * 0.5;
+        ctx.beginPath();
+        ctx.arc(targetX, targetY, outerR, 0, Math.PI * 2);
+        ctx.fillStyle = targetValid
+          ? 'rgba(34, 197, 94, 0.09)'
+          : 'rgba(239, 68, 68, 0.16)';
+        ctx.fill();
+        ctx.strokeStyle = targetValid
+          ? 'rgba(74, 222, 128, 0.42)'
+          : 'rgba(248, 113, 113, 0.75)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Inner scatter accuracy ring
+        ctx.beginPath();
+        ctx.arc(targetX, targetY, Math.max(8, scatterRadius), 0, Math.PI * 2);
+        ctx.fillStyle = targetValid
+          ? 'rgba(74, 222, 128, 0.12)'
+          : 'rgba(239, 68, 68, 0.24)';
+        ctx.fill();
+        ctx.strokeStyle = targetValid ? '#4ade80' : '#ef4444';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Crisp target crosshair
+        ctx.strokeStyle = targetValid ? '#bbf7d0' : '#fecaca';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(targetX - 9, targetY);
+        ctx.lineTo(targetX + 9, targetY);
+        ctx.moveTo(targetX, targetY - 9);
+        ctx.lineTo(targetX, targetY + 9);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Railgun locked directional firing cone with live LOS wall clipping & 80/20 core/taper indicator
+    if (railgunOverlay) {
+      const { aimAngle, coneAngleRad, range: coneRange } = railgunOverlay;
+      const halfCone = coneAngleRad * 0.5;
+      const coreRange = coneRange * RAILGUN_CORE_RATIO;
+      const segments = 24;
+      const tallObs = this.tallObstacles;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let i = 0; i <= segments; i++) {
+        const a = aimAngle - halfCone + (i / segments) * coneAngleRad;
+        const rx = Math.cos(a);
+        const ry = Math.sin(a);
+        const dist =
+          tallObs.length > 0
+            ? clipRayToTallObstacles(x, y, rx, ry, coneRange, tallObs)
+            : coneRange;
+        ctx.lineTo(x + rx * dist, y + ry * dist);
+      }
+      ctx.closePath();
+
+      // Radial gradient clearly separates the 80% full-damage acquisition core from the 20% taper tail
+      const coneGrad = ctx.createRadialGradient(x, y, 0, x, y, coneRange);
+      coneGrad.addColorStop(0, 'rgba(129, 140, 248, 0.20)');
+      coneGrad.addColorStop(RAILGUN_CORE_RATIO, 'rgba(129, 140, 248, 0.16)');
+      coneGrad.addColorStop(RAILGUN_CORE_RATIO + 0.008, 'rgba(129, 140, 248, 0.075)');
+      coneGrad.addColorStop(1, 'rgba(129, 140, 248, 0.01)');
+      ctx.fillStyle = coneGrad;
+      ctx.fill();
+
+      // Subtle full outer cone border (fades gently in the tail)
+      const borderGrad = ctx.createRadialGradient(x, y, 0, x, y, coneRange);
+      borderGrad.addColorStop(0, 'rgba(165, 180, 252, 0.88)');
+      borderGrad.addColorStop(RAILGUN_CORE_RATIO, 'rgba(165, 180, 252, 0.78)');
+      borderGrad.addColorStop(1, 'rgba(165, 180, 252, 0.22)');
+      ctx.strokeStyle = borderGrad;
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+
+      // Faint 80% core-boundary arc clipped to tall obstacles
+      ctx.strokeStyle = 'rgba(224, 231, 255, 0.56)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 4]);
+      let drawingCoreArc = false;
+      ctx.beginPath();
+      for (let i = 0; i <= segments; i++) {
+        const a = aimAngle - halfCone + (i / segments) * coneAngleRad;
+        const rx = Math.cos(a);
+        const ry = Math.sin(a);
+        const dist =
+          tallObs.length > 0
+            ? clipRayToTallObstacles(x, y, rx, ry, coneRange, tallObs)
+            : coneRange;
+        if (dist >= coreRange - 0.5) {
+          const px = x + rx * coreRange;
+          const py = y + ry * coreRange;
+          if (!drawingCoreArc) {
+            ctx.moveTo(px, py);
+            drawingCoreArc = true;
+          } else {
+            ctx.lineTo(px, py);
+          }
+        } else {
+          drawingCoreArc = false;
+        }
+      }
+      ctx.stroke();
+
+      // Center aim guide lance line: solid core segment + fainter tail + subtle 80% tick
+      const cx = Math.cos(aimAngle);
+      const cy = Math.sin(aimAngle);
+      const centerDist =
+        tallObs.length > 0
+          ? clipRayToTallObstacles(x, y, cx, cy, coneRange, tallObs)
+          : coneRange;
+      const coreCenterDist = Math.min(centerDist, coreRange);
+      ctx.strokeStyle = 'rgba(224, 231, 255, 0.68)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + cx * coreCenterDist, y + cy * coreCenterDist);
+      ctx.stroke();
+
+      if (centerDist > coreRange + 1) {
+        ctx.strokeStyle = 'rgba(199, 210, 254, 0.28)';
+        ctx.lineWidth = 1.05;
+        ctx.setLineDash([4, 5]);
+        ctx.beginPath();
+        ctx.moveTo(x + cx * coreRange, y + cy * coreRange);
+        ctx.lineTo(x + cx * centerDist, y + cy * centerDist);
+        ctx.stroke();
+
+        // Crisp subtle tick at the 80% mark on the center guide
+        const tx = x + cx * coreRange;
+        const ty = y + cy * coreRange;
+        const perpX = -cy;
+        const perpY = cx;
+        ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(224, 231, 255, 0.72)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(tx - perpX * 6, ty - perpY * 6);
+        ctx.lineTo(tx + perpX * 6, ty + perpY * 6);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+      return;
+    }
+
+    if (range <= 0) return;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, range, 0, Math.PI * 2);
+    ctx.fillStyle = accentValid
+      ? 'rgba(56, 189, 248, 0.11)'
+      : 'rgba(239, 68, 68, 0.12)';
+    ctx.fill();
+
+    if (!ignoresLOS && this.tallObstacles.length > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, range, 0, Math.PI * 2);
+      ctx.clip();
+
+      for (let i = 0; i < this.tallObstacles.length; i++) {
+        const wedge = computeObstacleShadowWedge(x, y, range, this.tallObstacles[i]);
+        if (!wedge) continue;
+
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.68)';
+        ctx.beginPath();
+        ctx.moveTo(wedge.polygon[0].x, wedge.polygon[0].y);
+        for (let j = 1; j < wedge.polygon.length; j++) {
+          ctx.lineTo(wedge.polygon[j].x, wedge.polygon[j].y);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.52)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(wedge.rayLeft[0].x, wedge.rayLeft[0].y);
+        ctx.lineTo(wedge.rayLeft[1].x, wedge.rayLeft[1].y);
+        ctx.moveTo(wedge.rayRight[0].x, wedge.rayRight[0].y);
+        ctx.lineTo(wedge.rayRight[1].x, wedge.rayRight[1].y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
+
+    ctx.strokeStyle = accentValid
+      ? 'rgba(56, 189, 248, 0.68)'
+      : 'rgba(248, 113, 113, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.arc(x, y, range, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  private renderPendingPlacementGhost(ctx: CanvasRenderingContext2D): void {
+    const p = this.pendingPlacement;
+    if (!p || !this.isInteractiveMatch()) return;
+    const def = TOWER_BY_ID[p.towerId];
+    if (!def) return;
+
+    const ok = p.valid && p.affordable;
+
+    if (def.placementType === 'barricade') {
+      ctx.save();
+      ctx.translate(p.worldX, p.worldY);
+      ctx.fillStyle = ok ? 'rgba(16, 185, 129, 0.25)' : 'rgba(239, 68, 68, 0.3)';
+      ctx.strokeStyle = ok ? '#34d399' : '#ef4444';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(-20, -14, 40, 28, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    const previewAngle = p.phase === 'aiming' ? p.aimAngle : 0;
+    this.renderTowerBody(
+      ctx,
+      p.worldX,
+      p.worldY,
+      p.towerId,
+      0,
+      0,
+      previewAngle,
+      0,
+      0,
+      p.phase === 'aiming',
+      false,
+      p.phase === 'aiming' ? 0.94 : 0.78
+    );
+
+    const r = def.footprintRadius;
+    ctx.save();
+    ctx.translate(p.worldX, p.worldY);
+
+    ctx.fillStyle =
+      p.phase === 'aiming'
+        ? 'rgba(56, 189, 248, 0.14)'
+        : ok
+          ? 'rgba(52, 211, 153, 0.16)'
+          : 'rgba(239, 68, 68, 0.26)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle =
+      p.phase === 'aiming' ? '#38bdf8' : ok ? '#34d399' : '#ef4444';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (ok || p.phase === 'aiming') {
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.7)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    if (p.phase === 'locked') {
+      ctx.strokeStyle = ok ? '#f8fafc' : '#fca5a5';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-r - 6, 0);
+      ctx.lineTo(-r - 2, 0);
+      ctx.moveTo(r + 2, 0);
+      ctx.lineTo(r + 6, 0);
+      ctx.moveTo(0, -r - 6);
+      ctx.lineTo(0, -r - 2);
+      ctx.moveTo(0, r + 2);
+      ctx.lineTo(0, r + 6);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  private renderEnemiesBatched(ctx: CanvasRenderingContext2D): void {
+    const pool = this.enemies;
+    const count = pool.activeCount;
+    if (count === 0) return;
+
+    const activeList = pool.activeList;
+    const types = pool.type;
+    const isBossArr = pool.isBoss;
+    const xs = pool.x;
+    const ys = pool.y;
+    const angles = pool.angle;
+    const radii = pool.radius;
+    const hitFlash = pool.hitFlash;
+    const slowTimer = pool.slowTimer;
+    const burnTimer = pool.burnTimer;
+    const shredTimer = pool.shredTimer;
+    const stunTimer = pool.stunTimer;
+    const rallyTimer = pool.rallyTimer;
+    const bioShieldHp = pool.bioShieldHp;
+    const bioShieldMaxHp = pool.bioShieldMaxHp;
+    const koTimer = pool.koTimer;
+    const hps = pool.hp;
+    const maxHps = pool.maxHp;
+
+    // 1. Batched high-contrast silhouette fills for all 9 archetypes (6 standard + 3 bosses)
+    for (let t = 0; t < ENEMY_BY_CODE.length; t++) {
+      ctx.fillStyle = ENEMY_BY_CODE[t].color;
+      ctx.beginPath();
+
+      for (let k = 0; k < count; k++) {
+        const idx = activeList[k];
+        if (types[idx] !== t) continue;
+        if (koTimer[idx] > 0) continue;
+
+        const x = xs[idx];
+        const y = ys[idx];
+        const r = radii[idx];
+        const a = angles[idx];
+        const cos = Math.cos(a);
+        const sin = Math.sin(a);
+
+        if (t === 0) {
+          // Shambler: compact directional triangle
+          ctx.moveTo(x + cos * r * 1.25, y + sin * r * 1.25);
+          ctx.lineTo(x - cos * r - sin * r * 0.82, y - sin * r + cos * r * 0.82);
+          ctx.lineTo(x - cos * r + sin * r * 0.82, y - sin * r - cos * r * 0.82);
+          ctx.closePath();
+        } else if (t === 1) {
+          // Sprinter: swept chevron dart
+          ctx.moveTo(x + cos * r * 1.45, y + sin * r * 1.45);
+          ctx.lineTo(x - cos * r * 0.9 - sin * r * 0.95, y - sin * r * 0.9 + cos * r * 0.95);
+          ctx.lineTo(x - cos * r * 0.3, y - sin * r * 0.3);
+          ctx.lineTo(x - cos * r * 0.9 + sin * r * 0.95, y - sin * r * 0.9 - cos * r * 0.95);
+          ctx.closePath();
+        } else if (t === 2) {
+          // Hazmat: bold CBRN diamond-pentagon
+          ctx.moveTo(x + cos * r * 1.2, y + sin * r * 1.2);
+          ctx.lineTo(x + cos * r * 0.1 - sin * r * 0.95, y + sin * r * 0.1 + cos * r * 0.95);
+          ctx.lineTo(x - cos * r * 1.05 - sin * r * 0.55, y - sin * r * 1.05 + cos * r * 0.55);
+          ctx.lineTo(x - cos * r * 1.05 + sin * r * 0.55, y - sin * r * 1.05 - cos * r * 0.55);
+          ctx.lineTo(x + cos * r * 0.1 + sin * r * 0.95, y + sin * r * 0.1 - cos * r * 0.95);
+          ctx.closePath();
+        } else if (t === 3) {
+          // Armored Brute: heavy steel hexagon
+          for (let s = 0; s < 6; s++) {
+            const sa = a + (s * Math.PI) / 3;
+            const px = x + Math.cos(sa) * r;
+            const py = y + Math.sin(sa) * r;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        } else if (t === 4) {
+          // Riot Shielder: compact armored square hull
+          ctx.moveTo(x + cos * r * 0.9 - sin * r * 0.85, y + sin * r * 0.9 + cos * r * 0.85);
+          ctx.lineTo(x - cos * r * 0.95 - sin * r * 0.72, y - sin * r * 0.95 + cos * r * 0.72);
+          ctx.lineTo(x - cos * r * 0.95 + sin * r * 0.72, y - sin * r * 0.95 - cos * r * 0.72);
+          ctx.lineTo(x + cos * r * 0.9 + sin * r * 0.85, y + sin * r * 0.9 - cos * r * 0.85);
+          ctx.closePath();
+        } else if (t === 5) {
+          // Field Medic: crisp circular silhouette
+          ctx.moveTo(x + r, y);
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+        } else if (t === 6) {
+          // Boss 1 — The Juggernaut: massive reinforced octagon
+          for (let s = 0; s < 8; s++) {
+            const sa = a + (s * Math.PI) / 4;
+            const px = x + Math.cos(sa) * r;
+            const py = y + Math.sin(sa) * r;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        } else if (t === 7) {
+          // Boss 2 — Breach Commander: bold spiked command hull
+          for (let s = 0; s < 10; s++) {
+            const sa = a + (s * Math.PI) / 5;
+            const rad = s % 2 === 0 ? r * 1.12 : r * 0.72;
+            const px = x + Math.cos(sa) * rad;
+            const py = y + Math.sin(sa) * rad;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        } else {
+          // Boss 3 — Hazmat Siege-Walker: wide armored hex-chassis
+          for (let s = 0; s < 6; s++) {
+            const sa = a + (s * Math.PI) / 3;
+            const rad = s % 3 === 0 ? r * 1.12 : r * 0.98;
+            const px = x + Math.cos(sa) * rad;
+            const py = y + Math.sin(sa) * rad;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        }
+      }
+      ctx.fill();
+    }
+
+    // 2. Role-distinguishing high-contrast accents (Shield arc, Medic cross, CBRN core, Armor rim)
+    // Riot Shielder front ballistic shield arc
+    ctx.strokeStyle = '#93c5fd';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (types[idx] !== 4 || koTimer[idx] > 0) continue;
+      const a = angles[idx];
+      const sr = radii[idx] * 1.18;
+      ctx.moveTo(
+        xs[idx] + Math.cos(a - 0.85) * sr,
+        ys[idx] + Math.sin(a - 0.85) * sr
+      );
+      ctx.arc(xs[idx], ys[idx], sr, a - 0.85, a + 0.85);
+    }
+    ctx.stroke();
+
+    // Field Medic crisp white medical cross
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (types[idx] !== 5 || koTimer[idx] > 0) continue;
+      const cr = radii[idx] * 0.56;
+      ctx.moveTo(xs[idx] - cr, ys[idx]);
+      ctx.lineTo(xs[idx] + cr, ys[idx]);
+      ctx.moveTo(xs[idx], ys[idx] - cr);
+      ctx.lineTo(xs[idx], ys[idx] + cr);
+    }
+    ctx.stroke();
+
+    // Hazmat dark biohazard center dot
+    ctx.fillStyle = '#18181b';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (types[idx] !== 2 || koTimer[idx] > 0) continue;
+      const dr = Math.max(2, radii[idx] * 0.36);
+      ctx.moveTo(xs[idx] + dr, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], dr, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // Armored Brute & Bosses inner armor rim / command core
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (koTimer[idx] > 0) continue;
+      if (types[idx] === 3) {
+        const ir = radii[idx] * 0.54;
+        ctx.moveTo(xs[idx] + ir, ys[idx]);
+        ctx.arc(xs[idx], ys[idx], ir, 0, Math.PI * 2);
+      } else if (isBossArr[idx] === 1) {
+        const ir = radii[idx] * 0.58;
+        ctx.moveTo(xs[idx] + ir, ys[idx]);
+        ctx.arc(xs[idx], ys[idx], ir, 0, Math.PI * 2);
+      }
+    }
+    ctx.stroke();
+
+    // Boss bright tactical core
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
+      const cr = radii[idx] * 0.28;
+      ctx.moveTo(xs[idx] + cr, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], cr, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // 3. KO pop (separate from hit-flash) & Subtle Non-Destructive Hit-Flash
+    // KO pop for dying enemies
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.86)';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (koTimer[idx] <= 0) continue;
+      const r = radii[idx] * (0.4 + koTimer[idx] * 3.5);
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], Math.max(1.5, r), 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // Hit flash: subtle translucent white tint + crisp outer hit rim (keeps archetype shape & color readable)
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.28)';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (hitFlash[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] * 0.86;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], Math.max(1.5, r), 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.78)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (hitFlash[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] + 1.1;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+
+    // 4. Minimal Crisp Status Effect Indicators (Zero-GC Batched)
+    // Slow: crisp cyan outline ring
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (slowTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] + 2.4;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+
+    // Rally speed boost: crimson outer dash ring
+    ctx.strokeStyle = '#fb7185';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (rallyTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] + 4.2;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+
+    // Active Bio-Shield dome (Hazmat Siege-Walker)
+    ctx.strokeStyle = '#a3e635';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (bioShieldHp[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] + 5.5;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+
+    // Burn: subtle warm orange/amber outer rim glow + 2 tiny drifting upper-edge ember dots
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (burnTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] + 1.4;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+
+    const seeds = pool.seed;
+    const emberPhase = this.visualTime * 6.5;
+    ctx.fillStyle = '#fdba74';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (burnTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      const s = seeds[idx] * 0.017;
+      const r = radii[idx];
+      // Ember 1 drifting near top-left outer rim
+      const lift1 = ((emberPhase + s) % 1) * 4.5;
+      const e1x = xs[idx] - r * 0.42 + Math.sin(emberPhase + s) * 1.8;
+      const e1y = ys[idx] - r - 1.2 - lift1;
+      ctx.moveTo(e1x + 1.4, e1y);
+      ctx.arc(e1x, e1y, 1.4, 0, Math.PI * 2);
+      // Ember 2 drifting near top-right outer rim
+      const lift2 = ((emberPhase + s + 0.5) % 1) * 4.2;
+      const e2x = xs[idx] + r * 0.36 + Math.cos(emberPhase + s * 1.3) * 1.6;
+      const e2y = ys[idx] - r - 0.8 - lift2;
+      ctx.moveTo(e2x + 1.15, e2y);
+      ctx.arc(e2x, e2y, 1.15, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // Armor Shred: violet broken-shield diamond pip
+    ctx.fillStyle = '#a78bfa';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (shredTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      const px = xs[idx] + radii[idx] * 0.55;
+      const py = ys[idx] - radii[idx] * 0.55;
+      const sz = Math.max(2.6, radii[idx] * 0.3);
+      ctx.moveTo(px, py - sz);
+      ctx.lineTo(px + sz, py);
+      ctx.lineTo(px, py + sz);
+      ctx.lineTo(px - sz, py);
+      ctx.closePath();
+    }
+    ctx.fill();
+
+    // Concussion Stun: crisp yellow stun tick above enemy
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (stunTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      const sx = xs[idx];
+      const sy = ys[idx] - radii[idx] - 3.5;
+      ctx.moveTo(sx - 4.5, sy);
+      ctx.lineTo(sx + 4.5, sy);
+      ctx.moveTo(sx, sy - 3);
+      ctx.lineTo(sx, sy + 2);
+    }
+    ctx.stroke();
+
+    // 5. Overhead World Health Bars (mid/heavy damaged units + all active Bosses)
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (koTimer[idx] > 0) continue;
+      const isBoss = isBossArr[idx] === 1;
+      if (!isBoss && types[idx] < 2) continue;
+      const ratio = hps[idx] / maxHps[idx];
+      if (!isBoss && ratio >= 0.99) continue;
+      const w = isBoss ? 36 : 18;
+      const h = isBoss ? 4.5 : 3.2;
+      const bx = xs[idx] - w * 0.5;
+      const by = ys[idx] - radii[idx] - (isBoss ? 11 : 7);
+      ctx.fillStyle = 'rgba(9, 13, 18, 0.86)';
+      ctx.fillRect(bx, by, w, h);
+      ctx.fillStyle = isBoss ? '#f43f5e' : '#f59e0b';
+      ctx.fillRect(bx, by, w * Math.max(0, Math.min(1, ratio)), h);
+
+      if (isBoss && bioShieldHp[idx] > 0 && bioShieldMaxHp[idx] > 0) {
+        const sRatio = Math.max(0, Math.min(1, bioShieldHp[idx] / bioShieldMaxHp[idx]));
+        ctx.fillStyle = '#a3e635';
+        ctx.fillRect(bx, by - 3, w * sRatio, 2.2);
+      }
+    }
+  }
+
+  private renderProjectiles(ctx: CanvasRenderingContext2D): void {
+    const p = this.projectiles;
+    if (p.activeCount === 0) return;
+
+    // 1. Batched Vulcan kinetic tracers
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let k = 0; k < p.activeCount; k++) {
+      const idx = p.activeList[k];
+      if (p.kind[idx] !== PROJ_BULLET) continue;
+      const x = p.x[idx];
+      const y = p.y[idx];
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - p.vx[idx] * 0.018, y - p.vy[idx] * 0.018);
+    }
+    ctx.stroke();
+
+    // 2. Batched Gunboat twin naval tracers
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    for (let k = 0; k < p.activeCount; k++) {
+      const idx = p.activeList[k];
+      if (p.kind[idx] !== PROJ_NAVAL_BULLET) continue;
+      const x = p.x[idx];
+      const y = p.y[idx];
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - p.vx[idx] * 0.02, y - p.vy[idx] * 0.02);
+    }
+    ctx.stroke();
+
+    // 3. Railgun beams, Cryo rings, Mortar shells
+    for (let k = 0; k < p.activeCount; k++) {
+      const idx = p.activeList[k];
+      const kind = p.kind[idx];
+
+      if (kind === PROJ_RAIL) {
+        const alpha = Math.max(0, 1 - p.elapsed[idx] / p.duration[idx]);
+        const muzzleX = p.startX[idx];
+        const muzzleY = p.startY[idx];
+        const endX = p.targetX[idx];
+        const endY = p.targetY[idx];
+        const dx = endX - muzzleX;
+        const dy = endY - muzzleY;
+        const beamLen = Math.hypot(dx, dy);
+
+        if (beamLen > 0.5 && alpha > 0.01) {
+          const ux = dx / beamLen;
+          const uy = dy / beamLen;
+          const nx = -uy;
+          const ny = ux;
+          const originX = p.vx[idx];
+          const originY = p.vy[idx];
+          const totalRange =
+            p.splashRadius[idx] > 1 ? p.splashRadius[idx] : beamLen + 18;
+          const muzzleOffset = Math.hypot(muzzleX - originX, muzzleY - originY);
+          const coreDist = Math.max(0, totalRange * RAILGUN_CORE_RATIO - muzzleOffset);
+          const fullTailDist = Math.max(coreDist + 1, totalRange - muzzleOffset);
+          const solidEndDist = Math.min(beamLen, coreDist);
+          const solidEndX = muzzleX + ux * solidEndDist;
+          const solidEndY = muzzleY + uy * solidEndDist;
+
+          const outerWidth = 6 * alpha;
+          const innerWidth = 2.2 * alpha;
+
+          ctx.save();
+          // 1) First 80% of range: 100% solid intensity & uniform beam width
+          if (solidEndDist > 0.5) {
+            ctx.lineCap = 'butt';
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = '#818cf8';
+            ctx.lineWidth = outerWidth;
+            ctx.beginPath();
+            ctx.moveTo(muzzleX, muzzleY);
+            ctx.lineTo(solidEndX, solidEndY);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = innerWidth;
+            ctx.beginPath();
+            ctx.moveTo(muzzleX, muzzleY);
+            ctx.lineTo(solidEndX, solidEndY);
+            ctx.stroke();
+          }
+
+          // 2) Final 20% (80% -> 100%): smoothly taper width & fade opacity down to alpha = 0
+          if (beamLen > coreDist + 0.5) {
+            const tailEndDist = Math.min(beamLen, fullTailDist);
+            const tailFrac = Math.max(
+              0,
+              Math.min(1, (tailEndDist - coreDist) / (fullTailDist - coreDist))
+            );
+            const tailStartX = muzzleX + ux * coreDist;
+            const tailStartY = muzzleY + uy * coreDist;
+            const tailEndX = muzzleX + ux * tailEndDist;
+            const tailEndY = muzzleY + uy * tailEndDist;
+            const fullEndX = muzzleX + ux * fullTailDist;
+            const fullEndY = muzzleY + uy * fullTailDist;
+
+            const outerHalf0 = outerWidth * 0.5;
+            const outerHalf1 = outerHalf0 * (1 - tailFrac);
+            const innerHalf0 = innerWidth * 0.5;
+            const innerHalf1 = innerHalf0 * (1 - tailFrac);
+
+            ctx.globalAlpha = 1;
+            const outerGrad = ctx.createLinearGradient(
+              tailStartX,
+              tailStartY,
+              fullEndX,
+              fullEndY
+            );
+            outerGrad.addColorStop(0, `rgba(129, 140, 248, ${alpha.toFixed(3)})`);
+            outerGrad.addColorStop(
+              0.55,
+              `rgba(129, 140, 248, ${(alpha * 0.42).toFixed(3)})`
+            );
+            outerGrad.addColorStop(1, 'rgba(129, 140, 248, 0)');
+            ctx.fillStyle = outerGrad;
+            ctx.beginPath();
+            ctx.moveTo(tailStartX + nx * outerHalf0, tailStartY + ny * outerHalf0);
+            ctx.lineTo(tailEndX + nx * outerHalf1, tailEndY + ny * outerHalf1);
+            ctx.lineTo(tailEndX - nx * outerHalf1, tailEndY - ny * outerHalf1);
+            ctx.lineTo(tailStartX - nx * outerHalf0, tailStartY - ny * outerHalf0);
+            ctx.closePath();
+            ctx.fill();
+
+            const innerGrad = ctx.createLinearGradient(
+              tailStartX,
+              tailStartY,
+              fullEndX,
+              fullEndY
+            );
+            innerGrad.addColorStop(0, `rgba(248, 250, 252, ${alpha.toFixed(3)})`);
+            innerGrad.addColorStop(
+              0.5,
+              `rgba(248, 250, 252, ${(alpha * 0.38).toFixed(3)})`
+            );
+            innerGrad.addColorStop(1, 'rgba(248, 250, 252, 0)');
+            ctx.fillStyle = innerGrad;
+            ctx.beginPath();
+            ctx.moveTo(tailStartX + nx * innerHalf0, tailStartY + ny * innerHalf0);
+            ctx.lineTo(tailEndX + nx * innerHalf1, tailEndY + ny * innerHalf1);
+            ctx.lineTo(tailEndX - nx * innerHalf1, tailEndY - ny * innerHalf1);
+            ctx.lineTo(tailStartX - nx * innerHalf0, tailStartY - ny * innerHalf0);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      } else if (kind === PROJ_CRYO_RING) {
+        const t = Math.min(1, p.elapsed[idx] / p.duration[idx]);
+        const r = p.splashRadius[idx] * t;
+        ctx.save();
+        ctx.globalAlpha = (1 - t) * 0.72;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(p.x[idx], p.y[idx], r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (kind === PROJ_MORTAR) {
+        const t = Math.min(1, p.elapsed[idx] / p.duration[idx]);
+        const arcLift = Math.sin(t * Math.PI) * 58;
+        ctx.strokeStyle = 'rgba(34, 197, 94, 0.35)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(
+          p.targetX[idx],
+          p.targetY[idx],
+          p.splashRadius[idx] * (0.35 + t * 0.65),
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.beginPath();
+        ctx.arc(p.x[idx], p.y[idx], 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath();
+        ctx.arc(p.x[idx], p.y[idx] - arcLift, 5.5 + arcLift * 0.04, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.arc(p.x[idx], p.y[idx] - arcLift, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  private renderTallObstacle(
+    g: CanvasRenderingContext2D,
+    obs: MapObstacleDef
+  ): void {
+    g.save();
+    // Elevated drop shadow
+    g.save();
+    g.translate(5, 6);
+    this.traceTerrainShape(g, obs.shape);
+    g.fillStyle = 'rgba(3, 6, 12, 0.65)';
+    g.fill();
+    g.restore();
+
+    this.traceTerrainShape(g, obs.shape);
+    g.fillStyle = '#334155';
+    g.fill();
+    g.strokeStyle = '#cbd5e1';
+    g.lineWidth = 2.4;
+    g.stroke();
+
+    // Crisp high-wall diagonal hatch
+    g.save();
+    this.traceTerrainShape(g, obs.shape);
+    g.clip();
+    g.strokeStyle = 'rgba(248, 250, 252, 0.15)';
+    g.lineWidth = 2;
+    g.beginPath();
+    const bounds =
+      obs.shape.kind === 'rect'
+        ? {
+            minX: obs.shape.x,
+            minY: obs.shape.y,
+            maxX: obs.shape.x + obs.shape.width,
+            maxY: obs.shape.y + obs.shape.height,
+          }
+        : {
+            minX: obs.shape.x - obs.shape.radius,
+            minY: obs.shape.y - obs.shape.radius,
+            maxX: obs.shape.x + obs.shape.radius,
+            maxY: obs.shape.y + obs.shape.radius,
+          };
+    for (
+      let d = bounds.minX - (bounds.maxY - bounds.minY);
+      d <= bounds.maxX;
+      d += 12
+    ) {
+      g.moveTo(d, bounds.maxY);
+      g.lineTo(d + (bounds.maxY - bounds.minY), bounds.minY);
+    }
+    g.stroke();
+    g.restore();
+
+    // Crisp high-contrast "LOS" badge
+    const c = this.getShapeCenter(obs.shape);
+    g.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    g.fillRect(c.x - 16, c.y - 6, 32, 12);
+    g.fillStyle = '#e2e8f0';
+    g.font = 'bold 8px "JetBrains Mono", monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('LOS', c.x, c.y + 0.5);
+    g.restore();
+  }
+
+  private renderPyroFlameCones(ctx: CanvasRenderingContext2D): void {
+    let firingCount = 0;
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const st = this.placedTowers[i];
+      if (st.flameVisualTimer > 0 && st.towerId === 'pyro') {
+        firingCount++;
+      }
+    }
+    if (firingCount === 0) return;
+
+    // Dynamically cap per-cone alpha when multiple Pyros fire so overlapping arcs stay clean & readable
+    const overlapScale = Math.min(1, 1.35 / firingCount);
+    const tallObs = this.tallObstacles;
+    const raySegments = 14;
+
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const st = this.placedTowers[i];
+      if (st.flameVisualTimer <= 0) continue;
+      const def = TOWER_BY_ID[st.towerId];
+      if (!def || def.archetype !== 'flamethrower') continue;
+
+      const stats = resolveTowerCombatStats(def, st.trackRanks, this.modifiers);
+      const coneRange = stats.range * this.modifiers.aoeRadiusMult;
+      const halfCone = stats.coneAngleRad * 0.5;
+      const needsLos = !def.ignoresLOS && tallObs.length > 0;
+      const fireFade = Math.min(1, st.flameVisualTimer / 0.16);
+      const peakAlpha = 0.16 * overlapScale * fireFade;
+      const midAlpha = 0.105 * overlapScale * fireFade;
+      const outerAlpha = 0.05 * overlapScale * fireFade;
+      const edgeAlpha = 0.24 * overlapScale * fireFade;
+
+      const nozzleX = st.x + Math.cos(st.angle) * 10;
+      const nozzleY = st.y + Math.sin(st.angle) * 10;
+
+      ctx.save();
+
+      // Feathered full-range radial gradient clipped cleanly against Tall LOS obstacles
+      const grad = ctx.createRadialGradient(
+        nozzleX,
+        nozzleY,
+        4,
+        st.x,
+        st.y,
+        coneRange
+      );
+      grad.addColorStop(0, `rgba(251, 191, 36, ${peakAlpha.toFixed(3)})`);
+      grad.addColorStop(0.4, `rgba(249, 115, 22, ${midAlpha.toFixed(3)})`);
+      grad.addColorStop(0.82, `rgba(234, 88, 12, ${outerAlpha.toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(nozzleX, nozzleY);
+
+      let firstTipX = nozzleX;
+      let firstTipY = nozzleY;
+      let lastTipX = nozzleX;
+      let lastTipY = nozzleY;
+
+      for (let s = 0; s <= raySegments; s++) {
+        const frac = s / raySegments;
+        const rayAngle = st.angle - halfCone + frac * halfCone * 2;
+        const rx = Math.cos(rayAngle);
+        const ry = Math.sin(rayAngle);
+        const dist = needsLos
+          ? clipRayToTallObstacles(st.x, st.y, rx, ry, coneRange, tallObs)
+          : coneRange;
+        const tx = st.x + rx * dist;
+        const ty = st.y + ry * dist;
+        ctx.lineTo(tx, ty);
+        if (s === 0) {
+          firstTipX = tx;
+          firstTipY = ty;
+        }
+        if (s === raySegments) {
+          lastTipX = tx;
+          lastTipY = ty;
+        }
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Continuous animated tapered flame tongues reaching 95-100% of LOS-clipped range
+      // Drawn strictly below Tall LOS blocks & enemy silhouettes with overlap-capped alpha
+      const tongueCount = 5;
+      const shimmerBase = this.elapsedSeconds * 16 + st.instanceId * 2.1;
+      for (let tIdx = 0; tIdx < tongueCount; tIdx++) {
+        const laneNorm = (tIdx / (tongueCount - 1)) * 2 - 1; // -1..1 across cone
+        const centerBias = 1 - Math.abs(laneNorm) * 0.35;
+        const flutter = Math.sin(shimmerBase + tIdx * 1.7) * halfCone * 0.1;
+        const rayAngle = st.angle + laneNorm * halfCone * 0.78 + flutter;
+        const rx = Math.cos(rayAngle);
+        const ry = Math.sin(rayAngle);
+        const maxDist = needsLos
+          ? clipRayToTallObstacles(st.x, st.y, rx, ry, coneRange, tallObs)
+          : coneRange;
+        const reach = maxDist * (0.95 + 0.05 * Math.sin(shimmerBase * 0.7 + tIdx * 2.3));
+        if (reach <= 16) continue;
+
+        const tipX = st.x + rx * reach;
+        const tipY = st.y + ry * reach;
+        const perpX = -ry;
+        const perpY = rx;
+        const baseHalfW = (4.2 + centerBias * 2.4) * fireFade;
+        const midDist = 10 + (reach - 10) * 0.45;
+        const sway = Math.sin(shimmerBase * 1.15 + tIdx * 2.9) * 3.4;
+        const midX = st.x + rx * midDist + perpX * sway;
+        const midY = st.y + ry * midDist + perpY * sway;
+        const midHalfW = baseHalfW * 0.62;
+
+        const tAlpha = (0.28 + centerBias * 0.16) * overlapScale * fireFade;
+        const tGrad = ctx.createLinearGradient(nozzleX, nozzleY, tipX, tipY);
+        tGrad.addColorStop(0, `rgba(254, 240, 138, ${(tAlpha * 1.1).toFixed(3)})`);
+        tGrad.addColorStop(0.28, `rgba(251, 146, 60, ${tAlpha.toFixed(3)})`);
+        tGrad.addColorStop(0.75, `rgba(234, 88, 12, ${(tAlpha * 0.58).toFixed(3)})`);
+        tGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+
+        ctx.fillStyle = tGrad;
+        ctx.beginPath();
+        ctx.moveTo(nozzleX + perpX * baseHalfW, nozzleY + perpY * baseHalfW);
+        ctx.quadraticCurveTo(
+          midX + perpX * midHalfW,
+          midY + perpY * midHalfW,
+          tipX,
+          tipY
+        );
+        ctx.quadraticCurveTo(
+          midX - perpX * midHalfW,
+          midY - perpY * midHalfW,
+          nozzleX - perpX * baseHalfW,
+          nozzleY - perpY * baseHalfW
+        );
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Faint outer cone boundary guides clipped to exact LOS wall hit distance
+      ctx.strokeStyle = `rgba(251, 146, 60, ${edgeAlpha.toFixed(3)})`;
+      ctx.lineWidth = 1.15;
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath();
+      ctx.moveTo(nozzleX, nozzleY);
+      ctx.lineTo(firstTipX, firstTipY);
+      ctx.moveTo(nozzleX, nozzleY);
+      ctx.lineTo(lastTipX, lastTipY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.restore();
+    }
+  }
+
+  private renderFlameParticles(ctx: CanvasRenderingContext2D): void {
+    const pt = this.particles;
+    const cap = pt.capacity;
+
+    ctx.lineCap = 'round';
+    for (let i = 0; i < cap; i++) {
+      if (pt.active[i] === 0 || pt.kind[i] !== PARTICLE_FLAME) continue;
+      const maxLife = pt.maxLife[i] || 0.25;
+      const ratio = Math.max(0, Math.min(1, pt.life[i] / maxLife));
+      const elapsed = Math.max(0, maxLife - pt.life[i]);
+      const color = PARTICLE_PALETTE[pt.colorIdx[i]] ?? '#f97316';
+      // Smoothly taper width & opacity from nozzle core toward full-range wispy tip
+      const tailDt = Math.min(0.085, Math.max(0.018, elapsed));
+      ctx.globalAlpha = Math.pow(ratio, 0.65) * 0.72;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1.1, pt.size[i] * (0.24 + ratio * 0.85));
+      ctx.beginPath();
+      ctx.moveTo(pt.x[i], pt.y[i]);
+      ctx.lineTo(pt.x[i] - pt.vx[i] * tailDt, pt.y[i] - pt.vy[i] * tailDt);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private renderParticles(ctx: CanvasRenderingContext2D): void {
+    const pt = this.particles;
+    const cap = pt.capacity;
+
+    for (let i = 0; i < cap; i++) {
+      if (pt.active[i] === 0) continue;
+      const kind = pt.kind[i];
+      if (kind === PARTICLE_FLAME) continue;
+      const ratio = Math.max(0, pt.life[i] / pt.maxLife[i]);
+      ctx.globalAlpha = ratio;
+      const color = PARTICLE_PALETTE[pt.colorIdx[i]] ?? '#fbbf24';
+
+      if (kind === PARTICLE_RING) {
+        const r = pt.size[i] * (1 - ratio * 0.72);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3 * ratio;
+        ctx.beginPath();
+        ctx.arc(pt.x[i], pt.y[i], Math.max(4, r), 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = color;
+        const sz = pt.size[i] * ratio;
+        ctx.fillRect(pt.x[i] - sz * 0.5, pt.y[i] - sz * 0.5, sz, sz);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private renderFloatingTexts(ctx: CanvasRenderingContext2D): void {
+    const ft = this.floatingTexts;
+    let hasAny = false;
+    for (let i = 0; i < ft.capacity; i++) {
+      if (ft.active[i] === 1) {
+        hasAny = true;
+        break;
+      }
+    }
+    if (!hasAny) return;
+
+    ctx.save();
+    ctx.font = '800 14px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = 'rgba(9, 14, 20, 0.9)';
+
+    for (let i = 0; i < ft.capacity; i++) {
+      if (ft.active[i] === 0) continue;
+      const ratio = Math.max(0, Math.min(1, ft.life[i] / (ft.maxLife[i] || 1)));
+      // Quick fade-in, crisp hold, smooth fade-out
+      const alpha = ratio > 0.85 ? (1 - ratio) / 0.15 : Math.min(1, ratio * 1.45);
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      const label = ft.texts[i];
+      const tx = ft.x[i];
+      const ty = ft.y[i];
+      ctx.strokeText(label, tx, ty);
+      ctx.fillStyle = FLOATING_TEXT_COLORS[ft.colorIdx[i]] ?? '#fbbf24';
+      ctx.fillText(label, tx, ty);
+    }
+
+    ctx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  // Full-Bleed Camera Viewport, Orientation & Pointer Handling
+  // -------------------------------------------------------------------------
+
+  private handleOrientationChange = (): void => {
+    window.setTimeout(() => {
+      if (this.destroyed) return;
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        this.applyCanvasResize(rect.width, rect.height, true);
+      }
+    }, 60);
+  };
+
+  private applyCanvasResize(width: number, height: number, forceFit: boolean): void {
+    const firstInit = this.cssWidth === 1000 && this.cssHeight === 620;
+    this.cssWidth = width;
+    this.cssHeight = height;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.width = Math.round(this.cssWidth * this.dpr);
+    this.canvas.height = Math.round(this.cssHeight * this.dpr);
+
+    this.camera.updateViewport(width, height, forceFit || firstInit);
+    if (this.screen === 'title') {
+      this.clearCanvasToStaticGround();
+    } else if (this.inspectedTowerId !== null) {
+      this.emitInspector();
+    }
+  }
+
+  private setupResize(): void {
+    const updateSize = () => {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      this.applyCanvasResize(rect.width, rect.height, false);
+    };
+
+    updateSize();
+    this.resizeObserver = new ResizeObserver(updateSize);
+    this.resizeObserver.observe(this.canvas);
+    window.addEventListener('orientationchange', this.handleOrientationChange);
+  }
+
+  private clientToWorld(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    return this.camera.screenToWorld(clientX - rect.left, clientY - rect.top);
+  }
+
+  private findTowerAtWorld(wx: number, wy: number): PlacedTower | null {
+    const minTouchWorldR = 22 / Math.max(0.25, this.camera.zoom);
+    let best: PlacedTower | null = null;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const t = this.placedTowers[i];
+      const hitR = Math.max(t.footprintRadius + 6, minTouchWorldR);
+      const dx = wx - t.x;
+      const dy = wy - t.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= hitR * hitR && dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  private getOccupiedBarricadeSlotIds(): Set<string> {
+    const occupied = new Set<string>();
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const sid = this.placedTowers[i].barricadeSlotId;
+      if (sid !== null) occupied.add(sid);
+    }
+    return occupied;
+  }
+
+  private jumpPendingBarricadeToSlot(slot: BarricadeSlotDef): void {
+    const p = this.pendingPlacement;
+    if (!p || p.phase !== 'locked') return;
+    p.cursorX = slot.x;
+    p.cursorY = slot.y;
+    p.worldX = slot.x;
+    p.worldY = slot.y;
+    this.lastBlockedToastSlotId = null;
+    this.revalidatePendingPlacement(true);
+  }
+
+  private getShapeCenter(shape: TerrainShape): { x: number; y: number } {
+    if (shape.kind === 'rect') {
+      return { x: shape.x + shape.width * 0.5, y: shape.y + shape.height * 0.5 };
+    }
+    if (shape.kind === 'circle') {
+      return { x: shape.x, y: shape.y };
+    }
+    let sx = 0;
+    let sy = 0;
+    for (const pt of shape.points) {
+      sx += pt.x;
+      sy += pt.y;
+    }
+    const n = Math.max(1, shape.points.length);
+    return { x: sx / n, y: sy / n };
+  }
+
+  private setupPointerListeners(): void {
+    this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.addEventListener('pointermove', this.handlePointerMove);
+    this.canvas.addEventListener('pointerup', this.handlePointerUp);
+    this.canvas.addEventListener('pointercancel', this.handlePointerUp);
+    this.canvas.addEventListener('pointerleave', this.handlePointerLeave);
+    this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
+  }
+
+  private handlePointerDown = (e: PointerEvent): void => {
+    if (!this.isInteractiveMatch()) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    this.audio.unlockFromGesture();
+
+    try {
+      this.canvas.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore synthetic or already-cancelled pointers
+    }
+    this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (this.activePointers.size === 1) {
+      this.gestureStartX = e.clientX;
+      this.gestureStartY = e.clientY;
+      this.gestureDragged = false;
+      this.pinchGestureActive = false;
+      if (this.pendingPlacement?.phase === 'aiming') {
+        const w = this.clientToWorld(e.clientX, e.clientY);
+        this.aimPendingTowardWorld(w.x, w.y);
+      } else if (this.retargetingMortar) {
+        const w = this.clientToWorld(e.clientX, e.clientY);
+        this.setMortarRetargetDraft(w.x, w.y);
+      } else if (this.pendingPlacement?.phase === 'locked') {
+        this.pendingDragStartCursorX = this.pendingPlacement.cursorX;
+        this.pendingDragStartCursorY = this.pendingPlacement.cursorY;
+        const def = TOWER_BY_ID[this.pendingPlacement.towerId];
+        const rect = this.canvas.getBoundingClientRect();
+        const ghostScreen = this.camera.worldToScreen(
+          this.pendingPlacement.worldX,
+          this.pendingPlacement.worldY
+        );
+        this.pendingDragSensitivity = computePendingDragSensitivity({
+          pointerScreenX: e.clientX - rect.left,
+          pointerScreenY: e.clientY - rect.top,
+          ghostScreenX: ghostScreen.x,
+          ghostScreenY: ghostScreen.y,
+          footprintRadiusWorld: def?.footprintRadius ?? 18,
+          cameraZoom: this.camera.zoom,
+          isBarricade: def?.placementType === 'barricade',
+        });
+      }
+    } else if (this.activePointers.size >= 2) {
+      if (this.pendingPlacement?.phase === 'locked' && !this.pinchGestureActive) {
+        const firstPtr = Array.from(this.activePointers.values())[0];
+        const prePinchTravel = Math.hypot(
+          firstPtr.x - this.gestureStartX,
+          firstPtr.y - this.gestureStartY
+        );
+        if (prePinchTravel < 14) {
+          this.pendingPlacement.cursorX = this.pendingDragStartCursorX;
+          this.pendingPlacement.cursorY = this.pendingDragStartCursorY;
+          this.pendingPlacement.worldX = this.pendingDragStartCursorX;
+          this.pendingPlacement.worldY = this.pendingDragStartCursorY;
+          this.revalidatePendingPlacement(false);
+        }
+      }
+      this.pinchGestureActive = true;
+      this.gestureDragged = true;
+      const pts = Array.from(this.activePointers.values());
+      this.lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      this.lastPinchMidX = (pts[0].x + pts[1].x) * 0.5;
+      this.lastPinchMidY = (pts[0].y + pts[1].y) * 0.5;
+    }
+  };
+
+  private handlePointerMove = (e: PointerEvent): void => {
+    if (!this.isInteractiveMatch()) return;
+
+    const prev = this.activePointers.get(e.pointerId);
+    if (!prev) {
+      if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar) {
+        this.canvas.style.cursor = 'crosshair';
+        return;
+      }
+      if (this.pendingPlacement?.phase === 'locked') {
+        const def = TOWER_BY_ID[this.pendingPlacement.towerId];
+        const rect = this.canvas.getBoundingClientRect();
+        const ghostScreen = this.camera.worldToScreen(
+          this.pendingPlacement.worldX,
+          this.pendingPlacement.worldY
+        );
+        const hoverSens = computePendingDragSensitivity({
+          pointerScreenX: e.clientX - rect.left,
+          pointerScreenY: e.clientY - rect.top,
+          ghostScreenX: ghostScreen.x,
+          ghostScreenY: ghostScreen.y,
+          footprintRadiusWorld: def?.footprintRadius ?? 18,
+          cameraZoom: this.camera.zoom,
+          isBarricade: def?.placementType === 'barricade',
+        });
+        this.canvas.style.cursor = hoverSens >= 1.0 ? 'grab' : 'move';
+        return;
+      }
+      const { x, y } = this.clientToWorld(e.clientX, e.clientY);
+      const tower = this.findTowerAtWorld(x, y);
+      this.hoveredTowerId = tower ? tower.instanceId : null;
+      this.canvas.style.cursor = tower ? 'pointer' : 'grab';
+      return;
+    }
+
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    prev.x = e.clientX;
+    prev.y = e.clientY;
+
+    if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar) {
+      if (this.activePointers.size === 1) {
+        if (this.pinchGestureActive) return;
+        const w = this.clientToWorld(e.clientX, e.clientY);
+        if (this.pendingPlacement?.phase === 'aiming') {
+          this.aimPendingTowardWorld(w.x, w.y);
+        } else {
+          this.setMortarRetargetDraft(w.x, w.y);
+        }
+        this.canvas.style.cursor = 'crosshair';
+      } else if (this.activePointers.size >= 2) {
+        const pts = Array.from(this.activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+        this.camera.panByScreenDelta(midX - this.lastPinchMidX, midY - this.lastPinchMidY);
+        if (this.lastPinchDist > 8 && dist > 8) {
+          const rect = this.canvas.getBoundingClientRect();
+          this.camera.zoomAtScreenPoint(
+            this.camera.zoom * (dist / this.lastPinchDist),
+            midX - rect.left,
+            midY - rect.top
+          );
+        }
+        this.lastPinchDist = dist;
+        this.lastPinchMidX = midX;
+        this.lastPinchMidY = midY;
+      }
+      return;
+    }
+
+    if (this.pendingPlacement?.phase === 'locked') {
+      if (this.activePointers.size === 1) {
+        if (this.pinchGestureActive) {
+          return;
+        }
+        const isBarricade =
+          TOWER_BY_ID[this.pendingPlacement.towerId]?.placementType === 'barricade';
+        const totalTravel = Math.hypot(
+          e.clientX - this.gestureStartX,
+          e.clientY - this.gestureStartY
+        );
+        const dragThreshold = isBarricade ? 7 : 3;
+        if (!this.gestureDragged && totalTravel > dragThreshold) {
+          this.gestureDragged = true;
+        }
+        if (!isBarricade || this.gestureDragged) {
+          this.nudgePendingPlacementByScreenDelta(
+            dx,
+            dy,
+            this.pendingDragSensitivity
+          );
+        }
+        this.canvas.style.cursor =
+          this.pendingDragSensitivity >= 1.0 ? 'grabbing' : 'move';
+      } else if (this.activePointers.size >= 2) {
+        const pts = Array.from(this.activePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+
+        this.camera.panByScreenDelta(
+          midX - this.lastPinchMidX,
+          midY - this.lastPinchMidY
+        );
+
+        if (this.lastPinchDist > 8 && dist > 8) {
+          const rect = this.canvas.getBoundingClientRect();
+          this.camera.zoomAtScreenPoint(
+            this.camera.zoom * (dist / this.lastPinchDist),
+            midX - rect.left,
+            midY - rect.top
+          );
+        }
+        this.lastPinchDist = dist;
+        this.lastPinchMidX = midX;
+        this.lastPinchMidY = midY;
+      }
+      return;
+    }
+
+    if (this.activePointers.size === 1) {
+      if (this.pinchGestureActive) return;
+      const totalTravel = Math.hypot(
+        e.clientX - this.gestureStartX,
+        e.clientY - this.gestureStartY
+      );
+      if (!this.gestureDragged && totalTravel > 7) {
+        this.gestureDragged = true;
+      }
+      if (this.gestureDragged) {
+        this.camera.panByScreenDelta(dx, dy);
+        this.canvas.style.cursor = 'grabbing';
+        if (this.inspectedTowerId !== null) {
+          this.emitInspector();
+        }
+      }
+    } else if (this.activePointers.size >= 2) {
+      const pts = Array.from(this.activePointers.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) * 0.5;
+      const midY = (pts[0].y + pts[1].y) * 0.5;
+
+      this.camera.panByScreenDelta(
+        midX - this.lastPinchMidX,
+        midY - this.lastPinchMidY
+      );
+
+      if (this.lastPinchDist > 8 && dist > 8) {
+        const rect = this.canvas.getBoundingClientRect();
+        const factor = dist / this.lastPinchDist;
+        this.camera.zoomAtScreenPoint(
+          this.camera.zoom * factor,
+          midX - rect.left,
+          midY - rect.top
+        );
+      }
+
+      this.lastPinchDist = dist;
+      this.lastPinchMidX = midX;
+      this.lastPinchMidY = midY;
+      if (this.inspectedTowerId !== null) {
+        this.emitInspector();
+      }
+    }
+  };
+
+  private handlePointerUp = (e: PointerEvent): void => {
+    const wasTracked = this.activePointers.has(e.pointerId);
+    const remainingBeforeDelete = this.activePointers.size;
+    this.activePointers.delete(e.pointerId);
+    try {
+      if (this.canvas.hasPointerCapture?.(e.pointerId)) {
+        this.canvas.releasePointerCapture?.(e.pointerId);
+      }
+    } catch {
+      // Ignore synthetic or already-released pointers
+    }
+
+    if (this.activePointers.size === 1) {
+      const [only] = Array.from(this.activePointers.values());
+      this.gestureStartX = only.x;
+      this.gestureStartY = only.y;
+      return;
+    }
+
+    const endedPinch = this.pinchGestureActive;
+    if (this.activePointers.size === 0) {
+      this.pinchGestureActive = false;
+    }
+
+    if (!this.isInteractiveMatch()) return;
+
+    if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar) {
+      this.canvas.style.cursor = 'crosshair';
+      if (endedPinch) {
+        this.emitHud(true);
+      }
+      return;
+    }
+
+    if (this.pendingPlacement?.phase === 'locked') {
+      this.canvas.style.cursor = 'move';
+      if (endedPinch) {
+        this.emitHud(true);
+        return;
+      }
+      if (
+        wasTracked &&
+        remainingBeforeDelete === 1 &&
+        !this.gestureDragged &&
+        TOWER_BY_ID[this.pendingPlacement.towerId]?.placementType === 'barricade'
+      ) {
+        const { x, y } = this.clientToWorld(e.clientX, e.clientY);
+        const tapRadius = Math.max(
+          BARRICADE_SNAP_RADIUS,
+          34 / Math.max(0.25, this.camera.zoom)
+        );
+        const tappedSlot = findNearestOpenBarricadeSlot(
+          x,
+          y,
+          this.barricadeSlots,
+          this.getOccupiedBarricadeSlotIds(),
+          tapRadius
+        );
+        if (tappedSlot) {
+          this.jumpPendingBarricadeToSlot(tappedSlot);
+        }
+      }
+      return;
+    }
+
+    this.canvas.style.cursor = 'grab';
+
+    if (wasTracked && remainingBeforeDelete === 1 && !this.gestureDragged && !endedPinch) {
+      const { x, y } = this.clientToWorld(e.clientX, e.clientY);
+      const tower = this.findTowerAtWorld(x, y);
+      if (!tower) {
+        this.clearInspection();
+      } else if (tower.instanceId === this.inspectedTowerId) {
+        this.clearInspection();
+      } else {
+        this.inspectedTowerId = tower.instanceId;
+        this.retargetingMortar = false;
+        this.retargetDraftWorld = null;
+        this.emitInspector();
+      }
+    } else if (this.gestureDragged || endedPinch) {
+      this.emitHud(true);
+      if (this.inspectedTowerId !== null) {
+        this.emitInspector();
+      }
+    }
+  };
+
+  private handleWheel = (e: WheelEvent): void => {
+    if (!this.isInteractiveMatch()) return;
+    e.preventDefault();
+    const rect = this.canvas.getBoundingClientRect();
+    const factor = Math.exp(-e.deltaY * 0.0014);
+    this.camera.zoomAtScreenPoint(
+      this.camera.zoom * factor,
+      e.clientX - rect.left,
+      e.clientY - rect.top
+    );
+    this.emitHud(true);
+    if (this.inspectedTowerId !== null) {
+      this.emitInspector();
+    }
+  };
+
+  private handlePointerLeave = (): void => {
+    this.hoveredTowerId = null;
+    if (this.activePointers.size === 0) {
+      this.canvas.style.cursor =
+        this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar
+          ? 'crosshair'
+          : this.pendingPlacement?.phase === 'locked'
+            ? 'move'
+            : 'default';
+    }
+  };
+
+  private spawnBuildSparks(x: number, y: number, colorIdx: number, count = 10): void {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      this.particles.spawn(
+        PARTICLE_SPARK,
+        x,
+        y,
+        Math.cos(a) * 72,
+        Math.sin(a) * 72,
+        0.3,
+        2.6,
+        colorIdx
+      );
+    }
+  }
+
+  private emitInspector(): void {
+    if (this.inspectedTowerId === null) {
+      this.callbacks.onInspectorChange(null);
+      return;
+    }
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st) {
+      this.inspectedTowerId = null;
+      this.retargetingMortar = false;
+      this.retargetDraftWorld = null;
+      this.callbacks.onInspectorChange(null);
+      return;
+    }
+    const def = TOWER_BY_ID[st.towerId];
+    const isBarricade = st.barricadeSlotId !== null;
+    const normRanks = normalizeTrackRanks(st.trackRanks);
+    const stats = resolveTowerCombatStats(def, normRanks, this.modifiers);
+    const screenPt = this.camera.worldToScreen(st.x, st.y);
+
+    const isMortar = def.archetype === 'mortar';
+    const minRange = isMortar ? def.minRange ?? MORTAR_DEFAULT_MIN_RANGE : null;
+    const retargetDraftX =
+      isMortar && this.retargetingMortar ? this.retargetDraftWorld?.x ?? null : null;
+    const retargetDraftY =
+      isMortar && this.retargetingMortar ? this.retargetDraftWorld?.y ?? null : null;
+    const retargetCheck =
+      isMortar &&
+      this.retargetingMortar &&
+      retargetDraftX !== null &&
+      retargetDraftY !== null
+        ? validateMortarTargetPoint(
+            st.x,
+            st.y,
+            retargetDraftX,
+            retargetDraftY,
+            minRange ?? MORTAR_DEFAULT_MIN_RANGE
+          )
+        : { valid: true, reason: null };
+
+    this.callbacks.onInspectorChange({
+      instanceId: st.instanceId,
+      towerId: st.towerId,
+      isBarricade,
+      worldX: st.x,
+      worldY: st.y,
+      screenX: screenPt.x,
+      screenY: screenPt.y,
+      trackRanks: normRanks,
+      minUpgradeCost: isBarricade ? null : getCheapestAvailableTrackCost(def, normRanks),
+      totalUpgradesPurchased: isBarricade ? 0 : countPurchasedTrackUpgrades(def, normRanks),
+      maxUpgradesPossible: isBarricade ? 0 : getMaxTrackUpgrades(def),
+      targetPriority: st.targetPriority,
+      kills: st.kills,
+      totalInvested: st.totalInvested,
+      sellRefund: computeSellRefund(st.totalInvested),
+      minRange,
+      mortarTargetX: st.mortarTargetX,
+      mortarTargetY: st.mortarTargetY,
+      mortarScatterRadius: isMortar ? Math.round(stats.scatterRadius) : null,
+      mortarSplashRadius: isMortar ? Math.round(stats.splashRadius) : null,
+      retargetingMortar: isMortar && this.retargetingMortar,
+      retargetDraftX,
+      retargetDraftY,
+      retargetValid: retargetCheck.valid,
+      retargetInvalidReason: retargetCheck.reason,
+      railgunAimAngle: st.railgunAimAngle,
+      railgunConeAngleRad: def.archetype === 'railgun' ? stats.coneAngleRad : null,
+    });
+  }
+
+  private computeActiveBossHud(): ActiveBossHudInfo | null {
+    if (this.attractMode) return null;
+    const pool = this.enemies;
+    let leadIdx = -1;
+    let bestDist = Infinity;
+    let totalBosses = 0;
+
+    for (let k = 0; k < pool.activeCount; k++) {
+      const idx = pool.activeList[k];
+      if (pool.isBoss[idx] !== 1 || pool.koTimer[idx] > 0) continue;
+      totalBosses++;
+      if (pool.distToBase[idx] < bestDist) {
+        bestDist = pool.distToBase[idx];
+        leadIdx = idx;
+      }
+    }
+
+    if (leadIdx === -1) return null;
+    const def = ENEMY_BY_CODE[pool.type[leadIdx]];
+    if (!def) return null;
+
+    return {
+      archetype: def.id,
+      name: def.name,
+      classification: def.classification,
+      hp: Math.max(0, Math.ceil(pool.hp[leadIdx])),
+      maxHp: Math.max(1, Math.ceil(pool.maxHp[leadIdx])),
+      shieldHp: Math.max(0, Math.ceil(pool.bioShieldHp[leadIdx])),
+      shieldMaxHp: Math.max(0, Math.ceil(pool.bioShieldMaxHp[leadIdx])),
+      burning: pool.burnTimer[leadIdx] > 0,
+      slowed: pool.slowTimer[leadIdx] > 0,
+      shredded: pool.shredTimer[leadIdx] > 0,
+      stunned: pool.stunTimer[leadIdx] > 0,
+      extraBossCount: Math.max(0, totalBosses - 1),
+    };
+  }
+
+  private emitHud(force: boolean): void {
+    if (!force && this.attractMode) return;
+    const hasMoreWaves =
+      this.mode === 'endless' || this.currentWaveIdx < this.level.waves.length;
+    const liveBonus = this.computeLiveEarlyCallBonus();
+
+    this.callbacks.onHudUpdate({
+      screen: this.screen,
+      levelId: this.level.id,
+      levelName: this.level.name,
+      mode: this.mode,
+      cash: Math.round(this.cash),
+      baseHp: Math.round(this.baseHp),
+      maxBaseHp: Math.round(this.maxBaseHp),
+      wave: this.currentWaveIdx,
+      totalWaves: this.level.waves.length,
+      isPrepPhase: this.isPrepPhase,
+      activeEnemies: this.enemies.aliveCount,
+      peakSwarm: this.peakSwarm,
+      totalKills: this.totalKills,
+      biomassEarned: Math.round(this.biomassEarned),
+      endlessBiomassThreshold: this.level.challenges.endlessBiomassThreshold,
+      endlessStarEarned: this.endlessStarEarnedThisRun,
+      fps: this.currentFps,
+      speed: this.speed,
+      elapsedSeconds: this.elapsedSeconds,
+      nextWaveCountdown: Math.max(0, this.nextWaveCountdown),
+      canCallWave: hasMoreWaves,
+      earlyCallBonus: liveBonus.bonus,
+      maxEarlyCallBonus: liveBonus.maxBonus,
+      waveProgress: liveBonus.progress,
+      autoWave: this.autoWave,
+      waitingBetweenWaves: this.waitingBetweenWaves,
+      wavesInProgress: this.activeStreams.length,
+      muted: this.audio.isMuted(),
+      cameraZoom: this.camera.getRelativeZoom(),
+      cameraPanned: this.camera.isMovedFromDefault(),
+      activeBoss: this.computeActiveBossHud(),
+    });
+  }
+
+  private nextSeed(): number {
+    this.spawnRngSeed = (this.spawnRngSeed * 1664525 + 1013904223) >>> 0;
+    return this.spawnRngSeed & 0xffff;
+  }
+}

@@ -1,0 +1,1984 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CHANGELOG, CURRENT_VERSION } from '../config/changelog';
+import { BOSS_ARCHETYPES, ENEMY_BY_ID, ENEMY_DEFS } from '../config/enemies';
+import {
+  LEVEL_DEFS,
+  MODE_BALANCE_MULTIPLIERS,
+  computeWaveBalance,
+  generateEndlessWave,
+  getWaveDefForRun,
+} from '../config/levels';
+import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
+import { MapObstacleDef } from '../config/types';
+import {
+  computeEffectiveBurnDps,
+  computeEffectiveMoveSpeed,
+  isFrontalHit,
+  resolveEnemyDamage,
+} from './combat';
+import {
+  compileLevelGraph,
+  computeRouteTable,
+  validateBarricadePlacement,
+} from './pathfinding';
+import {
+  LEGACY_V3_UPGRADE_COSTS,
+  UPGRADE_BY_ID,
+  UPGRADE_NODES,
+  formatCompactBiomass,
+  formatUpgradeBonus,
+  getTotalUpgradeSpentForRank,
+  getUpgradeRankCost,
+} from '../config/upgrades';
+import {
+  ENEMY_STATS,
+  EnemyPool,
+  FLOATING_TEXT_POOL_CAPACITY,
+  FloatingTextPool,
+} from './pools';
+import {
+  SAVE_SCHEMA_VERSION,
+  bankBiomassInSave,
+  buyUpgradeInSave,
+  computePlayerModifiers,
+  countLevelStars,
+  createDefaultSave,
+  getAvailableBiomass,
+  getAvailableStars,
+  getBiomassSpentOnUpgrades,
+  getLevelRecord,
+  getMaxPossibleStars,
+  getNextUpgradeCost,
+  getUpgradeRank,
+  isEndlessUnlocked,
+  isHardcoreUnlocked,
+  isLevelUnlocked,
+  markEnemySeenInSave,
+  migrateSaveData,
+  recordLevelVictory,
+  recordRunCompletion,
+  resetProgressPreservingSettings,
+  respecUpgradesInSave,
+  unlockTowerInSave,
+} from './progression';
+import {
+  ADMIN_MODE_STORAGE_KEY,
+  buyUpgradeInAdminSandbox,
+  canEffectivePurchaseUpgrade,
+  canEffectiveUnlockTower,
+  createEmptyAdminSandbox,
+  getEffectiveSave,
+  isEffectiveEndlessUnlocked,
+  isEffectiveHardcoreUnlocked,
+  isEffectiveLevelUnlocked,
+  respecAdminSandbox,
+  unlockTowerInAdminSandbox,
+} from './adminMode';
+import {
+  RESET_DRAIN_DURATION_MS,
+  RESET_HOLD_DURATION_MS,
+  buildResetDrainSnapshot,
+  computeDrainedValue,
+  computeHoldIntensity,
+  computeHoldProgress,
+  computeHoldRemainingSeconds,
+} from './resetProgress';
+import {
+  AUTO_WAVE_BREATHER_SECONDS,
+  MAX_HIGH_SCORE_ENTRIES,
+  computeDecayingEarlyBonus,
+  computeKillBiomass,
+  computeVictoryBiomassBonus,
+  computeWaveProgress,
+  getHighScoresForLevelMode,
+  shouldTriggerVictory,
+} from './scoring';
+import { SpatialHashGrid } from './spatialGrid';
+import { Camera2D, CAMERA_MAX_ZOOM_FACTOR } from './camera';
+import {
+  BARRICADE_SNAP_RADIUS,
+  GHOST_DIRECT_GRAB_PADDING_PX,
+  PATH_HALF_WIDTH,
+  PRECISION_NUDGE_SENSITIVITY,
+  clipRayToTallObstacles,
+  computeObstacleShadowWedge,
+  computePendingDragSensitivity,
+  distSqPointToSegment,
+  findNearestOpenBarricadeSlot,
+  findNextMultiPlacePosition,
+  hasLineOfSight,
+  normalizeBarricadeSlots,
+  validateTowerPlacement,
+} from './mapGeometry';
+import {
+  BASE_SIM_TIME_SCALE,
+  MAX_PHYSICS_STEP_DT,
+  SPEED_NOTCHES,
+  computeSimulationSubsteps,
+  getNotchAngleDeg,
+  snapPointerOffsetToSpeed,
+} from './simClock';
+import {
+  TOUCH_THUMB_OFFSET_PX,
+  applyTrayDragThumbOffset,
+  classifyTrayGesture,
+} from './trayGesture';
+import {
+  MAX_PERK_TRACK_RANK,
+  MAX_STAT_TRACK_RANK,
+  SELL_REFUND_RATE,
+  computeSellRefund,
+  countPurchasedTrackUpgrades,
+  createDefaultTrackRanks,
+  formatTrackStatValue,
+  getCheapestAvailableTrackCost,
+  getMaxTrackUpgrades,
+  getNextTrackUpgradeCost,
+  normalizeTrackRanks,
+  resolveTowerCombatStats,
+} from './towerTracks';
+import {
+  MORTAR_DEFAULT_MIN_RANGE,
+  MORTAR_TOO_CLOSE_REASON,
+  RAILGUN_CORE_RATIO,
+  clampMortarTargetPoint,
+  computeDefaultRailgunAimAngle,
+  computeInitialMortarTargetPoint,
+  computeRadialWheelCenter,
+  getRailgunAcquisitionRange,
+  getRailgunDamageFalloffMultiplier,
+  isPointInRailgunAcquisitionCore,
+  isPointInRailgunCone,
+  sampleMortarImpactPoint,
+  validateMortarTargetPoint,
+} from './towerAiming';
+import { buildNextWavePreview, getEnemyShortTraitHint } from './wavePreview';
+import {
+  AUDIO_MUTE_STORAGE_KEY,
+  MAX_CONCURRENT_VOICES,
+  TacticalAudio,
+} from './audio';
+
+test('Hard Maze BFS allows valid barricades and rejects blocking the final open path', () => {
+  const lvl1 = LEVEL_DEFS[0];
+  const graph = compileLevelGraph(lvl1);
+  const b1 = lvl1.barricadeSlots.find((s) => s.id === 'b1')!;
+  const b2 = lvl1.barricadeSlots.find((s) => s.id === 'b2')!;
+  const b3 = lvl1.barricadeSlots.find((s) => s.id === 'b3')!;
+
+  const blocked = new Set<string>();
+
+  const res1 = validateBarricadePlacement(graph, blocked, b1.blocksEdges);
+  assert.equal(res1.valid, true);
+  b1.blocksEdges.forEach((e) => blocked.add(e));
+
+  const res2 = validateBarricadePlacement(graph, blocked, b3.blocksEdges);
+  assert.equal(res2.valid, true);
+  b3.blocksEdges.forEach((e) => blocked.add(e));
+
+  const res3 = validateBarricadePlacement(graph, blocked, b2.blocksEdges);
+  assert.equal(res3.valid, false);
+  assert.equal(res3.reason, 'Cannot block all paths!');
+
+  b1.blocksEdges.forEach((e) => blocked.delete(e));
+  const res4 = validateBarricadePlacement(graph, blocked, b2.blocksEdges);
+  assert.equal(res4.valid, true);
+});
+
+test('All 3 playable levels have valid routes, Water Zones, Low & Tall Obstacles, and zero road-overlapping obstacles', () => {
+  for (const level of LEVEL_DEFS) {
+    const graph = compileLevelGraph(level);
+    const route = computeRouteTable(graph, new Set());
+    assert.equal(
+      route.allSpawnsConnected,
+      true,
+      `Level ${level.id} has disconnected spawns: ${route.disconnectedSpawns.join(', ')}`
+    );
+    assert.ok(level.waterZones.length >= 1, `${level.id} must have >= 1 Water Zone`);
+    assert.ok(
+      level.mapObstacles.some((o) => o.kind === 'low' && !o.blocksLOS),
+      `${level.id} must have at least one Low obstacle`
+    );
+    assert.ok(
+      level.mapObstacles.some((o) => o.kind === 'tall' && o.blocksLOS),
+      `${level.id} must have at least one Tall obstacle`
+    );
+
+    // Ensure no obstacle overlaps any road segment
+    const nodeMap = new Map(level.nodes.map((n) => [n.id, n]));
+    for (const obs of level.mapObstacles) {
+      const cx =
+        obs.shape.kind === 'circle'
+          ? obs.shape.x
+          : obs.shape.x + obs.shape.width * 0.5;
+      const cy =
+        obs.shape.kind === 'circle'
+          ? obs.shape.y
+          : obs.shape.y + obs.shape.height * 0.5;
+      const halfSpan =
+        obs.shape.kind === 'circle'
+          ? obs.shape.radius
+          : Math.min(obs.shape.width, obs.shape.height) * 0.5;
+      for (const edge of level.edges) {
+        const a = nodeMap.get(edge.from)!;
+        const b = nodeMap.get(edge.to)!;
+        const dist = Math.sqrt(distSqPointToSegment(cx, cy, a.x, a.y, b.x, b.y));
+        assert.ok(
+          dist >= PATH_HALF_WIDTH + halfSpan - 2,
+          `${level.id} obstacle ${obs.id} overlaps road ${edge.id} (dist=${dist.toFixed(1)})`
+        );
+      }
+    }
+  }
+});
+
+test('Exact zero-padding placement validation: Tower-to-Tower, Tower-to-Road, Obstacles, and Land vs Water', () => {
+  const lvl1 = LEVEL_DEFS[0];
+  const vulcan = TOWER_BY_ID.vulcan; // r=16, land
+  const gunboat = TOWER_BY_ID.gunboat; // r=22, water
+  const mortar = TOWER_BY_ID.mortar; // r=26, land
+
+  assert.equal(vulcan.footprintRadius, 16);
+  assert.equal(gunboat.footprintRadius, 22);
+  assert.equal(gunboat.placementType, 'water');
+  assert.equal(mortar.footprintRadius, 26);
+  assert.equal(mortar.ignoresLOS, true);
+
+  // 1. Tower-to-Road exact boundary on center horizontal lane C1(395,310)->C2(615,310)
+  // Road half width = 21, vulcan r = 16 -> exact boundary = 37px
+  const touchingInsideRoad = validateTowerPlacement(500, 310 + 36.5, 16, 'land', lvl1, []);
+  assert.equal(touchingInsideRoad.valid, false);
+  const exactClearOfRoad = validateTowerPlacement(500, 310 + 37.2, 16, 'land', lvl1, []);
+  assert.equal(exactClearOfRoad.valid, true);
+
+  // 2. Tower-to-Tower exact boundary (distance < rA + rB) in open land
+  const existing = [{ x: 100, y: 310, footprintRadius: 16 }];
+  const overlappingTower = validateTowerPlacement(100 + 31.5, 310, 16, 'land', lvl1, existing);
+  assert.equal(overlappingTower.valid, false);
+  const tightlyPackedTower = validateTowerPlacement(100 + 32.1, 310, 16, 'land', lvl1, existing);
+  assert.equal(tightlyPackedTower.valid, true);
+
+  // 3. Water vs Land placement rules
+  // Center of North Basin water polygon (500, 216)
+  const landInWater = validateTowerPlacement(500, 216, vulcan.footprintRadius, 'land', lvl1, []);
+  assert.equal(landInWater.valid, false);
+  const gunboatInWater = validateTowerPlacement(500, 216, gunboat.footprintRadius, 'water', lvl1, []);
+  assert.equal(gunboatInWater.valid, true);
+  const gunboatOnLand = validateTowerPlacement(100, 310, gunboat.footprintRadius, 'water', lvl1, []);
+  assert.equal(gunboatOnLand.valid, false);
+  const amphibInWater = validateTowerPlacement(500, 216, 16, 'amphibious', lvl1, []);
+  assert.equal(amphibInWater.valid, true);
+
+  // 4. Obstacle collision (both Low and Tall block placement)
+  const onTallWall = validateTowerPlacement(290, 310, 16, 'land', lvl1, []);
+  assert.equal(onTallWall.valid, false);
+  const onLowCrates = validateTowerPlacement(140, 100, 16, 'land', lvl1, []);
+  assert.equal(onLowCrates.valid, false);
+});
+
+test('High-performance 2D LOS blocks Tall Obstacles, ignores Low Obstacles, and filters spatial targeting cleanly', () => {
+  const tallWall: MapObstacleDef = {
+    id: 'tall_rect',
+    kind: 'tall',
+    blocksPlacement: true,
+    blocksLOS: true,
+    shape: { kind: 'rect', x: 200, y: 180, width: 40, height: 80 },
+  };
+  const lowRubble: MapObstacleDef = {
+    id: 'low_rect',
+    kind: 'low',
+    blocksPlacement: true,
+    blocksLOS: false,
+    shape: { kind: 'rect', x: 200, y: 300, width: 40, height: 40 },
+  };
+  const tallPillar: MapObstacleDef = {
+    id: 'tall_circle',
+    kind: 'tall',
+    blocksPlacement: true,
+    blocksLOS: true,
+    shape: { kind: 'circle', x: 500, y: 220, radius: 25 },
+  };
+
+  // Segment through tall wall is blocked
+  assert.equal(hasLineOfSight(150, 220, 300, 220, [tallWall, lowRubble]), false);
+  // Segment around tall wall is clear
+  assert.equal(hasLineOfSight(150, 220, 260, 120, [tallWall, lowRubble]), true);
+  // Segment through low rubble is clear (shoots over low obstacle!)
+  assert.equal(hasLineOfSight(150, 320, 300, 320, [tallWall, lowRubble]), true);
+  // Segment through circular tall pillar is blocked
+  assert.equal(hasLineOfSight(430, 220, 560, 220, [tallPillar]), false);
+
+  // Ray clipping stops at wall face (x=200 from x=150 -> distance 50)
+  const clipped = clipRayToTallObstacles(150, 220, 1, 0, 250, [tallWall]);
+  assert.ok(Math.abs(clipped - 50) < 0.01);
+
+  // Shadow wedge projection works for both rect and circle Tall Obstacles
+  const rectWedge = computeObstacleShadowWedge(150, 220, 200, tallWall);
+  assert.ok(rectWedge !== null && rectWedge.polygon.length === 5);
+  const circleWedge = computeObstacleShadowWedge(430, 220, 200, tallPillar);
+  assert.ok(circleWedge !== null && circleWedge.polygon.length === 5);
+
+  // SpatialHashGrid targeting with LOS skips closer-to-base enemy hidden behind tall wall
+  const pool = new EnemyPool(50);
+  const grid = new SpatialHashGrid(50, 50);
+
+  // Enemy A: closer to base (distToBase=20), but behind tallWall at (290, 220)
+  const a = pool.allocate();
+  pool.x[a] = 290;
+  pool.y[a] = 220;
+  pool.hp[a] = 50;
+  pool.distToBase[a] = 20;
+
+  // Enemy B: visible above wall at (260, 130)
+  const b = pool.allocate();
+  pool.x[b] = 260;
+  pool.y[b] = 130;
+  pool.hp[b] = 50;
+  pool.distToBase[b] = 90;
+
+  grid.insert(a, pool.x[a], pool.y[a]);
+  grid.insert(b, pool.x[b], pool.y[b]);
+
+  // Turret respecting LOS skips A and targets B
+  assert.equal(grid.findBestTarget(150, 220, 200, 'first', pool, 50, [tallWall]), b);
+  // Artillery (ignoresLOS: true -> no obstacles passed) targets A straight over wall!
+  assert.equal(grid.findBestTarget(150, 220, 200, 'first', pool, 50), a);
+});
+
+test('SpatialHashGrid accurately queries radius and all 4 targeting priorities', () => {
+  const pool = new EnemyPool(200);
+  const grid = new SpatialHashGrid(200, 50);
+
+  const a = pool.allocate();
+  pool.x[a] = 120;
+  pool.y[a] = 100;
+  pool.hp[a] = 50;
+  pool.distToBase[a] = 400;
+
+  const b = pool.allocate();
+  pool.x[b] = 190;
+  pool.y[b] = 100;
+  pool.hp[b] = 120;
+  pool.distToBase[b] = 90;
+
+  const c = pool.allocate();
+  pool.x[c] = 160;
+  pool.y[c] = 150;
+  pool.hp[c] = 500;
+  pool.distToBase[c] = 250;
+
+  const d = pool.allocate();
+  pool.x[d] = 164;
+  pool.y[d] = 152;
+  pool.hp[d] = 40;
+  pool.distToBase[d] = 255;
+
+  const e = pool.allocate();
+  pool.x[e] = 157;
+  pool.y[e] = 148;
+  pool.hp[e] = 40;
+  pool.distToBase[e] = 252;
+
+  const f = pool.allocate();
+  pool.x[f] = 600;
+  pool.y[f] = 500;
+  pool.hp[f] = 9999;
+  pool.distToBase[f] = 10;
+
+  grid.clear();
+  for (let k = 0; k < pool.activeCount; k++) {
+    const idx = pool.activeList[k];
+    grid.insert(idx, pool.x[idx], pool.y[idx]);
+  }
+
+  assert.equal(grid.findBestTarget(100, 100, 140, 'closest', pool), a);
+  assert.equal(grid.findBestTarget(100, 100, 140, 'first', pool), b);
+  assert.equal(grid.findBestTarget(100, 100, 140, 'strongest', pool), c);
+
+  const densest = grid.findBestTarget(100, 100, 140, 'densest', pool, 25);
+  assert.ok(densest === c || densest === d || densest === e);
+
+  const out = new Int32Array(32);
+  const count = grid.queryRadius(160, 150, 20, pool, out);
+  assert.equal(count, 3);
+});
+
+test('EnemyPool supports 2,000+ concurrent swarm allocations and clean O(1) recycling', () => {
+  const pool = new EnemyPool(2600);
+  const allocated: number[] = [];
+  for (let i = 0; i < 2000; i++) {
+    const idx = pool.allocate();
+    assert.notEqual(idx, -1);
+    allocated.push(idx);
+  }
+  assert.equal(pool.activeCount, 2000);
+  assert.equal(pool.aliveCount, 2000);
+
+  for (let i = 0; i < 1000; i++) {
+    pool.release(allocated[i]);
+  }
+  assert.equal(pool.activeCount, 1000);
+  for (let i = 0; i < 1000; i++) {
+    assert.notEqual(pool.allocate(), -1);
+  }
+  assert.equal(pool.activeCount, 2000);
+});
+
+test('2-Currency Economy: Stars unlock Towers ONLY, Biomass funds Skill Tree + 100% Free Respec', () => {
+  let save = createDefaultSave();
+  assert.equal(save.version, SAVE_SCHEMA_VERSION);
+  assert.equal(save.unlockedTowers.length, 4); // Vulcan, Pyro, Gunboat, Barricade
+  assert.equal(TOWER_DEFS.length, 7);
+  assert.equal(isLevelUnlocked(save, 0), true);
+  assert.equal(isLevelUnlocked(save, 1), false);
+  assert.equal(isHardcoreUnlocked(save, 'lvl_1'), false);
+  assert.equal(getAvailableBiomass(save), 0);
+
+  // Modular tower unlock costs stay lean (average locked tower <= 3 stars for 30-tower / 75-star budget)
+  const lockedTowers = TOWER_DEFS.filter((t) => !t.unlockedByDefault);
+  const avgLockedCost =
+    lockedTowers.reduce((sum, t) => sum + t.starUnlockCost, 0) / lockedTowers.length;
+  assert.ok(avgLockedCost <= 3, `Expected avg locked tower cost <= 3, got ${avgLockedCost}`);
+
+  // Earn 3 Stars from Level 1 Normal
+  const lvl1 = LEVEL_DEFS[0];
+  const win1 = recordLevelVictory(save, lvl1, 'normal', 20, 20, 100, 420, 1200);
+  save = win1.nextSave;
+  assert.equal(win1.newStarsCount, 3);
+  assert.equal(getAvailableStars(save), 3);
+  assert.equal(isLevelUnlocked(save, 1), true);
+  assert.equal(isHardcoreUnlocked(save, 'lvl_1'), true);
+
+  // Unlock Cryo (2 Stars) -> Stars drop to 1; Biomass untouched
+  save = unlockTowerInSave(save, 'cryo');
+  assert.equal(save.unlockedTowers.includes('cryo'), true);
+  assert.equal(getAvailableStars(save), 1);
+  assert.equal(getAvailableBiomass(save), 0);
+
+  // Cannot buy Skill Tree upgrade without Biomass even when holding Stars
+  const rateNode = UPGRADE_BY_ID.fp_rate_1;
+  assert.ok(rateNode.baseCost >= 200);
+  const failedBuy = buyUpgradeInSave(save, 'fp_rate_1');
+  assert.equal(getUpgradeRank(failedBuy, 'fp_rate_1'), 0);
+
+  // Bank 10,000 Biomass -> buy multiple repeatable ranks with exponential cost scaling (Stars remain 1!)
+  save = bankBiomassInSave(save, 10000);
+  assert.equal(getAvailableBiomass(save), 10000);
+  const costR0 = getNextUpgradeCost(save, 'fp_rate_1')!;
+  save = buyUpgradeInSave(save, 'fp_rate_1'); // Rank 1
+  const costR1 = getNextUpgradeCost(save, 'fp_rate_1')!;
+  save = buyUpgradeInSave(save, 'fp_rate_1'); // Rank 2
+  const costR2 = getNextUpgradeCost(save, 'fp_rate_1')!;
+  save = buyUpgradeInSave(save, 'fp_rate_1'); // Rank 3
+  save = buyUpgradeInSave(save, 'fp_dmg_1'); // Rank 1 (unlocked once fp_rate_1 >= Rank 1)
+  save = buyUpgradeInSave(save, 'fp_dmg_1'); // Rank 2
+
+  assert.equal(getUpgradeRank(save, 'fp_rate_1'), 3);
+  assert.equal(getUpgradeRank(save, 'fp_dmg_1'), 2);
+  assert.ok(costR1 > costR0 && costR2 > costR1, 'Per-rank Biomass cost must grow exponentially');
+  assert.equal(formatUpgradeBonus(rateNode, 3), '+6% Fire Rate');
+
+  const expectedSpent =
+    getTotalUpgradeSpentForRank(UPGRADE_BY_ID.fp_rate_1, 3) +
+    getTotalUpgradeSpentForRank(UPGRADE_BY_ID.fp_dmg_1, 2);
+  assert.equal(getBiomassSpentOnUpgrades(save), expectedSpent);
+  assert.equal(getAvailableBiomass(save), 10000 - expectedSpent);
+  assert.equal(getAvailableStars(save), 1); // Stars never spent on upgrades!
+
+  const modsBefore = computePlayerModifiers(save);
+  assert.ok(Math.abs(modsBefore.fireRateMult - 1.06) < 0.001);
+  assert.ok(Math.abs(modsBefore.damageMult - 1.06) < 0.001);
+
+  // Free Respec refunds 100% spent Biomass across all ranks while keeping unlocked towers & Stars intact
+  save = respecUpgradesInSave(save);
+  assert.equal(getUpgradeRank(save, 'fp_rate_1'), 0);
+  assert.equal(getUpgradeRank(save, 'fp_dmg_1'), 0);
+  assert.equal(save.unlockedTowers.includes('cryo'), true);
+  assert.equal(getAvailableBiomass(save), 10000);
+  assert.equal(getAvailableStars(save), 1);
+
+  // Endless uncapped Skill Tree: can invest past Rank 15 (e.g. Rank 20) with exponential scaling & 100% Free Respec
+  assert.equal(rateNode.maxRank, undefined);
+  let endlessSave = bankBiomassInSave(createDefaultSave(), 50_000_000);
+  for (let r = 0; r < 20; r++) {
+    endlessSave = buyUpgradeInSave(endlessSave, 'fp_rate_1');
+  }
+  assert.equal(getUpgradeRank(endlessSave, 'fp_rate_1'), 20);
+  assert.ok(getNextUpgradeCost(endlessSave, 'fp_rate_1')! > 1_000_000);
+  assert.equal(
+    getBiomassSpentOnUpgrades(endlessSave),
+    getTotalUpgradeSpentForRank(rateNode, 20)
+  );
+  endlessSave = respecUpgradesInSave(endlessSave);
+  assert.equal(getUpgradeRank(endlessSave, 'fp_rate_1'), 0);
+  assert.equal(getAvailableBiomass(endlessSave), 50_000_000);
+
+  // Compact Biomass formatting keeps high-rank buttons overflow-free
+  assert.equal(formatCompactBiomass(1443), '1,443');
+  assert.equal(formatCompactBiomass(12400), '12.4K');
+  assert.equal(formatCompactBiomass(1240000), '1.24M');
+  assert.equal(formatCompactBiomass(45200000), '45.2M');
+  assert.equal(formatCompactBiomass(1500000000), '1.5B');
+
+  // Escalating base costs across tiers (Tier 1 < Tier 2 < Tier 3)
+  const tier1Max = Math.max(...UPGRADE_NODES.filter((n) => n.tier === 1).map((n) => n.baseCost));
+  const tier2Min = Math.min(...UPGRADE_NODES.filter((n) => n.tier === 2).map((n) => n.baseCost));
+  const tier3Min = Math.min(...UPGRADE_NODES.filter((n) => n.tier === 3).map((n) => n.baseCost));
+  assert.ok(tier1Max < tier2Min && tier2Min < tier3Min);
+
+  const winHc = recordLevelVictory(save, lvl1, 'hardcore', 14, 20, 145, 900, 2800);
+  save = winHc.nextSave;
+  assert.equal(winHc.newStarsCount, 1);
+  assert.equal(getAvailableStars(save), 2);
+});
+
+test('Camera2D pan, focal zoom clamping (1x to 2.5x), exact inverse transforms, and orientation re-fit', () => {
+  const cam = new Camera2D();
+  cam.updateViewport(1440, 812, true);
+  assert.equal(cam.getRelativeZoom(), 1);
+
+  const anchorWorldBefore = cam.screenToWorld(900, 300);
+  cam.zoomAtScreenPoint(cam.minZoom * 2.0, 900, 300);
+  const anchorWorldAfter = cam.screenToWorld(900, 300);
+  assert.ok(Math.abs(anchorWorldAfter.x - anchorWorldBefore.x) < 1.5);
+  assert.ok(Math.abs(anchorWorldAfter.y - anchorWorldBefore.y) < 1.5);
+
+  cam.zoomAtScreenPoint(cam.minZoom * 9.0, 720, 406);
+  assert.ok(Math.abs(cam.getRelativeZoom() - CAMERA_MAX_ZOOM_FACTOR) < 0.001);
+
+  cam.panByScreenDelta(-120, 80);
+  const pt = cam.worldToScreen(445, 224);
+  const back = cam.screenToWorld(pt.x, pt.y);
+  assert.ok(Math.abs(back.x - 445) < 0.001);
+  assert.ok(Math.abs(back.y - 224) < 0.001);
+  assert.equal(cam.isMovedFromDefault(), true);
+
+  cam.updateViewport(390, 752, false);
+  assert.equal(cam.getRelativeZoom(), 1);
+  assert.equal(cam.isMovedFromDefault(), false);
+});
+
+test('Barricade gentle magnetic snap (~45 world units) allows free travel to top, middle, and bottom slots', () => {
+  const lvl1 = LEVEL_DEFS[0];
+  const slots = normalizeBarricadeSlots(lvl1);
+  const b1 = slots.find((s) => s.id === 'b1')!;
+  const b2 = slots.find((s) => s.id === 'b2')!;
+  const b3 = slots.find((s) => s.id === 'b3')!;
+  const emptyOccupied = new Set<string>();
+
+  assert.equal(BARRICADE_SNAP_RADIUS, 45);
+
+  // Within 45 world units of middle slot -> snaps to b2
+  assert.equal(
+    findNearestOpenBarricadeSlot(b2.x, b2.y - 40, slots, emptyOccupied, BARRICADE_SNAP_RADIUS)?.id,
+    'b2'
+  );
+
+  // Outside 45 world units (e.g. 52u above b2, moving toward top b1) -> detaches freely (null)
+  assert.equal(
+    findNearestOpenBarricadeSlot(b2.x, b2.y - 52, slots, emptyOccupied, BARRICADE_SNAP_RADIUS),
+    null
+  );
+
+  // Within 45 world units of top slot b1 (even while middle b2 is still unoccupied!) -> snaps to b1
+  assert.equal(
+    findNearestOpenBarricadeSlot(b1.x + 12, b1.y + 38, slots, emptyOccupied, BARRICADE_SNAP_RADIUS)?.id,
+    'b1'
+  );
+
+  // Within 45 world units of bottom slot b3 -> snaps to b3
+  assert.equal(
+    findNearestOpenBarricadeSlot(b3.x - 10, b3.y - 35, slots, emptyOccupied, BARRICADE_SNAP_RADIUS)?.id,
+    'b3'
+  );
+
+  // Occupied slot is ignored even at exact center
+  const occupiedB2 = new Set<string>(['b2']);
+  assert.equal(
+    findNearestOpenBarricadeSlot(b2.x, b2.y, slots, occupiedB2, BARRICADE_SNAP_RADIUS),
+    null
+  );
+});
+
+test('Tower Tray drag-out directional threshold separates horizontal scroll from upward pull-out and applies 45px touch offset', () => {
+  const portraitTray = { left: 0, top: 700, right: 390, bottom: 784 };
+  const landscapeTray = { left: 1336, top: 44, right: 1440, bottom: 840 };
+
+  // Portrait: small jitter remains undecided (clean tap fallback)
+  assert.equal(
+    classifyTrayGesture({
+      dx: 4,
+      dy: -6,
+      clientX: 100,
+      clientY: 736,
+      isLandscapeSidebar: false,
+      trayRect: portraitTray,
+    }),
+    'undecided'
+  );
+
+  // Portrait: horizontal swipe -> native tray scroll (pan-x)
+  assert.equal(
+    classifyTrayGesture({
+      dx: 16,
+      dy: -3,
+      clientX: 116,
+      clientY: 739,
+      isLandscapeSidebar: false,
+      trayRect: portraitTray,
+    }),
+    'scroll'
+  );
+
+  // Portrait: upward pull (dy <= -18px) -> immediate drag-out onto canvas
+  assert.equal(
+    classifyTrayGesture({
+      dx: 3,
+      dy: -19,
+      clientX: 103,
+      clientY: 723,
+      isLandscapeSidebar: false,
+      trayRect: portraitTray,
+    }),
+    'drag'
+  );
+
+  // Landscape sidebar: vertical swipe -> native vertical scroll (pan-y)
+  assert.equal(
+    classifyTrayGesture({
+      dx: -2,
+      dy: 18,
+      clientX: 1388,
+      clientY: 218,
+      isLandscapeSidebar: true,
+      trayRect: landscapeTray,
+    }),
+    'scroll'
+  );
+
+  // Landscape sidebar: leftward pull (dx <= -18px) -> immediate drag-out onto canvas
+  assert.equal(
+    classifyTrayGesture({
+      dx: -20,
+      dy: 4,
+      clientX: 1368,
+      clientY: 204,
+      isLandscapeSidebar: true,
+      trayRect: landscapeTray,
+    }),
+    'drag'
+  );
+
+  // 45px upward thumb offset applies on touch/pen, 0px on mouse
+  assert.equal(TOUCH_THUMB_OFFSET_PX, 45);
+  assert.equal(applyTrayDragThumbOffset(500, 'touch'), 455);
+  assert.equal(applyTrayDragThumbOffset(500, 'pen'), 455);
+  assert.equal(applyTrayDragThumbOffset(500, 'mouse'), 500);
+});
+
+test('Centralized level economy/difficulty knobs: forgiving Level 1 onboarding, gentle Level 2 step-up, tough Level 3, and harsher Hardcore', () => {
+  const [lvl1, lvl2, lvl3] = LEVEL_DEFS;
+
+  // All 3 levels expose explicit centralized tuning knobs
+  for (const lvl of LEVEL_DEFS) {
+    assert.ok(lvl.startingCash > 0);
+    assert.ok(lvl.enemyHpMultiplier > 0);
+    assert.ok(lvl.enemySpeedMultiplier > 0);
+    assert.ok(lvl.killRewardMultiplier > 0);
+    assert.ok(lvl.waveClearBonus > 0);
+  }
+
+  // Level 1 onboarding economy: $320 starting cash (3-4 starter towers + barricade)
+  assert.equal(lvl1.startingCash, 320);
+
+  // Level 1 early waves (1-3) have ~30% reduced HP vs baseline 1.0/1.22/1.44 and boosted kill rewards
+  const l1w1 = computeWaveBalance(lvl1, 0, 'normal');
+  const l1w2 = computeWaveBalance(lvl1, 1, 'normal');
+  const l1w3 = computeWaveBalance(lvl1, 2, 'normal');
+  assert.ok(l1w1.hpMult <= 0.72, `Expected L1 W1 hpMult <= 0.72, got ${l1w1.hpMult}`);
+  assert.ok(l1w2.hpMult <= 0.85, `Expected L1 W2 hpMult <= 0.85, got ${l1w2.hpMult}`);
+  assert.ok(l1w3.hpMult <= 1.0, `Expected L1 W3 hpMult <= 1.0, got ${l1w3.hpMult}`);
+  assert.ok(l1w1.killRewardMult >= 1.4, `Expected L1 W1 boosted kill reward, got ${l1w1.killRewardMult}`);
+  assert.ok(l1w1.waveClearBonus >= 35);
+
+  // Progression curve: Level 1 < Level 2 < Level 3 in HP & speed difficulty
+  const l2w1 = computeWaveBalance(lvl2, 0, 'normal');
+  const l3w1 = computeWaveBalance(lvl3, 0, 'normal');
+  assert.ok(lvl1.enemyHpMultiplier < lvl2.enemyHpMultiplier);
+  assert.ok(lvl2.enemyHpMultiplier < lvl3.enemyHpMultiplier);
+  assert.ok(lvl1.enemySpeedMultiplier < lvl2.enemySpeedMultiplier);
+  assert.ok(lvl2.enemySpeedMultiplier < lvl3.enemySpeedMultiplier);
+  assert.ok(l1w1.hpMult < l2w1.hpMult && l2w1.hpMult < l3w1.hpMult);
+
+  // Hardcore mode applies noticeably harsher multipliers from centralized MODE_BALANCE_MULTIPLIERS
+  const l3w1Hc = computeWaveBalance(lvl3, 0, 'hardcore');
+  assert.ok(MODE_BALANCE_MULTIPLIERS.hardcore.enemyHpMult >= 1.5);
+  assert.ok(l3w1Hc.hpMult > l3w1.hpMult * 1.5);
+  assert.ok(l3w1Hc.speedMult > l3w1.speedMult * 1.15);
+  assert.ok(l3w1Hc.countMult > l3w1.countMult * 1.4);
+  assert.ok(l3w1Hc.killRewardMult < l3w1.killRewardMult);
+});
+
+test('Multi-Place ("Stamp Mode") nudges fresh ghost to nearest valid clearance edge without overlap', () => {
+  const lvl1 = LEVEL_DEFS[0];
+  const vulcan = TOWER_BY_ID.vulcan;
+  const origin = { x: 460, y: 80, footprintRadius: vulcan.footprintRadius };
+
+  // Confirm origin itself is valid before placement
+  assert.equal(
+    validateTowerPlacement(origin.x, origin.y, vulcan.footprintRadius, 'land', lvl1, []).valid,
+    true
+  );
+
+  // After placing at origin, findNextMultiPlacePosition finds a valid adjacent spot
+  const existing = [origin];
+  const next1 = findNextMultiPlacePosition(
+    origin.x,
+    origin.y,
+    vulcan.footprintRadius,
+    'land',
+    lvl1,
+    existing
+  );
+  assert.equal(next1.foundValid, true);
+  assert.equal(
+    validateTowerPlacement(next1.x, next1.y, vulcan.footprintRadius, 'land', lvl1, existing).valid,
+    true
+  );
+  const dist1 = Math.hypot(next1.x - origin.x, next1.y - origin.y);
+  assert.ok(dist1 >= vulcan.footprintRadius * 2, `Expected clearance >= 2*r, got ${dist1}`);
+  assert.ok(dist1 <= vulcan.footprintRadius * 2 + 12, `Expected tight edge nudge, got ${dist1}`);
+
+  // Chaining a second stamp avoids both prior towers cleanly
+  existing.push({ x: next1.x, y: next1.y, footprintRadius: vulcan.footprintRadius });
+  const next2 = findNextMultiPlacePosition(
+    next1.x,
+    next1.y,
+    vulcan.footprintRadius,
+    'land',
+    lvl1,
+    existing
+  );
+  assert.equal(next2.foundValid, true);
+  assert.equal(
+    validateTowerPlacement(next2.x, next2.y, vulcan.footprintRadius, 'land', lvl1, existing).valid,
+    true
+  );
+});
+
+test('270-degree radial speed dial snaps all 7 notches (0x..5x) accurately including bottom dead-zone clamping', () => {
+  assert.deepEqual([...SPEED_NOTCHES], [0, 0.5, 1, 2, 3, 4, 5]);
+
+  // Every exact notch angle maps cleanly back to its notch speed
+  for (let i = 0; i < SPEED_NOTCHES.length; i++) {
+    const rad = (getNotchAngleDeg(i) * Math.PI) / 180;
+    const snapped = snapPointerOffsetToSpeed(Math.cos(rad) * 70, Math.sin(rad) * 70);
+    assert.equal(snapped, SPEED_NOTCHES[i]);
+  }
+
+  // Far-left bottom dead-zone clamps to 0x (Pause); far-right bottom dead-zone clamps to 5x
+  assert.equal(snapPointerOffsetToSpeed(-10, 80), 0);
+  assert.equal(snapPointerOffsetToSpeed(10, 80), 5);
+  // Straight top (12 o'clock) maps to 2x
+  assert.equal(snapPointerOffsetToSpeed(0, -70), 2);
+});
+
+test('1x baseline pacing is ~37.5% slower and 5x sub-stepping keeps every physics step <= 0.033s', () => {
+  assert.ok(BASE_SIM_TIME_SCALE >= 0.6 && BASE_SIM_TIME_SCALE <= 0.65);
+
+  // 0x (Pause) produces zero simulation substeps (dt = 0)
+  const pausedPlan = computeSimulationSubsteps(1 / 60, 0, false);
+  assert.equal(pausedPlan.count, 0);
+  assert.equal(pausedPlan.stepDt, 0);
+  assert.equal(pausedPlan.totalSimDt, 0);
+
+  // 1x vs 5x ratio is exact 5.0x
+  const plan1x = computeSimulationSubsteps(1 / 60, 1, false);
+  const plan5x = computeSimulationSubsteps(1 / 60, 5, false);
+  assert.ok(Math.abs(plan5x.totalSimDt / plan1x.totalSimDt - 5) < 0.001);
+
+  // Even under heavy frame lag (50ms frame at 5x speed), every substep stays <= 1/60s (<= 0.033s)
+  const heavy5x = computeSimulationSubsteps(0.05, 5, false);
+  assert.ok(heavy5x.count >= 8, `Expected multi-substep at 5x lag, got ${heavy5x.count}`);
+  assert.ok(heavy5x.stepDt <= MAX_PHYSICS_STEP_DT + 1e-6);
+  assert.ok(heavy5x.stepDt <= 0.033);
+  assert.ok(Math.abs(heavy5x.totalSimDt - 0.05 * 5 * BASE_SIM_TIME_SCALE) < 0.001);
+});
+
+test('Final Wave Clear Condition ONLY triggers Victory when spawningComplete AND activeEnemyCount === 0 AND baseHp > 0', () => {
+  // Still spawning -> never Victory
+  assert.equal(
+    shouldTriggerVictory({
+      attractMode: false,
+      screen: 'playing',
+      mode: 'normal',
+      spawningComplete: false,
+      aliveEnemies: 0,
+      activeEnemies: 0,
+      baseHp: 20,
+    }),
+    false
+  );
+
+  // Spawning complete, but zombies still alive on field -> MUST NOT trigger Victory!
+  assert.equal(
+    shouldTriggerVictory({
+      attractMode: false,
+      screen: 'playing',
+      mode: 'normal',
+      spawningComplete: true,
+      aliveEnemies: 14,
+      activeEnemies: 14,
+      baseHp: 20,
+    }),
+    false
+  );
+
+  // Spawning complete, aliveEnemies 0 but 1 enemy still in active pool -> waits until cleared
+  assert.equal(
+    shouldTriggerVictory({
+      attractMode: false,
+      screen: 'playing',
+      mode: 'normal',
+      spawningComplete: true,
+      aliveEnemies: 0,
+      activeEnemies: 1,
+      baseHp: 20,
+    }),
+    false
+  );
+
+  // Base HP hit 0 -> Defeat takes precedence, NEVER Victory
+  assert.equal(
+    shouldTriggerVictory({
+      attractMode: false,
+      screen: 'playing',
+      mode: 'normal',
+      spawningComplete: true,
+      aliveEnemies: 0,
+      activeEnemies: 0,
+      baseHp: 0,
+    }),
+    false
+  );
+
+  // Endless mode NEVER ends in Victory
+  assert.equal(
+    shouldTriggerVictory({
+      attractMode: false,
+      screen: 'playing',
+      mode: 'endless',
+      spawningComplete: true,
+      aliveEnemies: 0,
+      activeEnemies: 0,
+      baseHp: 20,
+    }),
+    false
+  );
+
+  // Exact valid Victory state: spawningComplete === true && alive === 0 && active === 0 && baseHp > 0
+  assert.equal(
+    shouldTriggerVictory({
+      attractMode: false,
+      screen: 'playing',
+      mode: 'normal',
+      spawningComplete: true,
+      aliveEnemies: 0,
+      activeEnemies: 0,
+      baseHp: 12,
+    }),
+    true
+  );
+});
+
+test('Biomass harvesting, banking on Defeat & Victory, Top-5 High Score Board, and Personal Best tracking', () => {
+  const lvl1 = LEVEL_DEFS[0];
+
+  // Kill Biomass scales cleanly with enemy value, wave depth, and mode
+  const basicW1 = computeKillBiomass(10, 1, 'normal');
+  const basicW5 = computeKillBiomass(10, 5, 'normal');
+  const bossHc = computeKillBiomass(550, 6, 'hardcore');
+  assert.ok(basicW5 > basicW1);
+  assert.ok(bossHc > basicW5 * 20);
+  assert.ok(
+    computeVictoryBiomassBonus(20, 20, 'normal', 0) >
+      computeVictoryBiomassBonus(10, 20, 'normal', 0)
+  );
+  assert.equal(computeVictoryBiomassBonus(0, 20, 'normal', 0), 0);
+
+  let save = createDefaultSave();
+  // Insert 6 runs (alternating Victory and Defeat) -> ALWAYS banks Biomass into biomassBank
+  // and keeps Top 5 sorted descending by biomass
+  const harvests = [1400, 3200, 2100, 900, 5800, 2600];
+  let expectedBankTotal = 0;
+  let bestCount = 0;
+  for (let i = 0; i < harvests.length; i++) {
+    expectedBankTotal += harvests[i];
+    const res = recordRunCompletion(save, {
+      level: lvl1,
+      mode: 'normal',
+      victory: i % 2 === 0,
+      baseHp: i % 2 === 0 ? 18 : 0,
+      maxBaseHp: 20,
+      elapsedSeconds: 95,
+      waveReached: 5,
+      kills: 100 + i * 25,
+      biomassEarned: harvests[i],
+      peakSwarm: 90,
+      dateIso: `2026-01-0${i + 1}T12:00:00.000Z`,
+    });
+    save = res.nextSave;
+    if (res.isPersonalBest) bestCount++;
+  }
+
+  // Every run (both victories AND defeats) banked its Biomass cumulatively!
+  assert.equal(getAvailableBiomass(save), expectedBankTotal);
+  // Personal bests triggered on 1400, 3200, 5800 (3 times)
+  assert.equal(bestCount, 3);
+  const board = getHighScoresForLevelMode(save, lvl1.id, 'normal');
+  assert.equal(board.length, MAX_HIGH_SCORE_ENTRIES);
+  assert.deepEqual(
+    board.map((e) => e.biomass),
+    [5800, 3200, 2600, 2100, 1400]
+  );
+
+  // Separate board for hardcore remains empty until played
+  assert.equal(getHighScoresForLevelMode(save, lvl1.id, 'hardcore').length, 0);
+});
+
+test('5-Star Progression unlocks Hardcore after Normal, Endless after Hardcore, and awards Star 5 via Endless Biomass threshold', () => {
+  const lvl1 = LEVEL_DEFS[0];
+  assert.equal(getMaxPossibleStars(), LEVEL_DEFS.length * 5);
+
+  let save = createDefaultSave();
+  assert.equal(isHardcoreUnlocked(save, lvl1.id), false);
+  assert.equal(isEndlessUnlocked(save, lvl1.id), false);
+
+  // Beat Normal (perfect HP + speed) -> 3 stars, Hardcore unlocked, Endless still locked
+  save = recordRunCompletion(save, {
+    level: lvl1,
+    mode: 'normal',
+    victory: true,
+    baseHp: 20,
+    maxBaseHp: 20,
+    elapsedSeconds: 100,
+    waveReached: lvl1.waves.length,
+    kills: 400,
+    biomassEarned: 1850,
+    peakSwarm: 120,
+  }).nextSave;
+  assert.equal(countLevelStars(getLevelRecord(save, lvl1.id)), 3);
+  assert.equal(isHardcoreUnlocked(save, lvl1.id), true);
+  assert.equal(isEndlessUnlocked(save, lvl1.id), false);
+
+  // Beat Hardcore -> 4th star, Endless now unlocked!
+  save = recordRunCompletion(save, {
+    level: lvl1,
+    mode: 'hardcore',
+    victory: true,
+    baseHp: 14,
+    maxBaseHp: 20,
+    elapsedSeconds: 150,
+    waveReached: lvl1.waves.length,
+    kills: 650,
+    biomassEarned: 3400,
+    peakSwarm: 240,
+  }).nextSave;
+  assert.equal(countLevelStars(getLevelRecord(save, lvl1.id)), 4);
+  assert.equal(isEndlessUnlocked(save, lvl1.id), true);
+
+  // Endless run below biomass threshold -> does NOT award 5th star yet (but still banks Biomass!)
+  save = recordRunCompletion(save, {
+    level: lvl1,
+    mode: 'endless',
+    victory: false,
+    baseHp: 0,
+    maxBaseHp: 20,
+    elapsedSeconds: 140,
+    waveReached: 7,
+    kills: 420,
+    biomassEarned: lvl1.challenges.endlessBiomassThreshold - 100,
+    peakSwarm: 220,
+  }).nextSave;
+  assert.equal(countLevelStars(getLevelRecord(save, lvl1.id)), 4);
+
+  // Endless run crossing level Biomass threshold -> awards 5th star!
+  const endlessWin = recordRunCompletion(save, {
+    level: lvl1,
+    mode: 'endless',
+    victory: false,
+    baseHp: 0,
+    maxBaseHp: 20,
+    elapsedSeconds: 230,
+    waveReached: 11,
+    kills: 980,
+    biomassEarned: lvl1.challenges.endlessBiomassThreshold + 500,
+    peakSwarm: 380,
+  });
+  save = endlessWin.nextSave;
+  assert.equal(endlessWin.starsEarnedThisRun.endlessStar, true);
+  assert.equal(endlessWin.newStarsCount, 1);
+  assert.equal(countLevelStars(getLevelRecord(save, lvl1.id)), 5);
+  assert.equal(getAvailableStars(save), 5);
+  assert.ok(getAvailableBiomass(save) >= 1850 + 3400 + lvl1.challenges.endlessBiomassThreshold * 2);
+
+  // Spending Biomass on upgrades NEVER touches Stars; respec returns 100% Biomass
+  const bioBefore = getAvailableBiomass(save);
+  save = buyUpgradeInSave(save, 'fp_rate_1');
+  save = buyUpgradeInSave(save, 'tac_aoe_1');
+  assert.equal(getAvailableStars(save), 5);
+  assert.ok(getAvailableBiomass(save) < bioBefore);
+  save = respecUpgradesInSave(save);
+  assert.equal(getAvailableBiomass(save), bioBefore);
+  assert.equal(getAvailableStars(save), 5);
+});
+
+test('Legacy localStorage SaveData (v1/v2/v3) migrates cleanly to v4 with automatic v3 Biomass refund and zero NaN balances', () => {
+  const legacyV2 = {
+    version: 2,
+    unlockedTowers: ['vulcan', 'pyro', 'gunboat', 'barricade', 'cryo'],
+    purchasedUpgrades: ['fp_rate_1', 'tac_aoe_1'], // legacy star-bought upgrades
+    levelStars: {
+      lvl_1: {
+        normalClear: true,
+        perfectHp: true,
+        speedClear: true,
+        hardcoreClear: false,
+        endlessStar: false,
+        bestClearSeconds: 95,
+        bestPeakSwarm: 210,
+        bestPurgeScore: 9800,
+      },
+    },
+    highScores: {
+      'lvl_1:normal': [
+        {
+          purgeScore: 9800,
+          kills: 350,
+          biomassCleared: 14200,
+          waveReached: 6,
+          dateIso: '2026-01-01T00:00:00.000Z',
+          victory: true,
+        },
+      ],
+    },
+    seenEnemies: ['swarmer', 'runner', 'invalid_id'],
+  };
+
+  const migrated = migrateSaveData(legacyV2);
+  assert.equal(migrated.version, SAVE_SCHEMA_VERSION);
+  assert.equal(migrated.unlockedTowers.includes('cryo'), true);
+  // Old star-bought upgrades reset so Stars return cleanly to Tower Unlock pool
+  assert.deepEqual(migrated.upgradeRanks, {});
+  assert.equal(getAvailableStars(migrated), 1); // 3 earned - 2 spent on cryo = 1
+  assert.equal(getAvailableBiomass(migrated), 0);
+  // Legacy enemy IDs ('swarmer', 'runner') migrate cleanly to military roster IDs
+  assert.deepEqual(migrated.seenEnemies, ['shambler', 'sprinter']);
+  // Legacy highScore migrated biomassCleared -> biomass
+  assert.equal(migrated.highScores['lvl_1:normal'][0].biomass, 14200);
+  assert.equal(migrated.highScores['lvl_1:normal'][0].kills, 350);
+
+  // Legacy v3 boolean Biomass upgrades refund 100% of their spent Biomass into biomassBank
+  const legacyV3 = {
+    version: 3,
+    biomassBank: 420,
+    unlockedTowers: ['vulcan', 'pyro', 'gunboat', 'barricade', 'cryo'],
+    purchasedUpgrades: ['fp_rate_1', 'fp_dmg_1', 'tac_cryo_1', 'fp_rate_1', 'invalid_id'],
+    levelStars: {},
+    highScores: {},
+    seenEnemies: ['shambler', 'hazmat'],
+  };
+  const migratedV3 = migrateSaveData(legacyV3);
+  const expectedV3Refund =
+    LEGACY_V3_UPGRADE_COSTS.fp_rate_1 +
+    LEGACY_V3_UPGRADE_COSTS.fp_dmg_1 +
+    LEGACY_V3_UPGRADE_COSTS.tac_cryo_1;
+  assert.equal(migratedV3.version, SAVE_SCHEMA_VERSION);
+  assert.equal(migratedV3.biomassBank, 420 + expectedV3Refund);
+  assert.deepEqual(migratedV3.upgradeRanks, {});
+  assert.equal(migratedV3.unlockedTowers.includes('cryo'), true);
+
+  // Corrupted / NaN / negative / out-of-range / prototype-key v4 fields are sanitized cleanly
+  const corruptedV4 = migrateSaveData({
+    version: SAVE_SCHEMA_VERSION,
+    biomassBank: -500,
+    unlockedTowers: [null, 123, 'toString', 'constructor', 'cryo'],
+    upgradeRanks: {
+      fp_rate_1: 999,
+      tac_cryo_1: 4,
+      log_cash_1: -3,
+      nonexistent_node: 5,
+      toString: 2,
+    },
+    levelStars: ['not', 'an', 'object'],
+    highScores: {
+      'lvl_1:normal': [null, 'bad', [], { kills: 12 }, { biomass: Number.NaN }],
+    },
+    seenEnemies: ['swarmer', 'boss', 'toString', 42],
+  });
+  assert.equal(Number.isNaN(corruptedV4.biomassBank), false);
+  assert.equal(corruptedV4.biomassBank, 0);
+  assert.equal(corruptedV4.upgradeRanks.fp_rate_1, 500); // safety upper bound against absurd corrupted JSON
+  assert.equal(corruptedV4.upgradeRanks.tac_cryo_1, 4);
+  assert.equal(corruptedV4.upgradeRanks.log_cash_1, undefined);
+  assert.equal(corruptedV4.upgradeRanks.nonexistent_node, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(corruptedV4.upgradeRanks, 'toString'), false);
+  assert.equal(corruptedV4.unlockedTowers.includes('toString'), false);
+  assert.equal(corruptedV4.unlockedTowers.includes('cryo'), true);
+  assert.deepEqual(corruptedV4.levelStars, {});
+  assert.deepEqual(corruptedV4.seenEnemies, ['shambler', 'boss_juggernaut']);
+  assert.equal(corruptedV4.highScores['lvl_1:normal']?.length, 1);
+  assert.equal(corruptedV4.highScores['lvl_1:normal'][0].biomass, 0);
+  assert.equal(corruptedV4.highScores['lvl_1:normal'][0].kills, 12);
+  // Status Mastery modifier scales cleanly from tac_cryo_1 Rank 4 (+12%)
+  const v4Mods = computePlayerModifiers(corruptedV4);
+  assert.ok(Math.abs(v4Mods.statusMasteryMult - 1.12) < 0.001);
+  assert.ok(Math.abs(v4Mods.slowDurationMult - 1.12) < 0.001);
+
+  // Non-object / array / null JSON payloads safely fall back to clean defaults
+  for (const badPayload of [null, undefined, 'broken', 42, [], [{ version: 4 }]]) {
+    const safe = migrateSaveData(badPayload);
+    assert.equal(safe.version, SAVE_SCHEMA_VERSION);
+    assert.equal(safe.biomassBank, 0);
+    assert.deepEqual(safe.upgradeRanks, {});
+    assert.equal(safe.unlockedTowers.length, 4);
+  }
+});
+
+test('Endless Mode generates indefinitely escalating waves mixing all 6 archetypes with Boss waves every 5 waves', () => {
+  const lvl1 = LEVEL_DEFS[0];
+  const lastAuthoredIdx = lvl1.waves.length - 1;
+
+  // Normal mode stops after authored waves; Endless mode generates infinite waves
+  assert.equal(getWaveDefForRun(lvl1, lastAuthoredIdx + 1, 'normal'), null);
+  const wNext1 = getWaveDefForRun(lvl1, lastAuthoredIdx + 1, 'endless');
+  assert.ok(wNext1 && wNext1.groups.length >= 4);
+
+  // Wave 10 (index 9), Wave 15 (index 14), Wave 20 (index 19) are Boss waves cycling all 3 unique bosses
+  const bossWave10 = generateEndlessWave(lvl1, 9);
+  const bossWave15 = generateEndlessWave(lvl1, 14);
+  const bossWave20 = generateEndlessWave(lvl1, 19);
+  const nonBossWave11 = generateEndlessWave(lvl1, 10);
+
+  assert.equal(bossWave10.waveNumber, 10);
+  assert.ok(
+    bossWave10.groups.some((g) => BOSS_ARCHETYPES.includes(g.enemyType)),
+    'Wave 10 must include a Boss'
+  );
+  assert.ok(
+    bossWave15.groups.some((g) => BOSS_ARCHETYPES.includes(g.enemyType)),
+    'Wave 15 must include a Boss'
+  );
+  assert.ok(
+    bossWave20.groups.some((g) => BOSS_ARCHETYPES.includes(g.enemyType)),
+    'Wave 20 must include a Boss'
+  );
+  assert.equal(
+    nonBossWave11.groups.some((g) => BOSS_ARCHETYPES.includes(g.enemyType)),
+    false,
+    'Non-multiple-of-5 Endless wave should not spawn a Boss'
+  );
+
+  // Standard archetypes appear across Endless waves
+  const endlessTypes = new Set<string>();
+  for (let i = 7; i <= 15; i++) {
+    for (const g of generateEndlessWave(lvl1, i).groups) {
+      endlessTypes.add(g.enemyType);
+    }
+  }
+  for (const std of [
+    'shambler',
+    'sprinter',
+    'hazmat',
+    'armored_brute',
+    'riot_shielder',
+    'field_medic',
+  ]) {
+    assert.ok(endlessTypes.has(std), `Endless mode missing standard archetype ${std}`);
+  }
+
+  const bal1 = computeWaveBalance(lvl1, lastAuthoredIdx + 1, 'endless');
+  const bal5 = computeWaveBalance(lvl1, lastAuthoredIdx + 5, 'endless');
+  assert.ok(bal5.hpMult > bal1.hpMult * 1.5);
+  assert.ok(bal5.speedMult > bal1.speedMult);
+  assert.ok(bal5.countMult > bal1.countMult);
+  assert.ok(bal5.armorBonus > bal1.armorBonus);
+});
+
+test('Data-driven Military Zombie Roster & 3 Unique Bosses sync 1:1 with ENEMY_STATS and rollout cleanly across Levels 1-3', () => {
+  assert.equal(ENEMY_DEFS.length, 9);
+  assert.equal(ENEMY_STATS.length, ENEMY_DEFS.length);
+  assert.equal(ENEMY_BY_ID.shambler.name, 'Shambler');
+  assert.equal(ENEMY_DEFS.filter((e) => !e.isBoss).length, 6);
+  assert.equal(ENEMY_DEFS.filter((e) => e.isBoss).length, 3);
+
+  for (const def of ENEMY_DEFS) {
+    const stat = ENEMY_STATS[def.code];
+    assert.equal(stat.hp, def.hp);
+    assert.equal(stat.speed, def.speed);
+    assert.equal(stat.armor, def.armor);
+    assert.equal(stat.flatArmor, def.flatArmor);
+    assert.equal(stat.burnResistance, def.burnResistance);
+    assert.equal(stat.frontalReduction, def.frontalReduction);
+    assert.equal(stat.biomassValue, def.biomassValue);
+    assert.equal(stat.isBoss, Boolean(def.isBoss));
+    assert.ok(def.biomassValue > 0);
+    assert.ok(def.traits.length >= 1);
+    assert.ok(def.tacticalTip.length > 10);
+  }
+
+  // Level 1: Shamblers, Sprinters, Armored Brutes -> Boss: The Juggernaut
+  const lvl1Types = new Set<string>(
+    LEVEL_DEFS[0].waves.flatMap((w) => w.groups.map((g) => g.enemyType))
+  );
+  assert.ok(lvl1Types.has('shambler') && lvl1Types.has('sprinter') && lvl1Types.has('armored_brute'));
+  assert.ok(
+    LEVEL_DEFS[0].waves[LEVEL_DEFS[0].waves.length - 1].groups.some(
+      (g) => g.enemyType === 'boss_juggernaut'
+    )
+  );
+  assert.equal(lvl1Types.has('riot_shielder'), false);
+  assert.equal(lvl1Types.has('field_medic'), false);
+
+  // Level 2: Adds Riot Shielders & Field Medics -> Boss: Breach Commander
+  const lvl2Types = new Set<string>(
+    LEVEL_DEFS[1].waves.flatMap((w) => w.groups.map((g) => g.enemyType))
+  );
+  assert.ok(lvl2Types.has('riot_shielder') && lvl2Types.has('field_medic'));
+  assert.ok(
+    LEVEL_DEFS[1].waves[LEVEL_DEFS[1].waves.length - 1].groups.some(
+      (g) => g.enemyType === 'boss_breach_commander'
+    )
+  );
+
+  // Level 3: Combines all 6 standard archetypes -> Boss: Hazmat Siege-Walker
+  const lvl3Types = new Set<string>(
+    LEVEL_DEFS[2].waves.flatMap((w) => w.groups.map((g) => g.enemyType))
+  );
+  for (const std of [
+    'shambler',
+    'sprinter',
+    'hazmat',
+    'armored_brute',
+    'riot_shielder',
+    'field_medic',
+  ]) {
+    assert.ok(lvl3Types.has(std), `Level 3 missing standard archetype ${std}`);
+  }
+  assert.ok(
+    LEVEL_DEFS[2].waves[LEVEL_DEFS[2].waves.length - 1].groups.some(
+      (g) => g.enemyType === 'boss_siege_walker'
+    )
+  );
+
+  // seenEnemies persists cleanly for both standard zombies and bosses
+  let save = createDefaultSave();
+  assert.deepEqual(save.seenEnemies, []);
+  save = markEnemySeenInSave(save, 'shambler');
+  save = markEnemySeenInSave(save, 'shambler'); // idempotent
+  save = markEnemySeenInSave(save, 'boss_juggernaut');
+  assert.deepEqual(save.seenEnemies, ['shambler', 'boss_juggernaut']);
+});
+
+test('Zero-GC Status Effect & Combat Math: Flat Armor, Shred, Frontal Riot Shield, Hazmat Burn Immunity, Bio-Shield, and Stun/Slow/Rally', () => {
+  const brute = ENEMY_BY_ID.armored_brute;
+  const shielder = ENEMY_BY_ID.riot_shielder;
+  const hazmat = ENEMY_BY_ID.hazmat;
+  const walker = ENEMY_BY_ID.boss_siege_walker;
+
+  // 1. Armored Brute flat armor heavily mitigates light Vulcan hits; Railgun Shred cracks it open
+  const lightHit = resolveEnemyDamage({
+    rawDamage: 12,
+    armor: brute.armor,
+    flatArmor: brute.flatArmor,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: 0,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+  });
+  const shreddedHit = resolveEnemyDamage({
+    rawDamage: 12,
+    armor: brute.armor,
+    flatArmor: brute.flatArmor,
+    armorPierce: 0,
+    shredAmount: 0.5,
+    frontalReduction: 0,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+  });
+  assert.ok(shreddedHit.hpDamage > lightHit.hpDamage * 2);
+
+  // 2. Riot Shielder blocks frontal hits, but takes full damage from flanking or Mortar AoE
+  assert.equal(isFrontalHit(0, 100, 0), true); // enemy faces +X, source is at +X (ahead)
+  assert.equal(isFrontalHit(0, -100, 0), false); // source is behind (-X)
+  assert.equal(isFrontalHit(0, 0, 100), false); // source is at 90-degree flank
+
+  const frontalShot = resolveEnemyDamage({
+    rawDamage: 40,
+    armor: shielder.armor,
+    flatArmor: shielder.flatArmor,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: shielder.frontalReduction,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    toSourceX: 120,
+    toSourceY: 0,
+    bioShieldHp: 0,
+  });
+  const flankShot = resolveEnemyDamage({
+    rawDamage: 40,
+    armor: shielder.armor,
+    flatArmor: shielder.flatArmor,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: shielder.frontalReduction,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    toSourceX: -120,
+    toSourceY: 0,
+    bioShieldHp: 0,
+  });
+  const mortarAoE = resolveEnemyDamage({
+    rawDamage: 40,
+    armor: shielder.armor,
+    flatArmor: shielder.flatArmor,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: shielder.frontalReduction,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: true,
+    enemyAngle: 0,
+    toSourceX: 120,
+    toSourceY: 0,
+    bioShieldHp: 0,
+  });
+  assert.equal(frontalShot.frontalBlocked, true);
+  assert.equal(flankShot.frontalBlocked, false);
+  assert.equal(mortarAoE.frontalBlocked, false);
+  assert.ok(flankShot.hpDamage > frontalShot.hpDamage * 2.2);
+  assert.ok(mortarAoE.hpDamage > frontalShot.hpDamage * 2.2);
+
+  // 3. Hazmat resists >90% Burn; Hazmat Siege-Walker is 100% Burn immune
+  assert.ok(computeEffectiveBurnDps(20, hazmat.burnResistance) <= 2.1);
+  assert.equal(computeEffectiveBurnDps(20, walker.burnResistance), 0);
+  const directFireOnWalker = resolveEnemyDamage({
+    rawDamage: 25,
+    armor: walker.armor,
+    flatArmor: walker.flatArmor,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: 0,
+    burnResistance: walker.burnResistance,
+    isFireDamage: true,
+    isAoE: true,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+  });
+  assert.ok(directFireOnWalker.hpDamage <= 4);
+
+  // 4. Bio-Shield absorbs incoming damage before touching HP
+  const shielded = resolveEnemyDamage({
+    rawDamage: 200,
+    armor: 0,
+    flatArmor: 0,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: 0,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    bioShieldHp: 120,
+  });
+  assert.equal(shielded.shieldAbsorbed, 120);
+  assert.equal(shielded.remainingShieldHp, 0);
+  assert.equal(shielded.hpDamage, 80);
+
+  // 5. Movement speed: Stun freezes to 0, Slow cuts speed, Rally boosts speed
+  assert.equal(computeEffectiveMoveSpeed(100, 0, 0, 0.5, 2.0, 1.4), 0);
+  assert.ok(Math.abs(computeEffectiveMoveSpeed(100, 2.0, 0.45, 0, 0, 1) - 55) < 0.01);
+  assert.ok(Math.abs(computeEffectiveMoveSpeed(100, 0, 0, 0, 2.0, 1.38) - 138) < 0.01);
+});
+
+test('Dual-speed PENDING_PLACEMENT drag: 1:1 on ghost tower grab vs 0.35x precision nudge outside', () => {
+  const ghostX = 400;
+  const ghostY = 300;
+  const footprintRadius = 18;
+  const zoom = 1.5;
+  const grabR = footprintRadius * zoom + GHOST_DIRECT_GRAB_PADDING_PX; // 27 + 24 = 51px
+
+  // Directly on ghost center -> 1:1 fast move
+  assert.equal(
+    computePendingDragSensitivity({
+      pointerScreenX: ghostX,
+      pointerScreenY: ghostY,
+      ghostScreenX: ghostX,
+      ghostScreenY: ghostY,
+      footprintRadiusWorld: footprintRadius,
+      cameraZoom: zoom,
+      isBarricade: false,
+    }),
+    1.0
+  );
+
+  // Within generous grab padding (+24px) -> still 1:1 fast move
+  assert.equal(
+    computePendingDragSensitivity({
+      pointerScreenX: ghostX + grabR - 2,
+      pointerScreenY: ghostY,
+      ghostScreenX: ghostX,
+      ghostScreenY: ghostY,
+      footprintRadiusWorld: footprintRadius,
+      cameraZoom: zoom,
+      isBarricade: false,
+    }),
+    1.0
+  );
+
+  // Outside ghost grab radius on empty canvas -> 0.35x fine-tune precision nudge
+  assert.equal(
+    computePendingDragSensitivity({
+      pointerScreenX: ghostX + grabR + 12,
+      pointerScreenY: ghostY,
+      ghostScreenX: ghostX,
+      ghostScreenY: ghostY,
+      footprintRadiusWorld: footprintRadius,
+      cameraZoom: zoom,
+      isBarricade: false,
+    }),
+    PRECISION_NUDGE_SENSITIVITY
+  );
+
+  // Barricades always move 1:1 regardless of drag start point
+  assert.equal(
+    computePendingDragSensitivity({
+      pointerScreenX: ghostX + 200,
+      pointerScreenY: ghostY + 150,
+      ghostScreenX: ghostX,
+      ghostScreenY: ghostY,
+      footprintRadiusWorld: 18,
+      cameraZoom: zoom,
+      isBarricade: true,
+    }),
+    1.0
+  );
+});
+
+test('Decaying early-wave call bonus decays smoothly with spawn/clear progress, blocks 1-zombie stalling, and persists autoWave preference', () => {
+  assert.equal(AUTO_WAVE_BREATHER_SECONDS, 1.5);
+
+  // Wave just launched -> waveProgress === 0 -> full maxEarlyBonus
+  const pStart = computeWaveProgress({
+    totalWaveEnemies: 20,
+    remainingToSpawn: 20,
+    aliveEnemies: 0,
+  });
+  assert.equal(pStart, 0);
+  assert.equal(computeDecayingEarlyBonus(50, pStart), 50);
+
+  // Mid-wave (half spawned, 5 killed, 5 alive) -> partial curved decay matching Math.round(max * (1 - p)^1.5)
+  const pMid = computeWaveProgress({
+    totalWaveEnemies: 20,
+    remainingToSpawn: 10,
+    aliveEnemies: 5,
+    previousPeakProgress: pStart,
+  });
+  assert.ok(pMid > 0.3 && pMid < 0.5);
+  assert.equal(
+    computeDecayingEarlyBonus(50, pMid),
+    Math.round(50 * Math.pow(1 - pMid, 1.5))
+  );
+
+  // Spawning complete with 1 weak zombie stalled out of 20 -> bonus drops to $0 (cannot stall to farm bonus)
+  const pStall = computeWaveProgress({
+    totalWaveEnemies: 20,
+    remainingToSpawn: 0,
+    aliveEnemies: 1,
+    previousPeakProgress: pMid,
+  });
+  assert.ok(pStall > 0.95);
+  assert.equal(computeDecayingEarlyBonus(50, pStall), 0);
+
+  // Monotonic peak clamp ensures bonus never ticks upward mid-wave
+  const pClamped = computeWaveProgress({
+    totalWaveEnemies: 20,
+    remainingToSpawn: 18,
+    aliveEnemies: 2,
+    previousPeakProgress: 0.6,
+  });
+  assert.equal(pClamped, 0.6);
+
+  // Wave fully cleared -> waveProgress === 1.0 -> $0
+  const pClear = computeWaveProgress({
+    totalWaveEnemies: 20,
+    remainingToSpawn: 0,
+    aliveEnemies: 0,
+    previousPeakProgress: pStall,
+  });
+  assert.equal(pClear, 1);
+  assert.equal(computeDecayingEarlyBonus(50, pClear), 0);
+  assert.equal(computeDecayingEarlyBonus(0, 0), 0);
+
+  // autoWave preference defaults to false and migrates safely from localStorage
+  const freshSave = createDefaultSave();
+  assert.equal(freshSave.autoWave, false);
+  const migratedOn = migrateSaveData({ ...freshSave, autoWave: true });
+  assert.equal(migratedOn.autoWave, true);
+  const migratedMissing = migrateSaveData({ version: SAVE_SCHEMA_VERSION });
+  assert.equal(migratedMissing.autoWave, false);
+});
+
+test('Hold-to-Reset 5s escalation curve, stat-drain countdown, and settings-preserving save wipe', () => {
+  assert.equal(RESET_HOLD_DURATION_MS, 5000);
+  assert.ok(RESET_DRAIN_DURATION_MS >= 1200 && RESET_DRAIN_DURATION_MS <= 1800);
+
+  // Progress and remaining countdown clamp cleanly across 0 -> 5000ms
+  assert.equal(computeHoldProgress(0), 0);
+  assert.equal(computeHoldProgress(2500), 0.5);
+  assert.equal(computeHoldProgress(6500), 1);
+  assert.equal(computeHoldRemainingSeconds(0), 5);
+  assert.ok(Math.abs(computeHoldRemainingSeconds(0.32) - 3.4) < 0.001);
+  assert.equal(computeHoldRemainingSeconds(1), 0);
+
+  // Escalating shake, frequency, haptics, and colour stages climb smoothly
+  const idle = computeHoldIntensity(0);
+  const early = computeHoldIntensity(0.2); // 1.0s
+  const mid = computeHoldIntensity(0.55); // 2.75s
+  const late = computeHoldIntensity(0.92); // 4.6s
+  assert.equal(idle.dangerStage, 'idle');
+  assert.equal(idle.shakeAmplitudePx, 0);
+  assert.equal(early.dangerStage, 'amber');
+  assert.equal(mid.dangerStage, 'orange');
+  assert.equal(late.dangerStage, 'critical');
+  assert.ok(early.shakeAmplitudePx > 0 && early.shakeAmplitudePx < mid.shakeAmplitudePx);
+  assert.ok(mid.shakeAmplitudePx < late.shakeAmplitudePx);
+  assert.ok(early.shakeFreqHz < mid.shakeFreqHz && mid.shakeFreqHz < late.shakeFreqHz);
+  assert.ok(early.hapticIntervalMs > mid.hapticIntervalMs && mid.hapticIntervalMs > late.hapticIntervalMs);
+  assert.ok(early.hapticDurationMs < mid.hapticDurationMs && mid.hapticDurationMs < late.hapticDurationMs);
+
+  // Stat drain smoothly counts down from initial to targetFloor (0 or starter count)
+  assert.equal(computeDrainedValue(4800, 0), 4800);
+  const midDrain = computeDrainedValue(4800, 0.5);
+  assert.ok(midDrain > 0 && midDrain < 4800);
+  assert.equal(computeDrainedValue(4800, 1), 0);
+  assert.equal(computeDrainedValue(6, 0, 4), 6);
+  assert.equal(computeDrainedValue(6, 1, 4), 4);
+
+  // Build populated save with Stars, Biomass, Skills, Unlocked Tower, High Scores, Field Manual, and autoWave=true
+  let richSave = createDefaultSave();
+  richSave = { ...richSave, autoWave: true };
+  richSave = recordRunCompletion(richSave, {
+    level: LEVEL_DEFS[0],
+    mode: 'normal',
+    victory: true,
+    baseHp: 20,
+    maxBaseHp: 20,
+    elapsedSeconds: 95,
+    waveReached: LEVEL_DEFS[0].waves.length,
+    kills: 420,
+    biomassEarned: 3500,
+    peakSwarm: 180,
+  }).nextSave;
+  richSave = unlockTowerInSave(richSave, 'cryo');
+  richSave = buyUpgradeInSave(richSave, 'fp_rate_1');
+  richSave = buyUpgradeInSave(richSave, 'fp_rate_1');
+  richSave = markEnemySeenInSave(richSave, 'shambler');
+  richSave = markEnemySeenInSave(richSave, 'boss_juggernaut');
+
+  const snap = buildResetDrainSnapshot(richSave);
+  assert.equal(snap.totalStars, 3);
+  assert.equal(snap.availableStars, 1);
+  assert.ok(snap.availableBiomass > 0);
+  assert.equal(snap.unlockedExtraTowers, 1);
+  assert.equal(snap.totalSkillRanks, 2);
+  assert.equal(snap.seenEnemiesCount, 2);
+  assert.equal(snap.levelStarCounts.lvl_1, 3);
+  assert.equal(snap.bestBiomassByKey['lvl_1:normal'], 3500);
+
+  // Clean wipe clears all progress while preserving autoWave preference!
+  const wiped = resetProgressPreservingSettings(richSave);
+  assert.equal(getAvailableStars(wiped), 0);
+  assert.equal(getAvailableBiomass(wiped), 0);
+  assert.equal(wiped.unlockedTowers.length, 4);
+  assert.deepEqual(wiped.upgradeRanks, {});
+  assert.deepEqual(wiped.levelStars, {});
+  assert.deepEqual(wiped.highScores, {});
+  assert.deepEqual(wiped.seenEnemies, []);
+  assert.equal(wiped.autoWave, true);
+
+  // And keeps autoWave false if it was false
+  const wipedOff = resetProgressPreservingSettings({ ...richSave, autoWave: false });
+  assert.equal(wipedOff.autoWave, false);
+});
+
+test('Non-destructive Admin Mode unlocks all levels/modes & infinite Armory/Skills while keeping real SaveData 100% untouched', () => {
+  assert.notEqual(ADMIN_MODE_STORAGE_KEY, 'swarmfront_td_save_v1');
+
+  // Fresh save with 0 Stars, 0 Biomass, only Level 1 Normal unlocked
+  const realSave = createDefaultSave();
+  const realSnapshotJson = JSON.stringify(realSave);
+
+  assert.equal(isEffectiveLevelUnlocked(realSave, 2, false), false);
+  assert.equal(isEffectiveHardcoreUnlocked(realSave, 'lvl_1', false), false);
+  assert.equal(isEffectiveEndlessUnlocked(realSave, 'lvl_1', false), false);
+  assert.equal(canEffectiveUnlockTower(realSave, 'cryo', false), false);
+  assert.equal(canEffectivePurchaseUpgrade(realSave, 'fp_rate_1', false), false);
+
+  // Admin Mode ON -> all levels & Normal/Hardcore/Endless immediately unlocked
+  for (const lvl of LEVEL_DEFS) {
+    assert.equal(isEffectiveLevelUnlocked(realSave, lvl.index, true), true);
+    assert.equal(isEffectiveHardcoreUnlocked(realSave, lvl.id, true), true);
+    assert.equal(isEffectiveEndlessUnlocked(realSave, lvl.id, true), true);
+  }
+
+  // Admin Mode ON -> immediately unlocks ALL turrets & ALL Field Manual entries without touching realSave
+  let sandbox = createEmptyAdminSandbox();
+  const effectiveImmediate = getEffectiveSave(realSave, true, sandbox);
+  for (const tower of TOWER_DEFS) {
+    assert.equal(
+      effectiveImmediate.unlockedTowers.includes(tower.id),
+      true,
+      `Admin Mode must unlock tower ${tower.id}`
+    );
+  }
+  for (const enemy of ENEMY_DEFS) {
+    assert.equal(
+      effectiveImmediate.seenEnemies.includes(enemy.id),
+      true,
+      `Admin Mode must unlock Field Manual entry ${enemy.id}`
+    );
+  }
+  // Real save underneath remains strictly unchanged
+  assert.equal(realSave.unlockedTowers.includes('railgun'), false);
+  assert.equal(realSave.seenEnemies.length, 0);
+
+  // Purchase multiple Skill Tree ranks freely in Admin sandbox
+  sandbox = unlockTowerInAdminSandbox(realSave, sandbox, 'cryo');
+  sandbox = buyUpgradeInAdminSandbox(realSave, sandbox, 'fp_rate_1');
+  sandbox = buyUpgradeInAdminSandbox(realSave, sandbox, 'fp_rate_1');
+  sandbox = buyUpgradeInAdminSandbox(realSave, sandbox, 'fp_dmg_1'); // prereq met in sandbox!
+
+  const effectiveOn = getEffectiveSave(realSave, true, sandbox);
+  assert.equal(effectiveOn.unlockedTowers.length, TOWER_DEFS.length);
+  assert.equal(effectiveOn.seenEnemies.length, ENEMY_DEFS.length);
+  assert.equal(getUpgradeRank(effectiveOn, 'fp_rate_1'), 2);
+  assert.equal(getUpgradeRank(effectiveOn, 'fp_dmg_1'), 1);
+
+  // Respec in Admin sandbox clears sandbox ranks without touching realSave
+  sandbox = respecAdminSandbox(sandbox);
+  const effectiveAfterRespec = getEffectiveSave(realSave, true, sandbox);
+  assert.equal(getUpgradeRank(effectiveAfterRespec, 'fp_rate_1'), 0);
+
+  // Toggling Admin Mode OFF restores realSave verbatim (unlocked towers, seenEnemies, Stars, Biomass) with zero mutation!
+  const effectiveOff = getEffectiveSave(realSave, false, sandbox);
+  assert.equal(effectiveOff, realSave);
+  assert.equal(effectiveOff.unlockedTowers.includes('railgun'), false);
+  assert.equal(effectiveOff.seenEnemies.length, 0);
+  assert.equal(JSON.stringify(realSave), realSnapshotJson);
+});
+
+test('Independent 4-Track Tower Upgrades (Tracks A/B/C 5-tier + Track D 3-tier Unique Perk) & 70% Sell Refund', () => {
+  const combatTowers = TOWER_DEFS.filter((t) => t.placementType !== 'barricade');
+  assert.equal(combatTowers.length, 6);
+  const baseMods = computePlayerModifiers(createDefaultSave());
+
+  for (const def of combatTowers) {
+    assert.ok(def.tracks, `${def.id} must define 4 independent upgrade tracks`);
+    assert.equal(def.tracks.damage.values.length, MAX_STAT_TRACK_RANK);
+    assert.equal(def.tracks.fireRate.values.length, MAX_STAT_TRACK_RANK);
+    assert.equal(def.tracks.coreStat.values.length, MAX_STAT_TRACK_RANK);
+    assert.equal(def.tracks.uniquePerk.tiers.length, MAX_PERK_TRACK_RANK);
+
+    // Steep exponential costs increase monotonically along each track
+    for (const track of [def.tracks.damage, def.tracks.fireRate, def.tracks.coreStat]) {
+      assert.equal(track.upgradeCosts.length, MAX_STAT_TRACK_RANK - 1);
+      for (let i = 1; i < track.upgradeCosts.length; i++) {
+        assert.ok(
+          track.upgradeCosts[i] > track.upgradeCosts[i - 1],
+          `${def.id}.${track.id} cost must grow steeply`
+        );
+      }
+    }
+    for (let i = 1; i < def.tracks.uniquePerk.tiers.length; i++) {
+      assert.ok(
+        def.tracks.uniquePerk.tiers[i].cost > def.tracks.uniquePerk.tiers[i - 1].cost,
+        `${def.id}.uniquePerk cost must grow steeply`
+      );
+    }
+  }
+
+  // Safe defaulting via normalizeTrackRanks
+  const defRanks = normalizeTrackRanks(undefined);
+  assert.deepEqual(defRanks, { damage: 1, fireRate: 1, coreStat: 1, uniquePerk: 0 });
+  assert.deepEqual(
+    normalizeTrackRanks({ damage: 99, fireRate: -4, coreStat: 3, uniquePerk: 8 }),
+    { damage: 5, fireRate: 1, coreStat: 3, uniquePerk: 3 }
+  );
+
+  // Independent progression: upgrading Damage + Core Stat + Unique Perk leaves Fire Rate at Lv 1/5
+  const railgun = TOWER_BY_ID.railgun;
+  const baseRanks = createDefaultTrackRanks();
+  assert.equal(countPurchasedTrackUpgrades(railgun, baseRanks), 0);
+  assert.equal(getMaxTrackUpgrades(railgun), 15); // 4 + 4 + 4 + 3
+
+  const customRanks = { damage: 3, fireRate: 1, coreStat: 5, uniquePerk: 2 };
+  assert.equal(countPurchasedTrackUpgrades(railgun, customRanks), 8);
+  assert.equal(getNextTrackUpgradeCost(railgun, customRanks, 'coreStat'), null);
+  assert.ok(getNextTrackUpgradeCost(railgun, customRanks, 'fireRate')! > 0);
+  assert.ok(getCheapestAvailableTrackCost(railgun, customRanks)! > 0);
+
+  // Railgun Track C: Pierce 2 -> 6 & Shred duration scales 4.5s -> 8.8s; Perk 2 boosts Boss/Heavy bonus
+  const rgBaseStats = resolveTowerCombatStats(railgun, baseRanks, baseMods);
+  const rgMaxCoreStats = resolveTowerCombatStats(railgun, customRanks, baseMods);
+  assert.equal(rgBaseStats.pierceCount, 2);
+  assert.equal(rgMaxCoreStats.pierceCount, 6);
+  assert.ok(rgMaxCoreStats.shredDuration >= 8.5);
+  assert.ok(rgMaxCoreStats.bossHeavyBonusMult > 1);
+  assert.ok(formatTrackStatValue(railgun, 'coreStat', 5).includes('6'));
+
+  // Mortar Track C tightens scatter & expands splash; Track D Rank 2+ unlocks 2-shell Siege Battery salvo
+  const mortar = TOWER_BY_ID.mortar;
+  const mortarBase = resolveTowerCombatStats(mortar, baseRanks, baseMods);
+  const mortarUpgraded = resolveTowerCombatStats(
+    mortar,
+    {
+      damage: 2,
+      fireRate: 1,
+      coreStat: 5,
+      uniquePerk: 3,
+    },
+    baseMods
+  );
+  assert.ok(mortarUpgraded.scatterRadius < mortarBase.scatterRadius);
+  assert.ok(mortarUpgraded.splashRadius > mortarBase.splashRadius);
+  assert.equal(mortarBase.mortarSalvoCount, 1);
+  assert.equal(mortarUpgraded.mortarSalvoCount, 2);
+
+  // 70% sell refund reflects base cost + all invested independent tracks
+  const dmgCost = getNextTrackUpgradeCost(mortar, baseRanks, 'damage')!;
+  const perkCost = getNextTrackUpgradeCost(mortar, baseRanks, 'uniquePerk')!;
+  const totalInvested = mortar.buildCost + dmgCost + perkCost;
+  assert.equal(SELL_REFUND_RATE, 0.7);
+  assert.equal(computeSellRefund(totalInvested), Math.round(totalInvested * 0.7));
+});
+
+test('Mortar 2-Stage Aiming, 72u Minimum Range Dead-Zone, Accuracy Scatter, Railgun Locked Cone & Radial Wheel Clamping', () => {
+  const mortar = TOWER_BY_ID.mortar;
+  assert.equal(mortar.minRange, MORTAR_DEFAULT_MIN_RANGE);
+  assert.equal(MORTAR_DEFAULT_MIN_RANGE, 72);
+
+  // Neutral initial Mortar target starts cleanly outside minRange without snapping to any road
+  const initialTarget = computeInitialMortarTargetPoint(100, 310, 72);
+  const initDist = Math.hypot(initialTarget.x - 100, initialTarget.y - 310);
+  assert.ok(initDist >= 100, `Initial Mortar target should start outside minRange, got ${initDist}`);
+  assert.equal(validateMortarTargetPoint(100, 310, initialTarget.x, initialTarget.y, 72).valid, true);
+
+  // Target strictly inside 72u dead-zone is rejected with exact user-facing warning
+  const tooClose = validateMortarTargetPoint(200, 300, 240, 310, 72);
+  assert.equal(tooClose.valid, false);
+  assert.equal(tooClose.reason, MORTAR_TOO_CLOSE_REASON);
+  assert.equal(tooClose.reason, 'Too close (minimum range)');
+
+  // Target at/beyond 72u is valid
+  const exactEdge = validateMortarTargetPoint(200, 300, 272.5, 300, 72);
+  assert.equal(exactEdge.valid, true);
+
+  // Clamping keeps Mortar blast zone inside world bounds
+  const clamped = clampMortarTargetPoint(-120, 9999);
+  assert.ok(clamped.x >= 20 && clamped.y <= 620);
+
+  // Accuracy scatter stays strictly within scatter radius disk
+  for (let i = 0; i < 60; i++) {
+    const impact = sampleMortarImpactPoint(420, 260, 48, (i * 0.017) % 1, (i * 0.031) % 1);
+    const d = Math.hypot(impact.x - 420, impact.y - 260);
+    assert.ok(d <= 48.001, `Scatter impact exceeded radius: ${d}`);
+  }
+
+  // Railgun locked cone acquisition (strictly first 80% core) & stepped 5%-increment tail damage falloff
+  const aimAngle = computeDefaultRailgunAimAngle(100, 310, LEVEL_DEFS[0]);
+  assert.equal(Number.isFinite(aimAngle), true);
+  assert.equal(RAILGUN_CORE_RATIO, 0.8);
+  assert.equal(getRailgunAcquisitionRange(300), 240);
+  assert.equal(isPointInRailgunCone(100, 300, 0, 0.54, 300, 250, 305), true);
+  assert.equal(isPointInRailgunCone(100, 300, 0, 0.54, 300, 100, 460), false); // 90 deg outside cone
+  assert.equal(isPointInRailgunCone(100, 300, 0, 0.54, 300, 500, 300), false); // beyond range
+
+  // Acquisition core accepts targets inside 0..80% (e.g. 240u of 300u) and rejects tail targets (85% = 255u)
+  assert.equal(isPointInRailgunAcquisitionCore(100, 300, 0, 0.54, 300, 335, 300), true); // 235u <= 240u
+  assert.equal(isPointInRailgunAcquisitionCore(100, 300, 0, 0.54, 300, 340, 300), true); // exact 80%
+  assert.equal(isPointInRailgunAcquisitionCore(100, 300, 0, 0.54, 300, 355, 300), false); // 85% tail rejected for acquisition
+
+  // Stepped pierce damage falloff across exact 5% tail buckets
+  assert.equal(getRailgunDamageFalloffMultiplier(0, 300), 1.0);
+  assert.equal(getRailgunDamageFalloffMultiplier(150, 300), 1.0); // 50%
+  assert.equal(getRailgunDamageFalloffMultiplier(240, 300), 1.0); // 80%
+  assert.equal(getRailgunDamageFalloffMultiplier(246, 300), 0.85); // 82% (80-85%)
+  assert.equal(getRailgunDamageFalloffMultiplier(255, 300), 0.85); // 85%
+  assert.equal(getRailgunDamageFalloffMultiplier(264, 300), 0.7); // 88% (85-90%)
+  assert.equal(getRailgunDamageFalloffMultiplier(270, 300), 0.7); // 90%
+  assert.equal(getRailgunDamageFalloffMultiplier(279, 300), 0.55); // 93% (90-95%)
+  assert.equal(getRailgunDamageFalloffMultiplier(285, 300), 0.55); // 95%
+  assert.equal(getRailgunDamageFalloffMultiplier(294, 300), 0.4); // 98% (95-100%)
+  assert.equal(getRailgunDamageFalloffMultiplier(300, 300), 0.4); // 100%
+  assert.equal(getRailgunDamageFalloffMultiplier(305, 300), 0); // > 100%
+
+  // Radial wheel stays clamped inside mobile portrait viewport bounds
+  const clampedWheel = computeRadialWheelCenter(12, 18, 390, 620);
+  assert.ok(clampedWheel.x >= 96 && clampedWheel.y >= 80);
+});
+
+test('Next Wave Preview builds scaled rosters for Normal, Hardcore, Endless, Boss waves, and returns null on Final Wave', () => {
+  const lvl1 = LEVEL_DEFS[0];
+
+  // Prep phase (currentWave = 0) previews Wave 1
+  const w1Preview = buildNextWavePreview(lvl1, 0, 'normal');
+  assert.ok(w1Preview !== null);
+  assert.equal(w1Preview.waveNumber, 1);
+  assert.equal(w1Preview.isEndless, false);
+  assert.equal(w1Preview.hasBoss, false);
+  assert.ok(w1Preview.totalHostiles > 0);
+  assert.ok(w1Preview.enemies.length >= 1);
+
+  // Hardcore scales hostiles higher than Normal for the same wave
+  const w1Hardcore = buildNextWavePreview(lvl1, 0, 'hardcore');
+  assert.ok(w1Hardcore !== null && w1Hardcore.totalHostiles > w1Preview.totalHostiles);
+
+  // Penultimate wave previews the Final Boss wave with hasBoss === true
+  const bossPreview = buildNextWavePreview(lvl1, lvl1.waves.length - 1, 'normal');
+  assert.ok(bossPreview !== null);
+  assert.equal(bossPreview.hasBoss, true);
+  assert.ok(bossPreview.enemies.some((e) => e.isBoss));
+
+  // On Final Wave (currentWave === totalWaves), Normal/Hardcore return null -> FINAL WAVE badge
+  assert.equal(buildNextWavePreview(lvl1, lvl1.waves.length, 'normal'), null);
+  assert.equal(buildNextWavePreview(lvl1, lvl1.waves.length, 'hardcore'), null);
+
+  // Endless Mode continues generating preview waves indefinitely
+  const endlessPreview = buildNextWavePreview(lvl1, lvl1.waves.length, 'endless');
+  assert.ok(endlessPreview !== null);
+  assert.equal(endlessPreview.isEndless, true);
+  assert.equal(endlessPreview.waveNumber, lvl1.waves.length + 1);
+  assert.ok(getEnemyShortTraitHint(ENEMY_BY_ID.boss_juggernaut).length > 0);
+});
+
+test('TacticalAudio stays disabled on Main Menu, supports all 6 weapon & UI cues, and respects mute toggle safely', () => {
+  assert.notEqual(AUDIO_MUTE_STORAGE_KEY, 'swarmfront_td_save_v1');
+  assert.ok(MAX_CONCURRENT_VOICES >= 6 && MAX_CONCURRENT_VOICES <= 16);
+
+  const audio = new TacticalAudio(false);
+  assert.equal(audio.isEnabled(), false);
+  assert.equal(audio.isMuted(), false);
+  assert.equal(audio.hasContext(), false);
+  assert.equal(audio.getActiveVoiceCount(), 0);
+
+  // Calling combat/UI SFX while disabled must be a silent no-op and never touch AudioContext
+  audio.unlockFromGesture();
+  for (const arch of ['kinetic', 'flamethrower', 'cryo', 'railgun', 'mortar', 'gunboat']) {
+    audio.playShot(arch);
+  }
+  audio.playExplosion();
+  audio.playEnemyKill();
+  audio.playBossKill();
+  audio.playBuild();
+  audio.playUpgrade();
+  audio.playSell();
+  audio.playError();
+  audio.playWaveStart();
+  assert.equal(audio.hasContext(), false);
+
+  // Enabling audio for an active match and toggling mute works cleanly in headless Node
+  audio.setEnabled(true);
+  assert.equal(audio.isEnabled(), true);
+  assert.equal(audio.toggleMute(), true);
+  assert.equal(audio.isMuted(), true);
+  assert.equal(audio.toggleMute(), false);
+  assert.equal(audio.isMuted(), false);
+  audio.setEnabled(false);
+  assert.equal(audio.isEnabled(), false);
+});
+
+test('Zero-GC FloatingTextPool wraps cleanly at capacity, rises smoothly, expires on timeout, and resets cleanly', () => {
+  const pool = new FloatingTextPool();
+  assert.equal(pool.capacity, FLOATING_TEXT_POOL_CAPACITY);
+  assert.equal(pool.countActive(), 0);
+
+  pool.spawn(500, 300, '+$120', 0, 1.0, -30);
+  pool.spawn(880, 260, '+$45', 1, 0.5, -30);
+  assert.equal(pool.countActive(), 2);
+
+  // After 0.6s: second pop expires, first rises by 18px and stays active
+  pool.step(0.6);
+  assert.equal(pool.countActive(), 1);
+  assert.ok(Math.abs(pool.y[0] - 282) < 0.01);
+
+  // Overfilling past capacity wraps smoothly without allocating beyond fixed ring buffer
+  for (let i = 0; i < FLOATING_TEXT_POOL_CAPACITY + 10; i++) {
+    pool.spawn(100 + i, 200, `+$${i}`, 0, 1.0, -25);
+  }
+  assert.equal(pool.countActive(), FLOATING_TEXT_POOL_CAPACITY);
+
+  pool.reset();
+  assert.equal(pool.countActive(), 0);
+});
+
+test('Data-driven Version & Changelog config lists all alpha releases newest first with valid types and zero duplicates', () => {
+  assert.equal(CURRENT_VERSION, 'v0.8.1-alpha');
+  assert.equal(CHANGELOG.length, 19);
+  assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
+  assert.deepEqual(
+    CHANGELOG.map((e) => e.version),
+    [
+      'v0.8.1-alpha',
+      'v0.8.0-alpha',
+      'v0.7.3-alpha',
+      'v0.7.2-alpha',
+      'v0.7.1-alpha',
+      'v0.7.0-alpha',
+      'v0.6.5-alpha',
+      'v0.6.4-alpha',
+      'v0.6.3-alpha',
+      'v0.6.2-alpha',
+      'v0.6.1-alpha',
+      'v0.6.0-alpha',
+      'v0.5.1-alpha',
+      'v0.5.0-alpha',
+      'v0.4.0-alpha',
+      'v0.3.1-alpha',
+      'v0.3.0-alpha',
+      'v0.2.0-alpha',
+      'v0.1.0-alpha',
+    ]
+  );
+
+  // Guarantee zero duplicate versions
+  assert.equal(new Set(CHANGELOG.map((e) => e.version)).size, CHANGELOG.length);
+
+  const validTypes = new Set(['Major', 'Update', 'Fix']);
+  for (const entry of CHANGELOG) {
+    assert.equal(entry.stage, 'Alpha');
+    assert.equal(validTypes.has(entry.type), true);
+    assert.ok(entry.title.trim().length > 0);
+    assert.ok(entry.changes.length >= 3);
+    for (const note of entry.changes) {
+      assert.ok(note.trim().length > 0);
+    }
+  }
+});
+
+
+
+

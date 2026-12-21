@@ -1,0 +1,300 @@
+import {
+  PlayerModifiers,
+  TowerDef,
+  TowerTrackId,
+  TowerTrackRanks,
+} from '../config/types';
+
+export const MAX_STAT_TRACK_RANK = 5;
+export const MAX_PERK_TRACK_RANK = 3;
+/** 4 upgrades each on A, B, C (12) + 3 tiers on D = 15 total upgrades per combat tower. */
+export const MAX_TOTAL_COMBAT_UPGRADES =
+  (MAX_STAT_TRACK_RANK - 1) * 3 + MAX_PERK_TRACK_RANK;
+
+export const SELL_REFUND_RATE = 0.7;
+
+export function createDefaultTrackRanks(): TowerTrackRanks {
+  return {
+    damage: 1,
+    fireRate: 1,
+    coreStat: 1,
+    uniquePerk: 0,
+  };
+}
+
+/**
+ * Safely normalizes arbitrary/legacy track ranks into valid bounded integers.
+ */
+export function normalizeTrackRanks(
+  ranks?: Partial<TowerTrackRanks> | null
+): TowerTrackRanks {
+  const clampStat = (v: unknown) => {
+    const n = typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 1;
+    return Math.max(1, Math.min(MAX_STAT_TRACK_RANK, n));
+  };
+  const clampPerk = (v: unknown) => {
+    const n = typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 0;
+    return Math.max(0, Math.min(MAX_PERK_TRACK_RANK, n));
+  };
+  return {
+    damage: clampStat(ranks?.damage),
+    fireRate: clampStat(ranks?.fireRate),
+    coreStat: clampStat(ranks?.coreStat),
+    uniquePerk: clampPerk(ranks?.uniquePerk),
+  };
+}
+
+export function getNextTrackUpgradeCost(
+  def: TowerDef,
+  ranks: TowerTrackRanks,
+  trackId: TowerTrackId
+): number | null {
+  if (!def.tracks || def.archetype === 'barricade') return null;
+  const norm = normalizeTrackRanks(ranks);
+  if (trackId === 'uniquePerk') {
+    if (norm.uniquePerk >= MAX_PERK_TRACK_RANK) return null;
+    return def.tracks.uniquePerk.tiers[norm.uniquePerk]?.cost ?? null;
+  }
+  const current = norm[trackId];
+  if (current >= MAX_STAT_TRACK_RANK) return null;
+  return def.tracks[trackId].upgradeCosts[current - 1] ?? null;
+}
+
+export function getCheapestAvailableTrackCost(
+  def: TowerDef,
+  ranks: TowerTrackRanks
+): number | null {
+  if (!def.tracks || def.archetype === 'barricade') return null;
+  const trackIds: TowerTrackId[] = ['damage', 'fireRate', 'coreStat', 'uniquePerk'];
+  let best: number | null = null;
+  for (const id of trackIds) {
+    const cost = getNextTrackUpgradeCost(def, ranks, id);
+    if (cost !== null && (best === null || cost < best)) {
+      best = cost;
+    }
+  }
+  return best;
+}
+
+export function countPurchasedTrackUpgrades(
+  def: TowerDef,
+  ranks: TowerTrackRanks
+): number {
+  if (!def.tracks || def.archetype === 'barricade') return 0;
+  const norm = normalizeTrackRanks(ranks);
+  return (
+    norm.damage - 1 + (norm.fireRate - 1) + (norm.coreStat - 1) + norm.uniquePerk
+  );
+}
+
+export function getMaxTrackUpgrades(def: TowerDef): number {
+  if (!def.tracks || def.archetype === 'barricade') return 0;
+  return MAX_TOTAL_COMBAT_UPGRADES;
+}
+
+export function computeSellRefund(totalInvested: number): number {
+  return Math.max(0, Math.round(totalInvested * SELL_REFUND_RATE));
+}
+
+export interface ResolvedTowerCombatStats {
+  damage: number;
+  fireRate: number;
+  range: number;
+  splashRadius: number;
+  scatterRadius: number;
+  coneAngleRad: number;
+  slowFactor: number;
+  slowDuration: number;
+  burnDps: number;
+  burnDuration: number;
+  pierceCount: number;
+  shredDuration: number;
+  shredAmount: number;
+  armorPierce: number;
+  stunDuration: number;
+  projectileSpeed: number;
+  perkRank: number;
+  mortarSalvoCount: number;
+  mortarSecondShellMult: number;
+  bossHeavyBonusMult: number;
+}
+
+/**
+ * Pure combat stat resolver merging all 4 independent tracks + global Skill Tree modifiers.
+ */
+export function resolveTowerCombatStats(
+  def: TowerDef,
+  ranks: TowerTrackRanks,
+  mods: PlayerModifiers
+): ResolvedTowerCombatStats {
+  const norm = normalizeTrackRanks(ranks);
+  const t0 = def.tiers[0];
+  const tracks = def.tracks;
+  const perk = norm.uniquePerk;
+
+  if (!tracks || def.archetype === 'barricade') {
+    return {
+      damage: 0,
+      fireRate: 0,
+      range: 0,
+      splashRadius: 0,
+      scatterRadius: 0,
+      coneAngleRad: 0,
+      slowFactor: 0,
+      slowDuration: 0,
+      burnDps: 0,
+      burnDuration: 0,
+      pierceCount: 0,
+      shredDuration: 0,
+      shredAmount: 0,
+      armorPierce: 0,
+      stunDuration: 0,
+      projectileSpeed: 0,
+      perkRank: 0,
+      mortarSalvoCount: 1,
+      mortarSecondShellMult: 0,
+      bossHeavyBonusMult: 1,
+    };
+  }
+
+  const dmgIdx = norm.damage - 1;
+  const rateIdx = norm.fireRate - 1;
+  const coreIdx = norm.coreStat - 1;
+
+  const baseDamage = tracks.damage.values[dmgIdx];
+  const baseFireRate = tracks.fireRate.values[rateIdx];
+  const corePrimary = tracks.coreStat.values[coreIdx];
+  const coreSecondary = tracks.coreStat.secondaryValues?.[coreIdx] ?? 0;
+
+  let range = t0.range;
+  let splashRadius = t0.splashRadius ?? 0;
+  let scatterRadius = def.baseScatterRadius ?? 0;
+  let coneAngleRad = t0.coneAngleRad ?? 0.72;
+  let slowFactor = t0.slowFactor ?? 0;
+  let slowDuration = t0.slowDuration ?? 2.2;
+  let burnDps = 0;
+  let burnDuration = 2.6;
+  let pierceCount = t0.pierceCount ?? 1;
+  let shredDuration = 0;
+  let shredAmount = 0;
+  let armorPierce = t0.armorPierce ?? 0;
+  let stunDuration = 0;
+  let projectileSpeed = t0.projectileSpeed ?? 700;
+  let mortarSalvoCount = 1;
+  let mortarSecondShellMult = 0;
+  let bossHeavyBonusMult = 1;
+
+  if (def.archetype === 'kinetic') {
+    range = corePrimary;
+    armorPierce = 0.1 + (perk >= 3 ? 0.35 : perk >= 1 ? 0.2 : 0);
+    projectileSpeed = 680 + rateIdx * 35;
+  } else if (def.archetype === 'flamethrower') {
+    burnDps = corePrimary * (perk >= 2 ? 1.35 : 1);
+    range = coreSecondary > 0 ? coreSecondary : t0.range;
+    coneAngleRad = (0.72 + coreIdx * 0.05) * (perk >= 1 ? 1.3 : 1);
+    burnDuration = (2.6 + coreIdx * 0.3) * (perk >= 2 ? 1.5 : 1);
+    armorPierce = 0.2 + coreIdx * 0.04;
+  } else if (def.archetype === 'gunboat') {
+    range = corePrimary;
+    splashRadius = coreSecondary + (perk >= 3 ? 20 : 0);
+    armorPierce = 0.2 + (perk >= 1 ? 0.2 : 0);
+    projectileSpeed = 740 + rateIdx * 35;
+  } else if (def.archetype === 'cryo') {
+    slowFactor = corePrimary / 100;
+    range = coreSecondary > 0 ? coreSecondary : t0.range;
+    splashRadius = range;
+    slowDuration = (2.2 + coreIdx * 0.35) * (perk >= 3 ? 1.65 : 1);
+    shredAmount = perk >= 3 ? 0.28 : perk >= 1 ? 0.15 : 0;
+    shredDuration = perk >= 1 ? slowDuration : 0;
+    stunDuration = perk >= 2 ? 0.35 : 0;
+  } else if (def.archetype === 'railgun') {
+    pierceCount = corePrimary + (perk >= 3 ? 2 : 0);
+    shredDuration = coreSecondary > 0 ? coreSecondary : 4.5;
+    shredAmount = perk >= 3 ? 0.6 : 0.35 + coreIdx * 0.05;
+    range = t0.range * (perk >= 1 ? 1.18 : 1);
+    coneAngleRad = (def.railgunConeAngleRad ?? 0.54) * (perk >= 1 ? 1.2 : 1);
+    armorPierce = perk >= 3 ? 1.0 : Math.min(1, 0.9 + coreIdx * 0.02);
+    bossHeavyBonusMult = perk >= 2 ? 1.3 : 1;
+  } else if (def.archetype === 'mortar') {
+    range = 9999; // Global targetable zone outside minRange
+    scatterRadius = Math.max(8, Math.round(corePrimary * (perk >= 3 ? 0.75 : 1)));
+    splashRadius =
+      (coreSecondary > 0 ? coreSecondary : 68) * (perk >= 1 ? 1.1 : 1);
+    stunDuration = perk >= 3 ? 1.05 : perk >= 2 ? 0.8 : perk >= 1 ? 0.7 : 0.45;
+    mortarSalvoCount = perk >= 2 ? 2 : 1;
+    mortarSecondShellMult = perk >= 3 ? 0.75 : perk >= 2 ? 0.55 : 0;
+    armorPierce = 0.35 + coreIdx * 0.05;
+    projectileSpeed = 315 + rateIdx * 16;
+  }
+
+  return {
+    damage: baseDamage * mods.damageMult,
+    fireRate: baseFireRate * mods.fireRateMult,
+    range: def.archetype === 'mortar' ? range : range * mods.rangeMult,
+    splashRadius: splashRadius * mods.aoeRadiusMult,
+    scatterRadius,
+    coneAngleRad: coneAngleRad * Math.min(1.3, mods.aoeRadiusMult),
+    slowFactor: Math.min(
+      0.8,
+      slowFactor * (1 + (mods.statusMasteryMult - 1) * 0.5)
+    ),
+    slowDuration: slowDuration * mods.slowDurationMult,
+    burnDps: burnDps * mods.damageMult * mods.statusMasteryMult,
+    burnDuration: burnDuration * mods.statusMasteryMult,
+    pierceCount,
+    shredDuration: shredDuration * mods.statusMasteryMult,
+    shredAmount,
+    armorPierce: Math.min(1, armorPierce + mods.armorPierceBonus),
+    stunDuration,
+    projectileSpeed,
+    perkRank: perk,
+    mortarSalvoCount,
+    mortarSecondShellMult,
+    bossHeavyBonusMult,
+  };
+}
+
+/**
+ * Formats a concise human-readable stat value for Track A/B/C rows (`current -> next`).
+ */
+export function formatTrackStatValue(
+  def: TowerDef,
+  trackId: 'damage' | 'fireRate' | 'coreStat',
+  rank: number
+): string {
+  if (!def.tracks) return '-';
+  const idx = Math.max(0, Math.min(MAX_STAT_TRACK_RANK - 1, rank - 1));
+  const track = def.tracks[trackId];
+  const primary = track.values[idx];
+  const secondary = track.secondaryValues?.[idx];
+
+  if (trackId === 'damage') {
+    return `${Math.round(primary)} DMG`;
+  }
+  if (trackId === 'fireRate') {
+    return `${primary.toFixed(2).replace(/\.?0+$/, '')}/s`;
+  }
+
+  // Track C — Tower-specific Core Stat formatting
+  if (def.archetype === 'kinetic') {
+    return `${Math.round(primary)}u`;
+  }
+  if (def.archetype === 'flamethrower') {
+    return `${Math.round(primary)}/s · ${Math.round(secondary ?? 115)}u`;
+  }
+  if (def.archetype === 'gunboat') {
+    return secondary && secondary > 0
+      ? `${Math.round(primary)}u · ${Math.round(secondary)}u AoE`
+      : `${Math.round(primary)}u`;
+  }
+  if (def.archetype === 'cryo') {
+    return `${Math.round(primary)}% · ${Math.round(secondary ?? 132)}u`;
+  }
+  if (def.archetype === 'railgun') {
+    return `${Math.round(primary)} Pierce · ${(secondary ?? 4.5).toFixed(1)}s`;
+  }
+  if (def.archetype === 'mortar') {
+    return `±${Math.round(primary)}u · ${Math.round(secondary ?? 68)}u AoE`;
+  }
+  return `${primary}`;
+}

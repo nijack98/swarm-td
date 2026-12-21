@@ -1,0 +1,238 @@
+export type ChangelogStage = 'Alpha';
+
+export type ChangelogType = 'Major' | 'Update' | 'Fix';
+
+export interface ChangelogEntry {
+  version: string;
+  stage: ChangelogStage;
+  title: string;
+  type: ChangelogType;
+  changes: string[];
+}
+
+export const CURRENT_VERSION = 'v0.8.1-alpha';
+
+/**
+ * Data-driven build history, ordered newest first.
+ */
+export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.8.1-alpha',
+    stage: 'Alpha',
+    title: 'Admin Mode Full Unlocks & Railgun 80/20 Falloff',
+    type: 'Update',
+    changes: [
+      'Fixed Admin Mode so it non-destructively unlocks all turrets in the build bar and Armory plus every enemy and boss entry in the Field Manual while active, restoring your real save intact when toggled OFF.',
+      'Added an 80/20 energy taper to the Railgun beam (100% solid width/intensity across the first 80% of range, then tapering in width and fading to transparent over the final 20%) plus a subtle 80% core gradient and tick on the aim cone preview.',
+      'Restricted Railgun target acquisition strictly to the first 80% full-damage core and added stepped 5%-increment pierce damage falloff along the tail (100% -> 85% -> 70% -> 55% -> 40%).',
+    ],
+  },
+  {
+    version: 'v0.8.0-alpha',
+    stage: 'Alpha',
+    title: 'Combat Audio & Impact Juice',
+    type: 'Major',
+    changes: [
+      'Added throttled procedural Web Audio API sound effects for all 6 towers (Vulcan rat-tat ticks, Pyro filtered noise hiss, Cryo crystalline chimes, Railgun metallic crack + sub-thump, Mortar launch thud + muffled boom, Gunboat twin-cannon pop), Boss kills, zombie death pops, and UI actions with zero external assets.',
+      'Persisted the HUD Mute toggle cleanly in localStorage, capped concurrent voices with soft master compression so 500+ swarms and 5x speed never clip, and kept AudioContext lazily unlocked only on real in-match gestures (strictly silent on Main Menu).',
+      'Added zero-GC pooled impact sparks, subtle micro screen shake strictly on Mortar shell impacts, Boss kills, and Base Breach hits, and brief rising floating +$X cash pop-ups for Boss kills and early-wave bonuses.',
+    ],
+  },
+  {
+    version: 'v0.7.3-alpha',
+    stage: 'Alpha',
+    title: 'Disabled Menu Background Simulation',
+    type: 'Fix',
+    changes: [
+      'Removed the hidden live Level 1 background match from the Main Menu to stop unintended turret audio, reduce idle CPU/battery usage on mobile, and prevent state bleed before a proper Attract Mode is built later.',
+      'Replaced the menu backdrop with a zero-CPU static dark tactical grid and radial vignette background.',
+      'Gated the requestAnimationFrame simulation loop and Web Audio context so neither runs while browsing the Main Menu, Level Select, Armory, Skill Tree, High Scores, or Field Manual—starting only when a real match begins.',
+    ],
+  },
+  {
+    version: 'v0.7.2-alpha',
+    stage: 'Alpha',
+    title: '2-Stage Mortar Aiming & Minimum Range Dead-Zone',
+    type: 'Update',
+    changes: [
+      'Upgraded Mortar placement to a clean 2-stage flow (Stage 1 Drop & Lock body -> Stage 2 manual blast-zone targeting) with no automatic track snapping and $0 spent until Stage 2 Confirm.',
+      'Added a 72u minimum range dead-zone around every Mortar with a subtle dashed red/amber ring during placement, inspection, and retargeting; placing a target inside blocks Confirm and displays "Too close (minimum range)" above the action bar.',
+      'Unified Mortar Retargeting from the Radial Wheel with the exact same dead-zone validation, target ring tinting, and Confirm/Cancel flow, and surfaced "Min Range: 72u" inside the Mortar Upgrade Sheet.',
+    ],
+  },
+  {
+    version: 'v0.7.1-alpha',
+    stage: 'Alpha',
+    title: 'Independent 4-Track Upgrades & Next Wave Preview',
+    type: 'Major',
+    changes: [
+      'Refactored every combat tower inside the paused Upgrade & Info Sheet to 4 independent upgrade tracks: Track A (Damage, 5 tiers), Track B (Fire Rate, 5 tiers), Track C (Tower-Specific Core Stat, 5 tiers), and Track D (3-tier Unique Perk with geometric canvas visual evolution).',
+      'Updated tower sell refunds to calculate an exact 70% return across base build cost plus all invested tracks, with safe defaults for every track rank.',
+      'Added a collapsible top-left Next Wave Preview pill (NEXT: W# / E-W# or FINAL WAVE) that expands into a dark translucent roster breakdown with enemy glyphs, scaled counts, short trait hints, and red BOSS tags without interrupting canvas selection.',
+    ],
+  },
+  {
+    version: 'v0.7.0-alpha',
+    stage: 'Alpha',
+    title: 'Mortar Bombardment, Railgun Cone Aim & Radial Wheel',
+    type: 'Major',
+    changes: [
+      'First-seen Enemy Intel pop-ups now auto-resume simulation directly to 1x speed when dismissed while preserving manual pauses when opening the Field Manual or Sector Menu.',
+      'Overhauled Mortar into a manual target-zone artillery tower firing over Tall Obstacles with live scatter-radius visualization, and upgraded Railgun to 2-stage locked directional cone aiming clipped against Tall LOS obstacles.',
+      'Replaced the legacy top inspector bar with a canvas-anchored 3-button Radial Wheel (Upgrades, Priority / Retarget / Cone Aim, Sell) and a paused Tower Info & Upgrade Sheet.',
+    ],
+  },
+  {
+    version: 'v0.6.5-alpha',
+    stage: 'Alpha',
+    title: 'Admin Mode & Clean HUD',
+    type: 'Update',
+    changes: [
+      'Removed the in-level +500 test button from the bottom control bar, leaving AUTO: ON/OFF and the decaying Next Wave button cleanly aligned.',
+      'Added a non-destructive Admin Mode toggle in the Main Menu persisted separately in localStorage (default OFF) with a compact ADMIN corner badge on the Main Menu and in-level HUD.',
+      'When Admin Mode is ON, all sectors and modes (Normal, Hardcore, Endless) unlock immediately and Stars & Biomass display as ∞ so towers and Skill Tree ranks can be tested freely without overwriting real player saves.',
+    ],
+  },
+  {
+    version: 'v0.6.4-alpha',
+    stage: 'Alpha',
+    title: 'Hold-to-Reset Progress Flow',
+    type: 'Update',
+    changes: [
+      'Added a restrained Main Menu "Reset Progress" option with an "Are You Sure?" confirmation modal listing every permanently erased progression category.',
+      'Built a continuous 5-second press-and-hold reset trigger supporting touch and mouse with smooth 0% to 100% progress sweep, live countdown, escalating shake and colour shift, and progressive mobile haptics.',
+      'Added a completion shockwave pop and a ~1.5-second Main Menu stat-drain countdown animation that wipes Stars, Biomass, Skill ranks, Unlocked Towers, Level progress, High Scores, and Field Manual entries to zero while preserving basic settings like Auto-Wave.',
+    ],
+  },
+  {
+    version: 'v0.6.3-alpha',
+    stage: 'Alpha',
+    title: 'Decaying Early-Wave Bonus & Auto-Wave Toggle',
+    type: 'Update',
+    changes: [
+      'Replaced the flat early-wave call payout with a live decaying cash bonus based on remaining wave spawn and clear progress, ticking down cleanly on the Next Wave button and graying out once it hits +$0.',
+      'Prevented stalling a single remaining enemy from farming full early-call bonuses, and ensured the Final Wave button never displays an early-call bonus.',
+      'Added a persistent AUTO: ON / AUTO: OFF toggle right beside the +500 test button so players can choose between automatic 1.5s post-clear wave starts ($0 early bonus) or manual between-wave pacing.',
+    ],
+  },
+  {
+    version: 'v0.6.2-alpha',
+    stage: 'Alpha',
+    title: 'Placement UX, Pyro Reach & Endless Skills',
+    type: 'Fix',
+    changes: [
+      'Repositioned barricade and placement validation warnings cleanly above the placement action bar with pointer-events-none so they never block Cancel, Multi, or Confirm taps.',
+      'Restored 1:1 fast dragging when grabbing a pending ghost tower while preserving 0.35x precision fine-tuning when dragging empty canvas outside it.',
+      'Extended Pyro flame jets, streaks, and feathered cone glow to travel the turret’s full range while clipping accurately against Tall LOS obstacles.',
+      'Removed the 15-rank cap on the Biomass Skill Tree for truly endless exponential upgrades with clean compact cost formatting.',
+    ],
+  },
+  {
+    version: 'v0.6.1-alpha',
+    stage: 'Alpha',
+    title: 'Visual Readability & Repeatable Skill Tree',
+    type: 'Update',
+    changes: [
+      'Replaced opaque stacking Pyro flame cones with subtle layered gradients, faint edge guides, and lightweight sparks so LOS blocks and enemies always render cleanly above flames.',
+      'Reworked enemy hit-flash and Burn visuals to keep archetype shapes and colors clearly readable under rapid fire, replacing the bulky orange circle with a subtle amber rim glow and drifting ember sparks.',
+      'Converted the Biomass Skill Tree into repeatable incremental rank upgrades with exponential cost scaling and live next-rank previews to provide a long-term Biomass sink for Endless runs.',
+      'Added automatic v3-to-v4 save migration that safely refunds 100% of previously spent Skill Tree Biomass back into your bank.',
+    ],
+  },
+  {
+    version: 'v0.6.0-alpha',
+    stage: 'Alpha',
+    title: 'Military Zombie Roster, Status Effects & Bosses',
+    type: 'Major',
+    changes: [
+      'Added 6 distinct military zombie archetypes (Shambler, Sprinter, Hazmat, Armored Brute, Riot Shielder, Field Medic) wired into the Field Manual and First-Seen Intel pop-ups.',
+      'Built zero-GC Status Effect Engine supporting Burn (Pyro), Slow (Cryo), Armor Shred (Railgun), and Stun (Mortar) with crisp visual indicators.',
+      'Added 3 unique Level Bosses (The Juggernaut, Breach Commander, Hazmat Siege-Walker) with tactical abilities and a live Boss HP Bar.',
+      'Updated Levels 1–3 gradual enemy rollout, Hardcore armor scaling, and Endless Mode boss/roster progression.',
+    ],
+  },
+  {
+    version: 'v0.5.1-alpha',
+    stage: 'Alpha',
+    title: 'Crash Fix & Update Log',
+    type: 'Fix',
+    changes: [
+      'Resolved white-screen startup crash after the economy refactor.',
+      'Added safe try/catch localStorage migration to cleanly upgrade or repair legacy save data.',
+      'Added a root React Error Boundary with a "Reset Save Data" recovery fallback.',
+      'Added this data-driven in-game Update Log modal and tappable version badge.',
+    ],
+  },
+  {
+    version: 'v0.5.0-alpha',
+    stage: 'Alpha',
+    title: 'Two-Currency Economy',
+    type: 'Major',
+    changes: [
+      'Removed Purge Score and split progression into two distinct currencies: Stars and Biomass.',
+      'Stars are earned from 5-star sector challenges and spent exclusively on Tower Unlocks.',
+      'Biomass is harvested from kills and banked persistently on both Victory and Defeat for Skill Tree upgrades.',
+      'Updated Free Respec to refund 100% of spent Biomass while keeping unlocked towers intact.',
+      'Updated Top-5 High Score Boards and the Endless 5th star threshold to track Biomass.',
+    ],
+  },
+  {
+    version: 'v0.4.0-alpha',
+    stage: 'Alpha',
+    title: 'Core Loop, Endless Mode & Field Manual',
+    type: 'Major',
+    changes: [
+      'Fixed final wave clear condition so Victory only triggers after all waves finish spawning and zero enemies remain.',
+      'Added dedicated Defeat screen (BASE BREACHED) with run telemetry and instant Retry.',
+      'Added 1-tap Emergency Pause alongside non-intrusive auto-pause rules.',
+      'Added Endless Mode with escalating infinite waves and a 5th star milestone.',
+      'Added Top-5 High Score Boards per sector/mode and the Enemy Field Manual with first-seen intel pop-ups.',
+    ],
+  },
+  {
+    version: 'v0.3.1-alpha',
+    stage: 'Alpha',
+    title: 'Multi-Place, Radial Speed Dial & Pacing',
+    type: 'Update',
+    changes: [
+      'Added Multi-Place ("Stamp Mode") toggle to rapidly place multiple towers or barricades without returning to the tray.',
+      'Added 2-finger pan and pinch-to-zoom camera control while placing a tower.',
+      'Grouped simulation speed controls into a bottom-left Radial Speed Dial (0x–5x).',
+      'Slowed 1x baseline pacing with physics sub-stepping stability and rebalanced Level 1 economy.',
+    ],
+  },
+  {
+    version: 'v0.3.0-alpha',
+    stage: 'Alpha',
+    title: 'Free Placement, LOS & Water Zones',
+    type: 'Major',
+    changes: [
+      'Replaced fixed turret slots and radial menu with a scrollable Tower Tray, drag-out placement, and Drop & Lock (0.35x fine-tuning).',
+      'Added exact per-tower footprintRadius collision hitboxes with zero hidden padding.',
+      'Added Tall and Low map obstacles with real-time Line of Sight dead-zone shading.',
+      'Added Water Zones with the naval Gunboat tower and gentle magnetic Barricade slot snapping.',
+    ],
+  },
+  {
+    version: 'v0.2.0-alpha',
+    stage: 'Alpha',
+    title: 'Camera Controls & Prep Phase',
+    type: 'Update',
+    changes: [
+      'Upgraded to a full-bleed responsive canvas supporting both portrait and landscape orientations.',
+      'Added 2D camera pinch-to-zoom, drag pan, accurate screen-to-world hit-testing, and Reset View.',
+      'Added a Pre-Wave Prep Phase with an explicit START WAVE 1 launch button and fixed road slot overlaps.',
+    ],
+  },
+  {
+    version: 'v0.1.0-alpha',
+    stage: 'Alpha',
+    title: 'Core Swarm Vertical Slice',
+    type: 'Major',
+    changes: [
+      'Built decoupled 60 FPS HTML5 Canvas swarm engine with pre-allocated object pools and a 2D spatial hash grid.',
+      'Implemented Hard Maze BFS barricade pathing so swarms dynamically reroute without ever sealing the final path.',
+      'Added starter tower roster, 3 multi-lane sectors, unified Star progression, and localStorage persistence.',
+    ],
+  },
+];

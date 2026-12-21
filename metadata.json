@@ -1,0 +1,6 @@
+{
+  "name": "Swarmfront — Tactical Swarm Tower Defense",
+  "description": "High-performance 60 FPS mobile-first Swarm Tower Defense with zero-GC object pools, spatial hashing, Hard Maze barricades, 4-star challenges, and free respec skill trees.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
