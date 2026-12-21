@@ -385,6 +385,8 @@ export interface InspectedTowerInfo {
   isBarricade: boolean;
   worldX: number;
   worldY: number;
+  /** Current turret barrel/chassis facing angle in radians for live preview parity. */
+  angle: number;
   /** Screen-space anchor inside the playfield container for the 3-button radial wheel. */
   screenX: number;
   screenY: number;

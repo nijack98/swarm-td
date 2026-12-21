@@ -104,6 +104,7 @@ import {
   sampleMortarImpactPoint,
   validateMortarTargetPoint,
 } from './towerAiming';
+import { renderTowerSilhouette } from './towerRenderer';
 import {
   computeSellRefund,
   countPurchasedTrackUpgrades,
@@ -114,6 +115,7 @@ import {
   normalizeTrackRanks,
   resolveTowerCombatStats,
 } from './towerTracks';
+import { getPreviewTrackRanks } from './upgradePreview';
 
 interface PlacedTower {
   instanceId: number;
@@ -293,6 +295,7 @@ export class SwarmEngine {
   private pendingPlacement: PendingPlacementInternal | null = null;
   private multiPlaceEnabled = false;
   private inspectedTowerId: number | null = null;
+  private previewUpgradeTrack: TowerTrackId | null = null;
   private retargetingMortar = false;
   private retargetDraftWorld: { x: number; y: number } | null = null;
   private hoveredTowerId: number | null = null;
@@ -1353,11 +1356,24 @@ export class SwarmEngine {
   // -------------------------------------------------------------------------
 
   clearInspection(): void {
-    if (this.inspectedTowerId !== null || this.retargetingMortar) {
+    if (
+      this.inspectedTowerId !== null ||
+      this.retargetingMortar ||
+      this.previewUpgradeTrack !== null
+    ) {
       this.inspectedTowerId = null;
+      this.previewUpgradeTrack = null;
       this.retargetingMortar = false;
       this.retargetDraftWorld = null;
       this.callbacks.onInspectorChange(null);
+    }
+  }
+
+  setUpgradePreviewTrack(trackId: TowerTrackId | null): void {
+    if (this.previewUpgradeTrack === trackId) return;
+    this.previewUpgradeTrack = trackId;
+    if (this.inspectedTowerId !== null && this.isInteractiveMatch()) {
+      this.render();
     }
   }
 
@@ -1366,6 +1382,7 @@ export class SwarmEngine {
     const found = this.placedTowers.find((t) => t.instanceId === instanceId);
     if (!found) return;
     this.cancelPendingPlacement();
+    this.previewUpgradeTrack = null;
     this.retargetingMortar = false;
     this.retargetDraftWorld = null;
     this.inspectedTowerId = found.instanceId;
@@ -1485,11 +1502,13 @@ export class SwarmEngine {
     this.cash -= cost;
     st.trackRanks[trackId] += 1;
     st.totalInvested += cost;
+    this.previewUpgradeTrack = null;
     this.spawnBuildSparks(st.x, st.y, trackId === 'uniquePerk' ? 0 : 6, 14);
     this.audio.unlockFromGesture();
     this.audio.playUpgrade();
     this.emitInspector();
     this.emitHud(true);
+    this.render();
     return true;
   }
 
@@ -1571,6 +1590,7 @@ export class SwarmEngine {
     this.routeTable = computeRouteTable(this.graph, this.blockedEdgeIds);
     this.placedTowers = [];
     this.nextTowerInstanceId = 1;
+    this.previewUpgradeTrack = null;
 
     this.enemies.reset();
     this.projectiles.reset();
@@ -3863,20 +3883,26 @@ export class SwarmEngine {
       } else {
         const def = TOWER_BY_ID[st.towerId];
         const normRanks = normalizeTrackRanks(st.trackRanks);
-        const totalUpgrades = def ? countPurchasedTrackUpgrades(def, normRanks) : 0;
+        const activePreviewTrack = isSelected ? this.previewUpgradeTrack : null;
+        const displayRanks = activePreviewTrack
+          ? getPreviewTrackRanks(normRanks, activePreviewTrack)
+          : normRanks;
+        const totalUpgrades = def ? countPurchasedTrackUpgrades(def, displayRanks) : 0;
         this.renderTowerBody(
           ctx,
           st.x,
           st.y,
           st.towerId,
-          normRanks.uniquePerk,
+          displayRanks.uniquePerk,
           totalUpgrades,
           st.angle,
           st.recoil,
           st.flameVisualTimer,
           isSelected,
           isHovered,
-          1.0
+          1.0,
+          displayRanks,
+          activePreviewTrack
         );
         if (showAllFootprints || isSelected) {
           ctx.save();
@@ -3936,232 +3962,26 @@ export class SwarmEngine {
     flameVisualTimer: number,
     isSelected: boolean,
     isHovered: boolean,
-    alpha: number
+    alpha: number,
+    trackRanks?: TowerTrackRanks,
+    previewHighlightTrack?: TowerTrackId | null
   ): void {
-    const def = TOWER_BY_ID[towerId];
-    if (!def) return;
-    const r = def.footprintRadius;
-    const perk = Math.max(0, Math.min(3, perkRank));
-
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(x, y);
-
-    // Base plate sized strictly to exact footprintRadius (no visual bloat past hitbox)
-    ctx.fillStyle = def.archetype === 'gunboat' ? '#0c2737' : '#18222f';
-    ctx.strokeStyle = isSelected
-      ? '#f8fafc'
-      : isHovered
-        ? '#38bdf8'
-        : perk >= 3
-          ? '#fbbf24'
-          : def.accentColor;
-    ctx.lineWidth = isSelected ? 2.6 : perk >= 2 ? 2.2 : 1.8;
-    ctx.beginPath();
-    ctx.arc(0, 0, Math.max(10, r - 1), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Subtle inner evolution ring for upgraded Unique Perks
-    if (perk >= 1 && alpha >= 0.99) {
-      ctx.strokeStyle =
-        perk >= 3
-          ? 'rgba(251, 191, 36, 0.58)'
-          : perk >= 2
-            ? 'rgba(251, 191, 36, 0.36)'
-            : 'rgba(148, 163, 184, 0.34)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.arc(0, 0, Math.max(7, r - 4), 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Compact upgrade pips along base rim (amber for Unique Perk tiers)
-    if (alpha >= 0.99 && (perk > 0 || totalUpgrades > 0)) {
-      const pipCount = Math.min(3, Math.max(perk, totalUpgrades >= 6 ? 2 : totalUpgrades >= 2 ? 1 : 0));
-      for (let t = 0; t < pipCount; t++) {
-        const px = (t - (pipCount - 1) * 0.5) * 6;
-        ctx.fillStyle = t < perk ? '#fbbf24' : def.secondaryColor;
-        ctx.beginPath();
-        ctx.arc(px, r - 4.5, 1.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
     void flameVisualTimer;
-
-    ctx.rotate(angle);
-    const kick = -recoil * 3.2;
-
-    if (def.archetype === 'kinetic') {
-      const barrelLen = 13 + perk * 2.2;
-      ctx.fillStyle = perk >= 1 ? '#cbd5e1' : '#94a3b8';
-      if (perk >= 2) {
-        // Quad-barrel rotary cluster
-        ctx.fillRect(3 + kick, -6.5, barrelLen, 2.4);
-        ctx.fillRect(3 + kick, -2.5, barrelLen + 1.5, 2.4);
-        ctx.fillRect(3 + kick, 0.6, barrelLen + 1.5, 2.4);
-        ctx.fillRect(3 + kick, 4.1, barrelLen, 2.4);
-      } else {
-        ctx.fillRect(3 + kick, -5.5, barrelLen, 3.6);
-        ctx.fillRect(3 + kick, 1.9, barrelLen, 3.6);
-      }
-      if (perk >= 1) {
-        // Barrel stabilizer shroud
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(7 + kick, -6.8, 3.2, 13.6);
-      }
-      ctx.fillStyle = perk >= 3 ? '#fbbf24' : def.accentColor;
-      ctx.beginPath();
-      ctx.roundRect(-8, -8, 16, 16, 3.5);
-      ctx.fill();
-      if (perk >= 3) {
-        ctx.strokeStyle = '#fef3c7';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(-5, -5, 10, 10);
-      }
-    } else if (def.archetype === 'gunboat') {
-      ctx.fillStyle = perk >= 2 ? '#155e75' : '#0e7490';
-      ctx.strokeStyle = perk >= 3 ? '#fbbf24' : '#67e8f9';
-      ctx.lineWidth = perk >= 2 ? 1.8 : 1.5;
-      ctx.beginPath();
-      ctx.moveTo(18, 0);
-      ctx.lineTo(6, -10.5);
-      ctx.lineTo(-14, -9.5);
-      ctx.lineTo(-16, 0);
-      ctx.lineTo(-14, 9.5);
-      ctx.lineTo(6, 10.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      const gunLen = 15 + perk * 2;
-      ctx.fillStyle = '#cffafe';
-      if (perk >= 2) {
-        // Triple-broadside cruiser turret
-        ctx.fillRect(3 + kick, -6.2, gunLen, 2.6);
-        ctx.fillRect(4 + kick, -1.4, gunLen + 2, 2.8);
-        ctx.fillRect(3 + kick, 3.6, gunLen, 2.6);
-      } else {
-        ctx.fillRect(3 + kick, -5, gunLen, 3);
-        ctx.fillRect(3 + kick, 2, gunLen, 3);
-      }
-
-      ctx.fillStyle = perk >= 1 ? '#22d3ee' : '#06b6d4';
-      ctx.beginPath();
-      ctx.arc(-2, 0, perk >= 3 ? 7.2 : 6.5, 0, Math.PI * 2);
-      ctx.fill();
-      if (perk >= 3) {
-        ctx.strokeStyle = '#fef08a';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(-5, 0, 3.2, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    } else if (def.archetype === 'flamethrower') {
-      ctx.fillStyle = perk >= 3 ? '#fde047' : '#fb923c';
-      ctx.fillRect(4 + kick, -4.5, 12 + perk * 1.5, 9);
-      if (perk >= 1) {
-        // Side thermal fan nozzles
-        ctx.fillStyle = '#fdba74';
-        ctx.fillRect(7 + kick, -7.2, 7, 2.5);
-        ctx.fillRect(7 + kick, 4.7, 7, 2.5);
-      }
-      ctx.fillStyle = perk >= 2 ? '#dc2626' : '#ea580c';
-      const tankR = perk >= 2 ? 5.2 : 4.5;
-      ctx.beginPath();
-      ctx.arc(-3.5, -6.5, tankR, 0, Math.PI * 2);
-      ctx.arc(-3.5, 6.5, tankR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fed7aa';
-      ctx.fillRect(-5.5, -4.5, 11, 9);
-    } else if (def.archetype === 'cryo') {
-      const spikes = perk >= 3 ? 8 : 6;
-      ctx.fillStyle = perk >= 2 ? '#38bdf8' : '#0ea5e9';
-      ctx.beginPath();
-      for (let k = 0; k < spikes; k++) {
-        const a = (k / spikes) * Math.PI * 2 + this.visualTime * (0.9 + perk * 0.25);
-        const cr = (k % 2 === 0 || perk < 2 ? 9.5 + perk * 0.8 : 6.5) + recoil * 2;
-        const px = Math.cos(a) * cr;
-        const py = Math.sin(a) * cr;
-        if (k === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
-      if (perk >= 1) {
-        ctx.strokeStyle = '#e0f2fe';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-      }
-      ctx.fillStyle = perk >= 3 ? '#fef08a' : '#e0f2fe';
-      ctx.beginPath();
-      ctx.arc(0, 0, 4.4, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (def.archetype === 'railgun') {
-      const railLen = 20 + perk * 2.5;
-      ctx.fillStyle = '#c7d2fe';
-      ctx.fillRect(4 + kick, -5.8, railLen, 2.6);
-      ctx.fillRect(4 + kick, 3.2, railLen, 2.6);
-      if (perk >= 3) {
-        // Triple-rail Hyper-Lance core
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(4 + kick, -1.2, railLen + 2, 2.4);
-      } else {
-        ctx.fillStyle = '#6366f1';
-        ctx.fillRect(2 + kick, -1.5, 17 + perk * 1.5, 3);
-      }
-      if (perk >= 2) {
-        // Side capacitor fins
-        ctx.fillStyle = '#a5b4fc';
-        ctx.fillRect(-6, -10.5, 8, 2.6);
-        ctx.fillRect(-6, 7.9, 8, 2.6);
-      }
-      ctx.fillStyle = '#312e81';
-      ctx.strokeStyle = perk >= 3 ? '#fbbf24' : '#818cf8';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.roundRect(-10, -7.5, 16, 15, 3);
-      ctx.fill();
-      ctx.stroke();
-    } else if (def.archetype === 'mortar') {
-      ctx.fillStyle = '#166534';
-      ctx.strokeStyle = perk >= 3 ? '#fbbf24' : '#4ade80';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      if (perk >= 2) {
-        // Twin-Tube Siege Battery barrels
-        ctx.fillStyle = '#22c55e';
-        ctx.fillRect(1 + kick, -7.5, 17, 6);
-        ctx.fillRect(1 + kick, 1.5, 17, 6);
-        ctx.fillStyle = '#052e16';
-        ctx.beginPath();
-        ctx.arc(15 + kick, -4.5, 2.6, 0, Math.PI * 2);
-        ctx.arc(15 + kick, 4.5, 2.6, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = '#22c55e';
-        ctx.fillRect(1 + kick, -6, 17 + perk * 1.5, 12);
-        ctx.fillStyle = '#052e16';
-        ctx.beginPath();
-        ctx.arc(15 + kick + perk * 1.2, 0, 4.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (perk >= 3) {
-        // Pinpoint laser rangefinder housing
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(-8, -4.5, 6.5, 9);
-        ctx.fillStyle = '#ef4444';
-        ctx.beginPath();
-        ctx.arc(-2, 0, 2.1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.restore();
+    renderTowerSilhouette(ctx, {
+      x,
+      y,
+      towerId,
+      trackRanks,
+      perkRank,
+      totalUpgrades,
+      angle,
+      recoil,
+      visualTime: this.visualTime,
+      isSelected,
+      isHovered,
+      alpha,
+      previewHighlightTrack: previewHighlightTrack ?? null,
+    });
   }
 
   /**
@@ -4174,6 +3994,7 @@ export class SwarmEngine {
     let x = 0;
     let y = 0;
     let range = 0;
+    let previewRange: number | null = null;
     let ignoresLOS = true;
     let accentValid = true;
     let barricadeSlotId: string | null = null;
@@ -4183,12 +4004,16 @@ export class SwarmEngine {
       targetY: number | null;
       scatterRadius: number;
       splashRadius: number;
+      previewScatterRadius: number | null;
+      previewSplashRadius: number | null;
       targetValid: boolean;
     } | null = null;
     let railgunOverlay: {
       aimAngle: number;
       coneAngleRad: number;
       range: number;
+      previewConeAngleRad: number | null;
+      previewRange: number | null;
       isAiming: boolean;
     } | null = null;
 
@@ -4215,6 +4040,8 @@ export class SwarmEngine {
           targetY: p.phase === 'aiming' ? p.targetY : null,
           scatterRadius: stats.scatterRadius,
           splashRadius: stats.splashRadius,
+          previewScatterRadius: null,
+          previewSplashRadius: null,
           targetValid,
         };
       } else if (def.archetype === 'railgun') {
@@ -4229,6 +4056,8 @@ export class SwarmEngine {
             aimAngle: p.aimAngle,
             coneAngleRad: stats.coneAngleRad,
             range: stats.range,
+            previewConeAngleRad: null,
+            previewRange: null,
             isAiming: true,
           };
         }
@@ -4248,7 +4077,15 @@ export class SwarmEngine {
       } else {
         const def = TOWER_BY_ID[st.towerId];
         if (!def) return;
-        const stats = resolveTowerCombatStats(def, st.trackRanks, this.modifiers);
+        const normRanks = normalizeTrackRanks(st.trackRanks);
+        const stats = resolveTowerCombatStats(def, normRanks, this.modifiers);
+        const previewStats = this.previewUpgradeTrack
+          ? resolveTowerCombatStats(
+              def,
+              getPreviewTrackRanks(normRanks, this.previewUpgradeTrack),
+              this.modifiers
+            )
+          : null;
         x = st.x;
         y = st.y;
         if (def.archetype === 'mortar') {
@@ -4269,6 +4106,8 @@ export class SwarmEngine {
             targetY: activeTy,
             scatterRadius: stats.scatterRadius,
             splashRadius: stats.splashRadius,
+            previewScatterRadius: previewStats ? previewStats.scatterRadius : null,
+            previewSplashRadius: previewStats ? previewStats.splashRadius : null,
             targetValid,
           };
         } else if (def.archetype === 'railgun') {
@@ -4276,10 +4115,13 @@ export class SwarmEngine {
             aimAngle: st.railgunAimAngle ?? st.angle,
             coneAngleRad: stats.coneAngleRad,
             range: stats.range,
+            previewConeAngleRad: previewStats ? previewStats.coneAngleRad : null,
+            previewRange: previewStats ? previewStats.range : null,
             isAiming: false,
           };
         } else {
           range = stats.range;
+          previewRange = previewStats ? previewStats.range : null;
           ignoresLOS = Boolean(def.ignoresLOS);
         }
       }
@@ -4309,10 +4151,18 @@ export class SwarmEngine {
       return;
     }
 
-    // Mortar dead-zone ring (minRange) + targetable scatter/blast overlay
+    // Mortar dead-zone ring (minRange) + targetable scatter/blast overlay + 2-stage ghost preview
     if (mortarOverlay) {
-      const { minRange, targetX, targetY, scatterRadius, splashRadius, targetValid } =
-        mortarOverlay;
+      const {
+        minRange,
+        targetX,
+        targetY,
+        scatterRadius,
+        splashRadius,
+        previewScatterRadius,
+        previewSplashRadius,
+        targetValid,
+      } = mortarOverlay;
       ctx.save();
 
       // Subtle dashed red/amber minimum-range dead-zone centered on the Mortar
@@ -4379,6 +4229,48 @@ export class SwarmEngine {
         ctx.lineWidth = 2;
         ctx.stroke();
 
+        // 2-stage Upgrade Preview ghost rings: expanded outer splash & tightened inner scatter
+        if (previewSplashRadius !== null && previewSplashRadius > splashRadius + 0.5) {
+          const previewOuterR =
+            (previewScatterRadius ?? scatterRadius) + previewSplashRadius * 0.5;
+          const ghostSplashR = Math.max(outerR + 4, previewOuterR);
+          ctx.beginPath();
+          ctx.arc(targetX, targetY, ghostSplashR, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(52, 211, 153, 0.14)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.96)';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([6, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const blastLabel = `BLAST ${Math.round(previewSplashRadius)}u`;
+          const bw = ctx.measureText(blastLabel).width + 10;
+          ctx.fillStyle = 'rgba(9, 14, 21, 0.84)';
+          ctx.fillRect(targetX - bw * 0.5, targetY - ghostSplashR - 17, bw, 15);
+          ctx.fillStyle = '#6ee7b7';
+          ctx.fillText(blastLabel, targetX, targetY - ghostSplashR - 9.5);
+        }
+
+        if (previewScatterRadius !== null && previewScatterRadius < scatterRadius - 0.5) {
+          const tightR = Math.max(8, previewScatterRadius);
+          ctx.beginPath();
+          ctx.arc(targetX, targetY, tightR, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.98)';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([5, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const scatLabel = `SCATTER ${Math.round(previewScatterRadius)}u`;
+          const sw = ctx.measureText(scatLabel).width + 10;
+          const ly = targetY + Math.max(outerR, tightR) + 12;
+          ctx.fillStyle = 'rgba(9, 14, 21, 0.84)';
+          ctx.fillRect(targetX - sw * 0.5, ly - 7.5, sw, 15);
+          ctx.fillStyle = '#fde047';
+          ctx.fillText(scatLabel, targetX, ly);
+        }
+
         // Crisp target crosshair
         ctx.strokeStyle = targetValid ? '#bbf7d0' : '#fecaca';
         ctx.lineWidth = 1.8;
@@ -4393,15 +4285,52 @@ export class SwarmEngine {
       return;
     }
 
-    // Railgun locked directional firing cone with live LOS wall clipping & 80/20 core/taper indicator
+    // Railgun locked directional firing cone with live LOS wall clipping, 80/20 indicator & ghost preview
     if (railgunOverlay) {
-      const { aimAngle, coneAngleRad, range: coneRange } = railgunOverlay;
+      const {
+        aimAngle,
+        coneAngleRad,
+        range: coneRange,
+        previewConeAngleRad,
+        previewRange: railPreviewRange,
+      } = railgunOverlay;
       const halfCone = coneAngleRad * 0.5;
       const coreRange = coneRange * RAILGUN_CORE_RATIO;
       const segments = 24;
       const tallObs = this.tallObstacles;
 
       ctx.save();
+
+      // 2-stage Upgrade Preview: translucent dashed expanded cone around current cone
+      const hasRailPreviewExpansion =
+        (railPreviewRange !== null && railPreviewRange > coneRange + 0.5) ||
+        (previewConeAngleRad !== null && previewConeAngleRad > coneAngleRad + 0.005);
+      if (hasRailPreviewExpansion) {
+        const pRange = Math.max(coneRange, railPreviewRange ?? coneRange);
+        const pCone = Math.max(coneAngleRad, previewConeAngleRad ?? coneAngleRad);
+        const pHalf = pCone * 0.5;
+
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let i = 0; i <= segments; i++) {
+          const a = aimAngle - pHalf + (i / segments) * pCone;
+          const rx = Math.cos(a);
+          const ry = Math.sin(a);
+          const dist =
+            tallObs.length > 0
+              ? clipRayToTallObstacles(x, y, rx, ry, pRange, tallObs)
+              : pRange;
+          ctx.lineTo(x + rx * dist, y + ry * dist);
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(52, 211, 153, 0.16)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.96)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       ctx.beginPath();
       ctx.moveTo(x, y);
       for (let i = 0; i <= segments; i++) {
@@ -4561,6 +4490,35 @@ export class SwarmEngine {
     ctx.arc(x, y, range, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // 2-stage Upgrade Preview: translucent dashed outer range expansion ring
+    if (previewRange !== null && previewRange > range + 0.5) {
+      ctx.beginPath();
+      ctx.arc(x, y, previewRange, 0, Math.PI * 2);
+      ctx.arc(x, y, range, 0, Math.PI * 2, true);
+      ctx.fillStyle = 'rgba(52, 211, 153, 0.15)';
+      ctx.fill('evenodd');
+
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.96)';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(x, y, previewRange, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const deltaU = Math.round(previewRange - range);
+      const label = `+${deltaU}u RANGE`;
+      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const lw = ctx.measureText(label).width + 10;
+      ctx.fillStyle = 'rgba(9, 14, 21, 0.84)';
+      ctx.fillRect(x - lw * 0.5, y - previewRange - 17, lw, 15);
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillText(label, x, y - previewRange - 9.5);
+    }
+
     ctx.restore();
   }
 
@@ -6037,6 +5995,7 @@ export class SwarmEngine {
       worldY: st.y,
       screenX: screenPt.x,
       screenY: screenPt.y,
+      angle: st.angle,
       trackRanks: normRanks,
       minUpgradeCost: isBarricade ? null : getCheapestAvailableTrackCost(def, normRanks),
       totalUpgradesPurchased: isBarricade ? 0 : countPurchasedTrackUpgrades(def, normRanks),

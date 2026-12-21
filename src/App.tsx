@@ -25,6 +25,7 @@ import {
 } from './engine/adminMode';
 import {
   buyUpgradeInSave,
+  computePlayerModifiers,
   isEndlessUnlocked,
   isHardcoreUnlocked,
   isLevelUnlocked,
@@ -135,6 +136,11 @@ export default function App() {
   const effectiveSave = useMemo(
     () => getEffectiveSave(save, adminMode, adminSandbox),
     [save, adminMode, adminSandbox]
+  );
+
+  const playerModifiers = useMemo(
+    () => computePlayerModifiers(effectiveSave),
+    [effectiveSave]
   );
 
   const toastTimerRef = useRef<number | null>(null);
@@ -335,10 +341,15 @@ export default function App() {
   }, [hud.screen]);
 
   const handleCloseUpgradeSheet = useCallback(() => {
+    engineRef.current?.setUpgradePreviewTrack(null);
     setUpgradeSheetOpen(false);
     if (!wasPausedBeforeSheetRef.current) {
       engineRef.current?.setPaused(false);
     }
+  }, []);
+
+  const handlePreviewTrackChange = useCallback((trackId: TowerTrackId | null) => {
+    engineRef.current?.setUpgradePreviewTrack(trackId);
   }, []);
 
   const handleUpgradeTowerTrack = useCallback((trackId: TowerTrackId) => {
@@ -788,8 +799,11 @@ export default function App() {
         <TowerUpgradeSheetModal
           inspected={inspectedTower}
           cash={hud.cash}
+          modifiers={playerModifiers}
+          onPreviewTrackChange={handlePreviewTrackChange}
           onUpgradeTrack={handleUpgradeTowerTrack}
           onSell={() => {
+            engineRef.current?.setUpgradePreviewTrack(null);
             setUpgradeSheetOpen(false);
             engineRef.current?.sellInspectedTower();
             if (!wasPausedBeforeSheetRef.current) {

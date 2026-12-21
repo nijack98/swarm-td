@@ -10,12 +10,23 @@ export interface ChangelogEntry {
   changes: string[];
 }
 
-export const CURRENT_VERSION = 'v0.8.1-alpha';
+export const CURRENT_VERSION = 'v0.8.2-alpha';
 
 /**
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.8.2-alpha',
+    stage: 'Alpha',
+    title: 'Visual Evolutions & 2-Stage Upgrade Preview',
+    type: 'Major',
+    changes: [
+      'Overhauled all 6 combat towers with bold, chunky silhouette evolutions across Unique Perk tiers (Vulcan quad-barrel shroud + ammo drums, Pyro quad-tank hazard backpack, Cryo multi-ring frost core, Railgun dual-rail coil ribs, Mortar braced twin-tube battery + jacks, Gunboat armored radar superstructure + aft turret), strictly clamped inside each tower’s fixed placement hitbox so neighboring towers never clip.',
+      'Added a live DPR-aware mini-canvas turret preview inside the paused Tower Info & Upgrade Sheet using the shared Canvas renderer, matching turret rotation and immediately displaying the next-tier silhouette when previewing any upgrade.',
+      'Upgraded every track button to a 2-stage Tap-to-Preview -> Confirm ($Cost) flow with glowing ghost stat pips, live before -> after stat jumps, instant switching between tracks, insufficient-funds previewing (with Confirm disabled), and translucent dashed ghost expansion rings/cones on the live battleground canvas.',
+    ],
+  },
   {
     version: 'v0.8.1-alpha',
     stage: 'Alpha',

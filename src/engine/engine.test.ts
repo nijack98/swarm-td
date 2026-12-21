@@ -159,6 +159,15 @@ import {
   MAX_CONCURRENT_VOICES,
   TacticalAudio,
 } from './audio';
+import {
+  MAX_TOWER_FOOTPRINT_RADIUS,
+  getMaxFootprintRadius,
+  getTowerVisualBoundsRadius,
+} from './towerRenderer';
+import {
+  computeTrackPreviewDelta,
+  getPreviewTrackRanks,
+} from './upgradePreview';
 
 test('Hard Maze BFS allows valid barricades and rejects blocking the final open path', () => {
   const lvl1 = LEVEL_DEFS[0];
@@ -1935,13 +1944,99 @@ test('Zero-GC FloatingTextPool wraps cleanly at capacity, rises smoothly, expire
   assert.equal(pool.countActive(), 0);
 });
 
+test('Shared Turret Visual Evolutions stay strictly clamped inside fixed placement hitboxes across all 6 archetypes & tiers', () => {
+  for (const def of TOWER_DEFS) {
+    assert.equal(
+      MAX_TOWER_FOOTPRINT_RADIUS[def.id],
+      def.footprintRadius,
+      `MAX_TOWER_FOOTPRINT_RADIUS for ${def.id} must match exact placement hitbox`
+    );
+    assert.equal(getMaxFootprintRadius(def.id), def.footprintRadius);
+
+    if (def.placementType === 'barricade') continue;
+
+    let prevBounds = 0;
+    for (let perk = 0; perk <= MAX_PERK_TRACK_RANK; perk++) {
+      const normalBounds = getTowerVisualBoundsRadius(def.archetype, perk, 1);
+      const maxedStatBounds = getTowerVisualBoundsRadius(def.archetype, perk, MAX_STAT_TRACK_RANK);
+      assert.ok(
+        normalBounds <= def.footprintRadius - 0.5,
+        `${def.id} perk ${perk} bounds (${normalBounds}) exceeded hitbox (${def.footprintRadius})`
+      );
+      assert.ok(
+        maxedStatBounds <= def.footprintRadius - 0.5,
+        `${def.id} perk ${perk} maxed-stat bounds (${maxedStatBounds}) exceeded hitbox (${def.footprintRadius})`
+      );
+      assert.ok(
+        normalBounds >= prevBounds,
+        `${def.id} evolution silhouette should grow inward/denser monotonically`
+      );
+      prevBounds = normalBounds;
+    }
+  }
+});
+
+test('2-Stage Upgrade Preview computes accurate stat deltas, ghost flags, and insufficient-funds previews without mutating ranks', () => {
+  const baseMods = computePlayerModifiers(createDefaultSave());
+  const baseRanks = createDefaultTrackRanks();
+
+  // Immutability & clamping of getPreviewTrackRanks
+  const vulcanPreviewCore = getPreviewTrackRanks(baseRanks, 'coreStat');
+  assert.equal(baseRanks.coreStat, 1);
+  assert.equal(vulcanPreviewCore.coreStat, 2);
+  assert.equal(getPreviewTrackRanks({ ...baseRanks, damage: 5 }, 'damage').damage, 5);
+  assert.equal(getPreviewTrackRanks({ ...baseRanks, uniquePerk: 3 }, 'uniquePerk').uniquePerk, 3);
+
+  // Vulcan Track C expands circular range ghost ring; preview works even with insufficient funds (canAfford=false)
+  const vulcan = TOWER_BY_ID.vulcan;
+  const vulcanAffordable = computeTrackPreviewDelta(vulcan, baseRanks, 'coreStat', 5000, baseMods);
+  assert.ok(vulcanAffordable !== null);
+  assert.equal(vulcanAffordable.canAfford, true);
+  assert.equal(vulcanAffordable.rangeExpanded, true);
+  assert.ok(vulcanAffordable.previewStats.range > vulcanAffordable.currentStats.range);
+
+  const vulcanTooPoor = computeTrackPreviewDelta(vulcan, baseRanks, 'coreStat', 5, baseMods);
+  assert.ok(vulcanTooPoor !== null);
+  assert.equal(vulcanTooPoor.canAfford, false);
+  assert.equal(vulcanTooPoor.rangeExpanded, true);
+  assert.equal(vulcanTooPoor.previewRanks.coreStat, 2);
+
+  // Railgun Unique Perk 1 expands both range and firing cone for main-canvas ghost cone overlay
+  const railgun = TOWER_BY_ID.railgun;
+  const rgPerkPreview = computeTrackPreviewDelta(railgun, baseRanks, 'uniquePerk', 9999, baseMods);
+  assert.ok(rgPerkPreview !== null);
+  assert.equal(rgPerkPreview.nextRank, 1);
+  assert.equal(rgPerkPreview.rangeExpanded, true);
+  assert.equal(rgPerkPreview.coneExpanded, true);
+
+  // Mortar Track C tightens scatter AND expands splash for dual ghost rings
+  const mortar = TOWER_BY_ID.mortar;
+  const mortarCorePreview = computeTrackPreviewDelta(mortar, baseRanks, 'coreStat', 9999, baseMods);
+  assert.ok(mortarCorePreview !== null);
+  assert.equal(mortarCorePreview.scatterChanged, true);
+  assert.equal(mortarCorePreview.splashExpanded, true);
+  assert.ok(mortarCorePreview.previewStats.scatterRadius < mortarCorePreview.currentStats.scatterRadius);
+  assert.ok(mortarCorePreview.previewStats.splashRadius > mortarCorePreview.currentStats.splashRadius);
+
+  // Maxed track returns null cleanly
+  const maxedDelta = computeTrackPreviewDelta(
+    vulcan,
+    { damage: 5, fireRate: 1, coreStat: 1, uniquePerk: 0 },
+    'damage',
+    9999,
+    baseMods
+  );
+  assert.equal(maxedDelta, null);
+});
+
 test('Data-driven Version & Changelog config lists all alpha releases newest first with valid types and zero duplicates', () => {
-  assert.equal(CURRENT_VERSION, 'v0.8.1-alpha');
-  assert.equal(CHANGELOG.length, 19);
+  assert.equal(CURRENT_VERSION, 'v0.8.2-alpha');
+  assert.equal(CHANGELOG.length, 20);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.8.2-alpha',
       'v0.8.1-alpha',
       'v0.8.0-alpha',
       'v0.7.3-alpha',
