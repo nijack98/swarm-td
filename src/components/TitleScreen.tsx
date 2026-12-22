@@ -882,6 +882,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </div>
               </section>
 
+              {/* Locked Upcoming Feature inside Testing Grounds */}
+              <button
+                type="button"
+                data-testid="generate-map-coming-soon-btn"
+                disabled
+                aria-disabled="true"
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--sf-surface)] border border-dashed border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] flex items-center justify-center gap-2 font-mono-num text-xs sm:text-[13px] font-bold tracking-wide opacity-75 cursor-not-allowed select-none"
+              >
+                <Lock
+                  className="w-4 h-4 text-[var(--sf-text-dim)] shrink-0"
+                  aria-hidden="true"
+                />
+                <span>Generate a Map — Coming Soon</span>
+              </button>
+
               {/* Stage 2 Primary CTA: Advance to Stage 3 (Game Mode Select) */}
               <div className="w-full pt-1">
                 <button
