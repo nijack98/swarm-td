@@ -28,8 +28,7 @@ import {
   ThemeId,
   TowerTrackId,
   TowerTrackRanks,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
+  getLevelDimensions,
 } from '../config/types';
 import { ThemePalette, getThemePalette } from '../config/themes';
 import { getSharedAudio } from './audio';
@@ -273,6 +272,7 @@ export class SwarmEngine {
   private readonly camera = new Camera2D();
   private cssWidth = 1000;
   private cssHeight = 620;
+  private viewportInitialized = false;
   private dpr = 1;
   private resizeObserver: ResizeObserver | null = null;
 
@@ -560,6 +560,10 @@ export class SwarmEngine {
     this.multiPlaceEnabled = false;
     this.audio.setEnabled(true);
     this.loadLevelInternal(levelDef, mode, false);
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      this.applyCanvasResize(rect.width, rect.height, true);
+    }
     this.cancelPendingPlacement();
     this.clearInspection();
     this.emitHud(true);
@@ -1040,9 +1044,10 @@ export class SwarmEngine {
     const world = this.clientToWorld(clientX, clientY);
     const def = TOWER_BY_ID[p.towerId];
     const r = def ? def.footprintRadius : 16;
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
     p.phase = 'locked';
-    p.cursorX = Math.max(r, Math.min(WORLD_WIDTH - r, world.x));
-    p.cursorY = Math.max(r, Math.min(WORLD_HEIGHT - r, world.y));
+    p.cursorX = Math.max(r, Math.min(mapW - r, world.x));
+    p.cursorY = Math.max(r, Math.min(mapH - r, world.y));
     p.worldX = p.cursorX;
     p.worldY = p.cursorY;
     this.revalidatePendingPlacement(true);
@@ -1063,6 +1068,7 @@ export class SwarmEngine {
 
     let initX = this.camera.x;
     let initY = this.camera.y;
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
 
     if (def.placementType === 'barricade') {
       const occupied = this.getOccupiedBarricadeSlotIds();
@@ -1088,8 +1094,8 @@ export class SwarmEngine {
       initX = center.x;
       initY = center.y;
     } else {
-      initX = Math.max(def.footprintRadius, Math.min(WORLD_WIDTH - def.footprintRadius, initX));
-      initY = Math.max(def.footprintRadius, Math.min(WORLD_HEIGHT - def.footprintRadius, initY));
+      initX = Math.max(def.footprintRadius, Math.min(mapW - def.footprintRadius, initX));
+      initY = Math.max(def.footprintRadius, Math.min(mapH - def.footprintRadius, initY));
     }
 
     this.pendingPlacement = {
@@ -1134,8 +1140,9 @@ export class SwarmEngine {
       (def.placementType === 'barricade' ? 1.0 : PRECISION_DRAG_SENSITIVITY);
     const scale = sensitivity / Math.max(0.15, this.camera.zoom);
     const r = def.footprintRadius;
-    p.cursorX = Math.max(r, Math.min(WORLD_WIDTH - r, p.cursorX + dxScreen * scale));
-    p.cursorY = Math.max(r, Math.min(WORLD_HEIGHT - r, p.cursorY + dyScreen * scale));
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    p.cursorX = Math.max(r, Math.min(mapW - r, p.cursorX + dxScreen * scale));
+    p.cursorY = Math.max(r, Math.min(mapH - r, p.cursorY + dyScreen * scale));
     p.worldX = p.cursorX;
     p.worldY = p.cursorY;
     this.revalidatePendingPlacement(false);
@@ -1172,7 +1179,8 @@ export class SwarmEngine {
     if (!p || p.phase !== 'aiming') return;
     const def = TOWER_BY_ID[p.towerId];
     if (!def || def.archetype !== 'mortar') return;
-    const clamped = clampMortarTargetPoint(worldX, worldY);
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    const clamped = clampMortarTargetPoint(worldX, worldY, mapW, mapH);
     p.targetX = clamped.x;
     p.targetY = clamped.y;
     p.aimAngle = Math.atan2(clamped.y - p.worldY, clamped.x - p.worldX);
@@ -1225,7 +1233,14 @@ export class SwarmEngine {
         p.targetY = null;
       } else {
         const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
-        const initTarget = computeInitialMortarTargetPoint(p.worldX, p.worldY, minR);
+        const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+        const initTarget = computeInitialMortarTargetPoint(
+          p.worldX,
+          p.worldY,
+          minR,
+          mapW,
+          mapH
+        );
         p.targetX = initTarget.x;
         p.targetY = initTarget.y;
         p.aimAngle = Math.atan2(initTarget.y - p.worldY, initTarget.x - p.worldX);
@@ -1336,24 +1351,21 @@ export class SwarmEngine {
           ? 'densest'
           : 'first';
 
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    const mortarFallback =
+      def.archetype === 'mortar'
+        ? computeInitialMortarTargetPoint(
+            p.worldX,
+            p.worldY,
+            def.minRange ?? MORTAR_DEFAULT_MIN_RANGE,
+            mapW,
+            mapH
+          )
+        : null;
     const mortarTargetX =
-      def.archetype === 'mortar'
-        ? p.targetX ??
-          computeInitialMortarTargetPoint(
-            p.worldX,
-            p.worldY,
-            def.minRange ?? MORTAR_DEFAULT_MIN_RANGE
-          ).x
-        : null;
+      def.archetype === 'mortar' ? p.targetX ?? mortarFallback!.x : null;
     const mortarTargetY =
-      def.archetype === 'mortar'
-        ? p.targetY ??
-          computeInitialMortarTargetPoint(
-            p.worldX,
-            p.worldY,
-            def.minRange ?? MORTAR_DEFAULT_MIN_RANGE
-          ).y
-        : null;
+      def.archetype === 'mortar' ? p.targetY ?? mortarFallback!.y : null;
     const railgunAimAngle = def.archetype === 'railgun' ? p.aimAngle : null;
     const initialAngle =
       def.archetype === 'railgun'
@@ -1582,7 +1594,8 @@ export class SwarmEngine {
     const def = TOWER_BY_ID[st.towerId];
     if (!def || def.archetype !== 'mortar') return false;
     const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
-    const fallback = computeInitialMortarTargetPoint(st.x, st.y, minR);
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    const fallback = computeInitialMortarTargetPoint(st.x, st.y, minR, mapW, mapH);
     this.retargetingMortar = true;
     this.retargetDraftWorld = {
       x: st.mortarTargetX ?? fallback.x,
@@ -1603,7 +1616,8 @@ export class SwarmEngine {
     if (!this.retargetingMortar || this.inspectedTowerId === null) return false;
     const st = this.findTowerByInstanceId(this.inspectedTowerId);
     if (!st) return false;
-    const clamped = clampMortarTargetPoint(worldX, worldY);
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    const clamped = clampMortarTargetPoint(worldX, worldY, mapW, mapH);
     this.retargetDraftWorld = clamped;
     st.angle = Math.atan2(clamped.y - st.y, clamped.x - st.x);
     this.emitInspector();
@@ -1652,7 +1666,8 @@ export class SwarmEngine {
     if (!st) return false;
     const def = TOWER_BY_ID[st.towerId];
     if (!def || def.archetype !== 'mortar') return false;
-    const clamped = clampMortarTargetPoint(worldX, worldY);
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    const clamped = clampMortarTargetPoint(worldX, worldY, mapW, mapH);
     const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
     const check = validateMortarTargetPoint(st.x, st.y, clamped.x, clamped.y, minR);
     if (!check.valid) {
@@ -1790,11 +1805,12 @@ export class SwarmEngine {
     this.nextTowerInstanceId = 1;
     this.previewUpgradeTrack = null;
 
+    const { width: mapW, height: mapH } = getLevelDimensions(level);
     this.enemies.reset();
     this.projectiles.reset();
     this.particles.reset();
     this.floatingTexts.reset();
-    this.spatialGrid.clear();
+    this.spatialGrid.resize(mapW, mapH);
 
     this.modifiers = isAttract
       ? DEFAULT_MODIFIERS
@@ -1829,7 +1845,7 @@ export class SwarmEngine {
     this.hitstopTimer = 0;
     this.terrainDirty = true;
 
-    this.camera.resetToFit();
+    this.camera.setWorldBounds(mapW, mapH, true);
 
     if (isAttract) {
       this.setupAttractDemo();
@@ -1874,41 +1890,41 @@ export class SwarmEngine {
     }[] = [
       {
         towerId: 'gunboat',
-        x: 500,
-        y: 216,
+        x: 422,
+        y: 179,
         ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
       },
       {
         towerId: 'pyro',
-        x: 432,
-        y: 365,
+        x: 356,
+        y: 318,
         ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
       },
       {
         towerId: 'vulcan',
-        x: 580,
-        y: 365,
+        x: 484,
+        y: 318,
         ranks: { damage: 3, fireRate: 3, coreStat: 2, uniquePerk: 2 },
       },
       {
         towerId: 'cryo',
-        x: 355,
-        y: 256,
+        x: 248,
+        y: 270,
         ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
       },
       {
         towerId: 'mortar',
-        x: 645,
-        y: 420,
+        x: 545,
+        y: 368,
         ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 2 },
-        mortarTarget: { x: 485, y: 310 },
+        mortarTarget: { x: 420, y: 270 },
       },
       {
         towerId: 'railgun',
-        x: 878,
-        y: 215,
+        x: 760,
+        y: 128,
         ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
-        railgunAngle: Math.atan2(310 - 215, 500 - 878),
+        railgunAngle: Math.atan2(270 - 128, 420 - 760),
       },
     ];
 
@@ -2911,7 +2927,8 @@ export class SwarmEngine {
       // Mortar fires globally onto its manually targeted blast zone (with shrinking scatter)
       if (def.archetype === 'mortar') {
         const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
-        const fallback = computeInitialMortarTargetPoint(sx, sy, minR);
+        const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+        const fallback = computeInitialMortarTargetPoint(sx, sy, minR, mapW, mapH);
         const targetX = st.mortarTargetX ?? fallback.x;
         const targetY = st.mortarTargetY ?? fallback.y;
         const senseRadius = stats.scatterRadius + effSplash + 55;
@@ -2938,7 +2955,9 @@ export class SwarmEngine {
             targetY,
             stats.scatterRadius,
             Math.random(),
-            Math.random()
+            Math.random(),
+            mapW,
+            mapH
           );
           const dist = Math.hypot(impact.x - sx, impact.y - sy);
           const flightTime = Math.max(
@@ -3999,9 +4018,10 @@ export class SwarmEngine {
     if (!this.terrainCache) {
       this.terrainCache = document.createElement('canvas');
     }
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
     const cache = this.terrainCache;
-    if (cache.width !== WORLD_WIDTH) cache.width = WORLD_WIDTH;
-    if (cache.height !== WORLD_HEIGHT) cache.height = WORLD_HEIGHT;
+    if (cache.width !== mapW) cache.width = mapW;
+    if (cache.height !== mapH) cache.height = mapH;
     const g = cache.getContext('2d');
     if (!g) return;
 
@@ -4126,9 +4146,10 @@ export class SwarmEngine {
 
     // 10. Peripheral damage flash
     if (this.baseHitFlash > 0) {
+      const { width: mapW, height: mapH } = getLevelDimensions(this.level);
       ctx.strokeStyle = `rgba(239, 68, 68, ${this.baseHitFlash * 1.1})`;
       ctx.lineWidth = 18;
-      ctx.strokeRect(9, 9, WORLD_WIDTH - 18, WORLD_HEIGHT - 18);
+      ctx.strokeRect(9, 9, mapW - 18, mapH - 18);
     }
 
     ctx.restore();
@@ -5884,7 +5905,8 @@ export class SwarmEngine {
   };
 
   private applyCanvasResize(width: number, height: number, forceFit: boolean): void {
-    const firstInit = this.cssWidth === 1000 && this.cssHeight === 620;
+    const firstInit = !this.viewportInitialized;
+    this.viewportInitialized = true;
     this.cssWidth = width;
     this.cssHeight = height;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);

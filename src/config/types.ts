@@ -364,6 +364,7 @@ export interface LevelChallenges {
 
 export type MapSize = 'small' | 'medium' | 'large';
 export type MapSizeLabel = 'Small' | 'Medium' | 'Large';
+export type BlockingFreedom = 'high' | 'mixed' | 'low';
 
 export interface LevelDef {
   id: string;
@@ -372,8 +373,18 @@ export interface LevelDef {
   subtitle: string;
   /** Future visual biome teaser shown on the Sector card while active play uses the Proving Ground look. */
   plannedTheme: string;
-  /** Optional arena size classification (safely defaults via resolveLevelMapSize if omitted). */
-  mapSize?: MapSize | MapSizeLabel;
+  /** Arena footprint grade: Small (compact), Medium (standard), or Large (sprawling multi-front). */
+  mapSize: MapSize;
+  /** Human-readable size label displayed in sector metadata ('Small' | 'Medium' | 'Large'). */
+  mapSizeLabel: MapSizeLabel;
+  /** Authoritative world width in tactical units for this sector. */
+  mapWidth: number;
+  /** Authoritative world height in tactical units for this sector. */
+  mapHeight: number;
+  /** Barricade blocking freedom tier ('high' | 'mixed' | 'low'). */
+  blockingFreedom: BlockingFreedom;
+  /** Human-readable blocking freedom summary for sector metadata/docs. */
+  blockingFreedomLabel: string;
   laneCount: number;
   difficultyLabel: string;
   startingCash: number;
@@ -400,9 +411,15 @@ export interface LevelDef {
  * safely falling back based on lane count when a level does not define `mapSize` yet.
  */
 export function resolveLevelMapSize(
-  level: Pick<LevelDef, 'mapSize' | 'laneCount'>
+  level: Pick<LevelDef, 'laneCount'> & {
+    mapSize?: MapSize | MapSizeLabel;
+    mapSizeLabel?: MapSizeLabel;
+  }
 ): MapSizeLabel {
-  const raw = typeof level.mapSize === 'string' ? level.mapSize.trim().toLowerCase() : '';
+  const rawLabel =
+    typeof level.mapSizeLabel === 'string' ? level.mapSizeLabel.trim().toLowerCase() : '';
+  const raw =
+    rawLabel || (typeof level.mapSize === 'string' ? level.mapSize.trim().toLowerCase() : '');
   if (raw === 'small') return 'Small';
   if (raw === 'medium') return 'Medium';
   if (raw === 'large') return 'Large';
@@ -634,3 +651,12 @@ export interface RunOutcome {
 
 export const WORLD_WIDTH = 1000;
 export const WORLD_HEIGHT = 620;
+
+export function getLevelDimensions(
+  level?: { mapWidth?: number; mapHeight?: number } | null
+): { width: number; height: number } {
+  return {
+    width: level?.mapWidth && level.mapWidth > 0 ? level.mapWidth : WORLD_WIDTH,
+    height: level?.mapHeight && level.mapHeight > 0 ? level.mapHeight : WORLD_HEIGHT,
+  };
+}

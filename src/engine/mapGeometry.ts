@@ -6,9 +6,8 @@ import {
   RectShape,
   TerrainShape,
   TowerPlacementType,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
   WaterZoneDef,
+  getLevelDimensions,
 } from '../config/types';
 
 export const PATH_VISUAL_WIDTH = 42;
@@ -258,12 +257,14 @@ export function validateTowerPlacement(
   level: LevelDef,
   existingTowers: ExistingFootprint[]
 ): PlacementValidationResult {
+  const { width: mapW, height: mapH } = getLevelDimensions(level);
+
   // 1. World boundary containment
   if (
     x < footprintRadius ||
-    x > WORLD_WIDTH - footprintRadius ||
+    x > mapW - footprintRadius ||
     y < footprintRadius ||
-    y > WORLD_HEIGHT - footprintRadius
+    y > mapH - footprintRadius
   ) {
     return { valid: false, reason: 'Out of bounds' };
   }
@@ -342,6 +343,7 @@ export function findNextMultiPlacePosition(
   level: LevelDef,
   existingTowers: ExistingFootprint[]
 ): { x: number; y: number; foundValid: boolean } {
+  const { width: mapW, height: mapH } = getLevelDimensions(level);
   // Exact kissing clearance outside the just-placed identical tower (+1.5 world units)
   const baseClearance = footprintRadius * 2 + 1.5;
   const radialSteps = [0, 8, 18, 30, 44, 64, 90, 125];
@@ -376,14 +378,14 @@ export function findNextMultiPlacePosition(
   }
 
   // Fallback: nudge to tight right/left clearance edge inside world bounds
-  const dirX = originX + baseClearance <= WORLD_WIDTH - footprintRadius ? 1 : -1;
+  const dirX = originX + baseClearance <= mapW - footprintRadius ? 1 : -1;
   const fx = Math.max(
     footprintRadius,
-    Math.min(WORLD_WIDTH - footprintRadius, originX + dirX * baseClearance)
+    Math.min(mapW - footprintRadius, originX + dirX * baseClearance)
   );
   const fy = Math.max(
     footprintRadius,
-    Math.min(WORLD_HEIGHT - footprintRadius, originY)
+    Math.min(mapH - footprintRadius, originY)
   );
   return {
     x: Math.round(fx * 10) / 10,
