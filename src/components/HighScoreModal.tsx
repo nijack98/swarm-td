@@ -84,19 +84,25 @@ export const HighScoreModal: React.FC<HighScoreModalProps> = ({
 
       {/* Filters: Sector + Mode */}
       <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-[var(--sf-border)] space-y-2.5 shrink-0">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div
+          className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 max-h-32 sm:max-h-none overflow-y-auto pr-0.5"
+          role="group"
+          aria-label="Filter Leaderboards by Sector"
+        >
           {LEVEL_DEFS.map((lvl) => (
             <button
               key={lvl.id}
               type="button"
               onClick={() => setLevelId(lvl.id)}
-              className={`px-3 py-2 rounded-xl border text-[13px] font-bold truncate transition-colors min-h-[48px] ${
+              title={`Sector ${lvl.index + 1}: ${lvl.name}`}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold truncate transition-colors min-h-[38px] text-left sm:text-center ${
                 lvl.id === selectedLevel.id
                   ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] text-[var(--sf-accent-text)]'
                   : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] text-[var(--sf-text-secondary)] hover:border-[var(--sf-border-strong)]'
               }`}
             >
-              {lvl.index + 1}. {lvl.name}
+              <span className="font-mono-num opacity-75 mr-1">{lvl.index + 1}.</span>
+              <span>{lvl.name}</span>
             </button>
           ))}
         </div>

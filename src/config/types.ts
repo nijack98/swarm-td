@@ -367,6 +367,8 @@ export interface LevelDef {
   index: number;
   name: string;
   subtitle: string;
+  /** Future visual biome teaser shown on the Sector card while active play uses the Proving Ground look. */
+  plannedTheme: string;
   laneCount: number;
   difficultyLabel: string;
   startingCash: number;

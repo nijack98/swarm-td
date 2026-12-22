@@ -39,6 +39,22 @@ export interface CanvasThemePalette {
   /** Subtle danger-heat ground wash RGB triplet (e.g. "234, 88, 12") for v0.9.3-alpha. */
   dangerHeatRgb: string;
   dangerHeatCoreRgb: string;
+  /** Procedural track & proving ground detail tokens (v0.9.8-alpha). */
+  roadRecess: string;
+  roadKerbTrim: string;
+  roadSeam: string;
+  roadGrime: string;
+  waterBankOuter: string;
+  waterBankInner: string;
+  coverHighlight: string;
+  coverShadowRim: string;
+  coverRivet: string;
+  provingTick: string;
+  provingCornerMark: string;
+  spawnHazardLight: string;
+  spawnHazardDark: string;
+  corePadOuter: string;
+  corePadRecess: string;
 }
 
 export interface ThemePalette {
@@ -151,6 +167,21 @@ export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
       floatingTextStroke: 'rgba(9, 13, 18, 0.92)',
       dangerHeatRgb: '234, 88, 12',
       dangerHeatCoreRgb: '239, 68, 68',
+      roadRecess: 'rgba(2, 6, 12, 0.45)',
+      roadKerbTrim: 'rgba(148, 163, 184, 0.24)',
+      roadSeam: 'rgba(2, 6, 12, 0.34)',
+      roadGrime: 'rgba(6, 10, 16, 0.22)',
+      waterBankOuter: 'rgba(7, 17, 27, 0.62)',
+      waterBankInner: 'rgba(56, 189, 248, 0.22)',
+      coverHighlight: 'rgba(226, 232, 240, 0.36)',
+      coverShadowRim: 'rgba(2, 6, 12, 0.56)',
+      coverRivet: 'rgba(148, 163, 184, 0.65)',
+      provingTick: 'rgba(148, 163, 184, 0.14)',
+      provingCornerMark: 'rgba(148, 163, 184, 0.24)',
+      spawnHazardLight: '#f59e0b',
+      spawnHazardDark: '#1b1116',
+      corePadOuter: '#1c2a3a',
+      corePadRecess: 'rgba(16, 185, 129, 0.28)',
     },
   },
   daylight: {
@@ -198,6 +229,21 @@ export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
       floatingTextStroke: 'rgba(15, 23, 42, 0.88)',
       dangerHeatRgb: '194, 65, 12',
       dangerHeatCoreRgb: '185, 28, 28',
+      roadRecess: 'rgba(51, 65, 85, 0.18)',
+      roadKerbTrim: 'rgba(248, 250, 252, 0.68)',
+      roadSeam: 'rgba(51, 65, 85, 0.2)',
+      roadGrime: 'rgba(51, 65, 85, 0.13)',
+      waterBankOuter: 'rgba(100, 116, 139, 0.36)',
+      waterBankInner: 'rgba(255, 255, 255, 0.56)',
+      coverHighlight: 'rgba(248, 250, 252, 0.55)',
+      coverShadowRim: 'rgba(15, 23, 42, 0.34)',
+      coverRivet: 'rgba(226, 232, 240, 0.82)',
+      provingTick: 'rgba(30, 41, 59, 0.18)',
+      provingCornerMark: 'rgba(30, 41, 59, 0.3)',
+      spawnHazardLight: '#ea580c',
+      spawnHazardDark: '#1e293b',
+      corePadOuter: '#b4c6d9',
+      corePadRecess: 'rgba(5, 150, 105, 0.36)',
     },
   },
   'amber-crt': {
@@ -247,6 +293,21 @@ export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
       floatingTextStroke: 'rgba(16, 11, 4, 0.94)',
       dangerHeatRgb: '239, 68, 68',
       dangerHeatCoreRgb: '251, 146, 60',
+      roadRecess: 'rgba(4, 2, 0, 0.52)',
+      roadKerbTrim: 'rgba(251, 191, 36, 0.22)',
+      roadSeam: 'rgba(4, 2, 0, 0.38)',
+      roadGrime: 'rgba(6, 4, 1, 0.24)',
+      waterBankOuter: 'rgba(10, 14, 8, 0.64)',
+      waterBankInner: 'rgba(163, 230, 53, 0.22)',
+      coverHighlight: 'rgba(253, 230, 138, 0.3)',
+      coverShadowRim: 'rgba(6, 4, 1, 0.6)',
+      coverRivet: 'rgba(251, 191, 36, 0.62)',
+      provingTick: 'rgba(245, 158, 11, 0.18)',
+      provingCornerMark: 'rgba(251, 191, 36, 0.28)',
+      spawnHazardLight: '#fbbf24',
+      spawnHazardDark: '#1c1108',
+      corePadOuter: '#2d220f',
+      corePadRecess: 'rgba(163, 230, 53, 0.3)',
     },
   },
   'arctic-slate': {
@@ -296,6 +357,21 @@ export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
       floatingTextStroke: 'rgba(8, 15, 26, 0.92)',
       dangerHeatRgb: '249, 115, 22',
       dangerHeatCoreRgb: '244, 63, 94',
+      roadRecess: 'rgba(4, 10, 18, 0.46)',
+      roadKerbTrim: 'rgba(186, 230, 253, 0.24)',
+      roadSeam: 'rgba(4, 10, 18, 0.34)',
+      roadGrime: 'rgba(6, 14, 24, 0.2)',
+      waterBankOuter: 'rgba(6, 18, 30, 0.58)',
+      waterBankInner: 'rgba(103, 232, 249, 0.26)',
+      coverHighlight: 'rgba(224, 242, 254, 0.38)',
+      coverShadowRim: 'rgba(4, 10, 18, 0.55)',
+      coverRivet: 'rgba(186, 230, 253, 0.68)',
+      provingTick: 'rgba(186, 230, 253, 0.16)',
+      provingCornerMark: 'rgba(125, 211, 252, 0.28)',
+      spawnHazardLight: '#fb7185',
+      spawnHazardDark: '#171120',
+      corePadOuter: '#1c334a',
+      corePadRecess: 'rgba(34, 211, 238, 0.3)',
     },
   },
   'night-ops': {
@@ -345,6 +421,21 @@ export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
       floatingTextStroke: 'rgba(2, 6, 4, 0.95)',
       dangerHeatRgb: '239, 68, 68',
       dangerHeatCoreRgb: '249, 115, 22',
+      roadRecess: 'rgba(0, 0, 0, 0.58)',
+      roadKerbTrim: 'rgba(74, 222, 128, 0.22)',
+      roadSeam: 'rgba(0, 0, 0, 0.45)',
+      roadGrime: 'rgba(0, 0, 0, 0.3)',
+      waterBankOuter: 'rgba(2, 8, 6, 0.68)',
+      waterBankInner: 'rgba(52, 211, 153, 0.24)',
+      coverHighlight: 'rgba(134, 239, 172, 0.32)',
+      coverShadowRim: 'rgba(0, 0, 0, 0.68)',
+      coverRivet: 'rgba(74, 222, 128, 0.65)',
+      provingTick: 'rgba(74, 222, 128, 0.16)',
+      provingCornerMark: 'rgba(74, 222, 128, 0.28)',
+      spawnHazardLight: '#f87171',
+      spawnHazardDark: '#12080a',
+      corePadOuter: '#0e2418',
+      corePadRecess: 'rgba(74, 222, 128, 0.28)',
     },
   },
 };

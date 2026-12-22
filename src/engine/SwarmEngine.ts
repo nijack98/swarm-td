@@ -53,6 +53,10 @@ import {
   validateTowerPlacement,
 } from './mapGeometry';
 import {
+  renderStaticMapTerrain,
+  renderTallCoverObstacle,
+} from './mapRenderer';
+import {
   CompiledGraph,
   DangerHeatKillKind,
   HordeHeatField,
@@ -3996,174 +4000,18 @@ export class SwarmEngine {
       this.terrainCache = document.createElement('canvas');
     }
     const cache = this.terrainCache;
-    cache.width = WORLD_WIDTH;
-    cache.height = WORLD_HEIGHT;
+    if (cache.width !== WORLD_WIDTH) cache.width = WORLD_WIDTH;
+    if (cache.height !== WORLD_HEIGHT) cache.height = WORLD_HEIGHT;
     const g = cache.getContext('2d');
     if (!g) return;
 
-    const pal = this.themePalette.canvas;
-    g.clearRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-
-    // Subtle sector perimeter frame
-    g.strokeStyle = pal.perimeterStroke;
-    g.lineWidth = 1.5;
-    g.strokeRect(4, 4, WORLD_WIDTH - 8, WORLD_HEIGHT - 8);
-
-    // 1. Water Zones (rendered under roads so bridges cleanly span rivers/canals)
-    for (const wz of this.level.waterZones) {
-      g.save();
-      this.traceTerrainShape(g, wz.shape);
-      g.fillStyle = pal.waterFill;
-      g.fill();
-      g.strokeStyle = pal.waterStroke;
-      g.lineWidth = 2.2;
-      g.stroke();
-
-      // Subtle inner depth ripple & clipped diagonal water wave hatch
-      g.clip();
-      g.strokeStyle = pal.waterRipple;
-      g.lineWidth = 1.4;
-      g.beginPath();
-      for (let wy = 10; wy < WORLD_HEIGHT; wy += 18) {
-        for (let wx = 0; wx < WORLD_WIDTH; wx += 44) {
-          g.moveTo(wx, wy);
-          g.quadraticCurveTo(wx + 11, wy - 4, wx + 22, wy);
-        }
-      }
-      g.stroke();
-      g.restore();
-    }
-
-    // 2. Road outer trench border
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    for (let i = 0; i < this.graph.edges.length; i++) {
-      const edge = this.graph.edges[i];
-      const blocked = this.routeTable.blockedEdgeMask[i] === 1;
-      g.strokeStyle = blocked ? pal.roadOuterBlocked : pal.roadOuter;
-      g.lineWidth = 42;
-      g.beginPath();
-      g.moveTo(edge.ax, edge.ay);
-      g.lineTo(edge.bx, edge.by);
-      g.stroke();
-    }
-
-    // 3. Road inner tarmac surface
-    for (let i = 0; i < this.graph.edges.length; i++) {
-      const edge = this.graph.edges[i];
-      const blocked = this.routeTable.blockedEdgeMask[i] === 1;
-      g.strokeStyle = blocked ? pal.roadInnerBlocked : pal.roadInner;
-      g.lineWidth = 34;
-      g.beginPath();
-      g.moveTo(edge.ax, edge.ay);
-      g.lineTo(edge.bx, edge.by);
-      g.stroke();
-
-      g.save();
-      g.setLineDash([8, 12]);
-      g.strokeStyle = blocked ? pal.roadDashBlocked : pal.roadDash;
-      g.lineWidth = 2;
-      g.beginPath();
-      g.moveTo(edge.ax, edge.ay);
-      g.lineTo(edge.bx, edge.by);
-      g.stroke();
-      g.restore();
-    }
-
-    // 4. Junction hubs
-    for (const node of this.graph.nodes) {
-      if (node.kind === 'junction') {
-        g.fillStyle = pal.junctionFill;
-        g.beginPath();
-        g.arc(node.x, node.y, 17, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = pal.junctionStroke;
-        g.lineWidth = 1.5;
-        g.stroke();
-      }
-    }
-
-    // 5. Map Obstacles (Low obstacles baked into terrain cache; Tall LOS blocks also draw above Pyro cones)
-    for (const obs of this.level.mapObstacles) {
-      if (obs.kind === 'tall') {
-        this.renderTallObstacle(g, obs);
-      } else {
-        g.save();
-        // Low Obstacle (blocksPlacement only, shoot over): warm rubble / crates / crater
-        this.traceTerrainShape(g, obs.shape);
-        g.fillStyle = pal.lowObsFill;
-        g.fill();
-        g.strokeStyle = pal.lowObsStroke;
-        g.lineWidth = 1.6;
-        g.setLineDash([4, 3]);
-        g.stroke();
-        g.setLineDash([]);
-
-        if (obs.shape.kind === 'rect') {
-          const { x, y, width, height } = obs.shape;
-          g.strokeStyle = pal.lowObsDetail;
-          g.lineWidth = 1.2;
-          g.strokeRect(x + 4, y + 4, width - 8, height - 8);
-          g.beginPath();
-          g.moveTo(x + 4, y + 4);
-          g.lineTo(x + width - 4, y + height - 4);
-          g.moveTo(x + width - 4, y + 4);
-          g.lineTo(x + 4, y + height - 4);
-          g.stroke();
-        } else {
-          g.strokeStyle = pal.lowObsDetail;
-          g.lineWidth = 1.2;
-          g.beginPath();
-          g.arc(obs.shape.x, obs.shape.y, obs.shape.radius * 0.58, 0, Math.PI * 2);
-          g.stroke();
-        }
-        g.restore();
-      }
-    }
-
-    // 6. Spawn portals
-    for (const spawnIdx of this.graph.spawnNodeIndices) {
-      const n = this.graph.nodes[spawnIdx];
-      g.fillStyle = pal.spawnFill;
-      g.beginPath();
-      g.arc(n.x, n.y, 24, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = '#ef4444';
-      g.lineWidth = 2.5;
-      g.stroke();
-
-      g.fillStyle = '#ef4444';
-      g.beginPath();
-      g.moveTo(n.x + 9, n.y);
-      g.lineTo(n.x - 6, n.y - 8);
-      g.lineTo(n.x - 6, n.y + 8);
-      g.closePath();
-      g.fill();
-    }
-
-    // 7. Base bastion
-    for (const baseIdx of this.graph.baseNodeIndices) {
-      const n = this.graph.nodes[baseIdx];
-      g.fillStyle = pal.baseFill;
-      g.beginPath();
-      g.arc(n.x, n.y, 31, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = '#10b981';
-      g.lineWidth = 3;
-      g.stroke();
-
-      g.fillStyle = '#10b981';
-      g.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const px = n.x + Math.cos(a) * 14;
-        const py = n.y + Math.sin(a) * 14;
-        if (i === 0) g.moveTo(px, py);
-        else g.lineTo(px, py);
-      }
-      g.closePath();
-      g.fill();
-    }
+    renderStaticMapTerrain(
+      g,
+      this.level,
+      this.graph,
+      this.routeTable,
+      this.themePalette.canvas
+    );
 
     this.terrainDirty = false;
   }
@@ -5763,65 +5611,7 @@ export class SwarmEngine {
     g: CanvasRenderingContext2D,
     obs: MapObstacleDef
   ): void {
-    const pal = this.themePalette.canvas;
-    g.save();
-    // Elevated drop shadow
-    g.save();
-    g.translate(5, 6);
-    this.traceTerrainShape(g, obs.shape);
-    g.fillStyle = pal.tallObsShadow;
-    g.fill();
-    g.restore();
-
-    this.traceTerrainShape(g, obs.shape);
-    g.fillStyle = pal.tallObsFill;
-    g.fill();
-    g.strokeStyle = pal.tallObsStroke;
-    g.lineWidth = 2.4;
-    g.stroke();
-
-    // Crisp high-wall diagonal hatch
-    g.save();
-    this.traceTerrainShape(g, obs.shape);
-    g.clip();
-    g.strokeStyle = pal.tallObsHatch;
-    g.lineWidth = 2;
-    g.beginPath();
-    const bounds =
-      obs.shape.kind === 'rect'
-        ? {
-            minX: obs.shape.x,
-            minY: obs.shape.y,
-            maxX: obs.shape.x + obs.shape.width,
-            maxY: obs.shape.y + obs.shape.height,
-          }
-        : {
-            minX: obs.shape.x - obs.shape.radius,
-            minY: obs.shape.y - obs.shape.radius,
-            maxX: obs.shape.x + obs.shape.radius,
-            maxY: obs.shape.y + obs.shape.radius,
-          };
-    for (
-      let d = bounds.minX - (bounds.maxY - bounds.minY);
-      d <= bounds.maxX;
-      d += 12
-    ) {
-      g.moveTo(d, bounds.maxY);
-      g.lineTo(d + (bounds.maxY - bounds.minY), bounds.minY);
-    }
-    g.stroke();
-    g.restore();
-
-    // Crisp high-contrast "LOS" badge
-    const c = this.getShapeCenter(obs.shape);
-    g.fillStyle = pal.tallObsBadgeBg;
-    g.fillRect(c.x - 16, c.y - 6, 32, 12);
-    g.fillStyle = pal.tallObsBadgeText;
-    g.font = 'bold 8px "JetBrains Mono", monospace';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText('LOS', c.x, c.y + 0.5);
-    g.restore();
+    renderTallCoverObstacle(g, obs, this.themePalette.canvas);
   }
 
   private renderPyroFlameCones(ctx: CanvasRenderingContext2D): void {

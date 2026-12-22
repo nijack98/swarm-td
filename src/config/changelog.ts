@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.9.7-alpha';
+export const CURRENT_VERSION = 'v0.9.8-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,17 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.9.8-alpha',
+    stage: 'Alpha',
+    title: '10-Sector Expansion, Theme Teasers & Detailed Track Pass',
+    type: 'Major',
+    changes: [
+      'Reshuffled Sectors 1–3 and expanded the roster to 10 distinct tactical maps, all running in the clean Proving Ground style with Planned Biome teaser badges for future releases while preserving Sector 1–3 theme unlocks.',
+      'Added a cached procedural track detail pass on the offscreen static map canvas (bevelled kerbs, expansion joint seams, deterministic edge grime/cracks, spawn hazard chevrons, directional lane markings, reinforced Core pad, stepped shoreline banks, bevelled 3D LOS cover with rivets, and Proving Ground registration ticks) across all 5 themes including Daylight.',
+      'Upgraded the Play screen Sector selector with a compact SECTOR X / 10 counter and slim touch-friendly 1–10 quick-jump pills, with Admin Mode non-destructively unlocking all 10 sectors.',
+    ],
+  },
   {
     version: 'v0.9.7-alpha',
     stage: 'Alpha',

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Dna,
   History,
   Infinity as InfinityIcon,
@@ -482,8 +483,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </button>
 
                 <div className="flex-1 min-w-0 text-center px-1">
-                  <div className="font-mono-num text-[11px] font-semibold uppercase tracking-widest text-[var(--sf-text-muted)]">
-                    Sector {currentLevel.index + 1} of {LEVEL_DEFS.length}
+                  <div
+                    data-testid="sector-counter"
+                    className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]"
+                  >
+                    SECTOR {currentLevel.index + 1} / {LEVEL_DEFS.length}
                   </div>
                   <div className="flex items-center justify-center gap-1.5 mt-0.5">
                     {!currentUnlocked && (
@@ -510,11 +514,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </button>
               </div>
 
-              {/* Clean Sector Pager Dots (accessible direct jump) */}
+              {/* Slim Touch-Friendly 1–10 Sector Quick-Jump Strip */}
               <div
-                className="flex items-center justify-center gap-1"
+                data-testid="sector-quick-jump"
+                className="grid grid-cols-5 sm:grid-cols-10 gap-1.5"
                 role="group"
-                aria-label="Choose Sector"
+                aria-label="Quick-jump to Sector 1 through 10"
               >
                 {LEVEL_DEFS.map((lvl, idx) => {
                   const isCurrent = idx === currentIndex;
@@ -523,6 +528,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     lvl.index,
                     adminMode
                   );
+                  const lvlCleared = getLevelRecord(save, lvl.id).normalClear;
                   return (
                     <button
                       key={lvl.id}
@@ -530,26 +536,37 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       data-testid={`sector-dot-${lvl.id}`}
                       aria-label={`Jump to Sector ${lvl.index + 1}: ${lvl.name}${lvlUnlocked ? '' : ' (Locked)'}`}
                       aria-current={isCurrent ? 'true' : undefined}
+                      title={`Sector ${lvl.index + 1} — ${lvl.name}${lvlUnlocked ? '' : ' (Locked)'}`}
                       disabled={isDraining}
                       onClick={() => switchToLevelIndex(idx)}
-                      className="min-h-[48px] px-2.5 flex items-center justify-center focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] rounded-lg"
+                      className={`relative min-h-[38px] sm:min-h-[34px] px-1 rounded-lg border font-mono-num text-xs font-bold flex items-center justify-center transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 ${
+                        isCurrent
+                          ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] border-[var(--sf-accent)] shadow-sm'
+                          : lvlUnlocked
+                            ? 'bg-[var(--sf-surface-2)] text-[var(--sf-text)] border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] hover:bg-[var(--sf-surface-hover)]'
+                            : 'bg-[var(--sf-surface-2)]/55 text-[var(--sf-text-dim)] border-[var(--sf-border)]/60 hover:text-[var(--sf-text-muted)]'
+                      }`}
                     >
-                      <span
-                        className={`block h-2 rounded-full transition-all ${
-                          isCurrent
-                            ? 'w-7 bg-[var(--sf-accent)]'
-                            : lvlUnlocked
-                              ? 'w-2 bg-[var(--sf-border-strong)]'
-                              : 'w-2 bg-[var(--sf-border)] opacity-55'
-                        }`}
-                      />
+                      <span>{lvl.index + 1}</span>
+                      {lvlCleared && !isCurrent && !isDraining && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--sf-star-text)]"
+                        />
+                      )}
+                      {!lvlUnlocked && !isCurrent && (
+                        <Lock
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 ml-0.5 opacity-60 shrink-0"
+                        />
+                      )}
                     </button>
                   );
                 })}
               </div>
 
-              {/* Quiet Unboxed Sector Metadata + 5-Star Progress Pips */}
-              <div className="flex flex-col items-center gap-2.5 pt-1 pb-2 border-y border-[var(--sf-border)]">
+              {/* Quiet Unboxed Sector Metadata + Planned Biome Teaser + 5-Star Progress Pips */}
+              <div className="flex flex-col items-center gap-2 pt-2 pb-2.5 border-y border-[var(--sf-border)]">
                 <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] sm:text-sm font-medium text-[var(--sf-text-secondary)]">
                   <span data-testid="sector-lane-badge" className="font-mono-num font-bold text-[var(--sf-text)]">
                     {currentLevel.laneCount} Lanes
@@ -575,6 +592,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       </span>
                     </>
                   )}
+                </div>
+
+                {/* Subtle Planned Biome Teaser Badge (Proving Ground active look) */}
+                <div
+                  data-testid="sector-planned-biome-badge"
+                  title="Currently running in Proving Ground test layout — custom biome visuals planned for a future update"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[11px] font-medium text-[var(--sf-text-muted)] max-w-full"
+                >
+                  <Compass
+                    className="w-3 h-3 text-[var(--sf-secondary-text)] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    Planned Biome:{' '}
+                    <span className="font-semibold text-[var(--sf-text-secondary)]">
+                      {currentLevel.plannedTheme}
+                    </span>
+                  </span>
                 </div>
 
                 <div
@@ -737,6 +772,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] leading-relaxed">
                       {currentLevel.subtitle}
                     </p>
+
+                    <div
+                      data-testid="sector-details-planned-biome"
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-xs"
+                    >
+                      <span className="inline-flex items-center gap-1.5 text-[var(--sf-text-muted)] font-medium">
+                        <Compass
+                          className="w-3.5 h-3.5 text-[var(--sf-secondary-text)] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          Planned Biome:{' '}
+                          <strong className="text-[var(--sf-text)] font-semibold">
+                            {currentLevel.plannedTheme}
+                          </strong>
+                        </span>
+                      </span>
+                      <span className="font-mono-num text-[10px] font-semibold uppercase tracking-wider text-[var(--sf-text-dim)]">
+                        Proving Ground Active
+                      </span>
+                    </div>
 
                     <div className="space-y-2 text-[13px] text-[var(--sf-text-secondary)] pt-2 border-t border-[var(--sf-border)]">
                       <div className="flex items-start gap-2">

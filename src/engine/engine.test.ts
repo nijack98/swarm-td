@@ -245,6 +245,13 @@ import {
   computeTrackPreviewDelta,
   getPreviewTrackRanks,
 } from './upgradePreview';
+import {
+  createDeterministicRng,
+  getTerrainShapeCenter,
+  hashMapSeed,
+  renderStaticMapTerrain,
+  renderTallCoverObstacle,
+} from './mapRenderer';
 
 test('Hard Maze BFS allows valid barricades and rejects blocking the final open path', () => {
   const lvl1 = LEVEL_DEFS[0];
@@ -272,7 +279,8 @@ test('Hard Maze BFS allows valid barricades and rejects blocking the final open 
   assert.equal(res4.valid, true);
 });
 
-test('All 3 playable levels have valid routes, Water Zones, Low & Tall Obstacles, and zero road-overlapping obstacles', () => {
+test('All 10 playable levels have valid routes, Water Zones, Low & Tall Obstacles, and zero road-overlapping obstacles', () => {
+  assert.equal(LEVEL_DEFS.length, 10);
   for (const level of LEVEL_DEFS) {
     const graph = compileLevelGraph(level);
     const route = computeRouteTable(graph, new Set());
@@ -331,35 +339,35 @@ test('Exact zero-padding placement validation: Tower-to-Tower, Tower-to-Road, Ob
   assert.equal(mortar.footprintRadius, 26);
   assert.equal(mortar.ignoresLOS, true);
 
-  // 1. Tower-to-Road exact boundary on center horizontal lane C1(395,310)->C2(615,310)
+  // 1. Tower-to-Road exact boundary on vertical West causeway W1(225,165)->W2(225,455)
   // Road half width = 21, vulcan r = 16 -> exact boundary = 37px
-  const touchingInsideRoad = validateTowerPlacement(500, 310 + 36.5, 16, 'land', lvl1, []);
+  const touchingInsideRoad = validateTowerPlacement(225 + 36.5, 310, 16, 'land', lvl1, []);
   assert.equal(touchingInsideRoad.valid, false);
-  const exactClearOfRoad = validateTowerPlacement(500, 310 + 37.2, 16, 'land', lvl1, []);
+  const exactClearOfRoad = validateTowerPlacement(225 + 37.2, 310, 16, 'land', lvl1, []);
   assert.equal(exactClearOfRoad.valid, true);
 
   // 2. Tower-to-Tower exact boundary (distance < rA + rB) in open land
-  const existing = [{ x: 100, y: 310, footprintRadius: 16 }];
-  const overlappingTower = validateTowerPlacement(100 + 31.5, 310, 16, 'land', lvl1, existing);
+  const existing = [{ x: 640, y: 50, footprintRadius: 16 }];
+  const overlappingTower = validateTowerPlacement(640 + 31.5, 50, 16, 'land', lvl1, existing);
   assert.equal(overlappingTower.valid, false);
-  const tightlyPackedTower = validateTowerPlacement(100 + 32.1, 310, 16, 'land', lvl1, existing);
+  const tightlyPackedTower = validateTowerPlacement(640 + 32.1, 50, 16, 'land', lvl1, existing);
   assert.equal(tightlyPackedTower.valid, true);
 
   // 3. Water vs Land placement rules
-  // Center of North Basin water polygon (500, 216)
-  const landInWater = validateTowerPlacement(500, 216, vulcan.footprintRadius, 'land', lvl1, []);
+  // Center of Cooling Lagoon water rect (508, 200)
+  const landInWater = validateTowerPlacement(508, 200, vulcan.footprintRadius, 'land', lvl1, []);
   assert.equal(landInWater.valid, false);
-  const gunboatInWater = validateTowerPlacement(500, 216, gunboat.footprintRadius, 'water', lvl1, []);
+  const gunboatInWater = validateTowerPlacement(508, 200, gunboat.footprintRadius, 'water', lvl1, []);
   assert.equal(gunboatInWater.valid, true);
-  const gunboatOnLand = validateTowerPlacement(100, 310, gunboat.footprintRadius, 'water', lvl1, []);
+  const gunboatOnLand = validateTowerPlacement(300, 310, gunboat.footprintRadius, 'water', lvl1, []);
   assert.equal(gunboatOnLand.valid, false);
-  const amphibInWater = validateTowerPlacement(500, 216, 16, 'amphibious', lvl1, []);
+  const amphibInWater = validateTowerPlacement(508, 200, 16, 'amphibious', lvl1, []);
   assert.equal(amphibInWater.valid, true);
 
   // 4. Obstacle collision (both Low and Tall block placement)
-  const onTallWall = validateTowerPlacement(290, 310, 16, 'land', lvl1, []);
+  const onTallWall = validateTowerPlacement(504, 412, 16, 'land', lvl1, []);
   assert.equal(onTallWall.valid, false);
-  const onLowCrates = validateTowerPlacement(140, 100, 16, 'land', lvl1, []);
+  const onLowCrates = validateTowerPlacement(294, 67, 16, 'land', lvl1, []);
   assert.equal(onLowCrates.valid, false);
 });
 
@@ -809,7 +817,7 @@ test('Centralized level economy/difficulty knobs: forgiving Level 1 onboarding, 
 test('Multi-Place ("Stamp Mode") nudges fresh ghost to nearest valid clearance edge without overlap', () => {
   const lvl1 = LEVEL_DEFS[0];
   const vulcan = TOWER_BY_ID.vulcan;
-  const origin = { x: 460, y: 80, footprintRadius: vulcan.footprintRadius };
+  const origin = { x: 300, y: 310, footprintRadius: vulcan.footprintRadius };
 
   // Confirm origin itself is valid before placement
   assert.equal(
@@ -2671,12 +2679,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.9.7-alpha');
-  assert.equal(CHANGELOG.length, 28);
+  assert.equal(CURRENT_VERSION, 'v0.9.8-alpha');
+  assert.equal(CHANGELOG.length, 29);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.9.8-alpha',
       'v0.9.7-alpha',
       'v0.9.6-alpha',
       'v0.9.5-alpha',
@@ -3050,6 +3059,253 @@ test('v0.9.7-alpha Safe triggerHaptic Fallback & Cooldown-Throttled HapticsContr
     [25, 30, 25],
   ]);
 });
+
+test('v0.9.8-alpha 10-Sector Expansion: metadata, Planned Biome teasers, sequential progression, Sector 1-3 theme unlocks, and non-destructive Admin unlock', () => {
+  assert.equal(LEVEL_DEFS.length, 10);
+  const expectedRoster: { id: string; name: string; plannedTheme: string }[] = [
+    { id: 'lvl_1', name: 'Twin Causeway', plannedTheme: 'Industrial Bridgehead' },
+    { id: 'lvl_2', name: 'Tri-Sector Junction', plannedTheme: 'Flooded Dockyards' },
+    { id: 'lvl_3', name: 'Quad-Grid Bastion', plannedTheme: 'Overgrown Depot' },
+    { id: 'lvl_4', name: 'Switchback Trench', plannedTheme: 'Ashfall Quarries' },
+    { id: 'lvl_5', name: 'Drydock Channels', plannedTheme: 'Coastal Drydock' },
+    { id: 'lvl_6', name: 'Bunker Alley', plannedTheme: 'Ruined Suburbs' },
+    { id: 'lvl_7', name: 'Railgun Straight', plannedTheme: 'Abandoned Rail Yard' },
+    { id: 'lvl_8', name: 'The Funnel', plannedTheme: 'Quarantine Wall' },
+    { id: 'lvl_9', name: 'Split Archipelago', plannedTheme: 'Submerged Causeway' },
+    { id: 'lvl_10', name: 'Black Site Zero', plannedTheme: 'Sub-Zero Reactor' },
+  ];
+
+  LEVEL_DEFS.forEach((lvl, idx) => {
+    assert.equal(lvl.index, idx);
+    assert.equal(lvl.id, expectedRoster[idx].id);
+    assert.equal(lvl.name, expectedRoster[idx].name);
+    assert.equal(lvl.plannedTheme, expectedRoster[idx].plannedTheme);
+    assert.ok(lvl.waves.length >= 7, `${lvl.id} should have >= 7 waves`);
+    assert.ok(
+      lvl.waves[lvl.waves.length - 1].groups.some(
+        (g) => Boolean(ENEMY_BY_ID[g.enemyType]?.isBoss)
+      ),
+      `${lvl.id} final wave must include a Boss`
+    );
+  });
+
+  // Sector 1-3 theme unlock rewards preserved verbatim
+  assert.equal(SECTOR_THEME_REWARDS.lvl_1, 'amber-crt');
+  assert.equal(SECTOR_THEME_REWARDS.lvl_2, 'arctic-slate');
+  assert.equal(SECTOR_THEME_REWARDS.lvl_3, 'night-ops');
+
+  // Normal sequential progression unlocks Sector k+1 only after clearing Sector k
+  let save = createDefaultSave();
+  assert.equal(isLevelUnlocked(save, 0), true);
+  for (let i = 1; i < LEVEL_DEFS.length; i++) {
+    assert.equal(isLevelUnlocked(save, i), false, `Sector ${i + 1} must start locked`);
+  }
+
+  // Admin Mode non-destructively unlocks all 10 sectors without altering real SaveData
+  const realJson = JSON.stringify(save);
+  for (let i = 0; i < LEVEL_DEFS.length; i++) {
+    assert.equal(isEffectiveLevelUnlocked(save, i, true), true);
+  }
+  assert.equal(JSON.stringify(save), realJson);
+
+  // Clearing sectors sequentially unlocks up to Sector 10
+  for (let i = 0; i < LEVEL_DEFS.length - 1; i++) {
+    const res = recordRunCompletion(save, {
+      level: LEVEL_DEFS[i],
+      mode: 'normal',
+      victory: true,
+      elapsedSeconds: 120,
+      baseHp: LEVEL_DEFS[i].baseHp,
+      maxBaseHp: LEVEL_DEFS[i].baseHp,
+      waveReached: LEVEL_DEFS[i].waves.length,
+      kills: 500,
+      biomassEarned: 3500,
+      peakSwarm: 90,
+    });
+    save = res.nextSave;
+    assert.equal(isLevelUnlocked(save, i + 1), true, `Clearing Sector ${i + 1} should unlock Sector ${i + 2}`);
+    if (i + 2 < LEVEL_DEFS.length) {
+      assert.equal(isLevelUnlocked(save, i + 2), false, `Sector ${i + 3} must remain locked`);
+    }
+  }
+});
+
+test('v0.9.8-alpha All 10 Sectors have usable Gunboat Water Zones, valid Barricade Slots (zero single-slot soft-locks), and zero obstacle/water collisions', () => {
+  const gunboat = TOWER_BY_ID.gunboat;
+
+  for (const level of LEVEL_DEFS) {
+    const graph = compileLevelGraph(level);
+    const edgeIds = new Set(level.edges.map((e) => e.id));
+
+    // 1. Every Water Zone across all 10 maps must fit at least one valid Gunboat (r = 22)
+    for (const wz of level.waterZones) {
+      const center = getTerrainShapeCenter(wz.shape);
+      let foundValidSpot = validateTowerPlacement(
+        center.x,
+        center.y,
+        gunboat.footprintRadius,
+        'water',
+        level,
+        []
+      ).valid;
+
+      if (!foundValidSpot) {
+        const offsets = [-24, -12, 0, 12, 24];
+        for (const dx of offsets) {
+          for (const dy of offsets) {
+            if (
+              validateTowerPlacement(
+                center.x + dx,
+                center.y + dy,
+                gunboat.footprintRadius,
+                'water',
+                level,
+                []
+              ).valid
+            ) {
+              foundValidSpot = true;
+              break;
+            }
+          }
+          if (foundValidSpot) break;
+        }
+      }
+
+      assert.equal(
+        foundValidSpot,
+        true,
+        `${level.id} water zone ${wz.id} has no valid Gunboat placement pad!`
+      );
+    }
+
+    // 2. Every Barricade Slot references real edges and placing any single barricade leaves all spawns connected
+    assert.ok(level.barricadeSlots.length >= 2, `${level.id} must expose >= 2 barricade slots`);
+    for (const slot of level.barricadeSlots) {
+      assert.ok(slot.blocksEdges.length >= 1, `${level.id} slot ${slot.id} must block >= 1 edge`);
+      for (const eid of slot.blocksEdges) {
+        assert.ok(edgeIds.has(eid), `${level.id} slot ${slot.id} references unknown edge ${eid}`);
+      }
+      const singleCheck = validateBarricadePlacement(graph, new Set(), slot.blocksEdges);
+      assert.equal(
+        singleCheck.valid,
+        true,
+        `${level.id} single barricade ${slot.id} soft-locked spawns!`
+      );
+    }
+
+    // 3. No obstacle overlaps any Water Zone
+    for (const obs of level.mapObstacles) {
+      const c = getTerrainShapeCenter(obs.shape);
+      const r =
+        obs.shape.kind === 'circle'
+          ? obs.shape.radius
+          : Math.min(obs.shape.width, obs.shape.height) * 0.5;
+      for (const wz of level.waterZones) {
+        if (wz.shape.kind === 'rect') {
+          const overlaps =
+            c.x + r > wz.shape.x &&
+            c.x - r < wz.shape.x + wz.shape.width &&
+            c.y + r > wz.shape.y &&
+            c.y - r < wz.shape.y + wz.shape.height;
+          assert.equal(
+            overlaps,
+            false,
+            `${level.id} obstacle ${obs.id} overlaps water zone ${wz.id}`
+          );
+        } else if (wz.shape.kind === 'circle') {
+          const dist = Math.hypot(c.x - wz.shape.x, c.y - wz.shape.y);
+          assert.ok(
+            dist >= r + wz.shape.radius - 1,
+            `${level.id} obstacle ${obs.id} overlaps water zone ${wz.id}`
+          );
+        }
+      }
+    }
+  }
+});
+
+test('v0.9.8-alpha Procedural Static Map Renderer is deterministic per map and renders cleanly across all 10 sectors and all 5 themes (including Daylight)', () => {
+  // 1. Deterministic per-map seeding (zero flicker across rebuilds)
+  for (const level of LEVEL_DEFS) {
+    const seedA = hashMapSeed(level.id, 17);
+    const seedB = hashMapSeed(level.id, 17);
+    assert.equal(seedA, seedB);
+    const rngA = createDeterministicRng(seedA);
+    const rngB = createDeterministicRng(seedB);
+    for (let k = 0; k < 10; k++) {
+      assert.equal(rngA(), rngB());
+    }
+  }
+  assert.notEqual(hashMapSeed('lvl_1', 17), hashMapSeed('lvl_10', 17));
+
+  // 2. Render all 10 sectors across all 5 themes with a lightweight Canvas2D call recorder
+  let drawCalls = 0;
+  const mockCtx = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (
+          prop === 'save' ||
+          prop === 'restore' ||
+          prop === 'clearRect' ||
+          prop === 'strokeRect' ||
+          prop === 'fillRect' ||
+          prop === 'beginPath' ||
+          prop === 'closePath' ||
+          prop === 'moveTo' ||
+          prop === 'lineTo' ||
+          prop === 'quadraticCurveTo' ||
+          prop === 'arc' ||
+          prop === 'ellipse' ||
+          prop === 'rect' ||
+          prop === 'fill' ||
+          prop === 'stroke' ||
+          prop === 'clip' ||
+          prop === 'translate' ||
+          prop === 'rotate' ||
+          prop === 'setLineDash' ||
+          prop === 'fillText'
+        ) {
+          return () => {
+            drawCalls++;
+          };
+        }
+        return undefined;
+      },
+      set() {
+        return true;
+      },
+    }
+  ) as unknown as CanvasRenderingContext2D;
+
+  for (const theme of THEME_LIST) {
+    // Verify every theme defines the procedural detail palette tokens
+    assert.ok(theme.canvas.roadKerbTrim.length > 0);
+    assert.ok(theme.canvas.roadSeam.length > 0);
+    assert.ok(theme.canvas.waterBankOuter.length > 0);
+    assert.ok(theme.canvas.coverHighlight.length > 0);
+    assert.ok(theme.canvas.coverRivet.length > 0);
+    assert.ok(theme.canvas.provingCornerMark.length > 0);
+    assert.ok(theme.canvas.spawnHazardLight.length > 0);
+
+    for (const level of LEVEL_DEFS) {
+      const before = drawCalls;
+      const graph = compileLevelGraph(level);
+      const route = computeRouteTable(graph, new Set());
+      renderStaticMapTerrain(mockCtx, level, graph, route, theme.canvas);
+      for (const obs of level.mapObstacles) {
+        if (obs.kind === 'tall') {
+          renderTallCoverObstacle(mockCtx, obs, theme.canvas);
+        }
+      }
+      assert.ok(
+        drawCalls > before + 50,
+        `Expected rich procedural draw calls for ${level.id} (${theme.id})`
+      );
+    }
+  }
+});
+
 
 
 
