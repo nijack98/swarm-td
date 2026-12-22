@@ -61,7 +61,7 @@ const TURRET_MANUAL_DOSSIERS: Record<string, TurretManualDossier> = {
     strength:
       'Forces instant dynamic BFS rerouting so turrets get dramatically longer firing windows.',
     weakness:
-      'Deals zero damage and cannot seal 100% of paths—the engine always keeps one route open.',
+      'Deals zero damage and cannot seal 100% of paths—later sectors limit barricade blocking freedom, so cover multiple lanes.',
     synergyCombo:
       'Kill-Box Funnel — pairs with Pyro + Cryo + Mortar to clump multi-lane hordes into one blast zone.',
   },
@@ -393,7 +393,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                 Barrier Mazing &amp; Choke Points
               </h3>
               <p className="text-[13px] text-[var(--sf-text-secondary)] leading-relaxed">
-                Drop <strong className="text-[var(--sf-text)]">Barricades</strong> on yellow <code className="font-mono-num text-[var(--sf-accent-text)]">#</code> slots to seal direct shortcuts. Swarms split across lanes and adapt around kill-zones in real time—while the engine always prevents 100% path sealing.
+                Drop <strong className="text-[var(--sf-text)]">Barricades</strong> on yellow <code className="font-mono-num text-[var(--sf-accent-text)]">#</code> slots to seal direct shortcuts. Swarms split across lanes and adapt around kill-zones in real time—later sectors limit blocking freedom, so prepare overlapping multi-lane coverage.
               </p>
             </div>
           </article>
@@ -661,20 +661,85 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
               <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1">
                 <button
                   type="button"
-                  onClick={() => setSubTab('turrets')}
-                  className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[var(--sf-accent-text)] hover:underline min-h-[44px]"
+                  onClick={() => {
+                    const audio = getSharedAudio();
+                    audio.unlockFromGesture();
+                    audio.playMenuTab();
+                    getSharedHaptics().uiTap();
+                    setSubTab('turrets');
+                  }}
+                  className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[var(--sf-accent-text)] hover:underline min-h-[48px]"
                 >
                   <Crosshair className="w-4 h-4" />
                   <span>Browse Turret Dossiers →</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSubTab('roster')}
-                  className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[var(--sf-secondary-text)] hover:underline min-h-[44px]"
+                  onClick={() => {
+                    const audio = getSharedAudio();
+                    audio.unlockFromGesture();
+                    audio.playMenuTab();
+                    getSharedHaptics().uiTap();
+                    setSubTab('roster');
+                  }}
+                  className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[var(--sf-secondary-text)] hover:underline min-h-[48px]"
                 >
                   <BookOpen className="w-4 h-4" />
                   <span>Inspect Enemy Roster →</span>
                 </button>
+              </div>
+            </div>
+          </article>
+
+          {/* 6. Mission Flow, Arena Sizes & Multi-Lane Barricade Limits (Full Width on md+) */}
+          <article
+            data-testid="tutorial-card-arenas"
+            className="md:col-span-2 bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]">
+                06 · Mission Flow &amp; Arenas
+              </span>
+              <span className="text-[11px] font-mono-num text-[var(--sf-text-muted)]">
+                Biome → Level → Mode
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[13px]">
+              <div className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] p-3 space-y-1">
+                <div className="font-display text-base font-bold text-[var(--sf-text)]">
+                  3-Stage Deployment
+                </div>
+                <p className="text-[var(--sf-text-secondary)] leading-relaxed">
+                  Pick a <strong className="text-[var(--sf-text)]">Biome</strong> pack (starting with{' '}
+                  <strong className="text-[var(--sf-text)]">Testing Grounds</strong>), choose a{' '}
+                  <strong className="text-[var(--sf-text)]">Sector</strong>, then select{' '}
+                  <strong className="text-[var(--sf-text)]">Normal</strong>,{' '}
+                  <strong className="text-[var(--sf-text)]">Hardcore</strong>, or{' '}
+                  <strong className="text-[var(--sf-text)]">Endless</strong> before deploying.
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] p-3 space-y-1">
+                <div className="font-display text-base font-bold text-[var(--sf-text)]">
+                  Small · Medium · Large
+                </div>
+                <p className="text-[var(--sf-text-secondary)] leading-relaxed">
+                  Every sector card displays an arena size badge — compact{' '}
+                  <strong className="text-[var(--sf-text)]">Small</strong> close-quarters maps, balanced{' '}
+                  <strong className="text-[var(--sf-text)]">Medium</strong> layouts, and sprawling{' '}
+                  <strong className="text-[var(--sf-text)]">Large</strong> multi-front arenas.
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] p-3 space-y-1">
+                <div className="font-display text-base font-bold text-[var(--sf-text)]">
+                  Multi-Lane Defense
+                </div>
+                <p className="text-[var(--sf-text-secondary)] leading-relaxed">
+                  Later sectors limit how tightly you can block lanes with{' '}
+                  <strong className="text-[var(--sf-text)]">Barricades</strong>, so plan overlapping crossfire across multiple routes instead of relying on one choke point.
+                </p>
               </div>
             </div>
           </article>

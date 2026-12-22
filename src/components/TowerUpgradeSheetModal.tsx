@@ -43,7 +43,7 @@ interface TowerUpgradeSheetModalProps {
 function getTrackMeta(trackId: TowerStatTrackDef['id']) {
   if (trackId === 'damage') {
     return {
-      icon: <Swords className="w-3.5 h-3.5 text-rose-500 shrink-0" />,
+      icon: <Swords className="w-3.5 h-3.5 text-[var(--sf-danger-text)] shrink-0" />,
       pipColor: 'bg-rose-500',
       ghostPipColor: 'bg-rose-500/55 ring-1 ring-rose-400 animate-pulse',
       activeRowBorder:
@@ -52,7 +52,7 @@ function getTrackMeta(trackId: TowerStatTrackDef['id']) {
   }
   if (trackId === 'fireRate') {
     return {
-      icon: <Gauge className="w-3.5 h-3.5 text-emerald-500 shrink-0" />,
+      icon: <Gauge className="w-3.5 h-3.5 text-[var(--sf-success-text)] shrink-0" />,
       pipColor: 'bg-emerald-500',
       ghostPipColor: 'bg-emerald-500/55 ring-1 ring-emerald-400 animate-pulse',
       activeRowBorder:
@@ -60,7 +60,7 @@ function getTrackMeta(trackId: TowerStatTrackDef['id']) {
     };
   }
   return {
-    icon: <Crosshair className="w-3.5 h-3.5 text-sky-500 shrink-0" />,
+    icon: <Crosshair className="w-3.5 h-3.5 text-[var(--sf-secondary-text)] shrink-0" />,
     pipColor: 'bg-sky-500',
     ghostPipColor: 'bg-sky-500/55 ring-1 ring-sky-400 animate-pulse',
     activeRowBorder:
@@ -237,9 +237,9 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             data-testid="sheet-close-x-btn"
             onClick={onClose}
             aria-label="Close upgrade sheet"
-            className="w-9 h-9 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] flex items-center justify-center shrink-0"
+            className="w-12 h-12 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] flex items-center justify-center shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -345,13 +345,13 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                       setPreviewTrack(isPreviewed ? null : track.id);
                     }
                   }}
-                  className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border transition-colors ${
+                  className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border transition-colors ${
                     isPreviewed
                       ? meta.activeRowBorder
                       : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] hover:border-[var(--sf-border-strong)]'
                   } ${!isMaxed ? 'cursor-pointer' : ''}`}
                 >
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-[160px]">
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)] shrink-0">
@@ -440,9 +440,9 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                         data-testid={`cancel-preview-${track.id}-btn`}
                         onClick={() => setPreviewTrack(null)}
                         aria-label={`Cancel ${track.name} preview`}
-                        className="w-8 h-10 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] flex items-center justify-center"
+                        className="w-11 min-h-[48px] rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] flex items-center justify-center"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     )}
 
@@ -462,7 +462,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                               : `Insufficient cash for ${track.name} ($${nextCost})`
                             : `Preview ${track.name} level ${rank + 1} for $${nextCost}`
                       }
-                      className={`min-w-[104px] h-10 px-2.5 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 transition-colors ${
+                      className={`min-w-[104px] min-h-[48px] px-3 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 transition-colors ${
                         isMaxed
                           ? 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-warning-text)] cursor-default'
                           : isPreviewed
@@ -503,13 +503,13 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                   setPreviewTrack(isPerkPreviewed ? null : 'uniquePerk');
                 }
               }}
-              className={`flex items-center justify-between gap-2.5 px-3 py-3 rounded-xl border transition-colors ${
+              className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 px-3 py-3 rounded-xl border transition-colors ${
                 isPerkPreviewed
                   ? 'bg-[var(--sf-warning-soft)] border-[var(--sf-accent)]'
                   : 'bg-[var(--sf-surface-2)] border-[var(--sf-warning-border)] hover:border-[var(--sf-accent)]'
               } ${nextPerkTier ? 'cursor-pointer' : ''}`}
             >
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-[160px]">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--sf-warning-soft)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] shrink-0">
@@ -592,9 +592,9 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                     data-testid="cancel-preview-uniquePerk-btn"
                     onClick={() => setPreviewTrack(null)}
                     aria-label="Cancel Unique Perk preview"
-                    className="w-8 h-10 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-text)] flex items-center justify-center"
+                    className="w-11 min-h-[48px] rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-text)] flex items-center justify-center"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4" />
                   </button>
                 )}
 
@@ -618,7 +618,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                           : `Insufficient cash for ${nextPerkTier.name} ($${perkCost})`
                         : `Preview ${nextPerkTier.name} for $${perkCost}`
                   }
-                  className={`min-w-[104px] h-10 px-2.5 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 transition-colors ${
+                  className={`min-w-[104px] min-h-[48px] px-3 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 transition-colors ${
                     !nextPerkTier
                       ? 'bg-[var(--sf-surface-3)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] cursor-default'
                       : isPerkPreviewed
@@ -656,7 +656,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             data-testid="sheet-sell-btn"
             onClick={onSell}
             aria-label={`Sell ${def.name} for +$${inspected.sellRefund}`}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--sf-danger-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] text-xs font-bold transition-colors"
+            className="flex items-center gap-1.5 min-h-[48px] px-3.5 py-2 rounded-lg bg-[var(--sf-danger-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] text-xs font-bold transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5 shrink-0" />
             <span>Sell (+${inspected.sellRefund.toLocaleString()})</span>
@@ -666,7 +666,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             type="button"
             data-testid="sheet-close-btn"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] font-display text-xs font-extrabold uppercase tracking-wider transition-colors"
+            className="min-h-[48px] px-4 py-2 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] font-display text-xs font-extrabold uppercase tracking-wider transition-colors"
           >
             Close &amp; Resume
           </button>

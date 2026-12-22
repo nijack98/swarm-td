@@ -362,6 +362,9 @@ export interface LevelChallenges {
   endlessLabel: string;
 }
 
+export type MapSize = 'small' | 'medium' | 'large';
+export type MapSizeLabel = 'Small' | 'Medium' | 'Large';
+
 export interface LevelDef {
   id: string;
   index: number;
@@ -369,6 +372,8 @@ export interface LevelDef {
   subtitle: string;
   /** Future visual biome teaser shown on the Sector card while active play uses the Proving Ground look. */
   plannedTheme: string;
+  /** Optional arena size classification (safely defaults via resolveLevelMapSize if omitted). */
+  mapSize?: MapSize | MapSizeLabel;
   laneCount: number;
   difficultyLabel: string;
   startingCash: number;
@@ -388,6 +393,22 @@ export interface LevelDef {
   mapObstacles: MapObstacleDef[];
   waves: WaveDef[];
   challenges: LevelChallenges;
+}
+
+/**
+ * Resolves a clean display label ("Small" | "Medium" | "Large") for a sector's arena size,
+ * safely falling back based on lane count when a level does not define `mapSize` yet.
+ */
+export function resolveLevelMapSize(
+  level: Pick<LevelDef, 'mapSize' | 'laneCount'>
+): MapSizeLabel {
+  const raw = typeof level.mapSize === 'string' ? level.mapSize.trim().toLowerCase() : '';
+  if (raw === 'small') return 'Small';
+  if (raw === 'medium') return 'Medium';
+  if (raw === 'large') return 'Large';
+  if (level.laneCount <= 2) return 'Small';
+  if (level.laneCount === 3) return 'Medium';
+  return 'Large';
 }
 
 export interface BiomePackDef {

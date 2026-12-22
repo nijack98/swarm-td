@@ -23,7 +23,7 @@ import {
   getWaveDefForRun,
 } from '../config/levels';
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
-import { MapObstacleDef } from '../config/types';
+import { MapObstacleDef, resolveLevelMapSize } from '../config/types';
 import {
   computeEffectiveBurnDps,
   computeEffectiveMoveSpeed,
@@ -3343,6 +3343,28 @@ test('3-stage Play flow Biome Packs: Testing Grounds holds all 10 sectors and 10
   }
   assert.equal(new Set(BIOME_PACKS.map((p) => p.id)).size, BIOME_PACKS.length);
   assert.equal(new Set(BIOME_PACKS.map((p) => p.name)).size, BIOME_PACKS.length);
+});
+
+test('resolveLevelMapSize handles explicit Small/Medium/Large labels and safely falls back for all 10 sectors', () => {
+  assert.equal(resolveLevelMapSize({ mapSize: 'small', laneCount: 4 }), 'Small');
+  assert.equal(resolveLevelMapSize({ mapSize: 'Small', laneCount: 4 }), 'Small');
+  assert.equal(resolveLevelMapSize({ mapSize: 'medium', laneCount: 2 }), 'Medium');
+  assert.equal(resolveLevelMapSize({ mapSize: 'Medium', laneCount: 2 }), 'Medium');
+  assert.equal(resolveLevelMapSize({ mapSize: 'large', laneCount: 2 }), 'Large');
+  assert.equal(resolveLevelMapSize({ mapSize: 'Large', laneCount: 2 }), 'Large');
+
+  // Fallback by lane count when mapSize is omitted
+  assert.equal(resolveLevelMapSize({ laneCount: 1 }), 'Small');
+  assert.equal(resolveLevelMapSize({ laneCount: 2 }), 'Small');
+  assert.equal(resolveLevelMapSize({ laneCount: 3 }), 'Medium');
+  assert.equal(resolveLevelMapSize({ laneCount: 4 }), 'Large');
+
+  // Every existing sector resolves cleanly even without mapSize defined
+  const validLabels = new Set(['Small', 'Medium', 'Large']);
+  for (const level of LEVEL_DEFS) {
+    const label = resolveLevelMapSize(level);
+    assert.ok(validLabels.has(label), `Unexpected size label ${label} for ${level.id}`);
+  }
 });
 
 

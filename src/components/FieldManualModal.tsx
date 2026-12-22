@@ -126,7 +126,7 @@ export const EnemyIntelAlert: React.FC<EnemyIntelAlertProps> = ({
           type="button"
           data-testid="acknowledge-intel-btn"
           onClick={onAcknowledge}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.99] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider min-h-[44px]"
+          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.99] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider min-h-[48px]"
         >
           <Check className="w-4 h-4 stroke-[2.8]" />
           <span>
@@ -152,12 +152,12 @@ interface FieldManualModalProps {
 
 function getSynergyIcon(id: string) {
   if (id === 'thermal_detonation') {
-    return <Flame className="w-4 h-4 text-orange-400 shrink-0" />;
+    return <Flame className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />;
   }
   if (id === 'cryo_shatter') {
-    return <Snowflake className="w-4 h-4 text-sky-400 shrink-0" />;
+    return <Snowflake className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />;
   }
-  return <Zap className="w-4 h-4 text-amber-400 shrink-0" />;
+  return <Zap className="w-4 h-4 text-[var(--sf-star-text)] shrink-0" />;
 }
 
 /**

@@ -20,7 +20,7 @@ import { CURRENT_VERSION } from '../config/changelog';
 import { ENEMY_DEFS } from '../config/enemies';
 import { BIOME_PACKS, LEVEL_DEFS } from '../config/levels';
 import { TOWER_DEFS } from '../config/towers';
-import { GameMode, SaveData, ThemeId } from '../config/types';
+import { GameMode, SaveData, ThemeId, resolveLevelMapSize } from '../config/types';
 import { formatCompactBiomass } from '../config/upgrades';
 import {
   isEffectiveEndlessUnlocked,
@@ -133,6 +133,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     LEVEL_DEFS.findIndex((l) => l.id === selectedLevelId)
   );
   const currentLevel = LEVEL_DEFS[currentIndex] ?? LEVEL_DEFS[0];
+  const currentMapSize = resolveLevelMapSize(currentLevel);
   const currentUnlocked = isEffectiveLevelUnlocked(
     save,
     currentLevel.index,
@@ -395,7 +396,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenLeaderboards}
               aria-label="Open Leaderboards"
               title="Leaderboards (Top Biomass Runs)"
-              className="w-10 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+              className="w-11 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
             >
               <Trophy className="w-[18px] h-[18px]" />
             </button>
@@ -408,7 +409,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenChangelog}
               aria-label={`Open Update Log and Visual Roadmap (${CURRENT_VERSION})`}
               title={`Update Log & Visual Roadmap (${CURRENT_VERSION})`}
-              className="w-10 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+              className="w-11 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
             >
               <History className="w-[18px] h-[18px]" />
             </button>
@@ -421,7 +422,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenSettings}
               aria-label="Open Settings"
               title="Settings, Themes, FPS Cap & Dev Tools"
-              className="w-10 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+              className="w-11 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
             >
               <Settings className="w-[18px] h-[18px]" />
             </button>
@@ -567,7 +568,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <span className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]">
                     Upcoming Biomes
                   </span>
-                  <span className="font-mono-num text-[11px] font-semibold text-[var(--sf-text-dim)]">
+                  <span className="font-mono-num text-[11px] font-semibold text-[var(--sf-text-muted)]">
                     Coming Soon
                   </span>
                 </div>
@@ -581,17 +582,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       key={pack.id}
                       data-testid={`biome-card-${pack.id}`}
                       aria-disabled="true"
-                      className="min-h-[64px] px-3.5 py-3 rounded-xl bg-[var(--sf-surface)] border border-[var(--sf-border)] flex items-center justify-between gap-2.5 opacity-75 select-none cursor-not-allowed"
+                      className="min-h-[64px] px-3.5 py-3 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] flex items-center justify-between gap-2.5 select-none cursor-not-allowed"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] flex items-center justify-center text-[var(--sf-text-dim)] shrink-0">
+                        <div className="w-10 h-10 rounded-lg bg-[var(--sf-surface-3)] border border-[var(--sf-border)] flex items-center justify-center text-[var(--sf-text-muted)] shrink-0">
                           <Lock className="w-4 h-4" aria-hidden="true" />
                         </div>
                         <span className="font-display text-lg font-bold tracking-wide text-[var(--sf-text-secondary)] truncate leading-tight">
                           {pack.name}
                         </span>
                       </div>
-                      <span className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)] font-mono-num text-[10px] font-bold uppercase tracking-wider text-[var(--sf-text-dim)] whitespace-nowrap shrink-0">
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-3)] border border-[var(--sf-border)] font-mono-num text-[10px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] whitespace-nowrap shrink-0">
                         Coming Soon
                       </span>
                     </div>
@@ -708,7 +709,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] border-[var(--sf-accent)] shadow-sm'
                             : lvlUnlocked
                               ? 'bg-[var(--sf-surface-2)] text-[var(--sf-text)] border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] hover:bg-[var(--sf-surface-hover)]'
-                              : 'bg-[var(--sf-surface-2)]/55 text-[var(--sf-text-dim)] border-[var(--sf-border)]/60 hover:text-[var(--sf-text-muted)]'
+                              : 'bg-[var(--sf-surface-3)]/75 text-[var(--sf-text-muted)] border-[var(--sf-border)] hover:text-[var(--sf-text)]'
                         }`}
                       >
                         <span>{lvl.index + 1}</span>
@@ -721,7 +722,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         {!lvlUnlocked && !isCurrent && (
                           <Lock
                             aria-hidden="true"
-                            className="w-2.5 h-2.5 ml-0.5 opacity-60 shrink-0"
+                            className="w-2.5 h-2.5 ml-0.5 opacity-80 shrink-0"
                           />
                         )}
                       </button>
@@ -729,9 +730,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   })}
                 </div>
 
-                {/* Clean Unboxed Sector Metadata + 5-Star Progress Pips */}
+                {/* Clean Unboxed Sector Metadata + Map Size Badge + 5-Star Progress Pips */}
                 <div className="flex flex-col items-center gap-2.5 pt-2 pb-2.5 border-y border-[var(--sf-border)]">
-                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] sm:text-sm font-medium text-[var(--sf-text-secondary)]">
+                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-[13px] sm:text-sm font-medium text-[var(--sf-text-secondary)]">
+                    <span
+                      data-testid="sector-map-size-badge"
+                      className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] font-mono-num text-[11px] font-bold text-[var(--sf-text)]"
+                    >
+                      {currentMapSize}
+                    </span>
+                    <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                      ·
+                    </span>
                     <span
                       data-testid="sector-lane-badge"
                       className="font-mono-num font-bold text-[var(--sf-text)]"
@@ -751,7 +761,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           data-testid="title-best-biomass"
                           className={`font-mono-num font-bold ${
                             isDraining
-                              ? 'text-red-400 animate-pulse'
+                              ? 'text-[var(--sf-danger-text)] animate-pulse'
                               : 'text-[var(--sf-bio-text)]'
                           }`}
                         >
@@ -828,6 +838,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         {currentLevel.subtitle}
                       </p>
 
+                      <div
+                        data-testid="sector-details-map-size"
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-xs"
+                      >
+                        <span className="font-semibold text-[var(--sf-text-secondary)]">
+                          Arena Size
+                        </span>
+                        <span className="font-mono-num font-bold text-[var(--sf-text)] px-2 py-0.5 rounded-full bg-[var(--sf-surface-3)] border border-[var(--sf-border-strong)]">
+                          {currentMapSize}
+                        </span>
+                      </div>
+
                       <div className="space-y-2 text-[13px] text-[var(--sf-text-secondary)] pt-2 border-t border-[var(--sf-border)]">
                         <div className="flex items-start gap-2">
                           <StarGlyph
@@ -872,7 +894,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             endless
                             className="w-4 h-4 shrink-0 mt-0.5"
                           />
-                          <span className="leading-snug text-violet-500 font-medium">
+                          <span className="leading-snug text-[var(--sf-admin-text)] font-medium">
                             {currentLevel.challenges.endlessLabel}
                           </span>
                         </div>
@@ -888,10 +910,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 data-testid="generate-map-coming-soon-btn"
                 disabled
                 aria-disabled="true"
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--sf-surface)] border border-dashed border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] flex items-center justify-center gap-2 font-mono-num text-xs sm:text-[13px] font-bold tracking-wide opacity-75 cursor-not-allowed select-none"
+                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--sf-surface-2)] border border-dashed border-[var(--sf-border-strong)] text-[var(--sf-text-secondary)] flex items-center justify-center gap-2 font-mono-num text-xs sm:text-[13px] font-bold tracking-wide cursor-not-allowed select-none"
               >
                 <Lock
-                  className="w-4 h-4 text-[var(--sf-text-dim)] shrink-0"
+                  className="w-4 h-4 text-[var(--sf-text-muted)] shrink-0"
                   aria-hidden="true"
                 />
                 <span>Generate a Map — Coming Soon</span>
@@ -967,7 +989,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight">
                     {currentLevel.name}
                   </h1>
-                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] text-[var(--sf-text-secondary)]">
+                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-[13px] text-[var(--sf-text-secondary)]">
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] font-mono-num text-[11px] font-bold text-[var(--sf-text)]">
+                      {currentMapSize}
+                    </span>
+                    <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                      ·
+                    </span>
                     <span className="font-mono-num font-bold text-[var(--sf-text)]">
                       {currentLevel.laneCount} Lanes
                     </span>
@@ -984,7 +1012,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           data-testid="title-best-biomass"
                           className={`font-mono-num font-bold ${
                             isDraining
-                              ? 'text-red-400 animate-pulse'
+                              ? 'text-[var(--sf-danger-text)] animate-pulse'
                               : 'text-[var(--sf-bio-text)]'
                           }`}
                         >
@@ -1045,10 +1073,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       }
                       className={`flex items-center justify-center gap-1.5 px-2 min-h-[52px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] ${
                         !hardcoreReady
-                          ? 'text-[var(--sf-text-dim)] cursor-not-allowed'
+                          ? 'text-[var(--sf-text-muted)] opacity-80 cursor-not-allowed'
                           : selectedMode === 'hardcore'
                             ? 'bg-red-600 text-white shadow-sm'
-                            : 'text-rose-500 hover:text-[var(--sf-text)]'
+                            : 'text-[var(--sf-danger-text)] hover:text-[var(--sf-text)]'
                       }`}
                     >
                       {!hardcoreReady ? (
@@ -1078,10 +1106,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       }
                       className={`flex items-center justify-center gap-1.5 px-2 min-h-[52px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] ${
                         !endlessReady
-                          ? 'text-[var(--sf-text-dim)] cursor-not-allowed'
+                          ? 'text-[var(--sf-text-muted)] opacity-80 cursor-not-allowed'
                           : selectedMode === 'endless'
                             ? 'bg-violet-600 text-white shadow-sm'
-                            : 'text-violet-500 hover:text-[var(--sf-text)]'
+                            : 'text-[var(--sf-admin-text)] hover:text-[var(--sf-text)]'
                       }`}
                     >
                       {!endlessReady ? (

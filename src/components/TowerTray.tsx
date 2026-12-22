@@ -184,14 +184,14 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
                   ? `Place ${tower.name} ($${cost}${tower.placementType === 'water' ? ', Water only' : tower.placementType === 'barricade' ? ', Barricade slot' : ''})`
                   : `${tower.name} locked (${tower.starUnlockCost} Stars in Armory)`
               }
-              className={`relative flex flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 w-[66px] [@media(min-aspect-ratio:115/100)]:w-full min-h-[60px] transition-colors shrink-0 touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y ${
+              className={`relative flex flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 w-[68px] [@media(min-aspect-ratio:115/100)]:w-full min-h-[64px] transition-colors shrink-0 touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y ${
                 !unlocked
-                  ? 'bg-[var(--sf-surface-2)]/60 border-[var(--sf-border)] opacity-55 cursor-not-allowed'
+                  ? 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] opacity-75 cursor-not-allowed'
                   : isActive
-                    ? 'bg-[var(--sf-accent-soft)] border-emerald-500 ring-1 ring-emerald-500/50'
+                    ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-success-border)] ring-2 ring-[var(--sf-success-border)]'
                     : affordable
                       ? 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)] cursor-grab active:cursor-grabbing'
-                      : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] opacity-70 cursor-grab'
+                      : 'bg-[var(--sf-surface-2)] border-[var(--sf-border-strong)] opacity-85 cursor-grab'
               }`}
             >
               {/* Terrain indicator dot */}
@@ -212,7 +212,7 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
                 </span>
               )}
               {!unlocked && (
-                <span className="absolute top-1 right-1 text-[var(--sf-text-dim)]">
+                <span className="absolute top-1 right-1 text-[var(--sf-text-muted)]">
                   <Lock className="w-3 h-3" />
                 </span>
               )}
@@ -230,10 +230,10 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
               <span
                 className={`font-mono-num text-[11px] font-bold leading-tight ${
                   !unlocked
-                    ? 'text-[var(--sf-text-dim)]'
+                    ? 'text-[var(--sf-text-muted)]'
                     : affordable
                       ? 'text-[var(--sf-accent-text)]'
-                      : 'text-rose-500'
+                      : 'text-[var(--sf-danger-text)]'
                 }`}
               >
                 {unlocked ? `$${cost}` : `${tower.starUnlockCost}★`}
