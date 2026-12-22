@@ -1,4 +1,4 @@
-import { LevelDef, WORLD_HEIGHT, WORLD_WIDTH } from '../config/types';
+import { LevelDef, WORLD_HEIGHT, WORLD_WIDTH, getLevelDimensions } from '../config/types';
 
 export const MORTAR_TOO_CLOSE_REASON = 'Too close (minimum range)';
 export const MORTAR_DEFAULT_MIN_RANGE = 72;
@@ -16,11 +16,13 @@ export interface MortarTargetValidation {
  */
 export function clampMortarTargetPoint(
   x: number,
-  y: number
+  y: number,
+  worldWidth: number = WORLD_WIDTH,
+  worldHeight: number = WORLD_HEIGHT
 ): { x: number; y: number } {
   return {
-    x: Math.max(MORTAR_TARGET_MARGIN, Math.min(WORLD_WIDTH - MORTAR_TARGET_MARGIN, x)),
-    y: Math.max(MORTAR_TARGET_MARGIN, Math.min(WORLD_HEIGHT - MORTAR_TARGET_MARGIN, y)),
+    x: Math.max(MORTAR_TARGET_MARGIN, Math.min(worldWidth - MORTAR_TARGET_MARGIN, x)),
+    y: Math.max(MORTAR_TARGET_MARGIN, Math.min(worldHeight - MORTAR_TARGET_MARGIN, y)),
   };
 }
 
@@ -58,10 +60,12 @@ export function validateMortarTargetPoint(
 export function computeInitialMortarTargetPoint(
   towerX: number,
   towerY: number,
-  minRange: number = MORTAR_DEFAULT_MIN_RANGE
+  minRange: number = MORTAR_DEFAULT_MIN_RANGE,
+  worldWidth: number = WORLD_WIDTH,
+  worldHeight: number = WORLD_HEIGHT
 ): { x: number; y: number } {
-  const centerX = WORLD_WIDTH * 0.5;
-  const centerY = WORLD_HEIGHT * 0.5;
+  const centerX = worldWidth * 0.5;
+  const centerY = worldHeight * 0.5;
   let dx = centerX - towerX;
   let dy = centerY - towerY;
   const len = Math.hypot(dx, dy);
@@ -75,7 +79,9 @@ export function computeInitialMortarTargetPoint(
   const offsetDist = Math.max(minRange + 58, 130);
   const candidate = clampMortarTargetPoint(
     towerX + dx * offsetDist,
-    towerY + dy * offsetDist
+    towerY + dy * offsetDist,
+    worldWidth,
+    worldHeight
   );
   if (Math.hypot(candidate.x - towerX, candidate.y - towerY) >= minRange + 4) {
     return candidate;
@@ -83,7 +89,9 @@ export function computeInitialMortarTargetPoint(
   // Fallback opposite direction if clamped near edge
   return clampMortarTargetPoint(
     towerX - dx * offsetDist,
-    towerY - dy * offsetDist
+    towerY - dy * offsetDist,
+    worldWidth,
+    worldHeight
   );
 }
 
@@ -95,14 +103,18 @@ export function sampleMortarImpactPoint(
   targetY: number,
   scatterRadius: number,
   randAngle01: number,
-  randRadius01: number
+  randRadius01: number,
+  worldWidth: number = WORLD_WIDTH,
+  worldHeight: number = WORLD_HEIGHT
 ): { x: number; y: number } {
   const safeScatter = Math.max(0, scatterRadius);
   const angle = randAngle01 * Math.PI * 2;
   const r = Math.sqrt(Math.max(0, Math.min(1, randRadius01))) * safeScatter;
   return clampMortarTargetPoint(
     targetX + Math.cos(angle) * r,
-    targetY + Math.sin(angle) * r
+    targetY + Math.sin(angle) * r,
+    worldWidth,
+    worldHeight
   );
 }
 
@@ -202,8 +214,9 @@ export function computeDefaultRailgunAimAngle(
   towerY: number,
   level: LevelDef
 ): number {
-  let bestX = WORLD_WIDTH * 0.5;
-  let bestY = WORLD_HEIGHT * 0.5;
+  const { width: mapW, height: mapH } = getLevelDimensions(level);
+  let bestX = mapW * 0.5;
+  let bestY = mapH * 0.5;
   let bestDistSq = Infinity;
 
   for (const node of level.nodes) {

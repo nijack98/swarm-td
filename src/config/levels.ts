@@ -435,24 +435,31 @@ function buildTacticalSectorWaves(config: {
 }
 
 /**
- * 10 Playable Tactical Sectors (Proving Ground visual style + Planned Biome teasers)
- * with Bloons-style free placement terrain, Water Zones, Low & Tall Obstacles (LOS),
+ * 10 Playable Tactical Sectors inside "Testing Grounds" with varied arena sizes
+ * (Small 840x540 / 900x560, Medium 1040x640, Large 1360x840), a natural difficulty
+ * curve across Blocking Freedom (High -> Mixed -> Low) and Multi-Lane Pressure,
+ * Bloons-style free placement terrain, Water Zones, Low & Tall Obstacles (LOS),
  * fixed Hard Maze Barricade Slots (#), and centralized per-level tuning knobs.
- * Coordinate space: 1000 x 620.
  */
 export const LEVEL_DEFS: LevelDef[] = [
   // =========================================================================
-  // SECTOR 1: TWIN CAUSEWAY (2 lanes, reshuffled — Balanced Onboarding)
+  // SECTOR 1: TWIN CAUSEWAY (Small 840x540 — 2 Lanes, High Blocking Freedom)
   // =========================================================================
   {
     id: 'lvl_1',
     index: 0,
     name: 'Twin Causeway',
     subtitle:
-      'Reshuffled 2-lane causeway with staggered north/south bypasses and a central cooling lagoon.',
+      'Small 2-lane proving arena with dense crossfire; all 3 corridors can be barricaded to learn horde redirection.',
     plannedTheme: 'Industrial Bridgehead',
+    mapSize: 'small',
+    mapSizeLabel: 'Small',
+    mapWidth: 840,
+    mapHeight: 540,
+    blockingFreedom: 'high',
+    blockingFreedomLabel: 'High (All 3 corridors blockable)',
     laneCount: 2,
-    difficultyLabel: 'Onboarding',
+    difficultyLabel: 'Small · Onboarding',
     startingCash: 320,
     enemyHpMultiplier: 0.85,
     enemySpeedMultiplier: 0.92,
@@ -462,32 +469,32 @@ export const LEVEL_DEFS: LevelDef[] = [
     waveSpeedScalePerWave: 0.018,
     baseHp: 20,
     nodes: [
-      { id: 'S0', x: 56, y: 128, kind: 'spawn' },
-      { id: 'S1', x: 56, y: 492, kind: 'spawn' },
-      { id: 'W1', x: 225, y: 165, kind: 'junction' },
-      { id: 'W2', x: 225, y: 455, kind: 'junction' },
-      { id: 'U1', x: 510, y: 96, kind: 'junction' },
-      { id: 'C1', x: 385, y: 290, kind: 'junction' },
-      { id: 'C2', x: 620, y: 330, kind: 'junction' },
-      { id: 'L1', x: 520, y: 524, kind: 'junction' },
-      { id: 'E1', x: 790, y: 175, kind: 'junction' },
-      { id: 'E2', x: 790, y: 445, kind: 'junction' },
-      { id: 'BASE', x: 940, y: 310, kind: 'base' },
+      { id: 'S0', x: 48, y: 128, kind: 'spawn' },
+      { id: 'S1', x: 48, y: 412, kind: 'spawn' },
+      { id: 'W1', x: 184, y: 152, kind: 'junction' },
+      { id: 'W2', x: 184, y: 388, kind: 'junction' },
+      { id: 'U1', x: 428, y: 86, kind: 'junction' },
+      { id: 'C1', x: 328, y: 270, kind: 'junction' },
+      { id: 'C2', x: 512, y: 270, kind: 'junction' },
+      { id: 'L1', x: 428, y: 454, kind: 'junction' },
+      { id: 'E1', x: 664, y: 158, kind: 'junction' },
+      { id: 'E2', x: 664, y: 382, kind: 'junction' },
+      { id: 'BASE', x: 786, y: 270, kind: 'base' },
     ],
     edges: [
       { id: 'e_s0_w1', from: 'S0', to: 'W1' },
       { id: 'e_s1_w2', from: 'S1', to: 'W2' },
       { id: 'e_w1_w2', from: 'W1', to: 'W2' },
-      // Upper arch causeway (Barricade b1 seals e_w1_u1 & e_u1_e1)
+      // Upper corridor (Barricade b1 seals e_w1_u1 & e_u1_e1)
       { id: 'e_w1_u1', from: 'W1', to: 'U1' },
       { id: 'e_u1_e1', from: 'U1', to: 'E1' },
-      // Staggered center viaduct (Barricade b2 seals e_c1_c2)
+      // Center viaduct (Barricade b2 seals e_c1_c2)
       { id: 'e_w1_c1', from: 'W1', to: 'C1' },
       { id: 'e_w2_c1', from: 'W2', to: 'C1' },
       { id: 'e_c1_c2', from: 'C1', to: 'C2' },
       { id: 'e_c2_e1', from: 'C2', to: 'E1' },
       { id: 'e_c2_e2', from: 'C2', to: 'E2' },
-      // Lower viaduct (Barricade b3 seals e_w2_l1 & e_l1_e2)
+      // Lower corridor (Barricade b3 seals e_w2_l1 & e_l1_e2)
       { id: 'e_w2_l1', from: 'W2', to: 'L1' },
       { id: 'e_l1_e2', from: 'L1', to: 'E2' },
       // Base entry
@@ -495,20 +502,20 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_e2_base', from: 'E2', to: 'BASE' },
     ],
     barricadeSlots: [
-      { id: 'b1', x: 510, y: 96, blocksEdges: ['e_w1_u1', 'e_u1_e1'] },
-      { id: 'b2', x: 502.5, y: 310, blocksEdges: ['e_c1_c2'] },
-      { id: 'b3', x: 520, y: 524, blocksEdges: ['e_w2_l1', 'e_l1_e2'] },
+      { id: 'b1', x: 428, y: 86, blocksEdges: ['e_w1_u1', 'e_u1_e1'] },
+      { id: 'b2', x: 420, y: 270, blocksEdges: ['e_c1_c2'] },
+      { id: 'b3', x: 428, y: 454, blocksEdges: ['e_w2_l1', 'e_l1_e2'] },
     ],
     waterZones: [
       {
         id: 'w1_central_lagoon',
         label: 'Cooling Lagoon',
-        shape: { kind: 'rect', x: 430, y: 158, width: 156, height: 84 },
+        shape: { kind: 'rect', x: 356, y: 142, width: 132, height: 74 },
       },
       {
         id: 'w1_west_basin',
         label: 'West Sump',
-        shape: { kind: 'circle', x: 128, y: 310, radius: 56 },
+        shape: { kind: 'circle', x: 108, y: 270, radius: 44 },
       },
     ],
     mapObstacles: [
@@ -518,7 +525,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Concrete Bulkhead',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 472, y: 392, width: 64, height: 42 },
+        shape: { kind: 'rect', x: 392, y: 340, width: 56, height: 38 },
       },
       {
         id: 'obs_1_tower_e',
@@ -526,7 +533,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Control Pylon',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'circle', x: 750, y: 310, radius: 26 },
+        shape: { kind: 'circle', x: 640, y: 270, radius: 22 },
       },
       {
         id: 'obs_1_crates_nw',
@@ -534,7 +541,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Supply Crates',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 265, y: 50, width: 58, height: 34 },
+        shape: { kind: 'rect', x: 222, y: 40, width: 50, height: 30 },
       },
       {
         id: 'obs_1_rubble_sw',
@@ -542,7 +549,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Rubble Mound',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 270, y: 536, width: 58, height: 34 },
+        shape: { kind: 'rect', x: 222, y: 470, width: 50, height: 30 },
       },
       {
         id: 'obs_1_crater_se',
@@ -550,7 +557,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Blast Crater',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'circle', x: 882, y: 518, radius: 26 },
+        shape: { kind: 'circle', x: 742, y: 466, radius: 22 },
       },
     ],
     challenges: {
@@ -656,17 +663,23 @@ export const LEVEL_DEFS: LevelDef[] = [
   },
 
   // =========================================================================
-  // SECTOR 2: TRI-SECTOR JUNCTION (3 lanes, reshuffled — Central Plaza Fork)
+  // SECTOR 2: TRI-SECTOR JUNCTION (Small 900x560 — 3 Lanes, High Freedom)
   // =========================================================================
   {
     id: 'lvl_2',
     index: 1,
     name: 'Tri-Sector Junction',
     subtitle:
-      'Reshuffled 3-lane plaza diamond with crossfire pockets and perimeter dock basins.',
+      'Small 3-lane plaza converging on a central diamond with generous blocking spots for kill-box funneling.',
     plannedTheme: 'Flooded Dockyards',
+    mapSize: 'small',
+    mapSizeLabel: 'Small',
+    mapWidth: 900,
+    mapHeight: 560,
+    blockingFreedom: 'high',
+    blockingFreedomLabel: 'High (All 4 junction lanes blockable)',
     laneCount: 3,
-    difficultyLabel: 'Tactical',
+    difficultyLabel: 'Small · Recruit',
     startingCash: 300,
     enemyHpMultiplier: 1.0,
     enemySpeedMultiplier: 1.0,
@@ -676,21 +689,21 @@ export const LEVEL_DEFS: LevelDef[] = [
     waveSpeedScalePerWave: 0.022,
     baseHp: 18,
     nodes: [
-      { id: 'S0', x: 52, y: 108, kind: 'spawn' },
-      { id: 'S1', x: 52, y: 310, kind: 'spawn' },
-      { id: 'S2', x: 52, y: 512, kind: 'spawn' },
-      { id: 'W0', x: 195, y: 108, kind: 'junction' },
-      { id: 'W1', x: 195, y: 310, kind: 'junction' },
-      { id: 'W2', x: 195, y: 512, kind: 'junction' },
-      { id: 'N1', x: 490, y: 96, kind: 'junction' },
-      { id: 'PW', x: 360, y: 310, kind: 'junction' },
-      { id: 'PN', x: 500, y: 215, kind: 'junction' },
-      { id: 'PS', x: 500, y: 405, kind: 'junction' },
-      { id: 'PE', x: 640, y: 310, kind: 'junction' },
-      { id: 'S4', x: 490, y: 524, kind: 'junction' },
-      { id: 'E1', x: 790, y: 175, kind: 'junction' },
-      { id: 'E2', x: 790, y: 445, kind: 'junction' },
-      { id: 'BASE', x: 942, y: 310, kind: 'base' },
+      { id: 'S0', x: 48, y: 96, kind: 'spawn' },
+      { id: 'S1', x: 48, y: 280, kind: 'spawn' },
+      { id: 'S2', x: 48, y: 464, kind: 'spawn' },
+      { id: 'W0', x: 178, y: 96, kind: 'junction' },
+      { id: 'W1', x: 178, y: 280, kind: 'junction' },
+      { id: 'W2', x: 178, y: 464, kind: 'junction' },
+      { id: 'N1', x: 450, y: 78, kind: 'junction' },
+      { id: 'PW', x: 328, y: 280, kind: 'junction' },
+      { id: 'PN', x: 450, y: 192, kind: 'junction' },
+      { id: 'PS', x: 450, y: 368, kind: 'junction' },
+      { id: 'PE', x: 572, y: 280, kind: 'junction' },
+      { id: 'S4', x: 450, y: 482, kind: 'junction' },
+      { id: 'E1', x: 718, y: 158, kind: 'junction' },
+      { id: 'E2', x: 718, y: 402, kind: 'junction' },
+      { id: 'BASE', x: 846, y: 280, kind: 'base' },
     ],
     edges: [
       { id: 'e_s0_w0', from: 'S0', to: 'W0' },
@@ -719,31 +732,31 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_e2_base', from: 'E2', to: 'BASE' },
     ],
     barricadeSlots: [
-      { id: 'b1', x: 490, y: 96, blocksEdges: ['e_w0_n1', 'e_n1_e1'] },
-      { id: 'b2', x: 500, y: 215, blocksEdges: ['e_pw_pn', 'e_pn_pe'] },
-      { id: 'b3', x: 500, y: 405, blocksEdges: ['e_pw_ps', 'e_ps_pe'] },
-      { id: 'b4', x: 490, y: 524, blocksEdges: ['e_w2_s4', 'e_s4_e2'] },
+      { id: 'b1', x: 450, y: 78, blocksEdges: ['e_w0_n1', 'e_n1_e1'] },
+      { id: 'b2', x: 450, y: 192, blocksEdges: ['e_pw_pn', 'e_pn_pe'] },
+      { id: 'b3', x: 450, y: 368, blocksEdges: ['e_pw_ps', 'e_ps_pe'] },
+      { id: 'b4', x: 450, y: 482, blocksEdges: ['e_w2_s4', 'e_s4_e2'] },
     ],
     waterZones: [
       {
         id: 'w2_west_lagoon_n',
         label: 'North Dock Slip',
-        shape: { kind: 'circle', x: 112, y: 208, radius: 46 },
+        shape: { kind: 'circle', x: 106, y: 188, radius: 42 },
       },
       {
         id: 'w2_west_lagoon_s',
         label: 'South Dock Slip',
-        shape: { kind: 'circle', x: 112, y: 412, radius: 46 },
+        shape: { kind: 'circle', x: 106, y: 372, radius: 42 },
       },
       {
         id: 'w2_east_basin_n',
         label: 'Northeast Basin',
-        shape: { kind: 'rect', x: 605, y: 20, width: 165, height: 68 },
+        shape: { kind: 'rect', x: 552, y: 16, width: 146, height: 60 },
       },
       {
         id: 'w2_east_basin_s',
         label: 'Southeast Basin',
-        shape: { kind: 'rect', x: 605, y: 532, width: 165, height: 68 },
+        shape: { kind: 'rect', x: 552, y: 484, width: 146, height: 60 },
       },
     ],
     mapObstacles: [
@@ -753,7 +766,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'North Wharf Wall',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 356, y: 152, width: 52, height: 34 },
+        shape: { kind: 'rect', x: 318, y: 132, width: 46, height: 30 },
       },
       {
         id: 'obs_2_plaza_s',
@@ -761,7 +774,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'South Wharf Wall',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 356, y: 434, width: 52, height: 34 },
+        shape: { kind: 'rect', x: 318, y: 398, width: 46, height: 30 },
       },
       {
         id: 'obs_2_east_bunker',
@@ -769,7 +782,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Harbor Pillar',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'circle', x: 778, y: 310, radius: 24 },
+        shape: { kind: 'circle', x: 706, y: 280, radius: 22 },
       },
       {
         id: 'obs_2_crates_ne',
@@ -777,7 +790,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Cargo Crates',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 878, y: 74, width: 52, height: 34 },
+        shape: { kind: 'rect', x: 794, y: 56, width: 46, height: 30 },
       },
       {
         id: 'obs_2_crater_se',
@@ -785,7 +798,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Impact Crater',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'circle', x: 904, y: 528, radius: 24 },
+        shape: { kind: 'circle', x: 814, y: 480, radius: 22 },
       },
     ],
     challenges: {
@@ -885,17 +898,23 @@ export const LEVEL_DEFS: LevelDef[] = [
   },
 
   // =========================================================================
-  // SECTOR 3: QUAD-GRID BASTION (4 lanes, reshuffled — Four-Corner Central Bunker)
+  // SECTOR 3: QUAD-GRID BASTION (Medium 1040x640 — 4 Corners, High Freedom)
   // =========================================================================
   {
     id: 'lvl_3',
     index: 2,
     name: 'Quad-Grid Bastion',
     subtitle:
-      'Reshuffled 4-corner assault converging around a fortified central bunker core.',
+      'Medium 4-corner siege around a central core; 6 blocking points let you reroute waves around the perimeter.',
     plannedTheme: 'Overgrown Depot',
+    mapSize: 'medium',
+    mapSizeLabel: 'Medium',
+    mapWidth: 1040,
+    mapHeight: 640,
+    blockingFreedom: 'high',
+    blockingFreedomLabel: 'High (All 4 gates + 2 ring deflectors)',
     laneCount: 4,
-    difficultyLabel: 'High Threat',
+    difficultyLabel: 'Medium · Standard',
     startingCash: 310,
     enemyHpMultiplier: 1.18,
     enemySpeedMultiplier: 1.08,
@@ -906,22 +925,22 @@ export const LEVEL_DEFS: LevelDef[] = [
     baseHp: 15,
     nodes: [
       { id: 'S0', x: 66, y: 68, kind: 'spawn' },
-      { id: 'S1', x: 66, y: 552, kind: 'spawn' },
-      { id: 'S2', x: 934, y: 68, kind: 'spawn' },
-      { id: 'S3', x: 934, y: 552, kind: 'spawn' },
-      { id: 'W1', x: 190, y: 120, kind: 'junction' },
-      { id: 'W2', x: 190, y: 500, kind: 'junction' },
-      { id: 'E1', x: 810, y: 120, kind: 'junction' },
-      { id: 'E2', x: 810, y: 500, kind: 'junction' },
-      { id: 'N0', x: 500, y: 92, kind: 'junction' },
-      { id: 'S4', x: 500, y: 528, kind: 'junction' },
-      { id: 'WL', x: 190, y: 310, kind: 'junction' },
-      { id: 'ER', x: 810, y: 310, kind: 'junction' },
-      { id: 'IN_N', x: 500, y: 192, kind: 'junction' },
-      { id: 'IN_S', x: 500, y: 428, kind: 'junction' },
-      { id: 'IN_W', x: 345, y: 310, kind: 'junction' },
-      { id: 'IN_E', x: 655, y: 310, kind: 'junction' },
-      { id: 'BASE', x: 500, y: 310, kind: 'base' },
+      { id: 'S1', x: 66, y: 572, kind: 'spawn' },
+      { id: 'S2', x: 974, y: 68, kind: 'spawn' },
+      { id: 'S3', x: 974, y: 572, kind: 'spawn' },
+      { id: 'W1', x: 198, y: 122, kind: 'junction' },
+      { id: 'W2', x: 198, y: 518, kind: 'junction' },
+      { id: 'E1', x: 842, y: 122, kind: 'junction' },
+      { id: 'E2', x: 842, y: 518, kind: 'junction' },
+      { id: 'N0', x: 520, y: 96, kind: 'junction' },
+      { id: 'S4', x: 520, y: 544, kind: 'junction' },
+      { id: 'WL', x: 198, y: 320, kind: 'junction' },
+      { id: 'ER', x: 842, y: 320, kind: 'junction' },
+      { id: 'IN_N', x: 520, y: 198, kind: 'junction' },
+      { id: 'IN_S', x: 520, y: 442, kind: 'junction' },
+      { id: 'IN_W', x: 358, y: 320, kind: 'junction' },
+      { id: 'IN_E', x: 682, y: 320, kind: 'junction' },
+      { id: 'BASE', x: 520, y: 320, kind: 'base' },
     ],
     edges: [
       { id: 'e_s0_w1', from: 'S0', to: 'W1' },
@@ -948,21 +967,23 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_ine_base', from: 'IN_E', to: 'BASE' },
     ],
     barricadeSlots: [
-      { id: 'b1', x: 500, y: 142, blocksEdges: ['e_n0_inn'] },
-      { id: 'b2', x: 500, y: 478, blocksEdges: ['e_s4_ins'] },
-      { id: 'b3', x: 267.5, y: 310, blocksEdges: ['e_wl_inw'] },
-      { id: 'b4', x: 732.5, y: 310, blocksEdges: ['e_er_ine'] },
+      { id: 'b1', x: 520, y: 147, blocksEdges: ['e_n0_inn'] },
+      { id: 'b2', x: 520, y: 493, blocksEdges: ['e_s4_ins'] },
+      { id: 'b3', x: 278, y: 320, blocksEdges: ['e_wl_inw'] },
+      { id: 'b4', x: 762, y: 320, blocksEdges: ['e_er_ine'] },
+      { id: 'b5', x: 198, y: 221, blocksEdges: ['e_w1_wl'] },
+      { id: 'b6', x: 842, y: 419, blocksEdges: ['e_e2_er'] },
     ],
     waterZones: [
       {
         id: 'w3_nw_sump',
         label: 'NW Drainage Sump',
-        shape: { kind: 'rect', x: 242, y: 162, width: 84, height: 92 },
+        shape: { kind: 'rect', x: 250, y: 164, width: 92, height: 96 },
       },
       {
         id: 'w3_se_sump',
         label: 'SE Drainage Sump',
-        shape: { kind: 'rect', x: 674, y: 366, width: 84, height: 92 },
+        shape: { kind: 'rect', x: 698, y: 380, width: 92, height: 96 },
       },
     ],
     mapObstacles: [
@@ -972,7 +993,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Central Bunker NW',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 374, y: 176, width: 54, height: 48 },
+        shape: { kind: 'rect', x: 390, y: 180, width: 56, height: 48 },
       },
       {
         id: 'obs_3_bunker_ne',
@@ -980,7 +1001,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Central Bunker NE',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 572, y: 176, width: 54, height: 48 },
+        shape: { kind: 'rect', x: 594, y: 180, width: 56, height: 48 },
       },
       {
         id: 'obs_3_bunker_sw',
@@ -988,7 +1009,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Central Bunker SW',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 374, y: 396, width: 54, height: 48 },
+        shape: { kind: 'rect', x: 390, y: 412, width: 56, height: 48 },
       },
       {
         id: 'obs_3_bunker_se',
@@ -996,7 +1017,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Central Bunker SE',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 572, y: 396, width: 54, height: 48 },
+        shape: { kind: 'rect', x: 594, y: 412, width: 56, height: 48 },
       },
       {
         id: 'obs_3_crates_w',
@@ -1004,7 +1025,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Depot Crates W',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 64, y: 286, width: 46, height: 48 },
+        shape: { kind: 'rect', x: 64, y: 296, width: 48, height: 48 },
       },
       {
         id: 'obs_3_crates_e',
@@ -1012,7 +1033,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Depot Crates E',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 890, y: 286, width: 46, height: 48 },
+        shape: { kind: 'rect', x: 928, y: 296, width: 48, height: 48 },
       },
     ],
     challenges: {
@@ -1108,17 +1129,23 @@ export const LEVEL_DEFS: LevelDef[] = [
   },
 
   // =========================================================================
-  // SECTOR 4: SWITCHBACK TRENCH (2 lanes — Tight Serpentine Mortar/Pyro Bends)
+  // SECTOR 4: SWITCHBACK TRENCH (Medium 1040x640 — 2 Lanes, Mixed Freedom)
   // =========================================================================
   {
     id: 'lvl_4',
     index: 3,
     name: 'Switchback Trench',
     subtitle:
-      'Tight serpentine bends built for overlapping Mortar splash zones and Pyro burn traps.',
+      'Medium serpentine trenches built for Mortar splash and Pyro burn; key mid-bends are blockable while outer entries stay wide.',
     plannedTheme: 'Ashfall Quarries',
+    mapSize: 'medium',
+    mapSizeLabel: 'Medium',
+    mapWidth: 1040,
+    mapHeight: 640,
+    blockingFreedom: 'mixed',
+    blockingFreedomLabel: 'Mixed (Key bends blockable; outer trenches open)',
     laneCount: 2,
-    difficultyLabel: 'High Threat',
+    difficultyLabel: 'Medium · Tactical',
     startingCash: 325,
     enemyHpMultiplier: 1.24,
     enemySpeedMultiplier: 1.08,
@@ -1128,25 +1155,25 @@ export const LEVEL_DEFS: LevelDef[] = [
     waveSpeedScalePerWave: 0.026,
     baseHp: 16,
     nodes: [
-      { id: 'S0', x: 52, y: 110, kind: 'spawn' },
-      { id: 'S1', x: 52, y: 510, kind: 'spawn' },
-      { id: 'A1', x: 175, y: 110, kind: 'junction' },
-      { id: 'A2', x: 175, y: 255, kind: 'junction' },
-      { id: 'A3', x: 355, y: 255, kind: 'junction' },
-      { id: 'A4', x: 355, y: 105, kind: 'junction' },
-      { id: 'A5', x: 565, y: 105, kind: 'junction' },
-      { id: 'A6', x: 565, y: 255, kind: 'junction' },
-      { id: 'A7', x: 755, y: 255, kind: 'junction' },
-      { id: 'A8', x: 755, y: 145, kind: 'junction' },
-      { id: 'B1', x: 175, y: 510, kind: 'junction' },
-      { id: 'B2', x: 175, y: 365, kind: 'junction' },
-      { id: 'B3', x: 355, y: 365, kind: 'junction' },
-      { id: 'B4', x: 355, y: 515, kind: 'junction' },
-      { id: 'B5', x: 565, y: 515, kind: 'junction' },
-      { id: 'B6', x: 565, y: 365, kind: 'junction' },
-      { id: 'B7', x: 755, y: 365, kind: 'junction' },
-      { id: 'B8', x: 755, y: 475, kind: 'junction' },
-      { id: 'BASE', x: 938, y: 310, kind: 'base' },
+      { id: 'S0', x: 52, y: 112, kind: 'spawn' },
+      { id: 'S1', x: 52, y: 528, kind: 'spawn' },
+      { id: 'A1', x: 180, y: 112, kind: 'junction' },
+      { id: 'A2', x: 180, y: 262, kind: 'junction' },
+      { id: 'A3', x: 368, y: 262, kind: 'junction' },
+      { id: 'A4', x: 368, y: 108, kind: 'junction' },
+      { id: 'A5', x: 590, y: 108, kind: 'junction' },
+      { id: 'A6', x: 590, y: 262, kind: 'junction' },
+      { id: 'A7', x: 786, y: 262, kind: 'junction' },
+      { id: 'A8', x: 786, y: 148, kind: 'junction' },
+      { id: 'B1', x: 180, y: 528, kind: 'junction' },
+      { id: 'B2', x: 180, y: 378, kind: 'junction' },
+      { id: 'B3', x: 368, y: 378, kind: 'junction' },
+      { id: 'B4', x: 368, y: 532, kind: 'junction' },
+      { id: 'B5', x: 590, y: 532, kind: 'junction' },
+      { id: 'B6', x: 590, y: 378, kind: 'junction' },
+      { id: 'B7', x: 786, y: 378, kind: 'junction' },
+      { id: 'B8', x: 786, y: 492, kind: 'junction' },
+      { id: 'BASE', x: 978, y: 320, kind: 'base' },
     ],
     edges: [
       { id: 'e_s0_a1', from: 'S0', to: 'A1' },
@@ -1174,20 +1201,20 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_a7_b7', from: 'A7', to: 'B7' },
     ],
     barricadeSlots: [
-      { id: 'b1', x: 460, y: 105, blocksEdges: ['e_a4_a5'] },
-      { id: 'b2', x: 460, y: 515, blocksEdges: ['e_b4_b5'] },
-      { id: 'b3', x: 565, y: 310, blocksEdges: ['e_a6_b6'] },
+      { id: 'b1', x: 479, y: 108, blocksEdges: ['e_a4_a5'] },
+      { id: 'b2', x: 786, y: 205, blocksEdges: ['e_a7_a8'] },
+      { id: 'b3', x: 180, y: 320, blocksEdges: ['e_a2_b2'] },
     ],
     waterZones: [
       {
         id: 'w4_north_sump',
         label: 'North Quarry Sump',
-        shape: { kind: 'rect', x: 222, y: 118, width: 86, height: 86 },
+        shape: { kind: 'rect', x: 228, y: 120, width: 92, height: 88 },
       },
       {
         id: 'w4_south_sump',
         label: 'South Quarry Sump',
-        shape: { kind: 'rect', x: 616, y: 416, width: 86, height: 86 },
+        shape: { kind: 'rect', x: 642, y: 432, width: 92, height: 88 },
       },
     ],
     mapObstacles: [
@@ -1197,7 +1224,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Quarry Buttress N',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 432, y: 162, width: 56, height: 44 },
+        shape: { kind: 'rect', x: 448, y: 164, width: 60, height: 46 },
       },
       {
         id: 'obs_4_quarry_s',
@@ -1205,7 +1232,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Quarry Buttress S',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 432, y: 414, width: 56, height: 44 },
+        shape: { kind: 'rect', x: 448, y: 430, width: 60, height: 46 },
       },
       {
         id: 'obs_4_crater_w',
@@ -1213,7 +1240,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Blast Pit',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'circle', x: 94, y: 310, radius: 26 },
+        shape: { kind: 'circle', x: 96, y: 320, radius: 26 },
       },
       {
         id: 'obs_4_crates_e',
@@ -1221,7 +1248,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Quarry Spoil',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 836, y: 48, width: 54, height: 34 },
+        shape: { kind: 'rect', x: 874, y: 50, width: 56, height: 34 },
       },
     ],
     challenges: {
@@ -1251,17 +1278,23 @@ export const LEVEL_DEFS: LevelDef[] = [
   },
 
   // =========================================================================
-  // SECTOR 5: DRYDOCK CHANNELS (3 lanes — Wide Water Canals for Gunboats)
+  // SECTOR 5: DRYDOCK CHANNELS (Medium 1040x640 — 3 Lanes, Mixed Freedom)
   // =========================================================================
   {
     id: 'lvl_5',
     index: 4,
     name: 'Drydock Channels',
     subtitle:
-      '3 bridge lanes split by wide drydock water channels giving Gunboats prime flanking angles.',
+      'Medium naval canals built for Gunboat flanks; only 3 canal bridges allow barricades while main crossings stay open.',
     plannedTheme: 'Coastal Drydock',
+    mapSize: 'medium',
+    mapSizeLabel: 'Medium',
+    mapWidth: 1040,
+    mapHeight: 640,
+    blockingFreedom: 'mixed',
+    blockingFreedomLabel: 'Mixed (3 canal bridges; center & east open)',
     laneCount: 3,
-    difficultyLabel: 'Veteran',
+    difficultyLabel: 'Medium · Veteran',
     startingCash: 335,
     enemyHpMultiplier: 1.32,
     enemySpeedMultiplier: 1.1,
@@ -1271,19 +1304,19 @@ export const LEVEL_DEFS: LevelDef[] = [
     waveSpeedScalePerWave: 0.027,
     baseHp: 16,
     nodes: [
-      { id: 'S0', x: 52, y: 92, kind: 'spawn' },
-      { id: 'S1', x: 52, y: 310, kind: 'spawn' },
-      { id: 'S2', x: 52, y: 528, kind: 'spawn' },
-      { id: 'W0', x: 178, y: 92, kind: 'junction' },
-      { id: 'W1', x: 178, y: 310, kind: 'junction' },
-      { id: 'W2', x: 178, y: 528, kind: 'junction' },
-      { id: 'M0', x: 500, y: 92, kind: 'junction' },
-      { id: 'M1', x: 500, y: 310, kind: 'junction' },
-      { id: 'M2', x: 500, y: 528, kind: 'junction' },
-      { id: 'E0', x: 815, y: 92, kind: 'junction' },
-      { id: 'EC', x: 815, y: 310, kind: 'junction' },
-      { id: 'E2', x: 815, y: 528, kind: 'junction' },
-      { id: 'BASE', x: 942, y: 310, kind: 'base' },
+      { id: 'S0', x: 52, y: 96, kind: 'spawn' },
+      { id: 'S1', x: 52, y: 320, kind: 'spawn' },
+      { id: 'S2', x: 52, y: 544, kind: 'spawn' },
+      { id: 'W0', x: 184, y: 96, kind: 'junction' },
+      { id: 'W1', x: 184, y: 320, kind: 'junction' },
+      { id: 'W2', x: 184, y: 544, kind: 'junction' },
+      { id: 'M0', x: 520, y: 96, kind: 'junction' },
+      { id: 'M1', x: 520, y: 320, kind: 'junction' },
+      { id: 'M2', x: 520, y: 544, kind: 'junction' },
+      { id: 'E0', x: 848, y: 96, kind: 'junction' },
+      { id: 'EC', x: 848, y: 320, kind: 'junction' },
+      { id: 'E2', x: 848, y: 544, kind: 'junction' },
+      { id: 'BASE', x: 980, y: 320, kind: 'base' },
     ],
     edges: [
       { id: 'e_s0_w0', from: 'S0', to: 'W0' },
@@ -1291,14 +1324,14 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_s2_w2', from: 'S2', to: 'W2' },
       { id: 'e_w0_w1', from: 'W0', to: 'W1' },
       { id: 'e_w1_w2', from: 'W1', to: 'W2' },
-      // West-to-Mid Canal Bridges
+      // West-to-Mid Canal Bridges (b1 North, b2 South; Center stays open)
       { id: 'e_w0_m0', from: 'W0', to: 'M0' },
       { id: 'e_w1_m1', from: 'W1', to: 'M1' },
       { id: 'e_w2_m2', from: 'W2', to: 'M2' },
       // Mid-Canal Pier Spine
       { id: 'e_m0_m1', from: 'M0', to: 'M1' },
       { id: 'e_m1_m2', from: 'M1', to: 'M2' },
-      // Mid-to-East Canal Bridges
+      // Mid-to-East Canal Bridges (b3 Center only; North & South stay open)
       { id: 'e_m0_e0', from: 'M0', to: 'E0' },
       { id: 'e_m1_ec', from: 'M1', to: 'EC' },
       { id: 'e_m2_e2', from: 'M2', to: 'E2' },
@@ -1308,31 +1341,30 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_ec_base', from: 'EC', to: 'BASE' },
     ],
     barricadeSlots: [
-      { id: 'b1', x: 339, y: 92, blocksEdges: ['e_w0_m0'] },
-      { id: 'b2', x: 339, y: 310, blocksEdges: ['e_w1_m1'] },
-      { id: 'b3', x: 339, y: 528, blocksEdges: ['e_w2_m2'] },
-      { id: 'b4', x: 657.5, y: 92, blocksEdges: ['e_m0_e0'] },
+      { id: 'b1', x: 352, y: 96, blocksEdges: ['e_w0_m0'] },
+      { id: 'b2', x: 352, y: 544, blocksEdges: ['e_w2_m2'] },
+      { id: 'b3', x: 684, y: 320, blocksEdges: ['e_m1_ec'] },
     ],
     waterZones: [
       {
         id: 'w5_nw_channel',
         label: 'NW Drydock Canal',
-        shape: { kind: 'rect', x: 226, y: 142, width: 226, height: 118 },
+        shape: { kind: 'rect', x: 234, y: 146, width: 236, height: 124 },
       },
       {
         id: 'w5_sw_channel',
         label: 'SW Drydock Canal',
-        shape: { kind: 'rect', x: 226, y: 360, width: 226, height: 118 },
+        shape: { kind: 'rect', x: 234, y: 370, width: 236, height: 124 },
       },
       {
         id: 'w5_ne_channel',
         label: 'NE Drydock Canal',
-        shape: { kind: 'rect', x: 548, y: 142, width: 218, height: 118 },
+        shape: { kind: 'rect', x: 570, y: 146, width: 228, height: 124 },
       },
       {
         id: 'w5_se_channel',
         label: 'SE Drydock Canal',
-        shape: { kind: 'rect', x: 548, y: 360, width: 218, height: 118 },
+        shape: { kind: 'rect', x: 570, y: 370, width: 228, height: 124 },
       },
     ],
     mapObstacles: [
@@ -1342,7 +1374,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Crane Gantry N',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 86, y: 174, width: 42, height: 52 },
+        shape: { kind: 'rect', x: 88, y: 180, width: 44, height: 54 },
       },
       {
         id: 'obs_5_gantry_sw',
@@ -1350,7 +1382,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Crane Gantry S',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 86, y: 394, width: 42, height: 52 },
+        shape: { kind: 'rect', x: 88, y: 406, width: 44, height: 54 },
       },
       {
         id: 'obs_5_radar_e',
@@ -1358,7 +1390,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Harbor Control',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'circle', x: 904, y: 175, radius: 24 },
+        shape: { kind: 'circle', x: 940, y: 182, radius: 24 },
       },
       {
         id: 'obs_5_bollards_n',
@@ -1366,7 +1398,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Mooring Bollards',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 472, y: 16, width: 56, height: 28 },
+        shape: { kind: 'rect', x: 490, y: 16, width: 60, height: 28 },
       },
       {
         id: 'obs_5_bollards_s',
@@ -1374,7 +1406,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Dockside Crates',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 472, y: 576, width: 56, height: 28 },
+        shape: { kind: 'rect', x: 490, y: 596, width: 60, height: 28 },
       },
     ],
     challenges: {
@@ -1404,17 +1436,23 @@ export const LEVEL_DEFS: LevelDef[] = [
   },
 
   // =========================================================================
-  // SECTOR 6: BUNKER ALLEY (3 narrow lanes — Heavy LOS Blocker Pillars)
+  // SECTOR 6: BUNKER ALLEY (Medium 1040x640 — 3 Lanes, Mixed Freedom)
   // =========================================================================
   {
     id: 'lvl_6',
     index: 5,
     name: 'Bunker Alley',
     subtitle:
-      '3 narrow lanes broken up by heavy LOS blocker pillars forcing smart close-range sightlines.',
+      'Medium urban gauntlet packed with heavy LOS cover pillars and only 2 choke slots, forcing smart close-range sightlines.',
     plannedTheme: 'Ruined Suburbs',
+    mapSize: 'medium',
+    mapSizeLabel: 'Medium',
+    mapWidth: 1040,
+    mapHeight: 640,
+    blockingFreedom: 'mixed',
+    blockingFreedomLabel: 'Mixed (2 outer alley chokes; center open)',
     laneCount: 3,
-    difficultyLabel: 'Veteran',
+    difficultyLabel: 'Medium · Veteran',
     startingCash: 345,
     enemyHpMultiplier: 1.4,
     enemySpeedMultiplier: 1.12,
@@ -1424,22 +1462,22 @@ export const LEVEL_DEFS: LevelDef[] = [
     waveSpeedScalePerWave: 0.028,
     baseHp: 15,
     nodes: [
-      { id: 'S0', x: 50, y: 125, kind: 'spawn' },
-      { id: 'S1', x: 50, y: 310, kind: 'spawn' },
-      { id: 'S2', x: 50, y: 495, kind: 'spawn' },
-      { id: 'A0', x: 190, y: 125, kind: 'junction' },
-      { id: 'A1', x: 190, y: 310, kind: 'junction' },
-      { id: 'A2', x: 190, y: 495, kind: 'junction' },
-      { id: 'B0', x: 415, y: 125, kind: 'junction' },
-      { id: 'B1', x: 415, y: 310, kind: 'junction' },
-      { id: 'B2', x: 415, y: 495, kind: 'junction' },
-      { id: 'C0', x: 645, y: 125, kind: 'junction' },
-      { id: 'C1', x: 645, y: 310, kind: 'junction' },
-      { id: 'C2', x: 645, y: 495, kind: 'junction' },
-      { id: 'D0', x: 820, y: 165, kind: 'junction' },
-      { id: 'D1', x: 820, y: 310, kind: 'junction' },
-      { id: 'D2', x: 820, y: 455, kind: 'junction' },
-      { id: 'BASE', x: 942, y: 310, kind: 'base' },
+      { id: 'S0', x: 52, y: 128, kind: 'spawn' },
+      { id: 'S1', x: 52, y: 320, kind: 'spawn' },
+      { id: 'S2', x: 52, y: 512, kind: 'spawn' },
+      { id: 'A0', x: 198, y: 128, kind: 'junction' },
+      { id: 'A1', x: 198, y: 320, kind: 'junction' },
+      { id: 'A2', x: 198, y: 512, kind: 'junction' },
+      { id: 'B0', x: 432, y: 128, kind: 'junction' },
+      { id: 'B1', x: 432, y: 320, kind: 'junction' },
+      { id: 'B2', x: 432, y: 512, kind: 'junction' },
+      { id: 'C0', x: 672, y: 128, kind: 'junction' },
+      { id: 'C1', x: 672, y: 320, kind: 'junction' },
+      { id: 'C2', x: 672, y: 512, kind: 'junction' },
+      { id: 'D0', x: 852, y: 170, kind: 'junction' },
+      { id: 'D1', x: 852, y: 320, kind: 'junction' },
+      { id: 'D2', x: 852, y: 470, kind: 'junction' },
+      { id: 'BASE', x: 980, y: 320, kind: 'base' },
     ],
     edges: [
       { id: 'e_s0_a0', from: 'S0', to: 'A0' },
@@ -1465,21 +1503,19 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_d2_base', from: 'D2', to: 'BASE' },
     ],
     barricadeSlots: [
-      { id: 'b1', x: 530, y: 125, blocksEdges: ['e_b0_c0'] },
-      { id: 'b2', x: 530, y: 310, blocksEdges: ['e_b1_c1'] },
-      { id: 'b3', x: 530, y: 495, blocksEdges: ['e_b2_c2'] },
-      { id: 'b4', x: 302.5, y: 310, blocksEdges: ['e_a1_b1'] },
+      { id: 'b1', x: 552, y: 128, blocksEdges: ['e_b0_c0'] },
+      { id: 'b2', x: 552, y: 512, blocksEdges: ['e_b2_c2'] },
     ],
     waterZones: [
       {
         id: 'w6_north_cistern',
         label: 'North Storm Cistern',
-        shape: { kind: 'rect', x: 560, y: 18, width: 150, height: 64 },
+        shape: { kind: 'rect', x: 580, y: 18, width: 160, height: 66 },
       },
       {
         id: 'w6_south_cistern',
         label: 'South Storm Cistern',
-        shape: { kind: 'rect', x: 560, y: 538, width: 150, height: 64 },
+        shape: { kind: 'rect', x: 580, y: 556, width: 160, height: 66 },
       },
     ],
     mapObstacles: [
@@ -1489,7 +1525,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Blockhouse NW',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 258, y: 180, width: 92, height: 74 },
+        shape: { kind: 'rect', x: 268, y: 186, width: 96, height: 76 },
       },
       {
         id: 'obs_6_bunker_2',
@@ -1497,7 +1533,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Blockhouse SW',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 258, y: 366, width: 92, height: 74 },
+        shape: { kind: 'rect', x: 268, y: 378, width: 96, height: 76 },
       },
       {
         id: 'obs_6_bunker_3',
@@ -1505,7 +1541,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Central Ruin N',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 476, y: 184, width: 108, height: 68 },
+        shape: { kind: 'rect', x: 496, y: 190, width: 112, height: 70 },
       },
       {
         id: 'obs_6_bunker_4',
@@ -1513,7 +1549,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Central Ruin S',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 476, y: 368, width: 108, height: 68 },
+        shape: { kind: 'rect', x: 496, y: 380, width: 112, height: 70 },
       },
       {
         id: 'obs_6_bunker_5',
@@ -1521,7 +1557,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'East Bunker N',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 702, y: 196, width: 64, height: 62 },
+        shape: { kind: 'rect', x: 730, y: 202, width: 68, height: 64 },
       },
       {
         id: 'obs_6_bunker_6',
@@ -1529,7 +1565,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'East Bunker S',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 702, y: 362, width: 64, height: 62 },
+        shape: { kind: 'rect', x: 730, y: 374, width: 68, height: 64 },
       },
       {
         id: 'obs_6_pillar_w',
@@ -1537,7 +1573,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Street Pillar',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'circle', x: 118, y: 218, radius: 26 },
+        shape: { kind: 'circle', x: 122, y: 224, radius: 26 },
       },
       {
         id: 'obs_6_rubble_w',
@@ -1545,7 +1581,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Collapsed Wall',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'circle', x: 118, y: 402, radius: 24 },
+        shape: { kind: 'circle', x: 122, y: 416, radius: 24 },
       },
       {
         id: 'obs_6_barricade_n',
@@ -1553,7 +1589,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Road Debris',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 382, y: 32, width: 68, height: 32 },
+        shape: { kind: 'rect', x: 396, y: 30, width: 72, height: 34 },
       },
     ],
     challenges: {
@@ -1583,17 +1619,23 @@ export const LEVEL_DEFS: LevelDef[] = [
   },
 
   // =========================================================================
-  // SECTOR 7: RAILGUN STRAIGHT (3 lanes — Long Open Firing Corridors)
+  // SECTOR 7: RAILGUN STRAIGHT (Large 1360x840 — 3 Lanes, Mixed Freedom)
   // =========================================================================
   {
     id: 'lvl_7',
     index: 6,
     name: 'Railgun Straight',
     subtitle:
-      'Long open firing corridors ideal for 80/20 tapered Railgun pierce lines.',
+      'Large sprawling railyard with 920-unit straightaways; wide tracks resist cheap blocking and reward long-range Railgun pierce.',
     plannedTheme: 'Abandoned Rail Yard',
+    mapSize: 'large',
+    mapSizeLabel: 'Large',
+    mapWidth: 1360,
+    mapHeight: 840,
+    blockingFreedom: 'mixed',
+    blockingFreedomLabel: 'Mixed (2 staggered switches; wide lanes open)',
     laneCount: 3,
-    difficultyLabel: 'Elite',
+    difficultyLabel: 'Large · Elite',
     startingCash: 355,
     enemyHpMultiplier: 1.5,
     enemySpeedMultiplier: 1.14,
@@ -1603,16 +1645,19 @@ export const LEVEL_DEFS: LevelDef[] = [
     waveSpeedScalePerWave: 0.029,
     baseHp: 15,
     nodes: [
-      { id: 'S0', x: 48, y: 128, kind: 'spawn' },
-      { id: 'S1', x: 48, y: 310, kind: 'spawn' },
-      { id: 'S2', x: 48, y: 492, kind: 'spawn' },
-      { id: 'W0', x: 150, y: 128, kind: 'junction' },
-      { id: 'W1', x: 150, y: 310, kind: 'junction' },
-      { id: 'W2', x: 150, y: 492, kind: 'junction' },
-      { id: 'E0', x: 790, y: 128, kind: 'junction' },
-      { id: 'E1', x: 790, y: 310, kind: 'junction' },
-      { id: 'E2', x: 790, y: 492, kind: 'junction' },
-      { id: 'BASE', x: 944, y: 310, kind: 'base' },
+      { id: 'S0', x: 58, y: 168, kind: 'spawn' },
+      { id: 'S1', x: 58, y: 420, kind: 'spawn' },
+      { id: 'S2', x: 58, y: 672, kind: 'spawn' },
+      { id: 'W0', x: 200, y: 168, kind: 'junction' },
+      { id: 'W1', x: 200, y: 420, kind: 'junction' },
+      { id: 'W2', x: 200, y: 672, kind: 'junction' },
+      { id: 'M0', x: 660, y: 168, kind: 'junction' },
+      { id: 'M1', x: 660, y: 420, kind: 'junction' },
+      { id: 'M2', x: 660, y: 672, kind: 'junction' },
+      { id: 'E0', x: 1120, y: 168, kind: 'junction' },
+      { id: 'E1', x: 1120, y: 420, kind: 'junction' },
+      { id: 'E2', x: 1120, y: 672, kind: 'junction' },
+      { id: 'BASE', x: 1292, y: 420, kind: 'base' },
     ],
     edges: [
       { id: 'e_s0_w0', from: 'S0', to: 'W0' },
@@ -1620,11 +1665,18 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_s2_w2', from: 'S2', to: 'W2' },
       { id: 'e_w0_w1', from: 'W0', to: 'W1' },
       { id: 'e_w1_w2', from: 'W1', to: 'W2' },
-      // 640-unit uninterrupted straightaways
-      { id: 'e_w0_e0', from: 'W0', to: 'E0' },
-      { id: 'e_w1_e1', from: 'W1', to: 'E1' },
-      { id: 'e_w2_e2', from: 'W2', to: 'E2' },
-      // East switchyard convergence
+      // West-half 460u straightaways
+      { id: 'e_w0_m0', from: 'W0', to: 'M0' },
+      { id: 'e_w1_m1', from: 'W1', to: 'M1' },
+      { id: 'e_w2_m2', from: 'W2', to: 'M2' },
+      // Mid-yard switch crossovers
+      { id: 'e_m0_m1', from: 'M0', to: 'M1' },
+      { id: 'e_m1_m2', from: 'M1', to: 'M2' },
+      // East-half 460u straightaways (920u total uninterrupted Railgun lanes)
+      { id: 'e_m0_e0', from: 'M0', to: 'E0' },
+      { id: 'e_m1_e1', from: 'M1', to: 'E1' },
+      { id: 'e_m2_e2', from: 'M2', to: 'E2' },
+      // East terminus convergence
       { id: 'e_e0_e1', from: 'E0', to: 'E1' },
       { id: 'e_e2_e1', from: 'E2', to: 'E1' },
       { id: 'e_e0_base', from: 'E0', to: 'BASE' },
@@ -1632,25 +1684,24 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_e2_base', from: 'E2', to: 'BASE' },
     ],
     barricadeSlots: [
-      { id: 'b1', x: 470, y: 128, blocksEdges: ['e_w0_e0'] },
-      { id: 'b2', x: 470, y: 310, blocksEdges: ['e_w1_e1'] },
-      { id: 'b3', x: 470, y: 492, blocksEdges: ['e_w2_e2'] },
+      { id: 'b1', x: 430, y: 168, blocksEdges: ['e_w0_m0'] },
+      { id: 'b2', x: 890, y: 672, blocksEdges: ['e_m2_e2'] },
     ],
     waterZones: [
       {
         id: 'w7_north_basin',
         label: 'North Retention Basin',
-        shape: { kind: 'rect', x: 560, y: 20, width: 165, height: 64 },
+        shape: { kind: 'rect', x: 750, y: 24, width: 240, height: 86 },
       },
       {
         id: 'w7_south_basin',
         label: 'South Retention Basin',
-        shape: { kind: 'rect', x: 560, y: 536, width: 165, height: 64 },
+        shape: { kind: 'rect', x: 750, y: 730, width: 240, height: 86 },
       },
       {
         id: 'w7_mid_pit',
         label: 'Turntable Pit',
-        shape: { kind: 'rect', x: 225, y: 184, width: 120, height: 70 },
+        shape: { kind: 'rect', x: 310, y: 252, width: 170, height: 88 },
       },
     ],
     mapObstacles: [
@@ -1660,7 +1711,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Freight Shed N',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 250, y: 24, width: 110, height: 42 },
+        shape: { kind: 'rect', x: 320, y: 30, width: 148, height: 56 },
       },
       {
         id: 'obs_7_depot_s',
@@ -1668,7 +1719,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Freight Shed S',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 250, y: 554, width: 110, height: 42 },
+        shape: { kind: 'rect', x: 320, y: 754, width: 148, height: 56 },
       },
       {
         id: 'obs_7_signal_w',
@@ -1676,7 +1727,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Signal Tower',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'circle', x: 96, y: 219, radius: 22 },
+        shape: { kind: 'circle', x: 120, y: 294, radius: 28 },
       },
       {
         id: 'obs_7_ties_n',
@@ -1684,7 +1735,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Rail Ties N',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 430, y: 204, width: 80, height: 30 },
+        shape: { kind: 'rect', x: 830, y: 274, width: 112, height: 38 },
       },
       {
         id: 'obs_7_ties_s',
@@ -1692,14 +1743,14 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Rail Ties S',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 430, y: 386, width: 80, height: 30 },
+        shape: { kind: 'rect', x: 360, y: 528, width: 112, height: 38 },
       },
     ],
     challenges: {
       normalClearLabel: 'Clear Railgun Straight on Normal',
       perfectHpLabel: 'Clear with 100% Base HP intact',
-      speedParSeconds: 170,
-      speedClearLabel: 'Speed Clear under 2:50',
+      speedParSeconds: 195,
+      speedClearLabel: 'Speed Clear under 3:15',
       hardcoreLabel: 'Clear on Hardcore Mode (+HP, +Speed, +Swarm)',
       endlessBiomassThreshold: 17000,
       endlessLabel: 'Endless: Harvest 17,000 Biomass',
@@ -1722,17 +1773,23 @@ export const LEVEL_DEFS: LevelDef[] = [
   },
 
   // =========================================================================
-  // SECTOR 8: THE FUNNEL (4 outer spawns -> 1 brutal throat)
+  // SECTOR 8: THE FUNNEL (Large 1360x840 — 4 Spawns, Low Blocking Freedom)
   // =========================================================================
   {
     id: 'lvl_8',
     index: 7,
     name: 'The Funnel',
     subtitle:
-      '4 outer perimeter spawns collapsing under high pressure into a single defendable throat.',
+      'Large 4-spawn frontline squeezing toward a lethal quarantine throat; outer breaches cannot all be walled off, forcing split defenses.',
     plannedTheme: 'Quarantine Wall',
+    mapSize: 'large',
+    mapSizeLabel: 'Large',
+    mapWidth: 1360,
+    mapHeight: 840,
+    blockingFreedom: 'low',
+    blockingFreedomLabel: 'Low (2 redirect slots; throat & south breach open)',
     laneCount: 4,
-    difficultyLabel: 'Elite',
+    difficultyLabel: 'Large · Elite',
     startingCash: 365,
     enemyHpMultiplier: 1.6,
     enemySpeedMultiplier: 1.16,
@@ -1742,20 +1799,24 @@ export const LEVEL_DEFS: LevelDef[] = [
     waveSpeedScalePerWave: 0.03,
     baseHp: 15,
     nodes: [
-      { id: 'S0', x: 66, y: 72, kind: 'spawn' },
-      { id: 'S1', x: 48, y: 232, kind: 'spawn' },
-      { id: 'S2', x: 48, y: 388, kind: 'spawn' },
-      { id: 'S3', x: 66, y: 548, kind: 'spawn' },
-      { id: 'W0', x: 215, y: 108, kind: 'junction' },
-      { id: 'W1', x: 215, y: 232, kind: 'junction' },
-      { id: 'W2', x: 215, y: 388, kind: 'junction' },
-      { id: 'W3', x: 215, y: 512, kind: 'junction' },
-      { id: 'FN', x: 405, y: 165, kind: 'junction' },
-      { id: 'MID_W', x: 375, y: 310, kind: 'junction' },
-      { id: 'FS', x: 405, y: 455, kind: 'junction' },
-      { id: 'TH_IN', x: 545, y: 310, kind: 'junction' },
-      { id: 'TH_OUT', x: 795, y: 310, kind: 'junction' },
-      { id: 'BASE', x: 942, y: 310, kind: 'base' },
+      { id: 'S0', x: 82, y: 88, kind: 'spawn' },
+      { id: 'S1', x: 58, y: 304, kind: 'spawn' },
+      { id: 'S2', x: 58, y: 536, kind: 'spawn' },
+      { id: 'S3', x: 82, y: 752, kind: 'spawn' },
+      { id: 'W0', x: 275, y: 140, kind: 'junction' },
+      { id: 'W1', x: 275, y: 304, kind: 'junction' },
+      { id: 'W2', x: 275, y: 536, kind: 'junction' },
+      { id: 'W3', x: 275, y: 700, kind: 'junction' },
+      { id: 'FN', x: 530, y: 210, kind: 'junction' },
+      { id: 'MID_W', x: 490, y: 420, kind: 'junction' },
+      { id: 'FS', x: 530, y: 630, kind: 'junction' },
+      { id: 'TH_IN', x: 720, y: 420, kind: 'junction' },
+      { id: 'TH_OUT', x: 1080, y: 420, kind: 'junction' },
+      { id: 'BN', x: 920, y: 148, kind: 'junction' },
+      { id: 'EN', x: 1150, y: 224, kind: 'junction' },
+      { id: 'BS', x: 920, y: 692, kind: 'junction' },
+      { id: 'ES', x: 1150, y: 616, kind: 'junction' },
+      { id: 'BASE', x: 1292, y: 420, kind: 'base' },
     ],
     edges: [
       { id: 'e_s0_w0', from: 'S0', to: 'W0' },
@@ -1775,25 +1836,37 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_fn_thin', from: 'FN', to: 'TH_IN' },
       { id: 'e_midw_thin', from: 'MID_W', to: 'TH_IN' },
       { id: 'e_fs_thin', from: 'FS', to: 'TH_IN' },
-      // Single Brutal Quarantine Throat
+      // Lethal Central Quarantine Throat (un-blockable)
       { id: 'e_thin_thout', from: 'TH_IN', to: 'TH_OUT' },
       { id: 'e_thout_base', from: 'TH_OUT', to: 'BASE' },
+      // North Wall Breach (blockable via b1 -> squeezes north pressure into throat)
+      { id: 'e_fn_bn', from: 'FN', to: 'BN' },
+      { id: 'e_bn_en', from: 'BN', to: 'EN' },
+      { id: 'e_en_base', from: 'EN', to: 'BASE' },
+      // South Wall Breach (permanently open — forces split defenses)
+      { id: 'e_fs_bs', from: 'FS', to: 'BS' },
+      { id: 'e_bs_es', from: 'BS', to: 'ES' },
+      { id: 'e_es_base', from: 'ES', to: 'BASE' },
     ],
     barricadeSlots: [
-      { id: 'b1', x: 475, y: 237.5, blocksEdges: ['e_fn_thin'] },
-      { id: 'b2', x: 460, y: 310, blocksEdges: ['e_midw_thin'] },
-      { id: 'b3', x: 475, y: 382.5, blocksEdges: ['e_fs_thin'] },
+      { id: 'b1', x: 725, y: 179, blocksEdges: ['e_fn_bn'] },
+      { id: 'b2', x: 605, y: 420, blocksEdges: ['e_midw_thin'] },
     ],
     waterZones: [
       {
         id: 'w8_throat_moat_n',
         label: 'North Quarantine Moat',
-        shape: { kind: 'rect', x: 590, y: 120, width: 175, height: 105 },
+        shape: { kind: 'rect', x: 790, y: 224, width: 220, height: 124 },
       },
       {
         id: 'w8_throat_moat_s',
         label: 'South Quarantine Moat',
-        shape: { kind: 'rect', x: 590, y: 395, width: 175, height: 105 },
+        shape: { kind: 'rect', x: 790, y: 492, width: 220, height: 124 },
+      },
+      {
+        id: 'w8_west_pond',
+        label: 'Forward Retention Sump',
+        shape: { kind: 'circle', x: 168, y: 420, radius: 56 },
       },
     ],
     mapObstacles: [
@@ -1803,7 +1876,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Quarantine Wall N',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 512, y: 42, width: 48, height: 112 },
+        shape: { kind: 'rect', x: 660, y: 28, width: 58, height: 112 },
       },
       {
         id: 'obs_8_wall_s',
@@ -1811,7 +1884,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Quarantine Wall S',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 512, y: 466, width: 48, height: 112 },
+        shape: { kind: 'rect', x: 660, y: 700, width: 58, height: 112 },
       },
       {
         id: 'obs_8_bunker_w',
@@ -1819,7 +1892,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Forward Bastion',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'circle', x: 132, y: 310, radius: 24 },
+        shape: { kind: 'circle', x: 374, y: 420, radius: 28 },
       },
       {
         id: 'obs_8_sandbags_ne',
@@ -1827,7 +1900,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Perimeter Sandbags N',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 830, y: 170, width: 58, height: 34 },
+        shape: { kind: 'rect', x: 1094, y: 288, width: 64, height: 38 },
       },
       {
         id: 'obs_8_sandbags_se',
@@ -1835,14 +1908,14 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Perimeter Sandbags S',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 830, y: 416, width: 58, height: 34 },
+        shape: { kind: 'rect', x: 1094, y: 514, width: 64, height: 38 },
       },
     ],
     challenges: {
       normalClearLabel: 'Clear The Funnel on Normal',
       perfectHpLabel: 'Clear with 100% Base HP intact',
-      speedParSeconds: 180,
-      speedClearLabel: 'Speed Clear under 3:00',
+      speedParSeconds: 205,
+      speedClearLabel: 'Speed Clear under 3:25',
       hardcoreLabel: 'Clear on Hardcore Mode (+HP, +Speed, +Swarm)',
       endlessBiomassThreshold: 19000,
       endlessLabel: 'Endless: Harvest 19,000 Biomass',
@@ -1865,17 +1938,23 @@ export const LEVEL_DEFS: LevelDef[] = [
   },
 
   // =========================================================================
-  // SECTOR 9: SPLIT ARCHIPELAGO (3 island pads + moats — Gunboat + Mortar)
+  // SECTOR 9: SPLIT ARCHIPELAGO (Large 1360x840 — 3 Lanes, Low Freedom)
   // =========================================================================
   {
     id: 'lvl_9',
     index: 8,
     name: 'Split Archipelago',
     subtitle:
-      '3 island turret pads surrounded by wide water moats rewarding Gunboat and Mortar synergy.',
+      'Large separated island pads surrounded by wide moats; very limited blocking freedom rewards Gunboat fleets and Mortar fire.',
     plannedTheme: 'Submerged Causeway',
+    mapSize: 'large',
+    mapSizeLabel: 'Large',
+    mapWidth: 1360,
+    mapHeight: 840,
+    blockingFreedom: 'low',
+    blockingFreedomLabel: 'Low (2 inner bridge slots; outer causeways open)',
     laneCount: 3,
-    difficultyLabel: 'Extreme',
+    difficultyLabel: 'Large · Extreme',
     startingCash: 380,
     enemyHpMultiplier: 1.72,
     enemySpeedMultiplier: 1.18,
@@ -1885,19 +1964,19 @@ export const LEVEL_DEFS: LevelDef[] = [
     waveSpeedScalePerWave: 0.031,
     baseHp: 14,
     nodes: [
-      { id: 'S0', x: 52, y: 130, kind: 'spawn' },
-      { id: 'S1', x: 52, y: 310, kind: 'spawn' },
-      { id: 'S2', x: 52, y: 490, kind: 'spawn' },
-      { id: 'W0', x: 155, y: 130, kind: 'junction' },
-      { id: 'W1', x: 155, y: 310, kind: 'junction' },
-      { id: 'W2', x: 155, y: 490, kind: 'junction' },
-      { id: 'C1', x: 340, y: 310, kind: 'junction' },
-      { id: 'N1', x: 495, y: 130, kind: 'junction' },
-      { id: 'S4', x: 495, y: 490, kind: 'junction' },
-      { id: 'C2', x: 655, y: 310, kind: 'junction' },
-      { id: 'E0', x: 840, y: 130, kind: 'junction' },
-      { id: 'E2', x: 840, y: 490, kind: 'junction' },
-      { id: 'BASE', x: 942, y: 310, kind: 'base' },
+      { id: 'S0', x: 60, y: 160, kind: 'spawn' },
+      { id: 'S1', x: 60, y: 420, kind: 'spawn' },
+      { id: 'S2', x: 60, y: 680, kind: 'spawn' },
+      { id: 'W0', x: 200, y: 160, kind: 'junction' },
+      { id: 'W1', x: 200, y: 420, kind: 'junction' },
+      { id: 'W2', x: 200, y: 680, kind: 'junction' },
+      { id: 'C1', x: 460, y: 420, kind: 'junction' },
+      { id: 'N1', x: 680, y: 160, kind: 'junction' },
+      { id: 'S4', x: 680, y: 680, kind: 'junction' },
+      { id: 'C2', x: 900, y: 420, kind: 'junction' },
+      { id: 'E0', x: 1140, y: 160, kind: 'junction' },
+      { id: 'E2', x: 1140, y: 680, kind: 'junction' },
+      { id: 'BASE', x: 1290, y: 420, kind: 'base' },
     ],
     edges: [
       { id: 'e_s0_w0', from: 'S0', to: 'W0' },
@@ -1905,12 +1984,14 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_s2_w2', from: 'S2', to: 'W2' },
       { id: 'e_w0_w1', from: 'W0', to: 'W1' },
       { id: 'e_w1_w2', from: 'W1', to: 'W2' },
-      // Causeway bridges wrapping the Central Island Pad
+      // Outer Sea Causeways (permanently un-blockable)
       { id: 'e_w0_n1', from: 'W0', to: 'N1' },
       { id: 'e_w1_c1', from: 'W1', to: 'C1' },
       { id: 'e_w2_s4', from: 'W2', to: 'S4' },
+      // Inner Island Diagonal Bridges (only b1 & b2 blockable)
       { id: 'e_c1_n1', from: 'C1', to: 'N1' },
       { id: 'e_c1_s4', from: 'C1', to: 'S4' },
+      // East Island Approaches (un-blockable)
       { id: 'e_n1_c2', from: 'N1', to: 'C2' },
       { id: 'e_s4_c2', from: 'S4', to: 'C2' },
       { id: 'e_n1_e0', from: 'N1', to: 'E0' },
@@ -1920,41 +2001,39 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_e2_base', from: 'E2', to: 'BASE' },
     ],
     barricadeSlots: [
-      { id: 'b1', x: 325, y: 130, blocksEdges: ['e_w0_n1'] },
-      { id: 'b2', x: 417.5, y: 220, blocksEdges: ['e_c1_n1'] },
-      { id: 'b3', x: 417.5, y: 400, blocksEdges: ['e_c1_s4'] },
-      { id: 'b4', x: 325, y: 490, blocksEdges: ['e_w2_s4'] },
+      { id: 'b1', x: 570, y: 290, blocksEdges: ['e_c1_n1'] },
+      { id: 'b2', x: 570, y: 550, blocksEdges: ['e_c1_s4'] },
     ],
     waterZones: [
       {
         id: 'w9_north_sea',
         label: 'North Moat Channel',
-        shape: { kind: 'rect', x: 180, y: 16, width: 630, height: 74 },
+        shape: { kind: 'rect', x: 240, y: 20, width: 860, height: 92 },
       },
       {
         id: 'w9_south_sea',
         label: 'South Moat Channel',
-        shape: { kind: 'rect', x: 180, y: 530, width: 630, height: 74 },
+        shape: { kind: 'rect', x: 240, y: 728, width: 860, height: 92 },
       },
       {
         id: 'w9_nw_lagoon',
-        label: 'NW Inner Lagoon',
-        shape: { kind: 'circle', x: 268, y: 212, radius: 46 },
+        label: 'NW Inner Strait',
+        shape: { kind: 'circle', x: 365, y: 280, radius: 64 },
       },
       {
         id: 'w9_sw_lagoon',
-        label: 'SW Inner Lagoon',
-        shape: { kind: 'circle', x: 268, y: 408, radius: 46 },
+        label: 'SW Inner Strait',
+        shape: { kind: 'circle', x: 365, y: 560, radius: 64 },
       },
       {
         id: 'w9_ne_lagoon',
-        label: 'NE Inner Lagoon',
-        shape: { kind: 'circle', x: 726, y: 212, radius: 46 },
+        label: 'NE Inner Strait',
+        shape: { kind: 'circle', x: 995, y: 280, radius: 64 },
       },
       {
         id: 'w9_se_lagoon',
-        label: 'SE Inner Lagoon',
-        shape: { kind: 'circle', x: 726, y: 408, radius: 46 },
+        label: 'SE Inner Strait',
+        shape: { kind: 'circle', x: 995, y: 560, radius: 64 },
       },
     ],
     mapObstacles: [
@@ -1964,7 +2043,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Island Beacon',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'circle', x: 495, y: 310, radius: 26 },
+        shape: { kind: 'circle', x: 680, y: 420, radius: 32 },
       },
       {
         id: 'obs_9_pillar_w',
@@ -1972,7 +2051,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Seawall Tower',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 74, y: 202, width: 38, height: 40 },
+        shape: { kind: 'rect', x: 94, y: 266, width: 48, height: 50 },
       },
       {
         id: 'obs_9_crates_c',
@@ -1980,7 +2059,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Munitions Drop',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 472, y: 224, width: 46, height: 28 },
+        shape: { kind: 'rect', x: 650, y: 312, width: 60, height: 34 },
       },
       {
         id: 'obs_9_crates_w',
@@ -1988,14 +2067,14 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Tidal Debris',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 74, y: 382, width: 38, height: 40 },
+        shape: { kind: 'rect', x: 94, y: 524, width: 48, height: 50 },
       },
     ],
     challenges: {
       normalClearLabel: 'Clear Split Archipelago on Normal',
       perfectHpLabel: 'Clear with 100% Base HP intact',
-      speedParSeconds: 185,
-      speedClearLabel: 'Speed Clear under 3:05',
+      speedParSeconds: 210,
+      speedClearLabel: 'Speed Clear under 3:30',
       hardcoreLabel: 'Clear on Hardcore Mode (+HP, +Speed, +Swarm)',
       endlessBiomassThreshold: 21500,
       endlessLabel: 'Endless: Harvest 21,500 Biomass',
@@ -2019,17 +2098,23 @@ export const LEVEL_DEFS: LevelDef[] = [
   },
 
   // =========================================================================
-  // SECTOR 10: BLACK SITE ZERO (4-lane gauntlet — Final Combined-Arms Test)
+  // SECTOR 10: BLACK SITE ZERO (Large 1360x840 — 4 Lanes, Low Freedom)
   // =========================================================================
   {
     id: 'lvl_10',
     index: 9,
     name: 'Black Site Zero',
     subtitle:
-      'Final 4-lane containment gauntlet combining tight cover, coolant moats, and intersecting routes.',
+      'Large final containment gauntlet combining 4 un-blockable approaches, tight cover baffles, and split coolant moats.',
     plannedTheme: 'Sub-Zero Reactor',
+    mapSize: 'large',
+    mapSizeLabel: 'Large',
+    mapWidth: 1360,
+    mapHeight: 840,
+    blockingFreedom: 'low',
+    blockingFreedomLabel: 'Low (2 interior links; all 4 approaches open)',
     laneCount: 4,
-    difficultyLabel: 'Omega',
+    difficultyLabel: 'Large · Omega',
     startingCash: 400,
     enemyHpMultiplier: 1.85,
     enemySpeedMultiplier: 1.2,
@@ -2039,21 +2124,21 @@ export const LEVEL_DEFS: LevelDef[] = [
     waveSpeedScalePerWave: 0.032,
     baseHp: 14,
     nodes: [
-      { id: 'S0', x: 54, y: 108, kind: 'spawn' },
-      { id: 'S1', x: 54, y: 512, kind: 'spawn' },
-      { id: 'S2', x: 370, y: 48, kind: 'spawn' },
-      { id: 'S3', x: 370, y: 572, kind: 'spawn' },
-      { id: 'W0', x: 185, y: 165, kind: 'junction' },
-      { id: 'W1', x: 185, y: 455, kind: 'junction' },
-      { id: 'M0', x: 370, y: 165, kind: 'junction' },
-      { id: 'M1', x: 370, y: 310, kind: 'junction' },
-      { id: 'M2', x: 370, y: 455, kind: 'junction' },
-      { id: 'K0', x: 585, y: 130, kind: 'junction' },
-      { id: 'K1', x: 585, y: 310, kind: 'junction' },
-      { id: 'K2', x: 585, y: 490, kind: 'junction' },
-      { id: 'E0', x: 795, y: 175, kind: 'junction' },
-      { id: 'E1', x: 795, y: 445, kind: 'junction' },
-      { id: 'BASE', x: 942, y: 310, kind: 'base' },
+      { id: 'S0', x: 62, y: 148, kind: 'spawn' },
+      { id: 'S1', x: 62, y: 692, kind: 'spawn' },
+      { id: 'S2', x: 510, y: 56, kind: 'spawn' },
+      { id: 'S3', x: 510, y: 784, kind: 'spawn' },
+      { id: 'W0', x: 245, y: 224, kind: 'junction' },
+      { id: 'W1', x: 245, y: 616, kind: 'junction' },
+      { id: 'M0', x: 510, y: 224, kind: 'junction' },
+      { id: 'M1', x: 510, y: 420, kind: 'junction' },
+      { id: 'M2', x: 510, y: 616, kind: 'junction' },
+      { id: 'K0', x: 810, y: 176, kind: 'junction' },
+      { id: 'K1', x: 810, y: 420, kind: 'junction' },
+      { id: 'K2', x: 810, y: 664, kind: 'junction' },
+      { id: 'E0', x: 1095, y: 236, kind: 'junction' },
+      { id: 'E1', x: 1095, y: 604, kind: 'junction' },
+      { id: 'BASE', x: 1292, y: 420, kind: 'base' },
     ],
     edges: [
       { id: 'e_s0_w0', from: 'S0', to: 'W0' },
@@ -2067,7 +2152,7 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_w1_m2', from: 'W1', to: 'M2' },
       { id: 'e_m0_m1', from: 'M0', to: 'M1' },
       { id: 'e_m1_m2', from: 'M1', to: 'M2' },
-      // Intersecting Containment Grid
+      // Intersecting Containment Grid (only interior core link e_m1_k1 blockable)
       { id: 'e_m0_k0', from: 'M0', to: 'K0' },
       { id: 'e_m0_k1', from: 'M0', to: 'K1' },
       { id: 'e_m1_k1', from: 'M1', to: 'K1' },
@@ -2075,7 +2160,7 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_m2_k2', from: 'M2', to: 'K2' },
       { id: 'e_k0_k1', from: 'K0', to: 'K1' },
       { id: 'e_k1_k2', from: 'K1', to: 'K2' },
-      // Reactor Core Ring
+      // Reactor Core Ring (only interior cross e_k1_e0 blockable; all outer approaches open)
       { id: 'e_k0_e0', from: 'K0', to: 'E0' },
       { id: 'e_k1_e0', from: 'K1', to: 'E0' },
       { id: 'e_k1_e1', from: 'K1', to: 'E1' },
@@ -2085,26 +2170,29 @@ export const LEVEL_DEFS: LevelDef[] = [
       { id: 'e_e1_base', from: 'E1', to: 'BASE' },
     ],
     barricadeSlots: [
-      { id: 'b1', x: 477.5, y: 147.5, blocksEdges: ['e_m0_k0'] },
-      { id: 'b2', x: 477.5, y: 310, blocksEdges: ['e_m1_k1'] },
-      { id: 'b3', x: 477.5, y: 472.5, blocksEdges: ['e_m2_k2'] },
-      { id: 'b4', x: 690, y: 242.5, blocksEdges: ['e_k1_e0'] },
+      { id: 'b1', x: 660, y: 420, blocksEdges: ['e_m1_k1'] },
+      { id: 'b2', x: 952.5, y: 328, blocksEdges: ['e_k1_e0'] },
     ],
     waterZones: [
       {
         id: 'w10_west_moat',
         label: 'West Coolant Trench',
-        shape: { kind: 'rect', x: 46, y: 242, width: 92, height: 136 },
+        shape: { kind: 'rect', x: 54, y: 324, width: 126, height: 192 },
       },
       {
         id: 'w10_ne_moat',
         label: 'North Coolant Basin',
-        shape: { kind: 'rect', x: 645, y: 22, width: 155, height: 68 },
+        shape: { kind: 'rect', x: 880, y: 26, width: 224, height: 92 },
       },
       {
         id: 'w10_se_moat',
         label: 'South Coolant Basin',
-        shape: { kind: 'rect', x: 645, y: 530, width: 155, height: 68 },
+        shape: { kind: 'rect', x: 880, y: 722, width: 224, height: 92 },
+      },
+      {
+        id: 'w10_east_sump',
+        label: 'Core Cooling Sump',
+        shape: { kind: 'circle', x: 660, y: 72, radius: 50 },
       },
     ],
     mapObstacles: [
@@ -2114,7 +2202,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Vault Shield N',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 242, y: 36, width: 64, height: 52 },
+        shape: { kind: 'rect', x: 324, y: 46, width: 88, height: 68 },
       },
       {
         id: 'obs_10_reactor_s',
@@ -2122,7 +2210,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Vault Shield S',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 242, y: 532, width: 64, height: 52 },
+        shape: { kind: 'rect', x: 324, y: 726, width: 88, height: 68 },
       },
       {
         id: 'obs_10_baffle_n',
@@ -2130,7 +2218,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Cryo Baffle N',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 454, y: 38, width: 68, height: 42 },
+        shape: { kind: 'rect', x: 564, y: 742, width: 96, height: 56 },
       },
       {
         id: 'obs_10_baffle_s',
@@ -2138,7 +2226,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Cryo Baffle S',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'rect', x: 454, y: 540, width: 68, height: 42 },
+        shape: { kind: 'rect', x: 702, y: 742, width: 96, height: 56 },
       },
       {
         id: 'obs_10_core_pillar',
@@ -2146,7 +2234,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Reactor Column',
         blocksPlacement: true,
         blocksLOS: true,
-        shape: { kind: 'circle', x: 702, y: 310, radius: 24 },
+        shape: { kind: 'circle', x: 962, y: 420, radius: 30 },
       },
       {
         id: 'obs_10_debris_w',
@@ -2154,7 +2242,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Blast Debris',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'circle', x: 274, y: 310, radius: 20 },
+        shape: { kind: 'circle', x: 368, y: 420, radius: 26 },
       },
       {
         id: 'obs_10_crates_e',
@@ -2162,14 +2250,14 @@ export const LEVEL_DEFS: LevelDef[] = [
         label: 'Reactor Crates',
         blocksPlacement: true,
         blocksLOS: false,
-        shape: { kind: 'rect', x: 874, y: 78, width: 54, height: 34 },
+        shape: { kind: 'rect', x: 1200, y: 96, width: 72, height: 42 },
       },
     ],
     challenges: {
       normalClearLabel: 'Clear Black Site Zero on Normal',
       perfectHpLabel: 'Clear with 100% Base HP intact',
-      speedParSeconds: 215,
-      speedClearLabel: 'Speed Clear under 3:35',
+      speedParSeconds: 240,
+      speedClearLabel: 'Speed Clear under 4:00',
       hardcoreLabel: 'Clear on Hardcore Mode (+HP, +Speed, +Swarm)',
       endlessBiomassThreshold: 25000,
       endlessLabel: 'Endless: Harvest 25,000 Biomass',

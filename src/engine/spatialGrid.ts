@@ -8,19 +8,38 @@ import { EnemyPool } from './pools';
  */
 export class SpatialHashGrid {
   readonly cellSize: number;
-  readonly cols: number;
-  readonly rows: number;
-  private readonly cellHead: Int32Array;
+  cols: number;
+  rows: number;
+  private cellHead: Int32Array;
   private readonly next: Int32Array;
   private readonly invCellSize: number;
 
-  constructor(maxEntities: number, cellSize = 50) {
+  constructor(
+    maxEntities: number,
+    cellSize = 50,
+    worldWidth = WORLD_WIDTH,
+    worldHeight = WORLD_HEIGHT
+  ) {
     this.cellSize = cellSize;
     this.invCellSize = 1 / cellSize;
-    this.cols = Math.ceil(WORLD_WIDTH / cellSize) + 2;
-    this.rows = Math.ceil(WORLD_HEIGHT / cellSize) + 2;
+    this.cols = Math.ceil(worldWidth / cellSize) + 2;
+    this.rows = Math.ceil(worldHeight / cellSize) + 2;
     this.cellHead = new Int32Array(this.cols * this.rows);
     this.next = new Int32Array(maxEntities);
+    this.cellHead.fill(-1);
+  }
+
+  /**
+   * Resizes the grid buckets once on level load to match variable map dimensions.
+   */
+  resize(worldWidth: number, worldHeight: number): void {
+    const nextCols = Math.ceil(worldWidth / this.cellSize) + 2;
+    const nextRows = Math.ceil(worldHeight / this.cellSize) + 2;
+    if (nextCols !== this.cols || nextRows !== this.rows) {
+      this.cols = nextCols;
+      this.rows = nextRows;
+      this.cellHead = new Int32Array(this.cols * this.rows);
+    }
     this.cellHead.fill(-1);
   }
 

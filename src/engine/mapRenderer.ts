@@ -3,9 +3,8 @@ import {
   LevelDef,
   MapObstacleDef,
   TerrainShape,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
   WaterZoneDef,
+  getLevelDimensions,
 } from '../config/types';
 import { CompiledGraph, RouteTable } from './pathfinding';
 
@@ -78,27 +77,29 @@ export function getTerrainShapeCenter(shape: TerrainShape): { x: number; y: numb
 function renderProvingGroundFloor(
   g: CanvasRenderingContext2D,
   level: LevelDef,
-  pal: CanvasThemePalette
+  pal: CanvasThemePalette,
+  mapW: number,
+  mapH: number
 ): void {
   g.save();
 
   // Outer perimeter tactical border + subtle inset blueprint hairline
   g.strokeStyle = pal.perimeterStroke;
   g.lineWidth = 1.5;
-  g.strokeRect(4, 4, WORLD_WIDTH - 8, WORLD_HEIGHT - 8);
+  g.strokeRect(4, 4, mapW - 8, mapH - 8);
 
   g.strokeStyle = pal.provingTick;
   g.lineWidth = 1;
   g.setLineDash([4, 8]);
-  g.strokeRect(12, 12, WORLD_WIDTH - 24, WORLD_HEIGHT - 24);
+  g.strokeRect(12, 12, mapW - 24, mapH - 24);
   g.setLineDash([]);
 
   // Faint blueprint '+' registration ticks at 100u buildable-floor intersections
   g.strokeStyle = pal.provingTick;
   g.lineWidth = 1;
   g.beginPath();
-  for (let gx = 100; gx <= WORLD_WIDTH - 100; gx += 100) {
-    for (let gy = 100; gy <= WORLD_HEIGHT - 100; gy += 100) {
+  for (let gx = 100; gx <= mapW - 100; gx += 100) {
+    for (let gy = 100; gy <= mapH - 100; gy += 100) {
       g.moveTo(gx - 3.5, gy);
       g.lineTo(gx + 3.5, gy);
       g.moveTo(gx, gy - 3.5);
@@ -106,19 +107,19 @@ function renderProvingGroundFloor(
     }
   }
   // Tiny perimeter ruler ticks every 50u along all 4 edges
-  for (let rx = 50; rx < WORLD_WIDTH; rx += 50) {
+  for (let rx = 50; rx < mapW; rx += 50) {
     const len = rx % 100 === 0 ? 5.5 : 3;
     g.moveTo(rx, 4);
     g.lineTo(rx, 4 + len);
-    g.moveTo(rx, WORLD_HEIGHT - 4);
-    g.lineTo(rx, WORLD_HEIGHT - 4 - len);
+    g.moveTo(rx, mapH - 4);
+    g.lineTo(rx, mapH - 4 - len);
   }
-  for (let ry = 50; ry < WORLD_HEIGHT; ry += 50) {
+  for (let ry = 50; ry < mapH; ry += 50) {
     const len = ry % 100 === 0 ? 5.5 : 3;
     g.moveTo(4, ry);
     g.lineTo(4 + len, ry);
-    g.moveTo(WORLD_WIDTH - 4, ry);
-    g.lineTo(WORLD_WIDTH - 4 - len, ry);
+    g.moveTo(mapW - 4, ry);
+    g.lineTo(mapW - 4 - len, ry);
   }
   g.stroke();
 
@@ -127,9 +128,9 @@ function renderProvingGroundFloor(
   const arm = 14;
   const corners: [number, number, number, number][] = [
     [pad, pad, 1, 1],
-    [WORLD_WIDTH - pad, pad, -1, 1],
-    [pad, WORLD_HEIGHT - pad, 1, -1],
-    [WORLD_WIDTH - pad, WORLD_HEIGHT - pad, -1, -1],
+    [mapW - pad, pad, -1, 1],
+    [pad, mapH - pad, 1, -1],
+    [mapW - pad, mapH - pad, -1, -1],
   ];
   g.strokeStyle = pal.provingCornerMark;
   g.fillStyle = pal.provingCornerMark;
@@ -147,8 +148,9 @@ function renderProvingGroundFloor(
     g.fill();
   }
 
-  // Faint blueprint sector stencil in bottom-right & top-left margins
-  const sectorTag = `PG // S-${String(level.index + 1).padStart(2, '0')}`;
+  // Faint blueprint sector stencil in top-left margin with size grade
+  const sizeTag = level.mapSizeLabel ? ` · ${level.mapSizeLabel.toUpperCase()}` : '';
+  const sectorTag = `PG // S-${String(level.index + 1).padStart(2, '0')}${sizeTag}`;
   g.font = 'bold 9px "JetBrains Mono", ui-monospace, monospace';
   g.fillStyle = pal.provingCornerMark;
   g.textAlign = 'left';
@@ -165,7 +167,9 @@ function renderProvingGroundFloor(
 function renderWaterZones(
   g: CanvasRenderingContext2D,
   waterZones: readonly WaterZoneDef[],
-  pal: CanvasThemePalette
+  pal: CanvasThemePalette,
+  mapW: number,
+  mapH: number
 ): void {
   for (const wz of waterZones) {
     g.save();
@@ -241,8 +245,8 @@ function renderWaterZones(
     } else {
       // Polygon water zone: wave hatch linework
       g.beginPath();
-      for (let wy = 14; wy < WORLD_HEIGHT; wy += 17) {
-        for (let wx = 8; wx < WORLD_WIDTH; wx += 40) {
+      for (let wy = 14; wy < mapH; wy += 17) {
+        for (let wx = 8; wx < mapW; wx += 40) {
           g.moveTo(wx, wy);
           g.quadraticCurveTo(wx + 9, wy - 3, wx + 18, wy);
         }
@@ -890,13 +894,14 @@ export function renderStaticMapTerrain(
   routeTable: RouteTable,
   pal: CanvasThemePalette
 ): void {
-  g.clearRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+  const { width: mapW, height: mapH } = getLevelDimensions(level);
+  g.clearRect(0, 0, mapW, mapH);
 
   // 0. Proving Ground / Test Room floor blueprint ticks & corner registration marks
-  renderProvingGroundFloor(g, level, pal);
+  renderProvingGroundFloor(g, level, pal, mapW, mapH);
 
   // 1. Water Zones (under roads so bridges cleanly span rivers/canals)
-  renderWaterZones(g, level.waterZones, pal);
+  renderWaterZones(g, level.waterZones, pal, mapW, mapH);
 
   // 2. Layered procedural track lanes (kerbs, seams, deterministic grime, dashes, junctions, flow arrows)
   renderDetailedTracks(g, level, graph, routeTable, pal);

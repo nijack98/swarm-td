@@ -164,6 +164,7 @@ import {
   GHOST_DIRECT_GRAB_PADDING_PX,
   PATH_HALF_WIDTH,
   PRECISION_NUDGE_SENSITIVITY,
+  circleIntersectsShape,
   clipRayToTallObstacles,
   computeObstacleShadowWedge,
   computePendingDragSensitivity,
@@ -341,35 +342,35 @@ test('Exact zero-padding placement validation: Tower-to-Tower, Tower-to-Road, Ob
   assert.equal(mortar.footprintRadius, 26);
   assert.equal(mortar.ignoresLOS, true);
 
-  // 1. Tower-to-Road exact boundary on vertical West causeway W1(225,165)->W2(225,455)
+  // 1. Tower-to-Road exact boundary on vertical West causeway W1(184,152)->W2(184,388)
   // Road half width = 21, vulcan r = 16 -> exact boundary = 37px
-  const touchingInsideRoad = validateTowerPlacement(225 + 36.5, 310, 16, 'land', lvl1, []);
+  const touchingInsideRoad = validateTowerPlacement(184 + 36.5, 270, 16, 'land', lvl1, []);
   assert.equal(touchingInsideRoad.valid, false);
-  const exactClearOfRoad = validateTowerPlacement(225 + 37.2, 310, 16, 'land', lvl1, []);
+  const exactClearOfRoad = validateTowerPlacement(184 + 37.2, 270, 16, 'land', lvl1, []);
   assert.equal(exactClearOfRoad.valid, true);
 
   // 2. Tower-to-Tower exact boundary (distance < rA + rB) in open land
-  const existing = [{ x: 640, y: 50, footprintRadius: 16 }];
-  const overlappingTower = validateTowerPlacement(640 + 31.5, 50, 16, 'land', lvl1, existing);
+  const existing = [{ x: 560, y: 48, footprintRadius: 16 }];
+  const overlappingTower = validateTowerPlacement(560 + 31.5, 48, 16, 'land', lvl1, existing);
   assert.equal(overlappingTower.valid, false);
-  const tightlyPackedTower = validateTowerPlacement(640 + 32.1, 50, 16, 'land', lvl1, existing);
+  const tightlyPackedTower = validateTowerPlacement(560 + 32.1, 48, 16, 'land', lvl1, existing);
   assert.equal(tightlyPackedTower.valid, true);
 
   // 3. Water vs Land placement rules
-  // Center of Cooling Lagoon water rect (508, 200)
-  const landInWater = validateTowerPlacement(508, 200, vulcan.footprintRadius, 'land', lvl1, []);
+  // Center of Cooling Lagoon water rect (422, 179)
+  const landInWater = validateTowerPlacement(422, 179, vulcan.footprintRadius, 'land', lvl1, []);
   assert.equal(landInWater.valid, false);
-  const gunboatInWater = validateTowerPlacement(508, 200, gunboat.footprintRadius, 'water', lvl1, []);
+  const gunboatInWater = validateTowerPlacement(422, 179, gunboat.footprintRadius, 'water', lvl1, []);
   assert.equal(gunboatInWater.valid, true);
-  const gunboatOnLand = validateTowerPlacement(300, 310, gunboat.footprintRadius, 'water', lvl1, []);
+  const gunboatOnLand = validateTowerPlacement(250, 270, gunboat.footprintRadius, 'water', lvl1, []);
   assert.equal(gunboatOnLand.valid, false);
-  const amphibInWater = validateTowerPlacement(508, 200, 16, 'amphibious', lvl1, []);
+  const amphibInWater = validateTowerPlacement(422, 179, 16, 'amphibious', lvl1, []);
   assert.equal(amphibInWater.valid, true);
 
   // 4. Obstacle collision (both Low and Tall block placement)
-  const onTallWall = validateTowerPlacement(504, 412, 16, 'land', lvl1, []);
+  const onTallWall = validateTowerPlacement(420, 359, 16, 'land', lvl1, []);
   assert.equal(onTallWall.valid, false);
-  const onLowCrates = validateTowerPlacement(294, 67, 16, 'land', lvl1, []);
+  const onLowCrates = validateTowerPlacement(247, 55, 16, 'land', lvl1, []);
   assert.equal(onLowCrates.valid, false);
 });
 
@@ -819,7 +820,7 @@ test('Centralized level economy/difficulty knobs: forgiving Level 1 onboarding, 
 test('Multi-Place ("Stamp Mode") nudges fresh ghost to nearest valid clearance edge without overlap', () => {
   const lvl1 = LEVEL_DEFS[0];
   const vulcan = TOWER_BY_ID.vulcan;
-  const origin = { x: 300, y: 310, footprintRadius: vulcan.footprintRadius };
+  const origin = { x: 250, y: 270, footprintRadius: vulcan.footprintRadius };
 
   // Confirm origin itself is valid before placement
   assert.equal(
@@ -3343,6 +3344,289 @@ test('3-stage Play flow Biome Packs: Testing Grounds holds all 10 sectors and 10
   }
   assert.equal(new Set(BIOME_PACKS.map((p) => p.id)).size, BIOME_PACKS.length);
   assert.equal(new Set(BIOME_PACKS.map((p) => p.name)).size, BIOME_PACKS.length);
+});
+
+test('Map Overhaul: Varied Map Sizes (Small/Medium/Large), Metadata Labels, Mobile Full-Map Camera Fit, and Large SpatialHashGrid Coverage', () => {
+  const expectedGrades: Record<string, { size: 'small' | 'medium' | 'large'; label: 'Small' | 'Medium' | 'Large'; freedom: 'high' | 'mixed' | 'low' }> = {
+    lvl_1: { size: 'small', label: 'Small', freedom: 'high' },
+    lvl_2: { size: 'small', label: 'Small', freedom: 'high' },
+    lvl_3: { size: 'medium', label: 'Medium', freedom: 'high' },
+    lvl_4: { size: 'medium', label: 'Medium', freedom: 'mixed' },
+    lvl_5: { size: 'medium', label: 'Medium', freedom: 'mixed' },
+    lvl_6: { size: 'medium', label: 'Medium', freedom: 'mixed' },
+    lvl_7: { size: 'large', label: 'Large', freedom: 'mixed' },
+    lvl_8: { size: 'large', label: 'Large', freedom: 'low' },
+    lvl_9: { size: 'large', label: 'Large', freedom: 'low' },
+    lvl_10: { size: 'large', label: 'Large', freedom: 'low' },
+  };
+
+  const smallAreas: number[] = [];
+  const mediumAreas: number[] = [];
+  const largeAreas: number[] = [];
+
+  const mobileViewports = [
+    { name: 'Mobile Portrait 375x540', w: 375, h: 540 },
+    { name: 'Mobile Portrait 390x640', w: 390, h: 640 },
+    { name: 'Mobile Landscape 844x300', w: 844, h: 300 },
+    { name: 'Desktop 1440x812', w: 1440, h: 812 },
+  ];
+
+  for (const level of LEVEL_DEFS) {
+    const exp = expectedGrades[level.id];
+    assert.ok(exp, `Unexpected level ${level.id}`);
+    assert.equal(level.mapSize, exp.size);
+    assert.equal(level.mapSizeLabel, exp.label);
+    assert.equal(level.blockingFreedom, exp.freedom);
+    assert.ok(
+      level.difficultyLabel.includes(exp.label),
+      `${level.id} difficultyLabel "${level.difficultyLabel}" must surface size label "${exp.label}"`
+    );
+    assert.ok(level.blockingFreedomLabel.length > 0);
+
+    const area = level.mapWidth * level.mapHeight;
+    if (exp.size === 'small') smallAreas.push(area);
+    else if (exp.size === 'medium') mediumAreas.push(area);
+    else largeAreas.push(area);
+
+    // Camera smoothly fits full arena on mobile portrait, mobile landscape, and desktop
+    for (const vp of mobileViewports) {
+      const cam = new Camera2D();
+      cam.updateViewport(vp.w, vp.h, true);
+      cam.setWorldBounds(level.mapWidth, level.mapHeight, true);
+
+      assert.equal(cam.x, level.mapWidth * 0.5);
+      assert.equal(cam.y, level.mapHeight * 0.5);
+      assert.equal(cam.getRelativeZoom(), 1);
+      const bounds = cam.getVisibleWorldBounds();
+      assert.ok(
+        bounds.minX <= 0.5 && bounds.maxX >= level.mapWidth - 0.5,
+        `${level.id} horizontal clipping on ${vp.name}: [${bounds.minX.toFixed(1)}, ${bounds.maxX.toFixed(1)}] vs 0..${level.mapWidth}`
+      );
+      assert.ok(
+        bounds.minY <= 0.5 && bounds.maxY >= level.mapHeight - 0.5,
+        `${level.id} vertical clipping on ${vp.name}: [${bounds.minY.toFixed(1)}, ${bounds.maxY.toFixed(1)}] vs 0..${level.mapHeight}`
+      );
+
+      // Post-load HUD resize while still at default fit keeps full map cleanly fitted
+      cam.updateViewport(vp.w, Math.max(220, vp.h - 90), false);
+      assert.equal(cam.getRelativeZoom(), 1);
+      const afterResize = cam.getVisibleWorldBounds();
+      assert.ok(afterResize.minX <= 0.5 && afterResize.maxX >= level.mapWidth - 0.5);
+      assert.ok(afterResize.minY <= 0.5 && afterResize.maxY >= level.mapHeight - 0.5);
+    }
+
+    // Large maps span well beyond a single center turret's range (forcing split defenses)
+    if (exp.size === 'large') {
+      const cx = level.mapWidth * 0.5;
+      const cy = level.mapHeight * 0.5;
+      const maxVulcanRange = TOWER_BY_ID.vulcan.tiers[2].range; // 188u
+      const outerSpawns = level.nodes.filter(
+        (n) => n.kind === 'spawn' && Math.hypot(n.x - cx, n.y - cy) > maxVulcanRange * 2
+      );
+      assert.ok(
+        outerSpawns.length >= 2,
+        `${level.id} (Large) must force multi-front defenses far beyond a central turret cluster`
+      );
+    }
+  }
+
+  assert.ok(Math.max(...smallAreas) < Math.min(...mediumAreas), 'Small maps must be strictly smaller than Medium');
+  assert.ok(Math.max(...mediumAreas) * 1.5 < Math.min(...largeAreas), 'Large maps must be >1.5x area of Medium');
+
+  // SpatialHashGrid resize covers far corners of Large 1360x840 maps accurately
+  const grid = new SpatialHashGrid(64, 50);
+  grid.resize(1360, 840);
+  const pool = new EnemyPool(64);
+  const idx = pool.allocate();
+  pool.x[idx] = 1310;
+  pool.y[idx] = 790;
+  pool.koTimer[idx] = 0;
+  grid.insert(idx, 1310, 790);
+  const out = new Int32Array(16);
+  const found = grid.queryRadius(1300, 785, 40, pool, out);
+  assert.equal(found, 1);
+  assert.equal(out[0], idx);
+});
+
+test('Map Overhaul: Natural Difficulty Curve (High -> Mixed -> Low Blocking Freedom) & Strict Zero-Defect Map Audit Across All 10 Sectors', () => {
+  const vulcan = TOWER_BY_ID.vulcan;
+  const gunboat = TOWER_BY_ID.gunboat;
+
+  for (const level of LEVEL_DEFS) {
+    const graph = compileLevelGraph(level);
+    const nodeMap = new Map(level.nodes.map((n) => [n.id, n]));
+    const { mapWidth: W, mapHeight: H } = level;
+
+    // 1. All nodes, barricade slots, water zones, and obstacles strictly inside map bounds
+    for (const n of level.nodes) {
+      assert.ok(n.x >= 20 && n.x <= W - 20 && n.y >= 20 && n.y <= H - 20, `${level.id} node ${n.id} out of bounds`);
+    }
+    for (const slot of normalizeBarricadeSlots(level)) {
+      assert.ok(slot.x >= 20 && slot.x <= W - 20 && slot.y >= 20 && slot.y <= H - 20, `${level.id} slot ${slot.id} out of bounds`);
+    }
+    for (const wz of level.waterZones) {
+      if (wz.shape.kind === 'rect') {
+        assert.ok(
+          wz.shape.x >= 8 && wz.shape.y >= 8 &&
+          wz.shape.x + wz.shape.width <= W - 8 && wz.shape.y + wz.shape.height <= H - 8,
+          `${level.id} water ${wz.id} out of bounds`
+        );
+      } else if (wz.shape.kind === 'circle') {
+        assert.ok(
+          wz.shape.x - wz.shape.radius >= 8 && wz.shape.x + wz.shape.radius <= W - 8 &&
+          wz.shape.y - wz.shape.radius >= 8 && wz.shape.y + wz.shape.radius <= H - 8,
+          `${level.id} water ${wz.id} out of bounds`
+        );
+      }
+    }
+    for (const obs of level.mapObstacles) {
+      if (obs.shape.kind === 'rect') {
+        assert.ok(
+          obs.shape.x >= 8 && obs.shape.y >= 8 &&
+          obs.shape.x + obs.shape.width <= W - 8 && obs.shape.y + obs.shape.height <= H - 8,
+          `${level.id} obstacle ${obs.id} out of bounds`
+        );
+      } else {
+        assert.ok(
+          obs.shape.x - obs.shape.radius >= 8 && obs.shape.x + obs.shape.radius <= W - 8 &&
+          obs.shape.y - obs.shape.radius >= 8 && obs.shape.y + obs.shape.radius <= H - 8,
+          `${level.id} obstacle ${obs.id} out of bounds`
+        );
+      }
+    }
+
+    // 2. Exact road-vs-obstacle zero-overlap check (sampled along every road edge with PATH_HALF_WIDTH)
+    for (const edge of level.edges) {
+      const a = nodeMap.get(edge.from)!;
+      const b = nodeMap.get(edge.to)!;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const steps = Math.max(4, Math.ceil(len / 12));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const px = a.x + (b.x - a.x) * t;
+        const py = a.y + (b.y - a.y) * t;
+        for (const obs of level.mapObstacles) {
+          assert.equal(
+            circleIntersectsShape(px, py, PATH_HALF_WIDTH - 1, obs.shape),
+            false,
+            `${level.id} obstacle ${obs.id} intrudes on road ${edge.id} near (${px.toFixed(0)}, ${py.toFixed(0)})`
+          );
+        }
+      }
+    }
+
+    // 3. Every water zone fits at least 1 valid Gunboat (r=22) clear of roads, obstacles, and bounds
+    for (const wz of level.waterZones) {
+      const c = getTerrainShapeCenter(wz.shape);
+      let validPadCount = 0;
+      for (let dx = -24; dx <= 24; dx += 12) {
+        for (let dy = -24; dy <= 24; dy += 12) {
+          if (validateTowerPlacement(c.x + dx, c.y + dy, gunboat.footprintRadius, 'water', level, []).valid) {
+            validPadCount++;
+          }
+        }
+      }
+      assert.ok(validPadCount >= 1, `${level.id} water zone ${wz.id} has no usable Gunboat pad`);
+    }
+
+    // 4. Every map has generous valid land turret placements so every sector is genuinely defendable/winnable
+    let validLandSpots = 0;
+    for (let x = 40; x <= W - 40; x += 48) {
+      for (let y = 40; y <= H - 40; y += 48) {
+        if (validateTowerPlacement(x, y, vulcan.footprintRadius, 'land', level, []).valid) {
+          validLandSpots++;
+        }
+      }
+    }
+    assert.ok(validLandSpots >= 20, `${level.id} only has ${validLandSpots} buildable land spots`);
+
+    // 5. Blocking Freedom curve verification
+    if (level.blockingFreedom === 'high') {
+      // Sectors 1-3: all primary corridors/gates blockable, but sealing ALL of them is rejected by Hard Maze BFS
+      const primaryGateIds = level.id === 'lvl_1'
+        ? ['b1', 'b2', 'b3']
+        : level.id === 'lvl_2'
+          ? ['b1', 'b2', 'b3', 'b4']
+          : ['b1', 'b2', 'b3', 'b4'];
+      const blocked = new Set<string>();
+      for (let i = 0; i < primaryGateIds.length - 1; i++) {
+        const slot = level.barricadeSlots.find((s) => s.id === primaryGateIds[i])!;
+        const check = validateBarricadePlacement(graph, blocked, slot.blocksEdges);
+        assert.equal(check.valid, true, `${level.id} high-freedom slot ${slot.id} should be placeable`);
+        slot.blocksEdges.forEach((e) => blocked.add(e));
+      }
+      const finalSlot = level.barricadeSlots.find((s) => s.id === primaryGateIds[primaryGateIds.length - 1])!;
+      const finalCheck = validateBarricadePlacement(graph, blocked, finalSlot.blocksEdges);
+      assert.equal(finalCheck.valid, false, `${level.id} sealing all primary corridors must be rejected`);
+    } else if (level.blockingFreedom === 'mixed') {
+      // Sectors 4-7: 2-3 tactical slots; placing ALL barricade slots still leaves all spawns connected (open approaches remain)
+      assert.ok(
+        level.barricadeSlots.length >= 2 && level.barricadeSlots.length <= 3,
+        `${level.id} mixed-freedom should have 2-3 barricade slots, got ${level.barricadeSlots.length}`
+      );
+      const allBlocked = new Set<string>();
+      for (const slot of level.barricadeSlots) {
+        slot.blocksEdges.forEach((e) => allBlocked.add(e));
+      }
+      const routeAll = computeRouteTable(graph, allBlocked);
+      assert.equal(
+        routeAll.allSpawnsConnected,
+        true,
+        `${level.id} (Mixed) should retain open un-blockable paths even with all barricades placed`
+      );
+    } else {
+      // Sectors 8-10 (Low Freedom): strictly 2 slots; even with BOTH placed, >= 2 distinct Base entry approaches stay actively fed!
+      assert.equal(
+        level.barricadeSlots.length,
+        2,
+        `${level.id} (Low Freedom) must limit barricades to 2 slots`
+      );
+      const allBlocked = new Set<string>();
+      for (const slot of level.barricadeSlots) {
+        slot.blocksEdges.forEach((e) => allBlocked.add(e));
+      }
+      const routeAll = computeRouteTable(graph, allBlocked);
+      assert.equal(
+        routeAll.allSpawnsConnected,
+        true,
+        `${level.id} (Low Freedom) must keep all spawns connected even with all barricades placed`
+      );
+      const baseIdx = graph.baseNodeIndices[0];
+      const openBaseEntryNodes = graph.nodes[baseIdx].incidentEdges
+        .filter((eIdx) => !routeAll.blockedEdgeMask[eIdx])
+        .map((eIdx) => {
+          const e = graph.edges[eIdx];
+          return e.fromIdx === baseIdx ? e.toIdx : e.fromIdx;
+        })
+        .filter((nIdx) => Number.isFinite(routeAll.distToBase[nIdx]));
+      assert.ok(
+        openBaseEntryNodes.length >= 2,
+        `${level.id} (Low Freedom) must retain >= 2 open un-blockable approaches into Base, got ${openBaseEntryNodes.length}`
+      );
+    }
+  }
+
+  // 6. Verify Sector 1 attract demo tower positions are all valid on the Small 840x540 map
+  const lvl1 = LEVEL_DEFS[0];
+  const demoSpots: { towerId: string; x: number; y: number }[] = [
+    { towerId: 'gunboat', x: 422, y: 179 },
+    { towerId: 'pyro', x: 356, y: 318 },
+    { towerId: 'vulcan', x: 484, y: 318 },
+    { towerId: 'cryo', x: 248, y: 270 },
+    { towerId: 'mortar', x: 545, y: 368 },
+    { towerId: 'railgun', x: 760, y: 128 },
+  ];
+  const placedDemo: { x: number; y: number; footprintRadius: number }[] = [];
+  for (const spot of demoSpots) {
+    const def = TOWER_BY_ID[spot.towerId];
+    const check = validateTowerPlacement(spot.x, spot.y, def.footprintRadius, def.placementType, lvl1, placedDemo);
+    assert.equal(
+      check.valid,
+      true,
+      `Attract demo tower ${spot.towerId} at (${spot.x},${spot.y}) invalid: ${check.reason}`
+    );
+    placedDemo.push({ x: spot.x, y: spot.y, footprintRadius: def.footprintRadius });
+  }
 });
 
 

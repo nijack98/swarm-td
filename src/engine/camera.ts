@@ -5,11 +5,13 @@ export const CAMERA_FIT_PADDING_WORLD = 28;
 export const CAMERA_PAN_PADDING_WORLD = 140;
 
 /**
- * Pure 2D Tactical Camera (`x`, `y`, `zoom`) with clamped pan bounds,
- * focal-point zoom (pinch / wheel), fit-to-viewport reset, and exact
- * inverse screenToWorld / worldToScreen transforms.
+ * Pure 2D Tactical Camera (`x`, `y`, `zoom`) with variable per-level world bounds,
+ * clamped pan bounds, focal-point zoom (pinch / wheel), fit-to-viewport reset,
+ * and exact inverse screenToWorld / worldToScreen transforms.
  */
 export class Camera2D {
+  worldWidth = WORLD_WIDTH;
+  worldHeight = WORLD_HEIGHT;
   x = WORLD_WIDTH * 0.5;
   y = WORLD_HEIGHT * 0.5;
   zoom = 1;
@@ -19,6 +21,44 @@ export class Camera2D {
   viewHeight = 620;
 
   private lastOrientationPortrait: boolean | null = null;
+
+  /**
+   * Configures the active map's world dimensions and recomputes exact fit zoom.
+   * When `resetToFit` is true (default on map load), centers and fits the entire
+   * arena cleanly inside the current viewport (including mobile portrait & landscape).
+   */
+  setWorldBounds(
+    worldWidth: number,
+    worldHeight: number,
+    resetToFit = true
+  ): void {
+    if (worldWidth <= 0 || worldHeight <= 0) return;
+    this.worldWidth = worldWidth;
+    this.worldHeight = worldHeight;
+    this.recomputeZoomLimits();
+    if (resetToFit) {
+      this.resetToFit();
+    } else {
+      this.zoom = this.clampZoom(this.zoom);
+      this.clampPosition();
+    }
+  }
+
+  private recomputeZoomLimits(): void {
+    const fitW =
+      this.viewWidth / (this.worldWidth + CAMERA_FIT_PADDING_WORLD * 2);
+    const fitH =
+      this.viewHeight / (this.worldHeight + CAMERA_FIT_PADDING_WORLD * 2);
+    const fitZoom = Math.max(0.12, Math.min(fitW, fitH));
+
+    // Preserve exact 2.5x max zoom on Small/Medium/default maps while scaling
+    // max zoom proportionally on Large sprawling maps so mobile players can still
+    // zoom in to comfortable turret-placement detail.
+    const largeZoomBoost = Math.max(1, this.worldWidth / WORLD_WIDTH);
+
+    this.minZoom = fitZoom;
+    this.maxZoom = fitZoom * CAMERA_MAX_ZOOM_FACTOR * largeZoomBoost;
+  }
 
   updateViewport(
     viewWidth: number,
@@ -32,30 +72,26 @@ export class Camera2D {
       this.lastOrientationPortrait !== isPortrait;
     this.lastOrientationPortrait = isPortrait;
 
+    const wasAtDefault = !this.isMovedFromDefault();
     const prevMinZoom = this.minZoom;
     this.viewWidth = viewWidth;
     this.viewHeight = viewHeight;
 
-    const fitW = viewWidth / (WORLD_WIDTH + CAMERA_FIT_PADDING_WORLD * 2);
-    const fitH = viewHeight / (WORLD_HEIGHT + CAMERA_FIT_PADDING_WORLD * 2);
-    const fitZoom = Math.max(0.15, Math.min(fitW, fitH));
+    this.recomputeZoomLimits();
 
-    this.minZoom = fitZoom;
-    this.maxZoom = fitZoom * CAMERA_MAX_ZOOM_FACTOR;
-
-    if (forceReset || orientationChanged) {
+    if (forceReset || orientationChanged || wasAtDefault) {
       this.resetToFit();
     } else {
       // Preserve relative zoom ratio smoothly on non-orientation window resizes
       const rel = prevMinZoom > 0 ? this.zoom / prevMinZoom : 1;
-      this.zoom = this.clampZoom(fitZoom * rel);
+      this.zoom = this.clampZoom(this.minZoom * rel);
       this.clampPosition();
     }
   }
 
   resetToFit(): void {
-    this.x = WORLD_WIDTH * 0.5;
-    this.y = WORLD_HEIGHT * 0.5;
+    this.x = this.worldWidth * 0.5;
+    this.y = this.worldHeight * 0.5;
     this.zoom = this.minZoom;
   }
 
@@ -66,8 +102,8 @@ export class Camera2D {
   isMovedFromDefault(): boolean {
     const zoomDelta = Math.abs(this.getRelativeZoom() - 1);
     const posDelta = Math.hypot(
-      this.x - WORLD_WIDTH * 0.5,
-      this.y - WORLD_HEIGHT * 0.5
+      this.x - this.worldWidth * 0.5,
+      this.y - this.worldHeight * 0.5
     );
     return zoomDelta > 0.03 || posDelta > 6;
   }
@@ -134,15 +170,15 @@ export class Camera2D {
     const halfVisH = (this.viewHeight * 0.5) / this.zoom;
 
     const paddedMinX = -CAMERA_PAN_PADDING_WORLD;
-    const paddedMaxX = WORLD_WIDTH + CAMERA_PAN_PADDING_WORLD;
+    const paddedMaxX = this.worldWidth + CAMERA_PAN_PADDING_WORLD;
     const paddedMinY = -CAMERA_PAN_PADDING_WORLD;
-    const paddedMaxY = WORLD_HEIGHT + CAMERA_PAN_PADDING_WORLD;
+    const paddedMaxY = this.worldHeight + CAMERA_PAN_PADDING_WORLD;
 
     // If the viewport is wider than padded map bounds, allow gentle centering slack
-    const minCamX = Math.min(WORLD_WIDTH * 0.5, paddedMinX + halfVisW * 0.5);
-    const maxCamX = Math.max(WORLD_WIDTH * 0.5, paddedMaxX - halfVisW * 0.5);
-    const minCamY = Math.min(WORLD_HEIGHT * 0.5, paddedMinY + halfVisH * 0.5);
-    const maxCamY = Math.max(WORLD_HEIGHT * 0.5, paddedMaxY - halfVisH * 0.5);
+    const minCamX = Math.min(this.worldWidth * 0.5, paddedMinX + halfVisW * 0.5);
+    const maxCamX = Math.max(this.worldWidth * 0.5, paddedMaxX - halfVisW * 0.5);
+    const minCamY = Math.min(this.worldHeight * 0.5, paddedMinY + halfVisH * 0.5);
+    const maxCamY = Math.max(this.worldHeight * 0.5, paddedMaxY - halfVisH * 0.5);
 
     this.x = Math.max(minCamX, Math.min(maxCamX, this.x));
     this.y = Math.max(minCamY, Math.min(maxCamY, this.y));
