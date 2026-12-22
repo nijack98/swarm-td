@@ -33,7 +33,12 @@ import {
   getSectorThemeReward,
   isThemeId,
 } from '../config/themes';
-import { loadMutedPreference } from './audio';
+import {
+  DEFAULT_GAMEPLAY_VOLUME,
+  DEFAULT_MUSIC_VOLUME,
+  DEFAULT_UI_VOLUME,
+  loadMutedPreference,
+} from './audio';
 import { MAX_HIGH_SCORE_ENTRIES, recordHighScoreInSave } from './scoring';
 
 export const SAVE_STORAGE_KEY = 'swarmfront_td_save_v1';
@@ -42,7 +47,11 @@ export const STARS_PER_LEVEL = 5;
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   muted: false,
-  masterVolume: 0.8,
+  masterVolume: DEFAULT_GAMEPLAY_VOLUME,
+  gameplayVolume: DEFAULT_GAMEPLAY_VOLUME,
+  uiVolume: DEFAULT_UI_VOLUME,
+  musicVolume: DEFAULT_MUSIC_VOLUME,
+  hapticsEnabled: true,
   screenShake: true,
   floatingLabels: true,
   theme: DEFAULT_THEME_ID,
@@ -51,6 +60,12 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
 
 export function isValidFpsCap(val: unknown): val is FpsCap {
   return val === 30 || val === 60 || val === 120;
+}
+
+function clampSafeVolume(val: unknown, fallback: number): number {
+  return typeof val === 'number' && Number.isFinite(val)
+    ? Math.round(Math.max(0, Math.min(1, val)) * 100) / 100
+    : fallback;
 }
 
 export function sanitizeGameSettings(
@@ -63,16 +78,32 @@ export function sanitizeGameSettings(
       muted: Boolean(fallbackMuted),
     };
   }
-  const volRaw = raw.masterVolume;
-  const masterVolume =
-    typeof volRaw === 'number' && Number.isFinite(volRaw)
-      ? Math.round(Math.max(0, Math.min(1, volRaw)) * 100) / 100
-      : DEFAULT_GAME_SETTINGS.masterVolume;
+  // Safe migration: if a pre-v0.9.7 save only stored `masterVolume`, carry it into `gameplayVolume`
+  const legacyMaster = clampSafeVolume(
+    raw.masterVolume,
+    DEFAULT_GAME_SETTINGS.gameplayVolume
+  );
+  const gameplayVolume =
+    typeof raw.gameplayVolume === 'number' && Number.isFinite(raw.gameplayVolume)
+      ? clampSafeVolume(raw.gameplayVolume, legacyMaster)
+      : legacyMaster;
+  const uiVolume = clampSafeVolume(raw.uiVolume, DEFAULT_GAME_SETTINGS.uiVolume);
+  const musicVolume = clampSafeVolume(
+    raw.musicVolume,
+    DEFAULT_GAME_SETTINGS.musicVolume
+  );
 
   return {
     muted:
       typeof raw.muted === 'boolean' ? raw.muted : Boolean(fallbackMuted),
-    masterVolume,
+    masterVolume: gameplayVolume,
+    gameplayVolume,
+    uiVolume,
+    musicVolume,
+    hapticsEnabled:
+      typeof raw.hapticsEnabled === 'boolean'
+        ? raw.hapticsEnabled
+        : DEFAULT_GAME_SETTINGS.hapticsEnabled,
     screenShake:
       typeof raw.screenShake === 'boolean'
         ? raw.screenShake

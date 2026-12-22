@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.9.6-alpha';
+export const CURRENT_VERSION = 'v0.9.7-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,17 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.9.7-alpha',
+    stage: 'Alpha',
+    title: 'Main Menu Audio, Split Channels & Haptics',
+    type: 'Update',
+    changes: [
+      'Added short, low-fatigue tactical Web Audio pops and clicks across the Main Menu, Sector arrows, Armory tabs/purchases, Manual tabs, Settings controls, and DEPLOY confirm — unlocked cleanly on the first tap or keypress.',
+      'Split audio routing into independent Gameplay Volume (default 80%) and UI Volume (default 70%) GainNode buses plus a grayed-out "Music — Coming Soon" slider, while keeping Mute non-destructive so individual slider positions are preserved.',
+      'Added a persisted Vibration / Haptics toggle (ON by default) in Settings with safe navigator.vibrate fallbacks and cooldown-throttled tactile pulses for menu taps, DEPLOY, turret placement, 2-stage upgrade confirms, Thermal/Cryo synergies, Boss kills, and Base leaks.',
+    ],
+  },
   {
     version: 'v0.9.6-alpha',
     stage: 'Alpha',

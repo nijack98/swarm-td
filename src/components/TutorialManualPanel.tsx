@@ -3,6 +3,8 @@ import { BookOpen, Compass, Crosshair, Lock, ShieldAlert } from 'lucide-react';
 import { ENEMY_DEFS } from '../config/enemies';
 import { TOWER_DEFS } from '../config/towers';
 import { EnemyArchetype } from '../config/types';
+import { getSharedAudio } from '../engine/audio';
+import { getSharedHaptics } from '../engine/haptics';
 import { FieldManualModal } from './FieldManualModal';
 import { StarGlyph } from './TowerGlyph';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
@@ -142,7 +144,13 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
             role="tab"
             aria-selected={subTab === 'guide'}
             data-testid="manual-subtab-guide"
-            onClick={() => setSubTab('guide')}
+            onClick={() => {
+              const audio = getSharedAudio();
+              audio.unlockFromGesture();
+              audio.playMenuTab();
+              getSharedHaptics().uiTap();
+              setSubTab('guide');
+            }}
             className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-colors min-h-[48px] ${
               subTab === 'guide'
                 ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
@@ -157,7 +165,13 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
             role="tab"
             aria-selected={subTab === 'turrets'}
             data-testid="manual-subtab-turrets"
-            onClick={() => setSubTab('turrets')}
+            onClick={() => {
+              const audio = getSharedAudio();
+              audio.unlockFromGesture();
+              audio.playMenuTab();
+              getSharedHaptics().uiTap();
+              setSubTab('turrets');
+            }}
             className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-colors min-h-[48px] ${
               subTab === 'turrets'
                 ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
@@ -174,7 +188,13 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
             role="tab"
             aria-selected={subTab === 'roster'}
             data-testid="manual-subtab-roster"
-            onClick={() => setSubTab('roster')}
+            onClick={() => {
+              const audio = getSharedAudio();
+              audio.unlockFromGesture();
+              audio.playMenuTab();
+              getSharedHaptics().uiTap();
+              setSubTab('roster');
+            }}
             className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-colors min-h-[48px] ${
               subTab === 'roster'
                 ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'

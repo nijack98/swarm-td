@@ -36,6 +36,8 @@ import {
   ResetDrainSnapshot,
   computeDrainedValue,
 } from '../engine/resetProgress';
+import { getSharedAudio } from '../engine/audio';
+import { getSharedHaptics } from '../engine/haptics';
 import { getHighScoreBoardKey, getHighScoresForLevelMode } from '../engine/scoring';
 import { ArmoryModal } from './ArmoryModal';
 import { StarGlyph, SwarmfrontEmblem } from './TowerGlyph';
@@ -165,6 +167,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     const wrapped = (nextIdx + LEVEL_DEFS.length) % LEVEL_DEFS.length;
     const target = LEVEL_DEFS[wrapped];
     if (!target) return;
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuTab();
+    getSharedHaptics().uiTap();
     onSelectLevel(target.id);
     if (
       selectedMode === 'endless' &&
@@ -412,7 +418,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 aria-selected={isActive}
                 data-testid={`menu-tab-${tab.id}`}
                 disabled={isDraining}
-                onClick={() => onChangeTab(tab.id)}
+                onClick={() => {
+                  const audio = getSharedAudio();
+                  audio.unlockFromGesture();
+                  audio.playMenuTab();
+                  getSharedHaptics().uiTap();
+                  onChangeTab(tab.id);
+                }}
                 className={`relative flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-2 px-2 md:px-5 min-h-[56px] md:min-h-[48px] md:rounded-xl font-display font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
                   isActive
                     ? 'text-[var(--sf-accent-text)] bg-[var(--sf-accent-soft)] md:bg-[var(--sf-accent)] md:text-[var(--sf-accent-fg)]'
@@ -610,7 +622,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   data-testid="mode-normal-btn"
                   aria-pressed={selectedMode === 'normal'}
                   disabled={!currentUnlocked || isDraining}
-                  onClick={() => onSelectMode('normal')}
+                  onClick={() => {
+                    const audio = getSharedAudio();
+                    audio.unlockFromGesture();
+                    audio.playMenuToggle(true);
+                    getSharedHaptics().uiTap();
+                    onSelectMode('normal');
+                  }}
                   className={`flex items-center justify-center gap-1.5 px-2 min-h-[48px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
                     selectedMode === 'normal'
                       ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] shadow-sm'
@@ -625,7 +643,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   data-testid="mode-hardcore-btn"
                   aria-pressed={selectedMode === 'hardcore'}
                   disabled={!hardcoreReady || isDraining}
-                  onClick={() => onSelectMode('hardcore')}
+                  onClick={() => {
+                    const audio = getSharedAudio();
+                    audio.unlockFromGesture();
+                    audio.playMenuToggle(true);
+                    getSharedHaptics().uiTap();
+                    onSelectMode('hardcore');
+                  }}
                   title={
                     hardcoreReady
                       ? 'Hardcore: +65% HP, +24% Speed, +65% Swarm Density'
@@ -652,7 +676,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   data-testid="mode-endless-btn"
                   aria-pressed={selectedMode === 'endless'}
                   disabled={!endlessReady || isDraining}
-                  onClick={() => onSelectMode('endless')}
+                  onClick={() => {
+                    const audio = getSharedAudio();
+                    audio.unlockFromGesture();
+                    audio.playMenuToggle(true);
+                    getSharedHaptics().uiTap();
+                    onSelectMode('endless');
+                  }}
                   title={
                     endlessReady
                       ? `Endless: Infinite waves — harvest ${currentLevel.challenges.endlessBiomassThreshold.toLocaleString()} Biomass for Star 5`
@@ -681,7 +711,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   type="button"
                   data-testid="sector-details-toggle"
                   aria-expanded={detailsOpen}
-                  onClick={() => setDetailsOpen((prev) => !prev)}
+                  onClick={() => {
+                    const next = !detailsOpen;
+                    const audio = getSharedAudio();
+                    audio.unlockFromGesture();
+                    audio.playMenuToggle(next);
+                    getSharedHaptics().uiTap();
+                    setDetailsOpen(next);
+                  }}
                   className="w-full min-h-[48px] px-2 flex items-center justify-between gap-2 rounded-xl text-left text-[13px] sm:text-sm font-semibold text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)]"
                 >
                   <span>Details &amp; 5-Star Objectives</span>

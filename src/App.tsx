@@ -15,6 +15,8 @@ import {
   TowerTrackId,
 } from './config/types';
 import { SwarmEngine } from './engine/SwarmEngine';
+import { getSharedAudio } from './engine/audio';
+import { getSharedHaptics } from './engine/haptics';
 import { buildNextWavePreview } from './engine/wavePreview';
 import {
   AdminSandboxOverrides,
@@ -151,7 +153,28 @@ export default function App() {
 
   useEffect(() => {
     applyThemeToDocument(gameSettings.theme);
-  }, [gameSettings.theme]);
+    const audio = getSharedAudio();
+    audio.setMuted(gameSettings.muted);
+    audio.setGameplayVolume(gameSettings.gameplayVolume);
+    audio.setUiVolume(gameSettings.uiVolume);
+    audio.setMusicVolume(gameSettings.musicVolume);
+    getSharedHaptics().setEnabled(gameSettings.hapticsEnabled);
+  }, [gameSettings]);
+
+  // Unlock/resume Web Audio on the very first pointer, touch, or keyboard gesture anywhere (Main Menu + Match)
+  useEffect(() => {
+    const unlock = () => {
+      getSharedAudio().unlockFromGesture();
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true, capture: true });
+    window.addEventListener('touchstart', unlock, { passive: true, capture: true });
+    window.addEventListener('keydown', unlock, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock, { capture: true });
+      window.removeEventListener('touchstart', unlock, { capture: true });
+      window.removeEventListener('keydown', unlock, { capture: true });
+    };
+  }, []);
 
   const effectiveSave = useMemo(
     () => getEffectiveSave(save, adminMode, adminSandbox),
@@ -333,6 +356,12 @@ export default function App() {
     saveRef.current = nextReal;
     setSave(nextReal);
     persistSaveData(nextReal);
+    const audio = getSharedAudio();
+    audio.setMuted(merged.muted);
+    audio.setGameplayVolume(merged.gameplayVolume);
+    audio.setUiVolume(merged.uiVolume);
+    audio.setMusicVolume(merged.musicVolume);
+    getSharedHaptics().setEnabled(merged.hapticsEnabled);
     engineRef.current?.applySettings(merged);
   }, []);
 
@@ -384,6 +413,10 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playDeployConfirm();
+    getSharedHaptics().deploy();
     setActiveOverlay('none');
     setUpgradeSheetOpen(false);
     setNextWaveExpanded(false);
@@ -393,6 +426,10 @@ export default function App() {
   }, [selectedLevelId, selectedMode]);
 
   const handleQuitToTitle = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuModal(false);
+    getSharedHaptics().uiTap();
     setOutcome(null);
     setIntelQueue([]);
     setUpgradeSheetOpen(false);
@@ -402,12 +439,20 @@ export default function App() {
   }, []);
 
   const handleOpenUpgradeSheet = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuModal(true);
+    getSharedHaptics().uiTap();
     wasPausedBeforeSheetRef.current = hud.screen === 'paused';
     engineRef.current?.setPaused(true);
     setUpgradeSheetOpen(true);
   }, [hud.screen]);
 
   const handleCloseUpgradeSheet = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuModal(false);
+    getSharedHaptics().uiTap();
     engineRef.current?.setUpgradePreviewTrack(null);
     setUpgradeSheetOpen(false);
     if (!wasPausedBeforeSheetRef.current) {
@@ -424,16 +469,28 @@ export default function App() {
   }, []);
 
   const handleOpenFieldManualInMatch = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuModal(true);
+    getSharedHaptics().uiTap();
     engineRef.current?.setPaused(true);
     setActiveOverlay('manual');
   }, []);
 
   const handleOpenChangelogInMatch = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuModal(true);
+    getSharedHaptics().uiTap();
     engineRef.current?.setPaused(true);
     setActiveOverlay('changelog');
   }, []);
 
   const handleOpenMenu = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuModal(true);
+    getSharedHaptics().uiTap();
     engineRef.current?.setPaused(true);
     setActiveOverlay('menu');
   }, []);
@@ -455,6 +512,10 @@ export default function App() {
       if (adminMode) {
         const nextSandbox = unlockTowerInAdminSandbox(save, adminSandbox, towerId);
         if (nextSandbox !== adminSandbox) {
+          const audio = getSharedAudio();
+          audio.unlockFromGesture();
+          audio.playMenuPurchase();
+          getSharedHaptics().uiTap();
           setAdminSandbox(nextSandbox);
           showToast('Tower unlocked in Admin sandbox (real save untouched).', 'success');
         }
@@ -462,6 +523,10 @@ export default function App() {
       }
       const next = unlockTowerInSave(save, towerId);
       if (next !== save) {
+        const audio = getSharedAudio();
+        audio.unlockFromGesture();
+        audio.playMenuPurchase();
+        getSharedHaptics().uiTap();
         commitSave(next);
         showToast('Tower unlocked in Armory!', 'success');
       }
@@ -478,12 +543,20 @@ export default function App() {
           upgradeKey
         );
         if (nextSandbox !== adminSandbox) {
+          const audio = getSharedAudio();
+          audio.unlockFromGesture();
+          audio.playMenuPurchase();
+          getSharedHaptics().uiTap();
           setAdminSandbox(nextSandbox);
         }
         return;
       }
       const next = buyTurretUpgradeInSave(save, upgradeKey);
       if (next !== save) {
+        const audio = getSharedAudio();
+        audio.unlockFromGesture();
+        audio.playMenuPurchase();
+        getSharedHaptics().uiTap();
         commitSave(next);
       }
     },
@@ -495,12 +568,20 @@ export default function App() {
       if (adminMode) {
         const nextSandbox = buyUpgradeInAdminSandbox(save, adminSandbox, nodeId);
         if (nextSandbox !== adminSandbox) {
+          const audio = getSharedAudio();
+          audio.unlockFromGesture();
+          audio.playMenuPurchase();
+          getSharedHaptics().uiTap();
           setAdminSandbox(nextSandbox);
         }
         return;
       }
       const next = buyUpgradeInSave(save, nodeId);
       if (next !== save) {
+        const audio = getSharedAudio();
+        audio.unlockFromGesture();
+        audio.playMenuPurchase();
+        getSharedHaptics().uiTap();
         commitSave(next);
       }
     },
@@ -508,7 +589,11 @@ export default function App() {
   );
 
   const handleRespec = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
     if (adminMode) {
+      audio.playMenuToggle(false);
+      getSharedHaptics().uiTap();
       setAdminSandbox((prev) => respecAdminSandbox(prev));
       showToast(
         'Admin sandbox Biomass upgrades cleared (real save untouched).',
@@ -518,6 +603,8 @@ export default function App() {
     }
     const next = respecUpgradesInSave(save);
     if (next !== save) {
+      audio.playMenuToggle(false);
+      getSharedHaptics().uiTap();
       commitSave(next);
       showToast('All spent Biomass refunded (100% free respec)', 'success');
     }
@@ -830,14 +917,26 @@ export default function App() {
       {showGameplayHud && (
         <BottomHudBar
           hud={hud}
-          onSetSpeed={(spd) => engineRef.current?.setSpeed(spd)}
-          onToggleEmergencyPause={() => engineRef.current?.togglePause()}
-          onToggleAutoWave={() => engineRef.current?.toggleAutoWave()}
+          onSetSpeed={(spd) => {
+            getSharedAudio().playMenuToggle(true);
+            getSharedHaptics().uiTap();
+            engineRef.current?.setSpeed(spd);
+          }}
+          onToggleEmergencyPause={() => {
+            getSharedAudio().playMenuModal(hud.screen !== 'paused');
+            getSharedHaptics().uiTap();
+            engineRef.current?.togglePause();
+          }}
+          onToggleAutoWave={() => {
+            getSharedAudio().playMenuToggle(!hud.autoWave);
+            getSharedHaptics().uiTap();
+            engineRef.current?.toggleAutoWave();
+          }}
           onCallWave={() => engineRef.current?.callNextWaveEarly()}
         />
       )}
 
-      {/* Mobile-First Tabbed Main Menu (Zero background sim / zero audio) */}
+      {/* Mobile-First Tabbed Main Menu (Zero background sim / Menu UI audio active on first tap) */}
       {hud.screen === 'title' && (
         <TitleScreen
           save={effectiveSave}
@@ -857,9 +956,27 @@ export default function App() {
           onSelectTheme={(theme: ThemeId) => handleUpdateSettings({ theme })}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
-          onOpenLeaderboards={() => setActiveOverlay('scores')}
-          onOpenSettings={() => setActiveOverlay('settings')}
-          onOpenChangelog={() => setActiveOverlay('changelog')}
+          onOpenLeaderboards={() => {
+            const audio = getSharedAudio();
+            audio.unlockFromGesture();
+            audio.playMenuModal(true);
+            getSharedHaptics().uiTap();
+            setActiveOverlay('scores');
+          }}
+          onOpenSettings={() => {
+            const audio = getSharedAudio();
+            audio.unlockFromGesture();
+            audio.playMenuModal(true);
+            getSharedHaptics().uiTap();
+            setActiveOverlay('settings');
+          }}
+          onOpenChangelog={() => {
+            const audio = getSharedAudio();
+            audio.unlockFromGesture();
+            audio.playMenuModal(true);
+            getSharedHaptics().uiTap();
+            setActiveOverlay('changelog');
+          }}
         />
       )}
 
@@ -868,13 +985,19 @@ export default function App() {
         <PauseModal
           hud={hud}
           onResume={() => {
+            getSharedAudio().playMenuModal(false);
+            getSharedHaptics().uiTap();
             setActiveOverlay('none');
             engineRef.current?.setPaused(false);
           }}
           onOpenSettings={() => {
+            getSharedAudio().playMenuModal(true);
+            getSharedHaptics().uiTap();
             setActiveOverlay('settings');
           }}
           onOpenFieldManual={() => {
+            getSharedAudio().playMenuModal(true);
+            getSharedHaptics().uiTap();
             setActiveOverlay('manual');
           }}
           onOpenChangelog={handleOpenChangelogInMatch}
@@ -953,7 +1076,11 @@ export default function App() {
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
           onSelectTheme={(theme: ThemeId) => handleUpdateSettings({ theme })}
-          onClose={() => setActiveOverlay('none')}
+          onClose={() => {
+            getSharedAudio().playMenuModal(false);
+            getSharedHaptics().uiTap();
+            setActiveOverlay('none');
+          }}
         />
       )}
 
@@ -963,7 +1090,11 @@ export default function App() {
           save={save}
           initialLevelId={selectedLevelId}
           initialMode={selectedMode}
-          onClose={() => setActiveOverlay('none')}
+          onClose={() => {
+            getSharedAudio().playMenuModal(false);
+            getSharedHaptics().uiTap();
+            setActiveOverlay('none');
+          }}
         />
       )}
 
@@ -973,7 +1104,11 @@ export default function App() {
           seenEnemies={effectiveSave.seenEnemies}
           adminMode={adminMode}
           inMatch={showGameplayHud}
-          onClose={() => setActiveOverlay('none')}
+          onClose={() => {
+            getSharedAudio().playMenuModal(false);
+            getSharedHaptics().uiTap();
+            setActiveOverlay('none');
+          }}
         />
       )}
 
@@ -981,7 +1116,11 @@ export default function App() {
       {activeOverlay === 'changelog' && (
         <ChangelogModal
           inMatch={showGameplayHud}
-          onClose={() => setActiveOverlay('none')}
+          onClose={() => {
+            getSharedAudio().playMenuModal(false);
+            getSharedHaptics().uiTap();
+            setActiveOverlay('none');
+          }}
         />
       )}
 

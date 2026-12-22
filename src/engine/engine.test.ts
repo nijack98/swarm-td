@@ -220,6 +220,9 @@ import {
 import { buildNextWavePreview, getEnemyShortTraitHint } from './wavePreview';
 import {
   AUDIO_MUTE_STORAGE_KEY,
+  DEFAULT_GAMEPLAY_VOLUME,
+  DEFAULT_MUSIC_VOLUME,
+  DEFAULT_UI_VOLUME,
   KILL_CHAIN_MAX_MULT,
   KILL_CHAIN_PITCH_STEP,
   KILL_CHAIN_WINDOW_MS,
@@ -227,6 +230,12 @@ import {
   TacticalAudio,
   computeKillChainPitchMult,
 } from './audio';
+import {
+  HAPTIC_COOLDOWNS_MS,
+  HAPTIC_PATTERNS,
+  HapticsController,
+  triggerHaptic,
+} from './haptics';
 import {
   MAX_TOWER_FOOTPRINT_RADIUS,
   getMaxFootprintRadius,
@@ -2312,8 +2321,12 @@ test('Settings, 5 Themes, Audio Master Volume, and Hold-to-Reset Settings Preser
     settings: {
       muted: true,
       masterVolume: 0.35,
+      gameplayVolume: 0.35,
+      uiVolume: 0.65,
+      musicVolume: 0.5,
       screenShake: false,
       floatingLabels: true,
+      hapticsEnabled: false,
       theme: 'daylight',
       fpsCap: 30,
     },
@@ -2658,12 +2671,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.9.6-alpha');
-  assert.equal(CHANGELOG.length, 27);
+  assert.equal(CURRENT_VERSION, 'v0.9.7-alpha');
+  assert.equal(CHANGELOG.length, 28);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.9.7-alpha',
       'v0.9.6-alpha',
       'v0.9.5-alpha',
       'v0.9.4-alpha',
@@ -2862,6 +2876,179 @@ test('v0.9.6-alpha Lv 10 Smooth Soft-Cap diminishing returns & Per-Turret 3-Trac
   assert.equal(getTurretUpgradeRank(afterRespec, 'pyro:special'), 0);
   assert.equal(getUpgradeRank(afterRespec, 'log_biomass_1'), 0);
   assert.equal(getAvailableBiomass(afterRespec), 50_000);
+});
+
+test('v0.9.7-alpha Split Audio Channels (Gameplay / UI / Music), Non-Destructive Mute, and Main Menu UI Cues', () => {
+  assert.equal(DEFAULT_GAMEPLAY_VOLUME, 0.8);
+  assert.equal(DEFAULT_UI_VOLUME, 0.7);
+  assert.equal(DEFAULT_MUSIC_VOLUME, 0.5);
+
+  const audio = new TacticalAudio(false);
+  assert.equal(audio.getGameplayVolume(), 0.8);
+  assert.equal(audio.getUiVolume(), 0.7);
+  assert.equal(audio.getMusicVolume(), 0.5);
+
+  // Adjusting channels independently clamps cleanly in [0, 1] without disturbing sibling channels
+  audio.setGameplayVolume(0.45);
+  audio.setUiVolume(0.95);
+  audio.setMusicVolume(0.3);
+  assert.ok(Math.abs(audio.getGameplayVolume() - 0.45) < 1e-9);
+  assert.ok(Math.abs(audio.getUiVolume() - 0.95) < 1e-9);
+  assert.ok(Math.abs(audio.getMusicVolume() - 0.3) < 1e-9);
+
+  audio.setGameplayVolume(1.8);
+  audio.setUiVolume(-0.4);
+  audio.setMusicVolume(Number.NaN);
+  assert.equal(audio.getGameplayVolume(), 1);
+  assert.equal(audio.getUiVolume(), 0);
+  assert.equal(audio.getMusicVolume(), DEFAULT_MUSIC_VOLUME);
+
+  // Toggling Mute ON and OFF silences master bus without resetting individual channel slider levels
+  audio.setGameplayVolume(0.62);
+  audio.setUiVolume(0.54);
+  audio.setMuted(true);
+  assert.equal(audio.isMuted(), true);
+  assert.ok(Math.abs(audio.getGameplayVolume() - 0.62) < 1e-9);
+  assert.ok(Math.abs(audio.getUiVolume() - 0.54) < 1e-9);
+  audio.setMuted(false);
+  assert.equal(audio.isMuted(), false);
+  assert.ok(Math.abs(audio.getGameplayVolume() - 0.62) < 1e-9);
+  assert.ok(Math.abs(audio.getUiVolume() - 0.54) < 1e-9);
+
+  // All Main Menu UI audio helpers remain safe no-ops in headless Node (no AudioContext)
+  audio.unlockFromGesture();
+  audio.playMenuTab();
+  audio.playMenuToggle(true);
+  audio.playMenuToggle(false);
+  audio.playMenuPurchase();
+  audio.playDeployConfirm();
+  audio.playMenuModal(true);
+  audio.playMenuModal(false);
+  assert.equal(audio.hasContext(), false);
+});
+
+test('v0.9.7-alpha Legacy Settings Migration (masterVolume -> gameplayVolume) & Haptics Persistence', () => {
+  assert.equal(DEFAULT_GAME_SETTINGS.gameplayVolume, 0.8);
+  assert.equal(DEFAULT_GAME_SETTINGS.uiVolume, 0.7);
+  assert.equal(DEFAULT_GAME_SETTINGS.musicVolume, 0.5);
+  assert.equal(DEFAULT_GAME_SETTINGS.hapticsEnabled, true);
+
+  // Pre-v0.9.7 save with only legacy masterVolume migrates smoothly into gameplayVolume + fresh UI/Haptics defaults
+  const migratedLegacy = sanitizeGameSettings({
+    muted: false,
+    masterVolume: 0.42,
+    screenShake: true,
+    floatingLabels: false,
+    theme: 'daylight',
+    fpsCap: 60,
+  });
+  assert.ok(Math.abs(migratedLegacy.gameplayVolume - 0.42) < 1e-9);
+  assert.ok(Math.abs(migratedLegacy.masterVolume - 0.42) < 1e-9);
+  assert.equal(migratedLegacy.uiVolume, DEFAULT_GAME_SETTINGS.uiVolume);
+  assert.equal(migratedLegacy.musicVolume, DEFAULT_GAME_SETTINGS.musicVolume);
+  assert.equal(migratedLegacy.hapticsEnabled, true);
+
+  // Explicit split settings override legacy masterVolume and survive full save migration & Hold-to-Reset
+  const migratedSplit = migrateSaveData({
+    version: SAVE_SCHEMA_VERSION,
+    settings: {
+      muted: false,
+      masterVolume: 0.9,
+      gameplayVolume: 0.35,
+      uiVolume: 0.55,
+      musicVolume: 0.5,
+      screenShake: true,
+      floatingLabels: true,
+      hapticsEnabled: false,
+      theme: 'tactical-dark',
+      fpsCap: 30,
+    },
+  });
+  assert.ok(Math.abs(migratedSplit.settings!.gameplayVolume - 0.35) < 1e-9);
+  assert.ok(Math.abs(migratedSplit.settings!.masterVolume - 0.35) < 1e-9);
+  assert.ok(Math.abs(migratedSplit.settings!.uiVolume - 0.55) < 1e-9);
+  assert.equal(migratedSplit.settings!.hapticsEnabled, false);
+
+  const afterReset = resetProgressPreservingSettings(migratedSplit);
+  assert.equal(afterReset.settings!.hapticsEnabled, false);
+  assert.ok(Math.abs(afterReset.settings!.uiVolume - 0.55) < 1e-9);
+  assert.ok(Math.abs(afterReset.settings!.gameplayVolume - 0.35) < 1e-9);
+});
+
+test('v0.9.7-alpha Safe triggerHaptic Fallback & Cooldown-Throttled HapticsController Patterns', () => {
+  // Safe fallback never throws when navigator.vibrate is absent or throws an error
+  assert.equal(triggerHaptic(10), false);
+  assert.equal(
+    triggerHaptic([15, 25, 15], () => {
+      throw new Error('blocked');
+    }),
+    false
+  );
+
+  // Exact spec patterns and minimum throttle cooldown windows
+  assert.equal(HAPTIC_PATTERNS.uiTap, 10);
+  assert.deepEqual(HAPTIC_PATTERNS.deploy, [15, 25, 15]);
+  assert.equal(HAPTIC_PATTERNS.place, 12);
+  assert.equal(HAPTIC_PATTERNS.upgradeConfirm, 18);
+  assert.equal(HAPTIC_PATTERNS.synergyBurst, 15);
+  assert.deepEqual(HAPTIC_PATTERNS.bossKill, [20, 30, 35]);
+  assert.deepEqual(HAPTIC_PATTERNS.leak, [25, 30, 25]);
+  assert.ok(HAPTIC_COOLDOWNS_MS.synergyBurst >= 120);
+  assert.ok(HAPTIC_COOLDOWNS_MS.leak >= 250);
+
+  let fakeNow = 1000;
+  const fired: Array<number | number[]> = [];
+  const haptics = new HapticsController(true, (pattern) => {
+    fired.push(pattern);
+    return true;
+  });
+
+  // Respects enabled toggle: OFF emits zero vibrations
+  haptics.setEnabled(false);
+  assert.equal(haptics.uiTap(fakeNow), false);
+  assert.equal(haptics.deploy(fakeNow), false);
+  assert.equal(haptics.place(fakeNow), false);
+  assert.equal(haptics.upgradeConfirm(fakeNow), false);
+  assert.equal(haptics.synergyBurst(fakeNow), false);
+  assert.equal(haptics.bossKill(fakeNow), false);
+  assert.equal(haptics.leak(fakeNow), false);
+  assert.equal(fired.length, 0);
+
+  // ON emits exact tactile patterns
+  haptics.setEnabled(true);
+  assert.equal(haptics.uiTap(fakeNow), true);
+  assert.equal(haptics.deploy(fakeNow), true);
+  assert.equal(haptics.place(fakeNow), true);
+  assert.equal(haptics.upgradeConfirm(fakeNow), true);
+  assert.equal(haptics.bossKill(fakeNow), true);
+  assert.deepEqual(fired, [10, [15, 25, 15], 12, 18, [20, 30, 35]]);
+
+  // Synergy bursts throttle rapid hits inside cooldown (>= 120ms) and resume cleanly afterward
+  fired.length = 0;
+  fakeNow = 5000;
+  assert.equal(haptics.synergyBurst(fakeNow), true);
+  fakeNow += 40;
+  assert.equal(haptics.synergyBurst(fakeNow), false);
+  fakeNow += 60; // +100ms total < 140ms cooldown
+  assert.equal(haptics.synergyBurst(fakeNow), false);
+  fakeNow += 50; // +150ms total >= 140ms cooldown
+  assert.equal(haptics.synergyBurst(fakeNow), true);
+  assert.deepEqual(fired, [15, 15]);
+
+  // Leak alerts throttle rapid leaks inside cooldown (>= 250ms) and resume cleanly afterward
+  fired.length = 0;
+  fakeNow = 8000;
+  assert.equal(haptics.leak(fakeNow), true);
+  fakeNow += 120;
+  assert.equal(haptics.leak(fakeNow), false);
+  fakeNow += 120; // +240ms total < 280ms cooldown
+  assert.equal(haptics.leak(fakeNow), false);
+  fakeNow += 60; // +300ms total >= 280ms cooldown
+  assert.equal(haptics.leak(fakeNow), true);
+  assert.deepEqual(fired, [
+    [25, 30, 25],
+    [25, 30, 25],
+  ]);
 });
 
 

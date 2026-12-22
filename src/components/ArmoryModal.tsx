@@ -37,6 +37,8 @@ import {
   canEffectivePurchaseUpgrade,
   canEffectiveUnlockTower,
 } from '../engine/adminMode';
+import { getSharedAudio } from '../engine/audio';
+import { getSharedHaptics } from '../engine/haptics';
 import {
   getAvailableBiomass,
   getAvailableStars,
@@ -364,7 +366,13 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                 role="tab"
                 aria-selected={isActive}
                 data-testid={`armory-subtab-${tab.id}`}
-                onClick={() => setSubTab(tab.id)}
+                onClick={() => {
+                  const audio = getSharedAudio();
+                  audio.unlockFromGesture();
+                  audio.playMenuTab();
+                  getSharedHaptics().uiTap();
+                  setSubTab(tab.id);
+                }}
                 className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[48px] rounded-xl text-[13px] font-bold transition-colors whitespace-nowrap shrink-0 border ${
                   isActive
                     ? 'bg-[var(--sf-accent)] border-[var(--sf-accent)] text-[var(--sf-accent-fg)] shadow-sm'
@@ -789,6 +797,10 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                       disabled={!unlocked}
                       onClick={() => {
                         if (!unlocked) return;
+                        const audio = getSharedAudio();
+                        audio.unlockFromGesture();
+                        audio.playMenuToggle(true);
+                        getSharedHaptics().uiTap();
                         onSelectTheme(theme.id);
                       }}
                       className={`flex flex-col justify-between gap-2.5 p-3.5 rounded-xl border text-left transition-all min-h-[124px] ${

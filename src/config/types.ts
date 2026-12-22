@@ -420,8 +420,16 @@ export type FpsCap = 30 | 60 | 120;
 
 export interface GameSettings {
   muted: boolean;
-  /** Master audio volume (0.0 .. 1.0). */
+  /** Legacy alias kept synced with gameplayVolume for backwards-compatible saves (0.0 .. 1.0). */
   masterVolume: number;
+  /** Gameplay SFX volume (0.0 .. 1.0, default 0.80). */
+  gameplayVolume: number;
+  /** Main Menu & UI SFX volume (0.0 .. 1.0, default 0.70). */
+  uiVolume: number;
+  /** Reserved Music channel volume (0.0 .. 1.0, default 0.50; disabled in UI until tracks ship). */
+  musicVolume: number;
+  /** Persisted haptic vibration feedback toggle (ON by default). */
+  hapticsEnabled: boolean;
   screenShake: boolean;
   floatingLabels: boolean;
   theme: ThemeId;

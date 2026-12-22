@@ -32,7 +32,8 @@ import {
   WORLD_WIDTH,
 } from '../config/types';
 import { ThemePalette, getThemePalette } from '../config/themes';
-import { TacticalAudio } from './audio';
+import { getSharedAudio } from './audio';
+import { getSharedHaptics } from './haptics';
 import { Camera2D } from './camera';
 import {
   computeEffectiveBurnDps,
@@ -249,7 +250,8 @@ export class SwarmEngine {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly callbacks: EngineCallbacks;
-  private readonly audio = new TacticalAudio();
+  private readonly audio = getSharedAudio();
+  private readonly haptics = getSharedHaptics();
 
   // Pre-allocated zero-GC simulation pools & spatial hash
   private readonly enemies = new EnemyPool(ENEMY_POOL_CAPACITY);
@@ -384,7 +386,10 @@ export class SwarmEngine {
     this.settings = sanitizeGameSettings(initialSave.settings);
     this.themePalette = getThemePalette(this.settings.theme);
     this.audio.setMuted(this.settings.muted);
-    this.audio.setMasterVolume(this.settings.masterVolume);
+    this.audio.setGameplayVolume(this.settings.gameplayVolume);
+    this.audio.setUiVolume(this.settings.uiVolume);
+    this.audio.setMusicVolume(this.settings.musicVolume);
+    this.haptics.setEnabled(this.settings.hapticsEnabled);
     this.seenEnemiesSet = new Set<EnemyArchetype>(initialSave.seenEnemies ?? []);
     this.modifiers = computePlayerModifiers(initialSave);
     this.callbacks = callbacks;
@@ -450,7 +455,10 @@ export class SwarmEngine {
     const themeChanged = sanitized.theme !== this.settings.theme;
     this.settings = sanitized;
     this.audio.setMuted(sanitized.muted);
-    this.audio.setMasterVolume(sanitized.masterVolume);
+    this.audio.setGameplayVolume(sanitized.gameplayVolume);
+    this.audio.setUiVolume(sanitized.uiVolume);
+    this.audio.setMusicVolume(sanitized.musicVolume);
+    this.haptics.setEnabled(sanitized.hapticsEnabled);
 
     if (!sanitized.screenShake) {
       this.shakeTrauma = 0;
@@ -719,6 +727,10 @@ export class SwarmEngine {
     audioContextCreated: boolean;
     muted: boolean;
     masterVolume: number;
+    gameplayVolume: number;
+    uiVolume: number;
+    musicVolume: number;
+    hapticsEnabled: boolean;
     screenShake: boolean;
     floatingLabels: boolean;
     theme: ThemeId;
@@ -825,6 +837,10 @@ export class SwarmEngine {
       audioContextCreated: this.audio.hasContext(),
       muted: this.audio.isMuted(),
       masterVolume: this.settings.masterVolume,
+      gameplayVolume: this.settings.gameplayVolume,
+      uiVolume: this.settings.uiVolume,
+      musicVolume: this.settings.musicVolume,
+      hapticsEnabled: this.settings.hapticsEnabled,
       screenShake: this.settings.screenShake,
       floatingLabels: this.settings.floatingLabels,
       theme: this.settings.theme,
@@ -1267,6 +1283,7 @@ export class SwarmEngine {
       this.placedTowers.push(placed);
       this.spawnBuildSparks(slot.x, slot.y, 0);
       this.audio.playBuild();
+      this.haptics.place();
 
       if (this.multiPlaceEnabled) {
         const occupied = this.getOccupiedBarricadeSlotIds();
@@ -1368,6 +1385,7 @@ export class SwarmEngine {
       def.archetype === 'cryo' || def.archetype === 'gunboat' ? 3 : 0
     );
     this.audio.playBuild();
+    this.haptics.place();
 
     if (this.multiPlaceEnabled) {
       const nextSpot = findNextMultiPlacePosition(
@@ -1670,6 +1688,7 @@ export class SwarmEngine {
     this.spawnBuildSparks(st.x, st.y, trackId === 'uniquePerk' ? 0 : 6, 14);
     this.audio.unlockFromGesture();
     this.audio.playUpgrade();
+    this.haptics.upgradeConfirm();
     this.emitInspector();
     this.emitHud(true);
     this.render();
@@ -2626,6 +2645,7 @@ export class SwarmEngine {
             this.shakeTrauma = Math.min(0.9, this.shakeTrauma + 0.38);
           }
           this.audio.playBaseHit();
+          this.haptics.leak();
           if (this.baseHp <= 0) {
             // Freeze simulation cleanly and display dedicated BASE BREACHED Defeat Overlay
             this.baseHp = 0;
@@ -3593,6 +3613,7 @@ export class SwarmEngine {
 
     if (!this.attractMode) {
       this.audio.playThermalDetonation();
+      this.haptics.synergyBurst();
       if (this.settings.floatingLabels) {
         const nowMs = performance.now();
         if (nowMs - this.lastDetonateLabelMs >= 360) {
@@ -3657,6 +3678,7 @@ export class SwarmEngine {
 
     if (!this.attractMode) {
       this.audio.playCryoShatter();
+      this.haptics.synergyBurst();
       if (this.settings.floatingLabels) {
         const nowMs = performance.now();
         if (nowMs - this.lastShatterLabelMs >= 380) {
@@ -3818,6 +3840,7 @@ export class SwarmEngine {
         }
         this.particles.spawn(PARTICLE_RING, ex, ey, 0, 0, 0.4, 56, 2);
         this.audio.playBossKill();
+        this.haptics.bossKill();
         const bossCash = Math.max(1, Math.round(awardedBounty));
         if (this.settings.floatingLabels) {
           this.floatingTexts.spawn(ex, ey - 14, `+$${bossCash}`, 0, 1.25, -34);
