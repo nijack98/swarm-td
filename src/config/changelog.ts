@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.9.8-alpha';
+export const CURRENT_VERSION = 'v0.9.9-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,17 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.9.9-alpha',
+    stage: 'Alpha',
+    title: '3-Stage Play Flow, 10-Sector S/M/L Overhaul & Mobile UI Polish',
+    type: 'Major',
+    changes: [
+      'Rebuilt the Play menu into a clean 3-stage flow (Biome → Level → Game Mode), grouping all 10 sectors under Testing Grounds with 10 Coming Soon biome packs and a locked "Generate a Map — Coming Soon" button.',
+      'Overhauled all 10 sectors with Small, Medium, and Large map sizes, varied camera framing across phone and desktop screens, and a natural barricade blocking freedom curve (high early, tighter multi-lane pressure later).',
+      'Added Small / Medium / Large map size badges on Level Select, Details drawer, and Mode recap, polished Daylight and theme contrast, bumped menus, turret bar, and upgrade sheet to 48px+ touch targets, and synced the Field Manual tips.',
+    ],
+  },
   {
     version: 'v0.9.8-alpha',
     stage: 'Alpha',

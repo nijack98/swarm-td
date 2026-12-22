@@ -2682,12 +2682,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.9.8-alpha');
-  assert.equal(CHANGELOG.length, 29);
+  assert.equal(CURRENT_VERSION, 'v0.9.9-alpha');
+  assert.equal(CHANGELOG.length, 30);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.9.9-alpha',
       'v0.9.8-alpha',
       'v0.9.7-alpha',
       'v0.9.6-alpha',
