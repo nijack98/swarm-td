@@ -83,12 +83,13 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'v0.9.8-alpha',
     stage: 'Alpha',
-    title: '10-Sector Expansion, Theme Teasers & Detailed Track Pass',
+    title: '10-Sector Overhaul, 3-Stage Play Flow & Detailed Track Pass',
     type: 'Major',
     changes: [
-      'Reshuffled Sectors 1–3 and expanded the roster to 10 distinct tactical maps, all running in the clean Proving Ground style with Planned Biome teaser badges for future releases while preserving Sector 1–3 theme unlocks.',
-      'Added a cached procedural track detail pass on the offscreen static map canvas (bevelled kerbs, expansion joint seams, deterministic edge grime/cracks, spawn hazard chevrons, directional lane markings, reinforced Core pad, stepped shoreline banks, bevelled 3D LOS cover with rivets, and Proving Ground registration ticks) across all 5 themes including Daylight.',
-      'Upgraded the Play screen Sector selector with a compact SECTOR X / 10 counter and slim touch-friendly 1–10 quick-jump pills, with Admin Mode non-destructively unlocking all 10 sectors.',
+      'Rebuilt the Play menu into a clean 3-stage flow (Biome → Level → Game Mode), grouping all 10 sectors under Testing Grounds alongside 10 locked Coming Soon biome packs, a locked "Generate a Map — Coming Soon" button inside Testing Grounds, and 1–10 quick-jump sector pills (preserving Sector 1–3 theme unlocks and Admin Mode).',
+      'Overhauled all 10 sectors with Small, Medium, and Large map sizes, varied camera framing across mobile and desktop screens, and a natural difficulty curve (high barricade blocking freedom early, tighter multi-lane pressure later).',
+      'Added a cached procedural track detail pass on the offscreen map canvas (bevelled kerbs, expansion joint seams, deterministic edge grime/cracks, spawn hazard chevrons, directional lane markings, reinforced Core pad, stepped shoreline banks, bevelled 3D LOS cover with rivets, and Proving Ground registration ticks) across all 5 themes including Daylight.',
+      'Added Small / Medium / Large map size badges on Level Select and the Details drawer, polished Daylight and theme contrast, bumped menu, turret tray, and upgrade sheet controls to comfortable 48px+ touch targets, and synced the Field Manual tips.',
     ],
   },
   {

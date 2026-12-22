@@ -134,6 +134,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   );
   const currentLevel = LEVEL_DEFS[currentIndex] ?? LEVEL_DEFS[0];
   const currentMapSize = resolveLevelMapSize(currentLevel);
+  const displayDifficultyLabel = currentLevel.difficultyLabel.replace(
+    new RegExp(`^${currentMapSize}\\s*·\\s*`, 'i'),
+    ''
+  );
   const currentUnlocked = isEffectiveLevelUnlocked(
     save,
     currentLevel.index,
@@ -751,7 +755,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
                       ·
                     </span>
-                    <span>{currentLevel.difficultyLabel}</span>
+                    <span>{displayDifficultyLabel}</span>
                     {showBestBadge && (
                       <>
                         <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
@@ -1002,7 +1006,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
                       ·
                     </span>
-                    <span>{currentLevel.difficultyLabel}</span>
+                    <span>{displayDifficultyLabel}</span>
                     {showBestBadge && (
                       <>
                         <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
