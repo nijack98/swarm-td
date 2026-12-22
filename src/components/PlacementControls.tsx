@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { TOWER_BY_ID } from '../config/towers';
 import { PendingPlacementInfo } from '../config/types';
-import { TowerGlyph } from './TowerGlyph';
+import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
 interface PlacementControlsProps {
   pending: PendingPlacementInfo;
@@ -24,7 +24,7 @@ interface PlacementControlsProps {
  * Non-blocking Drop & Lock + 2-Stage Aim HUD controls shown during
  * PENDING_PLACEMENT (Stage 1 `locked`) and Stage 2 Aim Mode (`aiming` for
  * Railgun cone & Mortar target zone). Warnings render cleanly ABOVE the action
- * bar with `pointer-events-none`.
+ * bar with `pointer-events-none`. Fully theme-aware across all 5 palettes.
  */
 export const PlacementControls: React.FC<PlacementControlsProps> = ({
   pending,
@@ -88,9 +88,9 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
           data-testid="placement-warning-banner"
           role="status"
           aria-live="polite"
-          className="pointer-events-none flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-[#2b1015]/95 border border-red-500/85 text-red-100 text-xs sm:text-sm font-bold shadow-2xl max-w-full text-center leading-snug"
+          className="pointer-events-none flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-[var(--sf-surface)] border-2 border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] text-xs sm:text-sm font-bold shadow-2xl max-w-full text-center leading-snug"
         >
-          <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+          <AlertTriangle className="w-4 h-4 text-[var(--sf-danger-text)] shrink-0" />
           <span className="break-words">{activeWarning}</span>
         </div>
       )}
@@ -104,23 +104,25 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
             ? `Aiming ${def.name}`
             : `Pending placement for ${def.name}`
         }
-        className={`pointer-events-auto flex items-center justify-between gap-1.5 sm:gap-2.5 px-2 sm:px-3 py-2 rounded-xl bg-[#0e151f]/95 border shadow-2xl max-w-full ${
-          isAiming ? 'border-sky-400/75' : 'border-[#2c3d52]'
+        className={`pointer-events-auto flex items-center justify-between gap-1.5 sm:gap-2.5 px-2 sm:px-3 py-2 rounded-xl bg-[var(--sf-surface)]/95 border shadow-2xl max-w-full ${
+          isAiming
+            ? 'border-[var(--sf-secondary)]'
+            : 'border-[var(--sf-border-strong)]'
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#15202e] border border-[#2a3b4f] flex items-center justify-center shrink-0">
-            <TowerGlyph archetype={def.archetype} className="w-5 h-5" />
+          <div className="w-8 h-8 rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] flex items-center justify-center shrink-0">
+            <TowerSpriteCanvas towerId={def.id} tier={1} size={26} />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-display text-xs sm:text-sm font-bold text-slate-100 leading-none truncate">
+              <span className="font-display text-xs sm:text-sm font-bold text-[var(--sf-text)] leading-none truncate">
                 {def.name}
               </span>
               {isAiming && (
                 <span
                   data-testid="placement-stage-badge"
-                  className="font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 shrink-0"
+                  className="font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] shrink-0"
                 >
                   {isMortar ? 'TARGET' : 'AIM 2/2'}
                 </span>
@@ -128,14 +130,16 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
               {isMortar && pending.minRange !== null && (
                 <span
                   data-testid="placement-min-range-badge"
-                  className="font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-400/45 text-rose-200 shrink-0"
+                  className="font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shrink-0"
                 >
                   MIN {Math.round(pending.minRange)}u
                 </span>
               )}
               <span
                 className={`font-mono-num text-xs font-bold shrink-0 ${
-                  insufficientFunds ? 'text-rose-400' : 'text-amber-400'
+                  insufficientFunds
+                    ? 'text-[var(--sf-danger-text)]'
+                    : 'text-[var(--sf-accent-text)]'
                 }`}
               >
                 ${pending.cost}
@@ -146,11 +150,11 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
                 className={`flex items-center gap-1 font-medium truncate ${
                   isAiming
                     ? canConfirm
-                      ? 'text-sky-300'
-                      : 'text-rose-300'
+                      ? 'text-[var(--sf-secondary-text)]'
+                      : 'text-[var(--sf-danger-text)]'
                     : canConfirm
-                      ? 'text-emerald-300'
-                      : 'text-slate-400'
+                      ? 'text-[var(--sf-success-text)]'
+                      : 'text-[var(--sf-text-muted)]'
                 }`}
               >
                 {isAiming ? (
@@ -184,8 +188,8 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
               title="Multi-Place: stay in placement mode after confirming"
               className={`flex items-center gap-1 px-2 h-9 rounded-lg border text-[11px] font-bold transition-colors whitespace-nowrap ${
                 pending.multiPlace
-                  ? 'bg-sky-500/22 hover:bg-sky-500/30 border-sky-400/80 text-sky-200'
-                  : 'bg-[#141e2a] hover:bg-[#1c2a3a] border-[#2a3b4f] text-slate-400'
+                  ? 'bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-secondary)] text-[var(--sf-secondary-text)]'
+                  : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)] text-[var(--sf-text-muted)]'
               }`}
             >
               <CopyPlus className="w-3.5 h-3.5 shrink-0" />
@@ -202,7 +206,7 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
               onCancel();
             }}
             aria-label="Cancel placement"
-            className="w-9 h-9 flex items-center justify-center rounded-lg bg-[#23151b] hover:bg-[#331c25] border border-red-500/40 text-red-300 transition-colors"
+            className="w-9 h-9 flex items-center justify-center rounded-lg bg-[var(--sf-danger-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -222,9 +226,9 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
             className={`flex items-center gap-1 px-2.5 sm:px-3 h-9 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
               canConfirm
                 ? isAiming
-                  ? 'bg-sky-400 hover:bg-sky-300 text-slate-950'
-                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                : 'bg-[#17202b] border border-[#253344] text-slate-500 cursor-not-allowed'
+                  ? 'bg-sky-500 hover:bg-sky-400 text-white'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                : 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
             }`}
           >
             <Check className="w-4 h-4 stroke-[2.5] shrink-0" />

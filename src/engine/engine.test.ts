@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHANGELOG, CURRENT_VERSION } from '../config/changelog';
+import { CHANGELOG, CURRENT_VERSION, ROADMAP } from '../config/changelog';
+import {
+  DEFAULT_THEME_ID,
+  DEFAULT_UNLOCKED_THEMES,
+  FUTURE_SPRITE_THEME_PACKS,
+  SECTOR_THEME_REWARDS,
+  THEME_LIST,
+  THEME_PALETTES,
+  getSectorThemeReward,
+  getThemePalette,
+  isThemeId,
+} from '../config/themes';
 import { BOSS_ARCHETYPES, ENEMY_BY_ID, ENEMY_DEFS } from '../config/enemies';
 import {
   LEVEL_DEFS,
@@ -18,16 +29,40 @@ import {
   resolveEnemyDamage,
 } from './combat';
 import {
+  DANGER_HEAT_KILL_BUMP,
+  MAX_DANGER_COST_PENALTY,
+  MAX_TRAIL_COST_DISCOUNT,
+  ROUTE_HEAT_REFRESH_INTERVAL,
+  boostDangerHeat,
+  boostTrailHeat,
   compileLevelGraph,
+  computeEffectiveEdgeCost,
   computeRouteTable,
+  createHordeHeatField,
+  decayHordeHeatField,
+  pickNextDirectedEdge,
+  refreshRouteTableWeightsInPlace,
+  resetHordeHeatField,
   validateBarricadePlacement,
 } from './pathfinding';
 import {
   LEGACY_V3_UPGRADE_COSTS,
+  LEGACY_V4_RETIRED_NODES,
+  SOFT_CAP_DECAY_RATE,
+  SOFT_CAP_LEVEL,
+  TURRET_UPGRADE_BY_KEY,
+  TURRET_UPGRADE_DEFS,
   UPGRADE_BY_ID,
   UPGRADE_NODES,
+  computeSoftCappedEffectiveLevels,
+  computeSoftCappedLevelMarginal,
+  computeSoftCappedNextIncrement,
   formatCompactBiomass,
+  formatTurretUpgradeBonus,
+  formatTurretUpgradeNextIncrement,
   formatUpgradeBonus,
+  formatUpgradeNextIncrementValue,
+  getCumulativeExponentialSpent,
   getTotalUpgradeSpentForRank,
   getUpgradeRankCost,
 } from '../config/upgrades';
@@ -38,33 +73,58 @@ import {
   FloatingTextPool,
 } from './pools';
 import {
+  DEFAULT_GAME_SETTINGS,
   SAVE_SCHEMA_VERSION,
   bankBiomassInSave,
+  buyTurretUpgradeInSave,
   buyUpgradeInSave,
   computePlayerModifiers,
   countLevelStars,
   createDefaultSave,
   getAvailableBiomass,
   getAvailableStars,
+  getBiomassSpentOnTurretUpgrades,
   getBiomassSpentOnUpgrades,
   getLevelRecord,
   getMaxPossibleStars,
+  getNextTurretUpgradeCost,
   getNextUpgradeCost,
+  getTotalBiomassSpent,
+  getTurretUpgradeRank,
+  getUnlockedThemes,
   getUpgradeRank,
   isEndlessUnlocked,
   isHardcoreUnlocked,
   isLevelUnlocked,
+  isThemeUnlocked,
+  isValidFpsCap,
   markEnemySeenInSave,
   migrateSaveData,
   recordLevelVictory,
   recordRunCompletion,
   resetProgressPreservingSettings,
   respecUpgradesInSave,
+  sanitizeGameSettings,
   unlockTowerInSave,
 } from './progression';
 import {
+  ARMOR_SHRED_DAMAGE_AMP,
+  ARMOR_SHRED_MIN_DURATION,
+  COMBINED_ARMS_SYNERGIES,
+  CRYO_SHATTER_MAX_TARGETS,
+  THERMAL_BLAST_MAX_PER_IMPACT,
+  canTriggerCryoShatter,
+  canTriggerThermalDetonation,
+  computeCryoShatterDamage,
+  computeThermalDetonationDamage,
+  countTowerUpgradeTierSum,
+  isEliteOrBossEnemy,
+} from './synergies';
+import {
   ADMIN_MODE_STORAGE_KEY,
+  buyTurretUpgradeInAdminSandbox,
   buyUpgradeInAdminSandbox,
+  canEffectivePurchaseTurretUpgrade,
   canEffectivePurchaseUpgrade,
   canEffectiveUnlockTower,
   createEmptyAdminSandbox,
@@ -72,6 +132,7 @@ import {
   isEffectiveEndlessUnlocked,
   isEffectiveHardcoreUnlocked,
   isEffectiveLevelUnlocked,
+  isEffectiveThemeUnlocked,
   respecAdminSandbox,
   unlockTowerInAdminSandbox,
 } from './adminMode';
@@ -113,10 +174,13 @@ import {
 } from './mapGeometry';
 import {
   BASE_SIM_TIME_SCALE,
+  FPS_CAP_OPTIONS,
   MAX_PHYSICS_STEP_DT,
   SPEED_NOTCHES,
   computeSimulationSubsteps,
+  getFrameCapThresholdMs,
   getNotchAngleDeg,
+  shouldRenderFrame,
   snapPointerOffsetToSpeed,
 } from './simClock';
 import {
@@ -156,8 +220,12 @@ import {
 import { buildNextWavePreview, getEnemyShortTraitHint } from './wavePreview';
 import {
   AUDIO_MUTE_STORAGE_KEY,
+  KILL_CHAIN_MAX_MULT,
+  KILL_CHAIN_PITCH_STEP,
+  KILL_CHAIN_WINDOW_MS,
   MAX_CONCURRENT_VOICES,
   TacticalAudio,
+  computeKillChainPitchMult,
 } from './audio';
 import {
   MAX_TOWER_FOOTPRINT_RADIUS,
@@ -465,62 +533,62 @@ test('2-Currency Economy: Stars unlock Towers ONLY, Biomass funds Skill Tree + 1
   assert.equal(getAvailableStars(save), 1);
   assert.equal(getAvailableBiomass(save), 0);
 
-  // Cannot buy Skill Tree upgrade without Biomass even when holding Stars
-  const rateNode = UPGRADE_BY_ID.fp_rate_1;
-  assert.ok(rateNode.baseCost >= 200);
-  const failedBuy = buyUpgradeInSave(save, 'fp_rate_1');
-  assert.equal(getUpgradeRank(failedBuy, 'fp_rate_1'), 0);
+  // Cannot buy Global Skill upgrade without Biomass even when holding Stars
+  const cashNode = UPGRADE_BY_ID.log_cash_1;
+  assert.ok(cashNode.baseCost >= 200);
+  const failedBuy = buyUpgradeInSave(save, 'log_cash_1');
+  assert.equal(getUpgradeRank(failedBuy, 'log_cash_1'), 0);
 
   // Bank 10,000 Biomass -> buy multiple repeatable ranks with exponential cost scaling (Stars remain 1!)
   save = bankBiomassInSave(save, 10000);
   assert.equal(getAvailableBiomass(save), 10000);
-  const costR0 = getNextUpgradeCost(save, 'fp_rate_1')!;
-  save = buyUpgradeInSave(save, 'fp_rate_1'); // Rank 1
-  const costR1 = getNextUpgradeCost(save, 'fp_rate_1')!;
-  save = buyUpgradeInSave(save, 'fp_rate_1'); // Rank 2
-  const costR2 = getNextUpgradeCost(save, 'fp_rate_1')!;
-  save = buyUpgradeInSave(save, 'fp_rate_1'); // Rank 3
-  save = buyUpgradeInSave(save, 'fp_dmg_1'); // Rank 1 (unlocked once fp_rate_1 >= Rank 1)
-  save = buyUpgradeInSave(save, 'fp_dmg_1'); // Rank 2
+  const costR0 = getNextUpgradeCost(save, 'log_cash_1')!;
+  save = buyUpgradeInSave(save, 'log_cash_1'); // Rank 1
+  const costR1 = getNextUpgradeCost(save, 'log_cash_1')!;
+  save = buyUpgradeInSave(save, 'log_cash_1'); // Rank 2
+  const costR2 = getNextUpgradeCost(save, 'log_cash_1')!;
+  save = buyUpgradeInSave(save, 'log_cash_1'); // Rank 3
+  save = buyUpgradeInSave(save, 'log_biomass_1'); // Rank 1
+  save = buyUpgradeInSave(save, 'log_biomass_1'); // Rank 2
 
-  assert.equal(getUpgradeRank(save, 'fp_rate_1'), 3);
-  assert.equal(getUpgradeRank(save, 'fp_dmg_1'), 2);
+  assert.equal(getUpgradeRank(save, 'log_cash_1'), 3);
+  assert.equal(getUpgradeRank(save, 'log_biomass_1'), 2);
   assert.ok(costR1 > costR0 && costR2 > costR1, 'Per-rank Biomass cost must grow exponentially');
-  assert.equal(formatUpgradeBonus(rateNode, 3), '+6% Fire Rate');
+  assert.equal(formatUpgradeBonus(cashNode, 3), '+12% Starting Cash');
 
   const expectedSpent =
-    getTotalUpgradeSpentForRank(UPGRADE_BY_ID.fp_rate_1, 3) +
-    getTotalUpgradeSpentForRank(UPGRADE_BY_ID.fp_dmg_1, 2);
+    getTotalUpgradeSpentForRank(UPGRADE_BY_ID.log_cash_1, 3) +
+    getTotalUpgradeSpentForRank(UPGRADE_BY_ID.log_biomass_1, 2);
   assert.equal(getBiomassSpentOnUpgrades(save), expectedSpent);
   assert.equal(getAvailableBiomass(save), 10000 - expectedSpent);
   assert.equal(getAvailableStars(save), 1); // Stars never spent on upgrades!
 
   const modsBefore = computePlayerModifiers(save);
-  assert.ok(Math.abs(modsBefore.fireRateMult - 1.06) < 0.001);
-  assert.ok(Math.abs(modsBefore.damageMult - 1.06) < 0.001);
+  assert.ok(Math.abs(modsBefore.startingCashMult - 1.12) < 0.001);
+  assert.ok(Math.abs(modsBefore.biomassYieldMult - 1.08) < 0.001);
 
   // Free Respec refunds 100% spent Biomass across all ranks while keeping unlocked towers & Stars intact
   save = respecUpgradesInSave(save);
-  assert.equal(getUpgradeRank(save, 'fp_rate_1'), 0);
-  assert.equal(getUpgradeRank(save, 'fp_dmg_1'), 0);
+  assert.equal(getUpgradeRank(save, 'log_cash_1'), 0);
+  assert.equal(getUpgradeRank(save, 'log_biomass_1'), 0);
   assert.equal(save.unlockedTowers.includes('cryo'), true);
   assert.equal(getAvailableBiomass(save), 10000);
   assert.equal(getAvailableStars(save), 1);
 
   // Endless uncapped Skill Tree: can invest past Rank 15 (e.g. Rank 20) with exponential scaling & 100% Free Respec
-  assert.equal(rateNode.maxRank, undefined);
+  assert.equal(cashNode.maxRank, undefined);
   let endlessSave = bankBiomassInSave(createDefaultSave(), 50_000_000);
   for (let r = 0; r < 20; r++) {
-    endlessSave = buyUpgradeInSave(endlessSave, 'fp_rate_1');
+    endlessSave = buyUpgradeInSave(endlessSave, 'log_cash_1');
   }
-  assert.equal(getUpgradeRank(endlessSave, 'fp_rate_1'), 20);
-  assert.ok(getNextUpgradeCost(endlessSave, 'fp_rate_1')! > 1_000_000);
+  assert.equal(getUpgradeRank(endlessSave, 'log_cash_1'), 20);
+  assert.ok(getNextUpgradeCost(endlessSave, 'log_cash_1')! > 1_000_000);
   assert.equal(
     getBiomassSpentOnUpgrades(endlessSave),
-    getTotalUpgradeSpentForRank(rateNode, 20)
+    getTotalUpgradeSpentForRank(cashNode, 20)
   );
   endlessSave = respecUpgradesInSave(endlessSave);
-  assert.equal(getUpgradeRank(endlessSave, 'fp_rate_1'), 0);
+  assert.equal(getUpgradeRank(endlessSave, 'log_cash_1'), 0);
   assert.equal(getAvailableBiomass(endlessSave), 50_000_000);
 
   // Compact Biomass formatting keeps high-rank buttons overflow-free
@@ -1034,8 +1102,9 @@ test('5-Star Progression unlocks Hardcore after Normal, Endless after Hardcore, 
 
   // Spending Biomass on upgrades NEVER touches Stars; respec returns 100% Biomass
   const bioBefore = getAvailableBiomass(save);
-  save = buyUpgradeInSave(save, 'fp_rate_1');
-  save = buyUpgradeInSave(save, 'tac_aoe_1');
+  save = buyUpgradeInSave(save, 'log_cash_1');
+  save = buyUpgradeInSave(save, 'log_biomass_1');
+  save = buyTurretUpgradeInSave(save, 'vulcan:damage');
   assert.equal(getAvailableStars(save), 5);
   assert.ok(getAvailableBiomass(save) < bioBefore);
   save = respecUpgradesInSave(save);
@@ -1108,17 +1177,53 @@ test('Legacy localStorage SaveData (v1/v2/v3) migrates cleanly to v4 with automa
   assert.deepEqual(migratedV3.upgradeRanks, {});
   assert.equal(migratedV3.unlockedTowers.includes('cryo'), true);
 
+  // Pre-v0.9.6 v4 saves with retired global turret nodes refund 100% of spent Biomass cleanly into biomassBank
+  const pre096Save = migrateSaveData({
+    version: SAVE_SCHEMA_VERSION,
+    biomassBank: 500,
+    unlockedTowers: ['vulcan', 'pyro', 'gunboat', 'barricade'],
+    upgradeRanks: {
+      fp_rate_1: 2,
+      tac_cryo_1: 1,
+      log_cash_1: 3,
+    },
+    levelStars: {},
+    highScores: {},
+    seenEnemies: ['shambler'],
+  });
+  const expectedRetiredRefund =
+    getCumulativeExponentialSpent(
+      LEGACY_V4_RETIRED_NODES.fp_rate_1.baseCost,
+      LEGACY_V4_RETIRED_NODES.fp_rate_1.costGrowth,
+      2
+    ) +
+    getCumulativeExponentialSpent(
+      LEGACY_V4_RETIRED_NODES.tac_cryo_1.baseCost,
+      LEGACY_V4_RETIRED_NODES.tac_cryo_1.costGrowth,
+      1
+    );
+  assert.equal(pre096Save.biomassBank, 500 + expectedRetiredRefund);
+  assert.equal(pre096Save.upgradeRanks.fp_rate_1, undefined);
+  assert.equal(pre096Save.upgradeRanks.tac_cryo_1, undefined);
+  assert.equal(pre096Save.upgradeRanks.log_cash_1, 3);
+
   // Corrupted / NaN / negative / out-of-range / prototype-key v4 fields are sanitized cleanly
   const corruptedV4 = migrateSaveData({
     version: SAVE_SCHEMA_VERSION,
     biomassBank: -500,
     unlockedTowers: [null, 123, 'toString', 'constructor', 'cryo'],
     upgradeRanks: {
-      fp_rate_1: 999,
-      tac_cryo_1: 4,
+      log_biomass_1: 999,
+      log_early_1: 4,
       log_cash_1: -3,
       nonexistent_node: 5,
       toString: 2,
+    },
+    turretUpgradeRanks: {
+      'vulcan:damage': 999,
+      'pyro:special': 3,
+      'invalid:damage': 2,
+      toString: 5,
     },
     levelStars: ['not', 'an', 'object'],
     highScores: {
@@ -1128,11 +1233,15 @@ test('Legacy localStorage SaveData (v1/v2/v3) migrates cleanly to v4 with automa
   });
   assert.equal(Number.isNaN(corruptedV4.biomassBank), false);
   assert.equal(corruptedV4.biomassBank, 0);
-  assert.equal(corruptedV4.upgradeRanks.fp_rate_1, 500); // safety upper bound against absurd corrupted JSON
-  assert.equal(corruptedV4.upgradeRanks.tac_cryo_1, 4);
+  assert.equal(corruptedV4.upgradeRanks.log_biomass_1, 500); // safety upper bound against absurd corrupted JSON
+  assert.equal(corruptedV4.upgradeRanks.log_early_1, 4);
   assert.equal(corruptedV4.upgradeRanks.log_cash_1, undefined);
   assert.equal(corruptedV4.upgradeRanks.nonexistent_node, undefined);
   assert.equal(Object.prototype.hasOwnProperty.call(corruptedV4.upgradeRanks, 'toString'), false);
+  assert.equal(corruptedV4.turretUpgradeRanks?.['vulcan:damage'], 500);
+  assert.equal(corruptedV4.turretUpgradeRanks?.['pyro:special'], 3);
+  assert.equal(corruptedV4.turretUpgradeRanks?.['invalid:damage'], undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(corruptedV4.turretUpgradeRanks, 'toString'), false);
   assert.equal(corruptedV4.unlockedTowers.includes('toString'), false);
   assert.equal(corruptedV4.unlockedTowers.includes('cryo'), true);
   assert.deepEqual(corruptedV4.levelStars, {});
@@ -1140,10 +1249,9 @@ test('Legacy localStorage SaveData (v1/v2/v3) migrates cleanly to v4 with automa
   assert.equal(corruptedV4.highScores['lvl_1:normal']?.length, 1);
   assert.equal(corruptedV4.highScores['lvl_1:normal'][0].biomass, 0);
   assert.equal(corruptedV4.highScores['lvl_1:normal'][0].kills, 12);
-  // Status Mastery modifier scales cleanly from tac_cryo_1 Rank 4 (+12%)
+  // Early-Wave Bonus scales cleanly from log_early_1 Rank 4 (+24%)
   const v4Mods = computePlayerModifiers(corruptedV4);
-  assert.ok(Math.abs(v4Mods.statusMasteryMult - 1.12) < 0.001);
-  assert.ok(Math.abs(v4Mods.slowDurationMult - 1.12) < 0.001);
+  assert.ok(Math.abs(v4Mods.earlyWaveBonusMult - 1.24) < 0.001);
 
   // Non-object / array / null JSON payloads safely fall back to clean defaults
   for (const badPayload of [null, undefined, 'broken', 42, [], [{ version: 4 }]]) {
@@ -1603,8 +1711,9 @@ test('Hold-to-Reset 5s escalation curve, stat-drain countdown, and settings-pres
     peakSwarm: 180,
   }).nextSave;
   richSave = unlockTowerInSave(richSave, 'cryo');
-  richSave = buyUpgradeInSave(richSave, 'fp_rate_1');
-  richSave = buyUpgradeInSave(richSave, 'fp_rate_1');
+  richSave = buyUpgradeInSave(richSave, 'log_cash_1');
+  richSave = buyUpgradeInSave(richSave, 'log_cash_1');
+  richSave = buyTurretUpgradeInSave(richSave, 'vulcan:damage');
   richSave = markEnemySeenInSave(richSave, 'shambler');
   richSave = markEnemySeenInSave(richSave, 'boss_juggernaut');
 
@@ -1613,7 +1722,7 @@ test('Hold-to-Reset 5s escalation curve, stat-drain countdown, and settings-pres
   assert.equal(snap.availableStars, 1);
   assert.ok(snap.availableBiomass > 0);
   assert.equal(snap.unlockedExtraTowers, 1);
-  assert.equal(snap.totalSkillRanks, 2);
+  assert.equal(snap.totalSkillRanks, 3); // 2 global Skill ranks + 1 per-turret rank
   assert.equal(snap.seenEnemiesCount, 2);
   assert.equal(snap.levelStarCounts.lvl_1, 3);
   assert.equal(snap.bestBiomassByKey['lvl_1:normal'], 3500);
@@ -1624,6 +1733,7 @@ test('Hold-to-Reset 5s escalation curve, stat-drain countdown, and settings-pres
   assert.equal(getAvailableBiomass(wiped), 0);
   assert.equal(wiped.unlockedTowers.length, 4);
   assert.deepEqual(wiped.upgradeRanks, {});
+  assert.deepEqual(wiped.turretUpgradeRanks, {});
   assert.deepEqual(wiped.levelStars, {});
   assert.deepEqual(wiped.highScores, {});
   assert.deepEqual(wiped.seenEnemies, []);
@@ -1645,7 +1755,8 @@ test('Non-destructive Admin Mode unlocks all levels/modes & infinite Armory/Skil
   assert.equal(isEffectiveHardcoreUnlocked(realSave, 'lvl_1', false), false);
   assert.equal(isEffectiveEndlessUnlocked(realSave, 'lvl_1', false), false);
   assert.equal(canEffectiveUnlockTower(realSave, 'cryo', false), false);
-  assert.equal(canEffectivePurchaseUpgrade(realSave, 'fp_rate_1', false), false);
+  assert.equal(canEffectivePurchaseUpgrade(realSave, 'log_cash_1', false), false);
+  assert.equal(canEffectivePurchaseTurretUpgrade(realSave, 'vulcan:damage', false), false);
 
   // Admin Mode ON -> all levels & Normal/Hardcore/Endless immediately unlocked
   for (const lvl of LEVEL_DEFS) {
@@ -1675,22 +1786,27 @@ test('Non-destructive Admin Mode unlocks all levels/modes & infinite Armory/Skil
   assert.equal(realSave.unlockedTowers.includes('railgun'), false);
   assert.equal(realSave.seenEnemies.length, 0);
 
-  // Purchase multiple Skill Tree ranks freely in Admin sandbox
+  // Purchase multiple Global Skills and per-turret upgrades freely in Admin sandbox
   sandbox = unlockTowerInAdminSandbox(realSave, sandbox, 'cryo');
-  sandbox = buyUpgradeInAdminSandbox(realSave, sandbox, 'fp_rate_1');
-  sandbox = buyUpgradeInAdminSandbox(realSave, sandbox, 'fp_rate_1');
-  sandbox = buyUpgradeInAdminSandbox(realSave, sandbox, 'fp_dmg_1'); // prereq met in sandbox!
+  sandbox = buyUpgradeInAdminSandbox(realSave, sandbox, 'log_cash_1');
+  sandbox = buyUpgradeInAdminSandbox(realSave, sandbox, 'log_cash_1');
+  sandbox = buyUpgradeInAdminSandbox(realSave, sandbox, 'log_biomass_1');
+  sandbox = buyTurretUpgradeInAdminSandbox(realSave, sandbox, 'railgun:damage');
+  sandbox = buyTurretUpgradeInAdminSandbox(realSave, sandbox, 'railgun:special');
 
   const effectiveOn = getEffectiveSave(realSave, true, sandbox);
   assert.equal(effectiveOn.unlockedTowers.length, TOWER_DEFS.length);
   assert.equal(effectiveOn.seenEnemies.length, ENEMY_DEFS.length);
-  assert.equal(getUpgradeRank(effectiveOn, 'fp_rate_1'), 2);
-  assert.equal(getUpgradeRank(effectiveOn, 'fp_dmg_1'), 1);
+  assert.equal(getUpgradeRank(effectiveOn, 'log_cash_1'), 2);
+  assert.equal(getUpgradeRank(effectiveOn, 'log_biomass_1'), 1);
+  assert.equal(getTurretUpgradeRank(effectiveOn, 'railgun:damage'), 1);
+  assert.equal(getTurretUpgradeRank(effectiveOn, 'railgun:special'), 1);
 
-  // Respec in Admin sandbox clears sandbox ranks without touching realSave
+  // Respec in Admin sandbox clears both global Skills and per-turret sandbox ranks without touching realSave
   sandbox = respecAdminSandbox(sandbox);
   const effectiveAfterRespec = getEffectiveSave(realSave, true, sandbox);
-  assert.equal(getUpgradeRank(effectiveAfterRespec, 'fp_rate_1'), 0);
+  assert.equal(getUpgradeRank(effectiveAfterRespec, 'log_cash_1'), 0);
+  assert.equal(getTurretUpgradeRank(effectiveAfterRespec, 'railgun:damage'), 0);
 
   // Toggling Admin Mode OFF restores realSave verbatim (unlocked towers, seenEnemies, Stars, Biomass) with zero mutation!
   const effectiveOff = getEffectiveSave(realSave, false, sandbox);
@@ -2029,13 +2145,532 @@ test('2-Stage Upgrade Preview computes accurate stat deltas, ghost flags, and in
   assert.equal(maxedDelta, null);
 });
 
-test('Data-driven Version & Changelog config lists all alpha releases newest first with valid types and zero duplicates', () => {
-  assert.equal(CURRENT_VERSION, 'v0.8.2-alpha');
-  assert.equal(CHANGELOG.length, 20);
+test('Combined Arms Synergies (v0.9.0-alpha): Thermal Detonation, Cryo Shatter, and Railgun +20% Armor Shred amp', () => {
+  assert.equal(COMBINED_ARMS_SYNERGIES.length, 3);
+  assert.equal(ARMOR_SHRED_DAMAGE_AMP, 0.2);
+  assert.equal(ARMOR_SHRED_MIN_DURATION, 4.5);
+  assert.equal(CRYO_SHATTER_MAX_TARGETS, 4);
+  assert.equal(THERMAL_BLAST_MAX_PER_IMPACT, 6);
+
+  // 1. Thermal Detonation requires active burn + Mortar/Railgun + primary depth 0
+  assert.equal(
+    canTriggerThermalDetonation({ burnTimer: 2.5, sourceArchetype: 'mortar', synergyDepth: 0 }),
+    true
+  );
+  assert.equal(
+    canTriggerThermalDetonation({ burnTimer: 0.4, sourceArchetype: 'railgun', synergyDepth: 0 }),
+    true
+  );
+  assert.equal(
+    canTriggerThermalDetonation({ burnTimer: 0, sourceArchetype: 'mortar', synergyDepth: 0 }),
+    false
+  );
+  assert.equal(
+    canTriggerThermalDetonation({ burnTimer: 2.5, sourceArchetype: 'kinetic', synergyDepth: 0 }),
+    false
+  );
+  assert.equal(
+    canTriggerThermalDetonation({ burnTimer: 2.5, sourceArchetype: 'mortar', synergyDepth: 1 }),
+    false
+  );
+
+  const baseDetDmg = computeThermalDetonationDamage(100, 1, 0);
+  const upgradedDetDmg = computeThermalDetonationDamage(100, 6, 8);
+  assert.ok(baseDetDmg > 35 && upgradedDetDmg > baseDetDmg);
+  assert.equal(
+    countTowerUpgradeTierSum({ damage: 3, fireRate: 2, coreStat: 4, uniquePerk: 1 }),
+    7
+  );
+
+  // 2. Cryo Shatter requires Chill/Freeze + Kinetic (Vulcan / Gunboat) killing blow + primary depth 0
+  assert.equal(
+    canTriggerCryoShatter({ slowTimer: 1.8, sourceArchetype: 'kinetic', synergyDepth: 0 }),
+    true
+  );
+  assert.equal(
+    canTriggerCryoShatter({ slowTimer: 0.5, sourceArchetype: 'gunboat', synergyDepth: 0 }),
+    true
+  );
+  assert.equal(
+    canTriggerCryoShatter({ slowTimer: 0, sourceArchetype: 'kinetic', synergyDepth: 0 }),
+    false
+  );
+  assert.equal(
+    canTriggerCryoShatter({ slowTimer: 1.8, sourceArchetype: 'flamethrower', synergyDepth: 0 }),
+    false
+  );
+  assert.equal(
+    canTriggerCryoShatter({ slowTimer: 1.8, sourceArchetype: 'kinetic', synergyDepth: 1 }),
+    false
+  );
+  assert.ok(computeCryoShatterDamage(40, 200, 2) > computeCryoShatterDamage(40, 60, 0));
+
+  // 3. Railgun Armor Shred adds +20% damage amplification from ALL sources
+  const unshredded = resolveEnemyDamage({
+    rawDamage: 100,
+    armor: 0.2,
+    flatArmor: 0,
+    armorPierce: 0,
+    shredAmount: 0,
+    shredActive: false,
+    frontalReduction: 0,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+  });
+  const shreddedAmp = resolveEnemyDamage({
+    rawDamage: 100,
+    armor: 0.2,
+    flatArmor: 0,
+    armorPierce: 0,
+    shredAmount: 0,
+    shredActive: true,
+    frontalReduction: 0,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+  });
+  assert.ok(
+    Math.abs(shreddedAmp.hpDamage / unshredded.hpDamage - (1 + ARMOR_SHRED_DAMAGE_AMP)) < 0.001,
+    `Expected exact +20% Shred damage amp, got ratio ${shreddedAmp.hpDamage / unshredded.hpDamage}`
+  );
+
+  // Elite/Boss check used to throttle SHRED callouts cleanly
+  assert.equal(isEliteOrBossEnemy(ENEMY_BY_ID.shambler.code, 0), false);
+  assert.equal(isEliteOrBossEnemy(ENEMY_BY_ID.armored_brute.code, 0), true);
+  assert.equal(isEliteOrBossEnemy(ENEMY_BY_ID.boss_juggernaut.code, 1), true);
+});
+
+test('Settings, 5 Themes, Audio Master Volume, and Hold-to-Reset Settings Preservation (v0.9.2-alpha)', () => {
+  // All 5 themes exist with 4 preview swatches and complete Canvas palettes
+  assert.equal(THEME_LIST.length, 5);
+  assert.equal(DEFAULT_THEME_ID, 'tactical-dark');
+  for (const id of ['tactical-dark', 'daylight', 'amber-crt', 'arctic-slate', 'night-ops'] as const) {
+    assert.equal(isThemeId(id), true);
+    const palette = getThemePalette(id);
+    assert.equal(palette.id, id);
+    assert.equal(palette.swatches.length, 4);
+    assert.ok(palette.canvas.background.startsWith('#'));
+    assert.ok(palette.canvas.roadInner.startsWith('#'));
+    assert.equal(THEME_PALETTES[id].id, id);
+  }
+  assert.equal(isThemeId('neon-invalid'), false);
+  assert.equal(getThemePalette('neon-invalid').id, DEFAULT_THEME_ID);
+
+  // Settings sanitization clamps bad inputs cleanly
+  assert.equal(isValidFpsCap(30), true);
+  assert.equal(isValidFpsCap(60), true);
+  assert.equal(isValidFpsCap(120), true);
+  assert.equal(isValidFpsCap(45), false);
+
+  const sanitized = sanitizeGameSettings({
+    muted: true,
+    masterVolume: 1.8,
+    screenShake: false,
+    floatingLabels: false,
+    theme: 'daylight',
+    fpsCap: 30,
+  });
+  assert.equal(sanitized.muted, true);
+  assert.equal(sanitized.masterVolume, 1);
+  assert.equal(sanitized.screenShake, false);
+  assert.equal(sanitized.floatingLabels, false);
+  assert.equal(sanitized.theme, 'daylight');
+  assert.equal(sanitized.fpsCap, 30);
+
+  const fallback = sanitizeGameSettings({
+    masterVolume: Number.NaN,
+    theme: 'bad' as unknown as 'daylight',
+    fpsCap: 999 as unknown as 60,
+  });
+  assert.equal(fallback.masterVolume, DEFAULT_GAME_SETTINGS.masterVolume);
+  assert.equal(fallback.theme, DEFAULT_GAME_SETTINGS.theme);
+  assert.equal(fallback.fpsCap, DEFAULT_GAME_SETTINGS.fpsCap);
+
+  // Audio masterVolume clamps cleanly in [0, 1] and synergy cues stay silent when disabled
+  const audio = new TacticalAudio(false);
+  audio.setMasterVolume(0.45);
+  assert.ok(Math.abs(audio.getMasterVolume() - 0.45) < 0.001);
+  audio.setMasterVolume(2.5);
+  assert.equal(audio.getMasterVolume(), 1);
+  audio.setMasterVolume(-0.5);
+  assert.equal(audio.getMasterVolume(), 0);
+  audio.playThermalDetonation();
+  audio.playCryoShatter();
+  audio.playArmorShred();
+  assert.equal(audio.hasContext(), false);
+
+  // Hold-to-Reset preserves player Settings (with default-unlocked themes) & autoWave while wiping progression
+  let populated = createDefaultSave();
+  populated = {
+    ...populated,
+    autoWave: true,
+    settings: {
+      muted: true,
+      masterVolume: 0.35,
+      screenShake: false,
+      floatingLabels: true,
+      theme: 'daylight',
+      fpsCap: 30,
+    },
+  };
+  populated = bankBiomassInSave(populated, 2500);
+  const wiped = resetProgressPreservingSettings(populated);
+  assert.equal(wiped.biomassBank, 0);
+  assert.equal(wiped.autoWave, true);
+  assert.deepEqual(wiped.settings, populated.settings);
+});
+
+test('3-Stage FPS Battery Saver (30 / 60 / 120 FPS) caps render cadence with exact simulation speed parity at 1x and 5x', () => {
+  assert.deepEqual([...FPS_CAP_OPTIONS], [30, 60, 120]);
+
+  // Frame gate intervals match exact caps (with small vsync tolerance)
+  assert.ok(getFrameCapThresholdMs(30) > 31 && getFrameCapThresholdMs(30) < 33.4);
+  assert.ok(getFrameCapThresholdMs(60) > 15 && getFrameCapThresholdMs(60) < 16.7);
+  assert.ok(getFrameCapThresholdMs(120) > 7 && getFrameCapThresholdMs(120) < 8.4);
+
+  assert.equal(shouldRenderFrame(10, 30), false);
+  assert.equal(shouldRenderFrame(33.4, 30), true);
+  assert.equal(shouldRenderFrame(16.7, 60), true);
+  assert.equal(shouldRenderFrame(8.4, 120), true);
+
+  // Simulate 2.0 real seconds on a 120Hz display under 30, 60, and 120 FPS caps at 1x and 5x speed:
+  // total accumulated simulation time must be virtually identical across all 3 FPS caps!
+  for (const speed of [1, 5] as const) {
+    const totals: number[] = [];
+    for (const cap of [30, 60, 120] as const) {
+      let lastRenderMs = 0;
+      let totalSimTime = 0;
+      let renderedFrames = 0;
+      const tickMs = 1000 / 120; // 120Hz rAF
+      for (let t = tickMs; t <= 2000.001; t += tickMs) {
+        const elapsedMs = t - lastRenderMs;
+        if (!shouldRenderFrame(elapsedMs, cap)) continue;
+        lastRenderMs = t;
+        renderedFrames++;
+        const plan = computeSimulationSubsteps(elapsedMs / 1000, speed, false);
+        assert.ok(plan.stepDt <= MAX_PHYSICS_STEP_DT + 1e-6);
+        totalSimTime += plan.totalSimDt;
+      }
+      totals.push(totalSimTime);
+      if (cap === 30) {
+        assert.ok(renderedFrames >= 55 && renderedFrames <= 65, `30 FPS cap rendered ${renderedFrames} frames in 2s`);
+      } else if (cap === 60) {
+        assert.ok(renderedFrames >= 115 && renderedFrames <= 125, `60 FPS cap rendered ${renderedFrames} frames in 2s`);
+      } else {
+        assert.ok(renderedFrames >= 230 && renderedFrames <= 245, `120 FPS cap rendered ${renderedFrames} frames in 2s`);
+      }
+    }
+
+    const expected = 2.0 * speed * BASE_SIM_TIME_SCALE;
+    for (const simTotal of totals) {
+      assert.ok(
+        Math.abs(simTotal - expected) < 0.08 * speed,
+        `FPS cap altered simulation parity at ${speed}x: got ${simTotal}, expected ${expected}`
+      );
+    }
+  }
+});
+
+test('Dynamic Horde Pathing (v0.9.3-alpha): zero-GC heat field decay, bounded costs, anti-oscillation guard, kill-zone rerouting, and multi-lane fork splitting', () => {
+  assert.equal(MAX_TRAIL_COST_DISCOUNT, 0.1);
+  assert.equal(MAX_DANGER_COST_PENALTY, 0.44);
+  assert.ok(ROUTE_HEAT_REFRESH_INTERVAL >= 0.3 && ROUTE_HEAT_REFRESH_INTERVAL <= 0.6);
+
+  // 1. Kill kind escalation: normal < mortar < thermal_detonation < boss
+  assert.ok(DANGER_HEAT_KILL_BUMP.normal < DANGER_HEAT_KILL_BUMP.mortar);
+  assert.ok(DANGER_HEAT_KILL_BUMP.mortar < DANGER_HEAT_KILL_BUMP.thermal_detonation);
+  assert.ok(DANGER_HEAT_KILL_BUMP.thermal_detonation < DANGER_HEAT_KILL_BUMP.boss);
+
+  // 2. Bounded effective edge cost strictly within [-10%, +44%]
+  assert.equal(computeEffectiveEdgeCost(100, 0, 0), 100);
+  assert.ok(Math.abs(computeEffectiveEdgeCost(100, 1, 0) - 90) < 1e-6);
+  assert.ok(Math.abs(computeEffectiveEdgeCost(100, 0, 1) - 144) < 1e-6);
+  assert.ok(Math.abs(computeEffectiveEdgeCost(100, 5, -3) - 90) < 1e-6); // clamps cleanly
+
+  // 3. Flat Float32Array heat field & 8-12s dangerHeat decay window
+  const lvl1Graph = compileLevelGraph(LEVEL_DEFS[0]);
+  const heat = createHordeHeatField(lvl1Graph);
+  assert.equal(heat.trailHeat instanceof Float32Array, true);
+  assert.equal(heat.dangerHeat instanceof Float32Array, true);
+  assert.equal(heat.trailHeat.length, lvl1Graph.edges.length);
+  assert.equal(heat.dangerHeat.length, lvl1Graph.edges.length);
+
+  boostTrailHeat(heat, 0, 0.5);
+  assert.ok(Math.abs(heat.trailHeat[0] - 0.5) < 1e-5);
+  boostTrailHeat(heat, 0, 2.0);
+  assert.equal(heat.trailHeat[0], 1);
+
+  boostDangerHeat(heat, 1, 'normal');
+  const afterNormal = heat.dangerHeat[1];
+  boostDangerHeat(heat, 1, 'thermal_detonation');
+  assert.ok(heat.dangerHeat[1] > afterNormal + DANGER_HEAT_KILL_BUMP.mortar);
+
+  // Saturate dangerHeat = 1.0 and decay in 0.1s steps -> still present at 6s, <0.12 by 9s, 0 by 12s
+  heat.dangerHeat[2] = 1.0;
+  for (let i = 0; i < 60; i++) decayHordeHeatField(heat, 0.1); // 6s
+  assert.ok(heat.dangerHeat[2] > 0.12 && heat.dangerHeat[2] < 0.5, `6s dangerHeat=${heat.dangerHeat[2]}`);
+  for (let i = 0; i < 30; i++) decayHordeHeatField(heat, 0.1); // 9s
+  assert.ok(heat.dangerHeat[2] < 0.12, `9s dangerHeat=${heat.dangerHeat[2]}`);
+  for (let i = 0; i < 30; i++) decayHordeHeatField(heat, 0.1); // 12s
+  assert.equal(heat.dangerHeat[2], 0);
+
+  resetHordeHeatField(heat);
+  assert.equal(heat.trailHeat[0], 0);
+  assert.equal(heat.dangerHeat[1], 0);
+
+  // 4. Strict Anti-Oscillation Guard across all 3 levels even under extreme alternating heat
+  for (const level of LEVEL_DEFS) {
+    const graph = compileLevelGraph(level);
+    const field = createHordeHeatField(graph);
+    for (let e = 0; e < graph.edges.length; e++) {
+      field.dangerHeat[e] = e % 2 === 0 ? 1.0 : 0.0;
+      field.trailHeat[e] = e % 2 === 1 ? 1.0 : 0.0;
+    }
+    const route = computeRouteTable(graph, new Set(), field);
+    assert.equal(route.allSpawnsConnected, true);
+
+    // Every outgoing option from every node MUST strictly reduce unweighted distToBase (DAG guarantee)
+    for (let nodeIdx = 0; nodeIdx < graph.nodes.length; nodeIdx++) {
+      const dNode = route.distToBase[nodeIdx];
+      for (const opt of route.optionsByNode[nodeIdx]) {
+        assert.ok(
+          route.distToBase[opt.targetNodeIdx] < dNode - 0.5,
+          `${level.id} node ${graph.nodes[nodeIdx].id} -> ${graph.nodes[opt.targetNodeIdx].id} violated anti-oscillation guard`
+        );
+      }
+    }
+
+    // Walk from every spawn using various squadBias & seeds: must terminate at Base within nodes.length steps (zero loops)
+    for (const spawnIdx of graph.spawnNodeIndices) {
+      for (let squadBias = 0; squadBias < 4; squadBias++) {
+        let curr = spawnIdx;
+        let steps = 0;
+        const visited = new Set<number>([curr]);
+        while (graph.nodes[curr].kind !== 'base') {
+          const next = pickNextDirectedEdge(route, curr, 1337 + steps * 31 + squadBias * 7, squadBias);
+          assert.ok(next !== null, `${level.id} got stuck at ${graph.nodes[curr].id}`);
+          assert.equal(
+            visited.has(next.targetNodeIdx),
+            false,
+            `${level.id} entered a loop at ${graph.nodes[next.targetNodeIdx].id}`
+          );
+          curr = next.targetNodeIdx;
+          visited.add(curr);
+          steps++;
+          assert.ok(steps <= graph.nodes.length);
+        }
+      }
+    }
+  }
+
+  // 5. Danger-Heat Kill-Zone Rerouting on Level 1 (zero-GC in-place refresh)
+  const lvl1Route = computeRouteTable(lvl1Graph, new Set(), heat);
+  const forkNodeIdx = lvl1Graph.nodeIndexById['W1'];
+  assert.ok(forkNodeIdx !== undefined);
+  const upperEdgeIdx = lvl1Graph.edgeIndexById['e_w1_u1'];
+  const upperLongIdx = lvl1Graph.edgeIndexById['e_u1_e1'];
+  assert.ok(upperEdgeIdx !== undefined && upperLongIdx !== undefined);
+
+  // Baseline cold graph: Upper corridor is shortest topological option at W1
+  assert.equal(lvl1Route.optionsByNode[forkNodeIdx][0].edgeIdx, upperEdgeIdx);
+
+  // Saturate Upper corridor with heavy kill-zone dangerHeat and refresh weights in-place
+  heat.dangerHeat[upperEdgeIdx] = 1.0;
+  heat.dangerHeat[upperLongIdx] = 1.0;
+  refreshRouteTableWeightsInPlace(lvl1Graph, lvl1Route, heat);
+
+  // Top-ranked weighted option at W1 must divert away from the deadly Upper corridor!
+  assert.notEqual(
+    lvl1Route.optionsByNode[forkNodeIdx][0].edgeIdx,
+    upperEdgeIdx,
+    'Heavy dangerHeat on Upper corridor should divert primary route to alternate lane'
+  );
+  // And squads should strongly choose non-upper edges while Upper is hot
+  let divertedCount = 0;
+  for (let s = 0; s < 16; s++) {
+    const pick = pickNextDirectedEdge(lvl1Route, forkNodeIdx, 100 + s * 17, s % 4);
+    if (pick && pick.edgeIdx !== upperEdgeIdx) divertedCount++;
+  }
+  assert.ok(divertedCount >= 12, `Expected >= 12/16 diverted picks, got ${divertedCount}`);
+
+  // Once dangerHeat decays completely, Upper corridor naturally returns as shortest primary option
+  for (let i = 0; i < 120; i++) decayHordeHeatField(heat, 0.1);
+  refreshRouteTableWeightsInPlace(lvl1Graph, lvl1Route, heat);
+  assert.equal(lvl1Route.optionsByNode[forkNodeIdx][0].edgeIdx, upperEdgeIdx);
+
+  // 6. Multi-Lane Fork Splitting across Level 1, 2, and 3 on cold graphs
+  const splitChecks: { levelIdx: number; forkNodeId: string; minDistinctLanes: number }[] = [
+    { levelIdx: 0, forkNodeId: 'W1', minDistinctLanes: 2 },
+    { levelIdx: 1, forkNodeId: 'W1', minDistinctLanes: 2 },
+    { levelIdx: 2, forkNodeId: 'W1', minDistinctLanes: 2 },
+  ];
+  for (const check of splitChecks) {
+    const graph = compileLevelGraph(LEVEL_DEFS[check.levelIdx]);
+    const coldField = createHordeHeatField(graph);
+    const route = computeRouteTable(graph, new Set(), coldField);
+    const nodeIdx = graph.nodeIndexById[check.forkNodeId];
+    assert.ok(nodeIdx !== undefined, `Missing fork node ${check.forkNodeId}`);
+    const chosenEdges = new Set<number>();
+    for (let squadBias = 0; squadBias < 4; squadBias++) {
+      const pick = pickNextDirectedEdge(route, nodeIdx, 42 + squadBias * 97, squadBias);
+      if (pick) chosenEdges.add(pick.edgeIdx);
+    }
+    assert.ok(
+      chosenEdges.size >= check.minDistinctLanes,
+      `Expected >= ${check.minDistinctLanes} distinct lanes from ${check.forkNodeId}, got ${chosenEdges.size}`
+    );
+  }
+});
+
+test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructive Unlock & Biomass Sprite-Pack Schema (v0.9.5-alpha)', () => {
+  // 1. Fresh save starts with only Tactical Dark & Daylight unlocked; Sector 1–3 themes locked
+  const fresh = createDefaultSave();
+  assert.deepEqual(getUnlockedThemes(fresh), [...DEFAULT_UNLOCKED_THEMES]);
+  assert.equal(isThemeUnlocked(fresh, 'tactical-dark'), true);
+  assert.equal(isThemeUnlocked(fresh, 'daylight'), true);
+  assert.equal(isThemeUnlocked(fresh, 'amber-crt'), false);
+  assert.equal(isThemeUnlocked(fresh, 'arctic-slate'), false);
+  assert.equal(isThemeUnlocked(fresh, 'night-ops'), false);
+
+  assert.equal(getSectorThemeReward('lvl_1'), 'amber-crt');
+  assert.equal(getSectorThemeReward('lvl_2'), 'arctic-slate');
+  assert.equal(getSectorThemeReward('lvl_3'), 'night-ops');
+  assert.equal(getSectorThemeReward('lvl_99'), null);
+  assert.equal(SECTOR_THEME_REWARDS.lvl_1, 'amber-crt');
+
+  // 2. Clearing Sector 1 unlocks Amber CRT once and surfaces newlyUnlockedThemes on RunOutcome
+  const clear1 = recordRunCompletion(fresh, {
+    level: LEVEL_DEFS[0],
+    mode: 'normal',
+    victory: true,
+    baseHp: 20,
+    maxBaseHp: 20,
+    elapsedSeconds: 92,
+    waveReached: LEVEL_DEFS[0].waves.length,
+    kills: 240,
+    biomassEarned: 900,
+    peakSwarm: 110,
+  });
+  assert.deepEqual(clear1.newlyUnlockedThemes, ['amber-crt']);
+  assert.equal(isThemeUnlocked(clear1.nextSave, 'amber-crt'), true);
+  assert.equal(isThemeUnlocked(clear1.nextSave, 'arctic-slate'), false);
+
+  // Re-clearing Sector 1 does not duplicate Amber CRT or re-trigger banner
+  const reclear1 = recordRunCompletion(clear1.nextSave, {
+    level: LEVEL_DEFS[0],
+    mode: 'normal',
+    victory: true,
+    baseHp: 18,
+    maxBaseHp: 20,
+    elapsedSeconds: 110,
+    waveReached: LEVEL_DEFS[0].waves.length,
+    kills: 240,
+    biomassEarned: 850,
+    peakSwarm: 105,
+  });
+  assert.deepEqual(reclear1.newlyUnlockedThemes, []);
+
+  // Clearing Sector 2 unlocks Arctic Slate; Sector 3 unlocks Night Ops
+  const clear2 = recordRunCompletion(clear1.nextSave, {
+    level: LEVEL_DEFS[1],
+    mode: 'normal',
+    victory: true,
+    baseHp: 15,
+    maxBaseHp: 20,
+    elapsedSeconds: 120,
+    waveReached: LEVEL_DEFS[1].waves.length,
+    kills: 350,
+    biomassEarned: 1500,
+    peakSwarm: 160,
+  });
+  assert.deepEqual(clear2.newlyUnlockedThemes, ['arctic-slate']);
+  assert.equal(isThemeUnlocked(clear2.nextSave, 'arctic-slate'), true);
+
+  const clear3 = recordRunCompletion(clear2.nextSave, {
+    level: LEVEL_DEFS[2],
+    mode: 'normal',
+    victory: true,
+    baseHp: 12,
+    maxBaseHp: 20,
+    elapsedSeconds: 140,
+    waveReached: LEVEL_DEFS[2].waves.length,
+    kills: 500,
+    biomassEarned: 2400,
+    peakSwarm: 220,
+  });
+  assert.deepEqual(clear3.newlyUnlockedThemes, ['night-ops']);
+  assert.equal(getUnlockedThemes(clear3.nextSave).length, THEME_LIST.length);
+
+  // 3. Legacy save migration retroactively grants sector themes for already-cleared sectors
+  //    and clamps an illegally equipped locked theme back to DEFAULT_THEME_ID
+  const migratedCleared = migrateSaveData({
+    version: SAVE_SCHEMA_VERSION,
+    levelStars: {
+      lvl_1: { normalClear: true, perfectHp: false, speedClear: false, hardcoreClear: false, endlessStar: false },
+    },
+    settings: { ...DEFAULT_GAME_SETTINGS, theme: 'amber-crt' },
+  });
+  assert.equal(isThemeUnlocked(migratedCleared, 'amber-crt'), true);
+  assert.equal(migratedCleared.settings?.theme, 'amber-crt');
+
+  const migratedLockedEquip = migrateSaveData({
+    version: SAVE_SCHEMA_VERSION,
+    levelStars: {},
+    settings: { ...DEFAULT_GAME_SETTINGS, theme: 'night-ops' },
+  });
+  assert.equal(isThemeUnlocked(migratedLockedEquip, 'night-ops'), false);
+  assert.equal(migratedLockedEquip.settings?.theme, DEFAULT_THEME_ID);
+
+  // Hold-to-Reset clamps sector-locked equipped theme back to default while preserving audio & FPS cap
+  const equippedLocked = {
+    ...clear1.nextSave,
+    settings: { ...DEFAULT_GAME_SETTINGS, theme: 'amber-crt' as const, fpsCap: 30 as const, muted: true },
+  };
+  const wipedLocked = resetProgressPreservingSettings(equippedLocked);
+  assert.equal(wipedLocked.settings?.theme, DEFAULT_THEME_ID);
+  assert.equal(wipedLocked.settings?.fpsCap, 30);
+  assert.equal(wipedLocked.settings?.muted, true);
+  assert.deepEqual(getUnlockedThemes(wipedLocked), [...DEFAULT_UNLOCKED_THEMES]);
+
+  // 4. Admin Mode non-destructively unlocks all 5 themes without mutating realSave
+  const realJsonBefore = JSON.stringify(fresh);
+  for (const theme of THEME_LIST) {
+    assert.equal(isEffectiveThemeUnlocked(fresh, theme.id, true), true);
+  }
+  const effectiveAdmin = getEffectiveSave(fresh, true, createEmptyAdminSandbox());
+  assert.equal(getUnlockedThemes(effectiveAdmin).length, THEME_LIST.length);
+  assert.equal(JSON.stringify(fresh), realJsonBefore);
+  assert.equal(isEffectiveThemeUnlocked(fresh, 'night-ops', false), false);
+
+  // 5. Future Biomass Sprite-Pack theme schema hooks are well-formed
+  assert.ok(FUTURE_SPRITE_THEME_PACKS.length >= 2);
+  for (const pack of FUTURE_SPRITE_THEME_PACKS) {
+    assert.equal(pack.unlockType, 'biomass');
+    assert.ok(pack.biomassCost > 0);
+    assert.ok(pack.spritePackId.length > 0);
+    assert.equal(pack.swatches.length, 4);
+  }
+});
+
+test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
+  assert.equal(CURRENT_VERSION, 'v0.9.6-alpha');
+  assert.equal(CHANGELOG.length, 27);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.9.6-alpha',
+      'v0.9.5-alpha',
+      'v0.9.4-alpha',
+      'v0.9.3-alpha',
+      'v0.9.2-alpha',
+      'v0.9.1-alpha',
+      'v0.9.0-alpha',
       'v0.8.2-alpha',
       'v0.8.1-alpha',
       'v0.8.0-alpha',
@@ -2072,7 +2707,165 @@ test('Data-driven Version & Changelog config lists all alpha releases newest fir
       assert.ok(note.trim().length > 0);
     }
   }
+
+  // Visual Roadmap journey invariants: 7 milestones -> 3 done, 1 current ("You Are Here"), 3 upcoming
+  assert.equal(ROADMAP.length, 7);
+  assert.equal(ROADMAP.filter((m) => m.status === 'done').length, 3);
+  assert.equal(ROADMAP.filter((m) => m.status === 'current').length, 1);
+  assert.equal(ROADMAP.filter((m) => m.status === 'upcoming').length, 3);
+  assert.equal(new Set(ROADMAP.map((m) => m.id)).size, ROADMAP.length);
 });
+
+test('v0.9.6-alpha Tactile Audio kill-chain pitch escalation (+2.5% per hit, capped at +35%, resets after pause) & menu silence', () => {
+  assert.equal(KILL_CHAIN_WINDOW_MS, 450);
+  assert.equal(KILL_CHAIN_PITCH_STEP, 0.025);
+  assert.equal(KILL_CHAIN_MAX_MULT, 1.35);
+
+  // Pure helper climbs linearly and caps cleanly at 1.35x
+  assert.equal(computeKillChainPitchMult(0), 1);
+  assert.ok(Math.abs(computeKillChainPitchMult(1) - 1.025) < 1e-9);
+  assert.ok(Math.abs(computeKillChainPitchMult(4) - 1.1) < 1e-9);
+  assert.equal(computeKillChainPitchMult(14), 1.35);
+  assert.equal(computeKillChainPitchMult(50), 1.35);
+
+  // Stateful TacticalAudio stays silent on Main Menu and tracks rapid chain timestamps cleanly
+  const audio = new TacticalAudio(false, 0.8);
+  assert.equal(audio.isEnabled(), false);
+  audio.playSelect();
+  audio.playUpgradePreview();
+  audio.playUpgrade();
+  audio.playEnemyKill(1);
+  assert.equal(audio.hasContext(), false);
+
+  // Rapid hits within 450ms escalate pitch up to 1.35x; pause > 450ms resets to 1.0x
+  const t0 = 1000;
+  assert.equal(audio.advanceKillChain(t0), 1);
+  assert.ok(Math.abs(audio.advanceKillChain(t0 + 100) - 1.025) < 1e-9);
+  assert.ok(Math.abs(audio.advanceKillChain(t0 + 220) - 1.05) < 1e-9);
+  assert.equal(audio.getKillChainCount(t0 + 300), 2);
+  let peak = 1;
+  for (let i = 1; i <= 20; i++) {
+    peak = audio.advanceKillChain(t0 + 220 + i * 50);
+  }
+  assert.equal(peak, 1.35);
+  assert.equal(audio.getKillChainCount(t0 + 5000), 0);
+  assert.equal(audio.advanceKillChain(t0 + 5000), 1);
+});
+
+test('v0.9.6-alpha Fast-fading visualDangerHeat clears in ~2.5s while persistent dangerHeat retains 8-12s pathing memory', () => {
+  const level = LEVEL_DEFS[0];
+  const graph = compileLevelGraph(level);
+  const heat = createHordeHeatField(graph);
+
+  // Saturate edge 0 with heavy combat kills
+  for (let k = 0; k < 5; k++) {
+    boostDangerHeat(heat, 0, 'boss');
+  }
+  assert.equal(heat.dangerHeat[0], 1.0);
+  assert.equal(heat.visualDangerHeat[0], 1.0);
+
+  // After 2.8 seconds (28 steps of 0.1s), visual heat has faded completely to 0 while pathing danger remains active (> 0.45)
+  for (let i = 0; i < 28; i++) {
+    decayHordeHeatField(heat, 0.1);
+  }
+  assert.equal(heat.visualDangerHeat[0], 0, 'visualDangerHeat must fade completely within ~2-3s');
+  assert.ok(heat.dangerHeat[0] > 0.45, 'pathing dangerHeat must stay strong for 8-12s routing memory');
+
+  // After another 10 seconds, dangerHeat has cleared as well
+  for (let i = 0; i < 100; i++) {
+    decayHordeHeatField(heat, 0.1);
+  }
+  assert.ok(heat.dangerHeat[0] < 0.1);
+
+  // Reset clears both arrays cleanly
+  boostDangerHeat(heat, 0, 'thermal_detonation');
+  resetHordeHeatField(heat);
+  assert.equal(heat.dangerHeat[0], 0);
+  assert.equal(heat.visualDangerHeat[0], 0);
+});
+
+test('v0.9.6-alpha Lv 10 Smooth Soft-Cap diminishing returns & Per-Turret 3-Track Biomass Upgrades', () => {
+  assert.equal(SOFT_CAP_LEVEL, 10);
+  assert.equal(SOFT_CAP_DECAY_RATE, 0.08);
+
+  // Linear through Lv 10, smooth diminishing marginal gain above Lv 10
+  assert.equal(computeSoftCappedEffectiveLevels(0), 0);
+  assert.equal(computeSoftCappedEffectiveLevels(10), 10);
+  assert.equal(computeSoftCappedLevelMarginal(10), 1);
+  assert.ok(Math.abs(computeSoftCappedLevelMarginal(11) - 1 / 1.08) < 1e-9);
+  assert.ok(Math.abs(computeSoftCappedLevelMarginal(20) - 1 / 1.8) < 1e-9);
+  assert.ok(computeSoftCappedNextIncrement(10) < 1);
+  assert.ok(computeSoftCappedNextIncrement(15) < computeSoftCappedNextIncrement(10));
+  assert.ok(computeSoftCappedEffectiveLevels(15) > computeSoftCappedEffectiveLevels(10));
+  assert.ok(computeSoftCappedEffectiveLevels(15) < 15);
+
+  // 18 per-turret tracks (3 tracks x 6 combat turrets)
+  assert.equal(TURRET_UPGRADE_DEFS.length, 18);
+  assert.equal(UPGRADE_NODES.length, 6);
+
+  // Locked turrets cannot be upgraded; unlocked combat turrets scale resolveTowerCombatStats directly
+  let save = bankBiomassInSave(createDefaultSave(), 50_000);
+  const blockedBuy = buyTurretUpgradeInSave(save, 'railgun:damage');
+  assert.equal(getTurretUpgradeRank(blockedBuy, 'railgun:damage'), 0);
+
+  const baseVulcan = resolveTowerCombatStats(
+    TOWER_BY_ID.vulcan,
+    createDefaultTrackRanks(),
+    computePlayerModifiers(save)
+  );
+  const basePyro = resolveTowerCombatStats(
+    TOWER_BY_ID.pyro,
+    createDefaultTrackRanks(),
+    computePlayerModifiers(save)
+  );
+
+  save = buyTurretUpgradeInSave(save, 'vulcan:damage'); // +3%
+  save = buyTurretUpgradeInSave(save, 'vulcan:fireRate'); // +2.5%
+  save = buyTurretUpgradeInSave(save, 'vulcan:special'); // +2.5% range
+  save = buyTurretUpgradeInSave(save, 'pyro:special'); // +4% burn duration
+  save = buyTurretUpgradeInSave(save, 'pyro:special'); // +8% burn duration
+
+  assert.equal(getTurretUpgradeRank(save, 'vulcan:damage'), 1);
+  assert.equal(getTurretUpgradeRank(save, 'pyro:special'), 2);
+  assert.ok(getNextTurretUpgradeCost(save, 'vulcan:damage')! > TURRET_UPGRADE_BY_KEY['vulcan:damage'].baseCost);
+  assert.ok(getBiomassSpentOnTurretUpgrades(save) > 0);
+  assert.equal(getTotalBiomassSpent(save), getBiomassSpentOnTurretUpgrades(save));
+
+  const upgradedMods = computePlayerModifiers(save);
+  const upgradedVulcan = resolveTowerCombatStats(
+    TOWER_BY_ID.vulcan,
+    createDefaultTrackRanks(),
+    upgradedMods
+  );
+  const upgradedPyro = resolveTowerCombatStats(
+    TOWER_BY_ID.pyro,
+    createDefaultTrackRanks(),
+    upgradedMods
+  );
+
+  assert.ok(upgradedVulcan.damage > baseVulcan.damage);
+  assert.ok(upgradedVulcan.fireRate > baseVulcan.fireRate);
+  assert.ok(upgradedVulcan.range > baseVulcan.range);
+  assert.ok(upgradedPyro.burnDuration > basePyro.burnDuration);
+  // Vulcan upgrades do NOT bleed into Pyro damage
+  assert.equal(upgradedPyro.damage, basePyro.damage);
+
+  // Formatters clearly display Total and Next Level gain
+  assert.equal(formatTurretUpgradeBonus(TURRET_UPGRADE_BY_KEY['vulcan:damage'], 1), '+3%');
+  assert.equal(formatTurretUpgradeNextIncrement(TURRET_UPGRADE_BY_KEY['vulcan:damage'], 0), '+3%');
+  assert.equal(formatUpgradeNextIncrementValue(UPGRADE_BY_ID.log_cash_1, 0), '+4%');
+
+  // Unified 100% Free Respec refunds both global Skills and per-turret Biomass upgrades
+  save = buyUpgradeInSave(save, 'log_biomass_1');
+  const afterRespec = respecUpgradesInSave(save);
+  assert.equal(getTurretUpgradeRank(afterRespec, 'vulcan:damage'), 0);
+  assert.equal(getTurretUpgradeRank(afterRespec, 'pyro:special'), 0);
+  assert.equal(getUpgradeRank(afterRespec, 'log_biomass_1'), 0);
+  assert.equal(getAvailableBiomass(afterRespec), 50_000);
+});
+
+
+
 
 
 

@@ -121,10 +121,12 @@ export const StarGlyph: React.FC<{
   );
 };
 
-export const SwarmfrontEmblem: React.FC = () => (
+export const SwarmfrontEmblem: React.FC<{ className?: string }> = ({
+  className = 'w-[210px] sm:w-[270px] h-auto',
+}) => (
   <svg
     viewBox="0 0 340 62"
-    className="w-[240px] sm:w-[310px] h-auto"
+    className={className}
     role="img"
     aria-label="SWARMFRONT"
   >
@@ -132,18 +134,18 @@ export const SwarmfrontEmblem: React.FC = () => (
     <polygon
       points="24,6 44,17 44,41 24,52 4,41 4,17"
       fill="#151d26"
-      stroke="#f59e0b"
+      stroke="var(--sf-accent)"
       strokeWidth="2.4"
     />
     <polygon points="24,14 36,21 36,37 24,44 12,37 12,21" fill="#1e293b" />
     <polygon points="29,29 18,22 21,29 18,36" fill="#ef4444" />
-    <line x1="24" y1="6" x2="24" y2="14" stroke="#f59e0b" strokeWidth="2" />
-    <line x1="24" y1="44" x2="24" y2="52" stroke="#f59e0b" strokeWidth="2" />
+    <line x1="24" y1="6" x2="24" y2="14" stroke="var(--sf-accent)" strokeWidth="2" />
+    <line x1="24" y1="44" x2="24" y2="52" stroke="var(--sf-accent)" strokeWidth="2" />
     {/* Wordmark */}
     <text
       x="58"
       y="39"
-      fill="#f8fafc"
+      fill="var(--sf-text)"
       fontFamily="Barlow Condensed, sans-serif"
       fontWeight="800"
       fontSize="38"
@@ -151,7 +153,7 @@ export const SwarmfrontEmblem: React.FC = () => (
     >
       SWARMFRONT
     </text>
-    <rect x="58" y="47" width="84" height="3" fill="#f59e0b" />
+    <rect x="58" y="47" width="84" height="3" fill="var(--sf-accent)" />
     <rect x="148" y="47" width="22" height="3" fill="#ef4444" />
   </svg>
 );

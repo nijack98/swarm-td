@@ -146,6 +146,52 @@ export function renderTowerSilhouette(
 
   // Base turret pad strictly sized inside maxFootprintRadius
   const baseR = Math.max(10, maxR - 0.8);
+
+  if (def.archetype === 'barricade') {
+    const bw = maxR * 1.92;
+    const bh = maxR * 1.36;
+    ctx.fillStyle = '#292211';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#38bdf8' : '#eab308';
+    ctx.lineWidth = isSelected ? 2.4 : 2.0;
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Diagonal hazard chevron bars
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2 + 1.5, -bh / 2 + 1.5, bw - 3, bh - 3, 3);
+    ctx.clip();
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    for (let sx = -bw * 0.45; sx <= bw * 0.45; sx += 7.5) {
+      ctx.moveTo(sx - 3, -bh * 0.42);
+      ctx.lineTo(sx + 3, bh * 0.42);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Corner anchor rivets
+    ctx.fillStyle = '#fef08a';
+    const rx = bw * 0.38;
+    const ry = bh * 0.34;
+    for (const [cx, cy] of [
+      [-rx, -ry],
+      [rx, -ry],
+      [-rx, ry],
+      [rx, ry],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+    return;
+  }
+
   ctx.fillStyle = def.archetype === 'gunboat' ? '#0b2536' : '#141d28';
   ctx.strokeStyle = isSelected
     ? '#f8fafc'

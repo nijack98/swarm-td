@@ -173,7 +173,7 @@ export interface TowerDef {
   tracks?: TowerTracksConfig;
 }
 
-export type UpgradeBranch = 'firepower' | 'tactics' | 'logistics';
+export type UpgradeBranch = 'firepower' | 'tactics' | 'logistics' | 'economy' | 'defense';
 
 export interface UpgradeEffect {
   fireRatePct?: number;
@@ -187,6 +187,8 @@ export interface UpgradeEffect {
   bountyPct?: number;
   bonusBaseHp?: number;
   armorPierceBonus?: number;
+  biomassYieldPct?: number;
+  earlyWaveBonusPct?: number;
 }
 
 export type UpgradeStatUnit = 'pct' | 'negPct' | 'flat';
@@ -202,17 +204,53 @@ export interface UpgradeNodeDef {
   costGrowth: number;
   /** Optional rank cap; omit or set Infinity for uncapped endless upgrades. */
   maxRank?: number;
-  /** Short stat label shown in rank bonus readout (e.g. "Fire Rate"). */
+  /** Short stat label shown in rank bonus readout (e.g. "Biomass Yield"). */
   statLabel: string;
   /** Formatting unit for per-rank and cumulative bonus display. */
   statUnit: UpgradeStatUnit;
-  /** Numeric bonus added per rank in display units (e.g., 2 for +2%, 1 for +1 HP). */
+  /** Numeric bonus added per level for Lv 1..10 (soft-capped smoothly after Lv 10). */
   perRankDisplayValue: number;
   /** Prerequisite node IDs (each must be at least Rank 1). */
   requires?: string[];
   summary: string;
-  /** Per-rank combat/economy effect applied multiplied by current rank. */
+  /** Per-effective-level combat/economy effect. */
   effect: UpgradeEffect;
+}
+
+export type TurretUpgradeTrackId = 'damage' | 'fireRate' | 'special';
+
+export type TurretUpgradeSpecialKind =
+  | 'range'
+  | 'burnDuration'
+  | 'rangeAndSplash'
+  | 'cryoPower'
+  | 'railSpecial'
+  | 'splashRadius';
+
+export interface TurretBiomassUpgradeDef {
+  /** Unique composite key (`${towerId}:${trackId}`). */
+  key: string;
+  towerId: string;
+  trackId: TurretUpgradeTrackId;
+  name: string;
+  statLabel: string;
+  /** Per-effective-level percentage gain in display points (e.g., 3 = +3%). */
+  perLevelPct: number;
+  baseCost: number;
+  costGrowth: number;
+  specialKind?: TurretUpgradeSpecialKind;
+}
+
+export interface TurretPermanentBonus {
+  damageMult: number;
+  fireRateMult: number;
+  rangeMult: number;
+  splashRadiusMult: number;
+  burnDurationMult: number;
+  cryoPowerMult: number;
+  shredDurationMult: number;
+  shredAmountBonus: number;
+  bonusPierce: number;
 }
 
 export interface PlayerModifiers {
@@ -227,6 +265,10 @@ export interface PlayerModifiers {
   bountyMult: number;
   bonusBaseHp: number;
   armorPierceBonus: number;
+  biomassYieldMult: number;
+  earlyWaveBonusMult: number;
+  /** Permanent per-turret Biomass upgrades keyed by towerId. */
+  turretBonuses: Record<string, TurretPermanentBonus>;
 }
 
 export interface LaneNode {
@@ -365,18 +407,45 @@ export interface HighScoreEntry {
   victory: boolean;
 }
 
+export type ThemeId =
+  | 'tactical-dark'
+  | 'daylight'
+  | 'amber-crt'
+  | 'arctic-slate'
+  | 'night-ops';
+
+export type ThemeUnlockType = 'default' | 'sector' | 'biomass';
+
+export type FpsCap = 30 | 60 | 120;
+
+export interface GameSettings {
+  muted: boolean;
+  /** Master audio volume (0.0 .. 1.0). */
+  masterVolume: number;
+  screenShake: boolean;
+  floatingLabels: boolean;
+  theme: ThemeId;
+  fpsCap: FpsCap;
+}
+
 export interface SaveData {
   version: number;
   unlockedTowers: string[];
-  /** Repeatable Skill Tree ranks keyed by upgrade node ID (0..node.maxRank). */
+  /** Repeatable global non-turret Skill ranks keyed by upgrade node ID (endless, soft-capped after Lv 10). */
   upgradeRanks: Record<string, number>;
+  /** Repeatable per-turret Biomass upgrade ranks keyed by `${towerId}:${trackId}` (endless, soft-capped after Lv 10). */
+  turretUpgradeRanks?: Record<string, number>;
   /** Persistent spendable Biomass currency banked across all runs. */
   biomassBank: number;
   levelStars: Record<string, LevelStarRecord>;
   highScores: Record<string, HighScoreEntry[]>;
   seenEnemies: EnemyArchetype[];
+  /** Unlocked UI + Battlefield theme IDs (Tactical Dark & Daylight unlocked by default). */
+  unlockedThemes?: ThemeId[];
   /** Player preference for auto-starting next wave after a brief breather (defaults OFF). */
   autoWave?: boolean;
+  /** Persisted audio, visual juice, theme, and FPS Battery Saver preferences. */
+  settings?: GameSettings;
 }
 
 export interface InspectedTowerInfo {
@@ -519,6 +588,8 @@ export interface RunOutcome {
     endlessStar: boolean;
   };
   newStarsCount: number;
+  /** Themes newly unlocked by clearing this sector for the first time. */
+  newlyUnlockedThemes?: ThemeId[];
 }
 
 export const WORLD_WIDTH = 1000;

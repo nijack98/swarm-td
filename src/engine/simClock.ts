@@ -1,7 +1,32 @@
-import { SimSpeed } from '../config/types';
+import { FpsCap, SimSpeed } from '../config/types';
 
 /** Ordered speed notches along the 270° radial speedometer arc (far-left to far-right). */
 export const SPEED_NOTCHES: readonly SimSpeed[] = [0, 0.5, 1, 2, 3, 4, 5] as const;
+
+/** Supported 3-stage Battery Saver / FPS Cap targets. */
+export const FPS_CAP_OPTIONS: readonly FpsCap[] = [30, 60, 120] as const;
+
+/**
+ * Returns the minimum elapsed wall-clock milliseconds between rendered frames for a given FPS cap.
+ * Applies a small vsync jitter tolerance (~1.4ms at 60 FPS, ~0.8ms at 120 FPS) so 60Hz/120Hz displays
+ * do not drop to half refresh rate due to sub-millisecond rAF timestamp drift.
+ */
+export function getFrameCapThresholdMs(fpsCap: FpsCap): number {
+  if (fpsCap <= 30) return 1000 / 30 - 1.8; // ~31.53ms -> steady 30 FPS on 60/120Hz
+  if (fpsCap <= 60) return 1000 / 60 - 1.4; // ~15.27ms -> steady 60 FPS on 60/120Hz
+  return 1000 / 120 - 0.8; // ~7.53ms -> up to 120 FPS on high-refresh displays
+}
+
+/**
+ * Frame-rate limiter predicate used by SwarmEngine.loop().
+ * Skipped rAF ticks do NOT advance `lastFrameTime`, so when the next frame renders,
+ * `rawDt` includes the full wall-clock elapsed time fed into `computeSimulationSubsteps()`.
+ * This guarantees identical enemy speed, fire rates, cooldowns, and DPS at 30, 60, and 120 FPS.
+ */
+export function shouldRenderFrame(elapsedMsSinceLastRender: number, fpsCap: FpsCap): boolean {
+  if (elapsedMsSinceLastRender <= 0) return false;
+  return elapsedMsSinceLastRender >= getFrameCapThresholdMs(fpsCap);
+}
 
 /**
  * Baseline 1x simulation pacing multiplier (37.5% slower than legacy 1.0x).

@@ -10,12 +10,153 @@ export interface ChangelogEntry {
   changes: string[];
 }
 
-export const CURRENT_VERSION = 'v0.8.2-alpha';
+export type RoadmapStatus = 'done' | 'current' | 'upcoming';
+
+export interface RoadmapMilestone {
+  id: string;
+  title: string;
+  description: string;
+  status: RoadmapStatus;
+}
+
+export const CURRENT_VERSION = 'v0.9.6-alpha';
+
+/**
+ * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
+ */
+export const ROADMAP: RoadmapMilestone[] = [
+  {
+    id: 'core-swarm-towers',
+    title: 'Core Swarm Engine & Towers',
+    description:
+      '60 FPS engine, 6 tactical towers, Railgun 80/20 falloff & Mortar dead zones.',
+    status: 'done',
+  },
+  {
+    id: 'visual-evolutions-previews',
+    title: 'Visual Evolutions & Upgrade Previews',
+    description:
+      'Hitbox-clamped silhouettes, live mini-canvas preview & 2-tap confirm.',
+    status: 'done',
+  },
+  {
+    id: 'combined-arms-synergies',
+    title: 'Combined-Arms Synergies',
+    description:
+      'Thermal Detonation, Cryo Shatter & Railgun Armor Shred combos.',
+    status: 'done',
+  },
+  {
+    id: 'menu-tutorial-settings',
+    title: 'Menu, Tutorial, Settings & Dynamic Horde Flow',
+    description:
+      'Mobile-first navigation, unified Armory & progressive Manual, full Daylight theme consistency, FPS Battery Saver & multi-lane horde pathing.',
+    status: 'current',
+  },
+  {
+    id: 'terrain-tactics-horde',
+    title: 'Terrain Tactics & High Ground',
+    description:
+      'Elevation bonuses, stronger LOS cover & reactive environmental choke points.',
+    status: 'upcoming',
+  },
+  {
+    id: 'commander-call-ins',
+    title: 'Commander Call-Ins',
+    description:
+      'Active tactical drops (flares, razor wire & airstrikes).',
+    status: 'upcoming',
+  },
+  {
+    id: 'balance-art-audio',
+    title: 'Balance, Art & Audio Pass',
+    description:
+      'Difficulty tuning, custom SFX, polished sprites & animated menu background.',
+    status: 'upcoming',
+  },
+];
 
 /**
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.9.6-alpha',
+    stage: 'Alpha',
+    title: 'Tactile Audio, Heat Map Polish & Expanded Unified Armory',
+    type: 'Major',
+    changes: [
+      'Upgraded procedural combat & UI audio with pitch-escalating kill chains (+2.5% per consecutive kill/combo hit within 0.45s, capped at +35%), crisp phone-speaker transients layered over low impact thumps, distinct mechanical clicks for placement, 2-stage upgrade preview chirps, and heavier lock-in upgrade clunks, plus zero-GC 2-frame Elite/Boss white hit-flashes and multi-kill micro-rings.',
+      'Decoupled Danger Heat visuals from pathing memory: added a fast-fading visualDangerHeat layer (~2–3s fade) capped at subtle ~10%–14% charred tint opacity while preserving the full 8–12s pathing memory that steers hordes around kill-zones.',
+      'Merged Skills into the unified Armory hub (3-tab primary Main Menu nav: Play, Armory, Manual) with a horizontally scrollable 6-section Armory sub-nav: Towers (Star unlocks + 3 endless Biomass tracks per unlocked turret), Skills (global non-turret Biomass upgrades with smooth Lv 10 soft-cap diminishing returns and Total / +Next readouts), Themes, plus Commander, Field Ops, and Medals preview sections.',
+    ],
+  },
+  {
+    version: 'v0.9.5-alpha',
+    stage: 'Alpha',
+    title: 'Full Theme Consistency, Unified Turret Sprites & Progressive Manual',
+    type: 'Major',
+    changes: [
+      'Completed a full-game Daylight & 5-theme pass routing every HUD badge, Speed Dial, Placement Bar, Radial Wheel, Upgrade Sheet + live mini-canvas, Boss HP Bar, Next Wave Preview, Pause/Victory/Defeat modal, Toast, and Tutorial SVG diagram through semantic theme variables with zero hardcoded dark backgrounds.',
+      'Unified all turret visuals across the Build Tray, Placement Controls, Radial Wheel, Armory, and Field Manual onto a shared TowerSpriteCanvas renderer backed by the live Canvas turret geometry.',
+      'Reorganized the Armory into [ Towers ] and [ Themes ] sub-tabs synced live with Settings, added Sector 1–3 theme unlock rewards (Amber CRT, Arctic Slate, Night Ops) with Victory callouts and future Biomass Sprite Theme hooks, and expanded the Field Manual into discovery-gated Basics, Turrets ([ CLASSIFIED — UNLOCK IN ARMORY ]), and Enemies ([ UNDISCOVERED THREAT ]) tabs.',
+    ],
+  },
+  {
+    version: 'v0.9.4-alpha',
+    stage: 'Alpha',
+    title: 'Mobile-First Main Menu Overhaul',
+    type: 'Major',
+    changes: [
+      'Redesigned the Main Menu shell around a viewport-locked mobile-first layout (100dvh with safe-area insets) featuring a compact top bar with quick-access Leaderboards, Update Log, and Settings icons plus a responsive 4-destination primary nav (bottom tab bar on mobile, centered top pill bar on desktop, 48px+ touch targets).',
+      'Streamlined the Play screen into a single focused swipeable Sector Card with prev/next arrows, pager dots, 3-segment mode toggle, a collapsed-by-default Details & 5-Star Objectives drawer, and a thumb-reach full-width Deploy Mission button.',
+      'Polished Armory, Skill Tree, Tutorial Manual, and Leaderboards for clean single-column scrolling without double scrollbars or clipped SVG diagrams, and tucked Admin Mode and Hold-to-Reset Progress into a collapsible Alpha / Dev Tools section inside Settings.',
+    ],
+  },
+  {
+    version: 'v0.9.3-alpha',
+    stage: 'Alpha',
+    title: 'Dynamic Horde Pathing & Multi-Lane Routing',
+    type: 'Update',
+    changes: [
+      'Added zero-GC flat Float32Array trailHeat and dangerHeat layers to the level pathing graph with smooth decay so hordes follow pack trails (-10% max cost discount) while diverting around heavy kill-zones (+44% max cost penalty, boosted further by Mortar blasts, Thermal Detonations, and Boss kills).',
+      'Built a strict forward-only topological anti-oscillation guard alongside throttled 0.45s in-place weight refreshes and instant barricade recalculations, preventing enemy loops or reversals at any heat value.',
+      'Added deterministic per-squad multi-lane fork splitting so incoming waves spread across parallel corridors instead of collapsing into a single line, paired with a subtle theme-aware danger-heat scorch overlay across all 5 visual themes.',
+    ],
+  },
+  {
+    version: 'v0.9.2-alpha',
+    stage: 'Alpha',
+    title: 'Settings Menu, 5 Themes, FPS Cap & Visual Roadmap',
+    type: 'Update',
+    changes: [
+      'Added a dedicated persisted Settings menu (accessible from both the Main Menu and in-game Pause screen) with Master Volume, Mute, Screen Shake, and Floating Damage/Combo Label toggles.',
+      'Added 5 live-switching color themes (Tactical Dark, Daylight, Amber CRT, Arctic Slate, Night Ops) that restyle both UI panels and the HTML5 Canvas terrain immediately without resetting a match, plus a 3-stage FPS Battery Saver cap (30 / 60 / 120 FPS) decoupled from simulation speed.',
+      'Added a data-driven Visual Roadmap journey panel beside the Release History inside the Update Log modal highlighting completed, current ("You Are Here"), and upcoming milestones.',
+    ],
+  },
+  {
+    version: 'v0.9.1-alpha',
+    stage: 'Alpha',
+    title: 'Main Menu Declutter & Illustrated Tutorial Manual',
+    type: 'Update',
+    changes: [
+      'Replaced the cluttered main menu with a clean tabbed interface (Play, Armory, Skills, Tutorial Manual, Leaderboards) featuring a streamlined top bar, compact sector selector cards, and a prominent orange Deploy Mission button.',
+      'Added an Illustrated Tutorial Manual tab with custom tactical SVG diagrams for Drag & Place, Barrier Mazing, 2-Stage Upgrades, Combined-Arms Synergies, and Defending the Core alongside an embedded Enemy Roster switcher.',
+      'Moved Admin Mode and Reset Progress into a tiny, low-profile settings tray at the bottom-left footer so the menu scales cleanly across desktop and mobile without overlap or clipping.',
+    ],
+  },
+  {
+    version: 'v0.9.0-alpha',
+    stage: 'Alpha',
+    title: 'Combined Arms Synergies',
+    type: 'Major',
+    changes: [
+      'Added 3 core tactical tower combos: Thermal Detonation (Burn + Mortar/Railgun), Cryo Shatter (Chill/Freeze kill via Vulcan/Gunboat), and Railgun Armor Shred (+20% incoming damage debuff from all sources, including along the 80%–100% taper tail).',
+      'Built zero-GC pooled combo effects (orange shock-rings + ember sparks, icy blue diamond shards, metallic shred sparks, and cracked-shield orange-white shred outlines) plus heavily throttled procedural Web Audio cues and compact floating callouts.',
+      'Added a concise Combined Arms Synergies tactical doctrine panel inside the Field Manual listing all 3 tower combos for immediate discovery.',
+    ],
+  },
   {
     version: 'v0.8.2-alpha',
     stage: 'Alpha',

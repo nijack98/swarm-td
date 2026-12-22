@@ -48,15 +48,15 @@ function getButtonBorderClass(stage: HoldDangerStage, popTriggered: boolean): st
   }
   switch (stage) {
     case 'critical':
-      return 'border-red-300 bg-[#2a0c11] text-white';
+      return 'border-red-400 bg-red-950 text-white';
     case 'crimson':
-      return 'border-red-500 bg-[#260e13] text-red-50';
+      return 'border-red-500 bg-red-950/90 text-red-50';
     case 'orange':
-      return 'border-orange-400/90 bg-[#241311] text-orange-50';
+      return 'border-orange-500 bg-orange-950/85 text-orange-50';
     case 'amber':
-      return 'border-amber-400/80 bg-[#211711] text-amber-100';
+      return 'border-amber-500 bg-amber-950/80 text-amber-100';
     default:
-      return 'border-amber-500/50 hover:border-red-500/75 bg-[#1d1416] hover:bg-[#251518] text-amber-200';
+      return 'border-[var(--sf-danger-border)] hover:border-red-500 bg-[var(--sf-danger-soft)] hover:bg-red-500/20 text-[var(--sf-danger-text)]';
   }
 }
 
@@ -261,7 +261,7 @@ export const ResetProgressModal: React.FC<ResetProgressModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="reset-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 select-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--sf-backdrop)] select-none"
     >
       {/* Brief crimson/white completion flash */}
       {popTriggered && (
@@ -274,7 +274,7 @@ export const ResetProgressModal: React.FC<ResetProgressModalProps> = ({
 
       <div
         data-testid="reset-modal-card"
-        className={`relative w-full max-w-md bg-[#111720] border-2 rounded-xl p-5 transition-colors duration-150 ${getModalBorderClass(
+        className={`relative w-full max-w-md bg-[var(--sf-surface)] border-2 rounded-xl p-5 transition-colors duration-150 ${getModalBorderClass(
           intensity.dangerStage,
           popTriggered
         )} ${popTriggered ? 'animate-reset-pop' : ''}`}
@@ -294,8 +294,8 @@ export const ResetProgressModal: React.FC<ResetProgressModalProps> = ({
                 intensity.dangerStage === 'crimson' ||
                 intensity.dangerStage === 'critical' ||
                 popTriggered
-                  ? 'bg-red-500/25 border-red-400/80 text-red-300'
-                  : 'bg-amber-500/15 border-amber-500/50 text-amber-300'
+                  ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
+                  : 'bg-[var(--sf-warning-soft)] border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
               }`}
             >
               <AlertTriangle className="w-5 h-5" />
@@ -303,11 +303,11 @@ export const ResetProgressModal: React.FC<ResetProgressModalProps> = ({
             <div>
               <h2
                 id="reset-modal-title"
-                className="font-display text-2xl font-extrabold tracking-wide text-slate-100 uppercase leading-none"
+                className="font-display text-2xl font-extrabold tracking-wide text-[var(--sf-text)] uppercase leading-none"
               >
                 Are You Sure?
               </h2>
-              <p className="text-xs text-red-300/90 font-semibold mt-1">
+              <p className="text-xs text-[var(--sf-danger-text)] font-semibold mt-1">
                 Permanent Command Archive Wipe
               </p>
             </div>
@@ -318,19 +318,19 @@ export const ResetProgressModal: React.FC<ResetProgressModalProps> = ({
             disabled={popTriggered}
             onClick={onCancel}
             aria-label="Close Reset Progress modal"
-            className="w-8 h-8 rounded-lg bg-[#17202c] hover:bg-[#223042] border border-[#2a394b] text-slate-300 flex items-center justify-center transition-colors disabled:opacity-40"
+            className="w-8 h-8 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] flex items-center justify-center transition-colors disabled:opacity-40"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Warning Box */}
-        <div className="bg-[#0c1118] border border-red-900/45 rounded-lg p-3.5 mb-4">
-          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-red-300 mb-2">
+        <div className="bg-[var(--sf-surface-2)] border border-[var(--sf-danger-border)] rounded-lg p-3.5 mb-4">
+          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--sf-danger-text)] mb-2">
             <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
             <span>The following will be permanently erased:</span>
           </div>
-          <ul className="grid grid-cols-1 gap-1.5 text-xs text-slate-300">
+          <ul className="grid grid-cols-1 gap-1.5 text-xs text-[var(--sf-text-secondary)]">
             {ERASED_ITEMS.map((item) => (
               <li key={item} className="flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-red-500/80 shrink-0" />
@@ -338,7 +338,7 @@ export const ResetProgressModal: React.FC<ResetProgressModalProps> = ({
               </li>
             ))}
           </ul>
-          <p className="mt-3 pt-2.5 border-t border-[#1c2634] text-[11px] text-slate-400">
+          <p className="mt-3 pt-2.5 border-t border-[var(--sf-border)] text-[11px] text-[var(--sf-text-muted)]">
             Basic UI preferences (such as Auto-Wave) will remain intact.
           </p>
         </div>
@@ -350,7 +350,7 @@ export const ResetProgressModal: React.FC<ResetProgressModalProps> = ({
             data-testid="reset-cancel-btn"
             disabled={popTriggered}
             onClick={onCancel}
-            className="sm:w-28 px-4 py-3 rounded-lg bg-[#182230] hover:bg-[#223042] border border-[#2d3e52] text-slate-200 text-sm font-semibold transition-colors min-h-[48px] disabled:opacity-40"
+            className="sm:w-28 px-4 py-3 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-sm font-semibold transition-colors min-h-[48px] disabled:opacity-40"
           >
             Cancel
           </button>
@@ -431,7 +431,7 @@ export const ResetProgressModal: React.FC<ResetProgressModalProps> = ({
         </div>
 
         {/* Live progress hint footer */}
-        <div className="mt-2.5 flex items-center justify-between text-[11px] font-mono-num text-slate-400">
+        <div className="mt-2.5 flex items-center justify-between text-[11px] font-mono-num text-[var(--sf-text-muted)]">
           <span>
             {popTriggered
               ? 'Confirmed — purging save data'
@@ -445,9 +445,9 @@ export const ResetProgressModal: React.FC<ResetProgressModalProps> = ({
                 ? intensity.dangerStage === 'crimson' ||
                   intensity.dangerStage === 'critical' ||
                   popTriggered
-                  ? 'text-red-400 font-bold'
-                  : 'text-amber-300 font-bold'
-                : 'text-slate-500'
+                  ? 'text-[var(--sf-danger-text)] font-bold'
+                  : 'text-[var(--sf-warning-text)] font-bold'
+                : 'text-[var(--sf-text-dim)]'
             }
           >
             {pct}%

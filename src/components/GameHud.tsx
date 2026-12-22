@@ -33,7 +33,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
   const isEndless = hud.mode === 'endless';
 
   return (
-    <div className="relative z-20 shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 h-10 [@media(max-height:460px)]:h-9 bg-[#0d131b] border-b border-[#223041]">
+    <div className="relative z-20 shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 h-10 [@media(max-height:460px)]:h-9 bg-[var(--sf-surface)] border-b border-[var(--sf-border)]">
       {/* Left: Base HP, Cash, Wave / Endless status, Biomass (md+) */}
       <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
         <div
@@ -42,23 +42,23 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
         >
           <Shield
             className={`w-4 h-4 shrink-0 ${
-              hpLow ? 'text-red-500' : 'text-emerald-400'
+              hpLow ? 'text-red-500' : 'text-emerald-500'
             }`}
           />
           <span
             className={`font-mono-num text-xs sm:text-sm font-bold ${
-              hpLow ? 'text-red-400' : 'text-emerald-300'
+              hpLow ? 'text-red-500' : 'text-emerald-500'
             }`}
           >
             {hud.baseHp}
-            <span className="text-[11px] text-slate-400 font-normal">
+            <span className="text-[11px] text-[var(--sf-text-muted)] font-normal">
               /{hud.maxBaseHp}
             </span>
           </span>
         </div>
 
         <div className="flex items-center gap-1" aria-label={`Cash $${hud.cash}`}>
-          <span className="text-amber-400 font-mono-num text-xs sm:text-sm font-bold">
+          <span className="text-[var(--sf-accent-text)] font-mono-num text-xs sm:text-sm font-bold">
             ${hud.cash}
           </span>
         </div>
@@ -75,7 +75,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
                 : `Wave ${hud.wave} of ${hud.totalWaves}`
           }
         >
-          <span className="text-[10px] uppercase tracking-wider text-slate-400 hidden sm:inline">
+          <span className="text-[10px] uppercase tracking-wider text-[var(--sf-text-muted)] hidden sm:inline">
             {hud.isPrepPhase
               ? 'Prep'
               : hud.waitingBetweenWaves && !hud.autoWave
@@ -84,11 +84,11 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
                   ? 'Endless'
                   : 'Wave'}
           </span>
-          <span className="font-mono-num text-xs sm:text-sm font-bold text-slate-100 whitespace-nowrap">
+          <span className="font-mono-num text-xs sm:text-sm font-bold text-[var(--sf-text)] whitespace-nowrap">
             {isEndless ? `W${hud.wave} · ∞` : `${hud.wave}/${hud.totalWaves}`}
           </span>
           {hud.isPrepPhase && (
-            <span className="text-[10px] font-semibold text-amber-300 uppercase tracking-wide sm:hidden">
+            <span className="text-[10px] font-semibold text-[var(--sf-accent-text)] uppercase tracking-wide sm:hidden">
               Prep
             </span>
           )}
@@ -98,8 +98,8 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           data-testid="hud-biomass"
           className={`hidden md:flex items-center gap-1 text-[11px] font-mono-num rounded-md px-2 py-0.5 border ${
             adminMode
-              ? 'text-amber-200 bg-fuchsia-950/40 border-fuchsia-400/55'
-              : 'text-emerald-200/90 bg-[#11201f] border-emerald-500/35'
+              ? 'text-[var(--sf-admin-text)] bg-fuchsia-500/15 border-fuchsia-500/50'
+              : 'text-[var(--sf-bio-text)] bg-[var(--sf-success-soft)] border-[var(--sf-success-border)]'
           }`}
           aria-label={
             adminMode
@@ -107,20 +107,12 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
               : `Biomass harvested ${hud.biomassEarned}`
           }
         >
-          <Dna
-            className={`w-3.5 h-3.5 shrink-0 ${
-              adminMode ? 'text-fuchsia-300' : 'text-emerald-400'
-            }`}
-          />
-          <span
-            className={`font-bold ${
-              adminMode ? 'text-amber-200' : 'text-emerald-300'
-            }`}
-          >
+          <Dna className="w-3.5 h-3.5 shrink-0" />
+          <span className="font-bold">
             {adminMode ? '∞' : hud.biomassEarned.toLocaleString()}
           </span>
           {!adminMode && isEndless && (
-            <span className="text-[10px] text-violet-300">
+            <span className="text-[10px] text-violet-500">
               /{hud.endlessBiomassThreshold.toLocaleString()}★
             </span>
           )}
@@ -133,34 +125,34 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           <span
             data-testid="hud-admin-badge"
             title="Admin Mode active — testing overrides enabled (real save untouched)"
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-gradient-to-r from-amber-500/20 to-fuchsia-500/25 border border-fuchsia-400/70 text-amber-200 font-mono-num text-[10px] font-extrabold tracking-wider uppercase select-none"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-500/60 text-[var(--sf-admin-text)] font-mono-num text-[10px] font-extrabold tracking-wider uppercase select-none"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 shrink-0" />
+            <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500 shrink-0" />
             <span>ADMIN</span>
           </span>
         )}
         <div
-          className="flex items-center gap-1 text-[11px] font-mono-num text-slate-300 bg-[#141d28] border border-[#263445] rounded-md px-1.5 sm:px-2 py-0.5"
+          className="flex items-center gap-1 text-[11px] font-mono-num text-[var(--sf-text-secondary)] bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-md px-1.5 sm:px-2 py-0.5"
           aria-label={`Performance ${hud.fps} FPS and ${hud.activeEnemies} active enemies`}
         >
           <span
             className={
               hud.fps >= 50
-                ? 'text-emerald-400 font-bold'
+                ? 'text-emerald-500 font-bold'
                 : hud.fps >= 30
-                  ? 'text-amber-400 font-bold'
-                  : 'text-red-400 font-bold'
+                  ? 'text-amber-500 font-bold'
+                  : 'text-red-500 font-bold'
             }
           >
             {hud.fps}
             <span className="hidden sm:inline"> FPS</span>
           </span>
-          <span className="text-slate-600" aria-hidden="true">
+          <span className="text-[var(--sf-text-dim)]" aria-hidden="true">
             ·
           </span>
-          <span className="text-rose-300 font-bold">
+          <span className="text-rose-400 font-bold">
             {hud.activeEnemies.toLocaleString()}
-            <span className="text-slate-400 font-normal hidden sm:inline">
+            <span className="text-[var(--sf-text-muted)] font-normal hidden sm:inline">
               {' '}
               SWARM
             </span>
@@ -177,7 +169,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           }}
           title="Field Manual (Enemy Encyclopedia)"
           aria-label="Open Field Manual"
-          className="w-8 h-8 flex items-center justify-center rounded-md bg-[#16202c] hover:bg-[#1f2c3c] border border-[#2a394b] text-amber-300 transition-colors"
+          className="w-8 h-8 flex items-center justify-center rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-accent-text)] transition-colors"
         >
           <BookOpen className="w-4 h-4" />
         </button>
@@ -190,12 +182,12 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             onToggleMute();
           }}
           aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
-          className="w-8 h-8 flex items-center justify-center rounded-md bg-[#16202c] hover:bg-[#1f2c3c] border border-[#2a394b] text-slate-200 transition-colors"
+          className="w-8 h-8 flex items-center justify-center rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors"
         >
           {hud.muted ? (
-            <VolumeX className="w-4 h-4 text-slate-400" />
+            <VolumeX className="w-4 h-4 text-[var(--sf-text-muted)]" />
           ) : (
-            <Volume2 className="w-4 h-4 text-slate-200" />
+            <Volume2 className="w-4 h-4 text-[var(--sf-text)]" />
           )}
         </button>
 
@@ -208,7 +200,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             onOpenMenu();
           }}
           aria-label="Open sector menu"
-          className="w-8 h-8 flex items-center justify-center rounded-md bg-[#16202c] hover:bg-[#1f2c3c] border border-[#2a394b] text-slate-300 transition-colors"
+          className="w-8 h-8 flex items-center justify-center rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors"
         >
           <Menu className="w-4 h-4" />
         </button>
@@ -236,7 +228,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
   const hasBonus = hud.earlyCallBonus > 0;
 
   return (
-    <div className="relative z-30 shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 h-12 [@media(max-height:460px)]:h-10 bg-[#0d131b] border-t border-[#223041]">
+    <div className="relative z-30 shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 h-12 [@media(max-height:460px)]:h-10 bg-[var(--sf-surface)] border-t border-[var(--sf-border)]">
       {/* Bottom-Left Cluster: Radial Speed Dial + 1-Tap Emergency Pause Button */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <SpeedDial
@@ -262,8 +254,8 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
           aria-label={isPaused ? 'Resume simulation' : 'Emergency Pause'}
           className={`flex items-center justify-center gap-1 h-9 px-2.5 sm:px-3 rounded-lg border font-mono-num text-xs font-extrabold transition-all select-none ${
             isPaused
-              ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300 text-slate-950 shadow-lg'
-              : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/70 text-amber-300'
+              ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white shadow-lg'
+              : 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
           }`}
         >
           {isPaused ? (
@@ -296,8 +288,8 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
           aria-label={`Auto-start waves ${hud.autoWave ? 'ON' : 'OFF'}`}
           className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 rounded-lg border font-mono-num text-[11px] sm:text-xs font-bold tracking-tight uppercase transition-colors whitespace-nowrap select-none ${
             hud.autoWave
-              ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/70 text-emerald-300'
-              : 'bg-[#141d28] hover:bg-[#1c2838] border-[#2c3c50] text-slate-400'
+              ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/70 text-emerald-500'
+              : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)] text-[var(--sf-text-muted)]'
           }`}
         >
           <span
@@ -327,12 +319,12 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
           }
           className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 h-9 rounded-lg text-xs sm:text-sm font-display font-bold tracking-wide uppercase transition-colors whitespace-nowrap ${
             !hud.canCallWave
-              ? 'bg-[#141d28] text-slate-500 border border-[#223041] cursor-not-allowed'
+              ? 'bg-[var(--sf-surface-3)] text-[var(--sf-text-dim)] border border-[var(--sf-border)] cursor-not-allowed'
               : hud.isPrepPhase
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-[0.98]'
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white active:scale-[0.98]'
                 : hud.waitingBetweenWaves
-                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-[0.98]'
-                  : 'bg-amber-500 hover:bg-amber-400 text-slate-950 active:scale-[0.98]'
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white active:scale-[0.98]'
+                  : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] active:scale-[0.98]'
           }`}
         >
           {hud.isPrepPhase ? (
@@ -353,8 +345,8 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
                 data-zero={hasBonus ? 'false' : 'true'}
                 className={`font-mono-num text-[10px] sm:text-xs px-1 py-0.5 rounded leading-none transition-colors ${
                   hasBonus
-                    ? 'bg-slate-950/15 text-slate-950 font-extrabold'
-                    : 'bg-slate-950/65 text-slate-400 font-semibold'
+                    ? 'bg-black/15 font-extrabold'
+                    : 'bg-black/20 opacity-75 font-semibold'
                 }`}
               >
                 (+${hud.earlyCallBonus})
@@ -393,8 +385,8 @@ export const ResetViewButton: React.FC<ResetViewButtonProps> = ({
       lifted ? 'bottom-[74px] sm:bottom-2.5' : 'bottom-2.5'
     } ${
       cameraPanned
-        ? 'bg-[#152230] hover:bg-[#1e3044] border-sky-400/70 text-sky-200'
-        : 'bg-[#101720]/90 hover:bg-[#182230] border-[#263547] text-slate-300'
+        ? 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]'
+        : 'bg-[var(--sf-surface)]/92 hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)] text-[var(--sf-text-secondary)]'
     }`}
   >
     <Maximize2 className="w-3.5 h-3.5 shrink-0" />

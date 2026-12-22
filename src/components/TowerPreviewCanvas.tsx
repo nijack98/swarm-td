@@ -1,120 +1,116 @@
 import React, { useEffect, useRef } from 'react';
-import { TowerTrackId, TowerTrackRanks } from '../config/types';
-import {
-  getMaxFootprintRadius,
-  renderTowerSilhouette,
-} from '../engine/towerRenderer';
-import { getPreviewTrackRanks } from '../engine/upgradePreview';
+import { getThemePalette } from '../config/themes';
+import { TOWER_BY_ID } from '../config/towers';
+import { ThemeId, TowerTrackId, TowerTrackRanks } from '../config/types';
+import { renderTowerSilhouette } from '../engine/towerRenderer';
 
 interface TowerPreviewCanvasProps {
   towerId: string;
   trackRanks: TowerTrackRanks;
-  angle: number;
   previewTrack: TowerTrackId | null;
+  angle: number;
   size?: number;
+  themeId?: ThemeId;
 }
 
 /**
- * Compact DPR-aware live `<canvas>` turret preview inside the paused Info & Upgrade Sheet.
- * Renders the exact selected tower using the shared `renderTowerSilhouette` Canvas renderer
- * at its current rotation and immediately previews the next silhouette + ghost highlight
- * whenever the player taps an upgrade track (Tap 1).
+ * Live HTML5 Canvas miniature inside the Upgrade & Info Sheet.
+ * Renders the EXACT same `renderTowerSilhouette` canvas drawing function used on
+ * the live battlefield, adapting its blueprint backdrop to the active theme.
  */
 export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
   towerId,
   trackRanks,
-  angle,
   previewTrack,
-  size = 84,
+  angle,
+  size = 96,
+  themeId,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const effectiveRanks = getPreviewTrackRanks(trackRanks, previewTrack);
-  const maxR = getMaxFootprintRadius(towerId);
+  const def = TOWER_BY_ID[towerId];
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || !def) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(size * dpr);
-    canvas.height = Math.round(size * dpr);
 
     let rafId = 0;
     const startTs = performance.now();
 
-    const drawFrame = (now: number) => {
-      const visualTime = (now - startTs) * 0.001;
+    const draw = (now: number) => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const cssW = size;
+      const cssH = size;
+      if (
+        canvas.width !== Math.round(cssW * dpr) ||
+        canvas.height !== Math.round(cssH * dpr)
+      ) {
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+      }
+
+      const activeThemeAttr =
+        themeId ??
+        (typeof document !== 'undefined'
+          ? (document.documentElement.dataset.theme as ThemeId | undefined)
+          : undefined);
+      const palette = getThemePalette(activeThemeAttr);
+      const isLight = palette.isLight;
+
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, size, size);
+      ctx.clearRect(0, 0, cssW, cssH);
 
-      // Subtle tactical blueprint backdrop
-      ctx.fillStyle = '#0a111a';
-      ctx.fillRect(0, 0, size, size);
+      // Theme-aware blueprint backdrop
+      ctx.fillStyle = palette.canvas.menuBackdrop;
+      ctx.fillRect(0, 0, cssW, cssH);
 
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.09)';
+      // Subtle tactical grid
+      ctx.strokeStyle = palette.canvas.gridLine;
       ctx.lineWidth = 1;
-      const step = 14;
+      for (let g = 16; g < cssW; g += 16) {
+        ctx.beginPath();
+        ctx.moveTo(g, 0);
+        ctx.lineTo(g, cssH);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, g);
+        ctx.lineTo(cssW, g);
+        ctx.stroke();
+      }
+
+      // Crosshair axis lines
+      ctx.strokeStyle = isLight
+        ? 'rgba(15, 23, 42, 0.16)'
+        : 'rgba(148, 163, 184, 0.14)';
       ctx.beginPath();
-      for (let gx = step; gx < size; gx += step) {
-        ctx.moveTo(gx + 0.5, 0);
-        ctx.lineTo(gx + 0.5, size);
-      }
-      for (let gy = step; gy < size; gy += step) {
-        ctx.moveTo(0, gy + 0.5);
-        ctx.lineTo(size, gy + 0.5);
-      }
+      ctx.moveTo(cssW / 2, 6);
+      ctx.lineTo(cssW / 2, cssH - 6);
+      ctx.moveTo(6, cssH / 2);
+      ctx.lineTo(cssW - 6, cssH / 2);
       ctx.stroke();
 
-      // Crosshair axes centered on turret
-      const cx = size * 0.5;
-      const cy = size * 0.5;
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-      ctx.beginPath();
-      ctx.moveTo(cx, 6);
-      ctx.lineTo(cx, size - 6);
-      ctx.moveTo(6, cy);
-      ctx.lineTo(size - 6, cy);
-      ctx.stroke();
-
-      // Scale turret cleanly to fit with comfortable margin around maxFootprintRadius
-      const targetRadiusPx = size * 0.36;
-      const scale = targetRadiusPx / Math.max(12, maxR);
+      const elapsed = (now - startTs) / 1000;
+      const maxR = def.footprintRadius;
+      const scale = Math.min(1.85, (size * 0.355) / maxR);
 
       ctx.save();
-      ctx.translate(cx, cy);
+      ctx.translate(cssW / 2, cssH / 2);
       ctx.scale(scale, scale);
 
-      // Subtle expanding ghost range/power aura inside the preview box when previewing
-      if (previewTrack) {
-        const pulse = 0.5 + 0.5 * Math.sin(visualTime * 5.2);
-        ctx.save();
-        ctx.strokeStyle =
-          previewTrack === 'uniquePerk'
-            ? `rgba(251, 191, 36, ${0.35 + pulse * 0.35})`
-            : previewTrack === 'damage'
-              ? `rgba(251, 113, 133, ${0.32 + pulse * 0.32})`
-              : previewTrack === 'fireRate'
-                ? `rgba(52, 211, 153, ${0.32 + pulse * 0.32})`
-                : `rgba(56, 189, 248, ${0.35 + pulse * 0.35})`;
-        ctx.lineWidth = 1.2 / scale;
-        ctx.setLineDash([4 / scale, 3 / scale]);
-        ctx.beginPath();
-        ctx.arc(0, 0, maxR + 3.2 / scale, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
+      // Subtle animated sweep when previewing an upgrade so players can inspect all turret angles
+      const displayAngle = previewTrack
+        ? angle + Math.sin(elapsed * 1.45) * 0.42
+        : angle;
 
       renderTowerSilhouette(ctx, {
         x: 0,
         y: 0,
         towerId,
-        trackRanks: effectiveRanks,
-        angle,
+        trackRanks,
+        angle: displayAngle,
         recoil: 0,
-        visualTime,
+        visualTime: elapsed,
         isSelected: false,
         isHovered: false,
         alpha: 1,
@@ -123,65 +119,52 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
       });
       ctx.restore();
 
-      rafId = window.requestAnimationFrame(drawFrame);
+      // Subtle corner frame border matching active theme
+      ctx.strokeStyle = previewTrack
+        ? 'rgba(245, 158, 11, 0.78)'
+        : palette.canvas.perimeterStroke;
+      ctx.lineWidth = previewTrack ? 2 : 1.25;
+      ctx.strokeRect(0.75, 0.75, cssW - 1.5, cssH - 1.5);
+
+      rafId = window.requestAnimationFrame(draw);
     };
 
-    rafId = window.requestAnimationFrame(drawFrame);
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }, [
-    towerId,
-    angle,
-    previewTrack,
-    size,
-    maxR,
-    effectiveRanks.damage,
-    effectiveRanks.fireRate,
-    effectiveRanks.coreStat,
-    effectiveRanks.uniquePerk,
-  ]);
+    rafId = window.requestAnimationFrame(draw);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [towerId, def, trackRanks, previewTrack, angle, size, themeId]);
 
-  const isPerkPreview = previewTrack === 'uniquePerk';
+  if (!def) return null;
 
   return (
     <div
-      data-testid="tower-preview-box"
-      data-preview-track={previewTrack ?? 'none'}
-      className={`relative shrink-0 rounded-xl overflow-hidden border transition-colors ${
-        isPerkPreview
-          ? 'border-amber-400/80 bg-[#0a111a]'
-          : previewTrack
-            ? 'border-sky-400/70 bg-[#0a111a]'
-            : 'border-[#2d4056] bg-[#0a111a]'
-      }`}
+      data-testid="upgrade-preview-canvas-wrap"
       style={{ width: size, height: size }}
+      className={`relative rounded-lg overflow-hidden shrink-0 border transition-colors ${
+        previewTrack
+          ? 'border-[var(--sf-accent)] shadow-[0_0_16px_rgba(245,158,11,0.22)]'
+          : 'border-[var(--sf-border-strong)]'
+      }`}
     >
       <canvas
         ref={canvasRef}
-        data-testid="tower-preview-canvas"
-        aria-label={
-          previewTrack
-            ? `Live turret upgrade preview (${previewTrack})`
-            : 'Live turret preview'
-        }
-        className="block w-full h-full"
+        data-testid="upgrade-preview-canvas"
+        width={size}
+        height={size}
+        style={{ width: size, height: size }}
+        className="block"
       />
-      <span
-        data-testid="tower-preview-mode-badge"
-        className={`pointer-events-none absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-mono-num font-extrabold uppercase tracking-wider leading-none ${
-          isPerkPreview
-            ? 'bg-amber-400/90 text-slate-950'
-            : previewTrack
-              ? 'bg-sky-400/90 text-slate-950'
-              : 'bg-[#111c2a]/90 text-slate-300 border border-[#2a3b4f]'
+      <div
+        className={`pointer-events-none absolute top-1 left-1 px-1.5 py-0.5 rounded font-mono-num text-[9px] font-extrabold uppercase tracking-wider border ${
+          previewTrack
+            ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] border-[var(--sf-accent)]'
+            : 'bg-[var(--sf-surface)]/92 text-[var(--sf-text-secondary)] border-[var(--sf-border)]'
         }`}
       >
         {previewTrack ? 'PREVIEW' : 'LIVE'}
-      </span>
-      <span className="pointer-events-none absolute bottom-1 right-1 px-1 py-0.5 rounded bg-[#0c141f]/85 text-[9px] font-mono-num text-slate-400 leading-none">
-        r={maxR}u
-      </span>
+      </div>
+      <div className="pointer-events-none absolute bottom-1 right-1 px-1 py-0.2 rounded bg-[var(--sf-surface)]/92 border border-[var(--sf-border)] font-mono-num text-[8px] font-bold text-[var(--sf-text-muted)]">
+        r={def.footprintRadius}
+      </div>
     </div>
   );
 };

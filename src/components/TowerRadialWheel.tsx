@@ -12,7 +12,7 @@ import {
 import { TOWER_BY_ID } from '../config/towers';
 import { InspectedTowerInfo, TargetPriority } from '../config/types';
 import { computeRadialWheelCenter } from '../engine/towerAiming';
-import { TowerGlyph } from './TowerGlyph';
+import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
 interface TowerRadialWheelProps {
   inspected: InspectedTowerInfo;
@@ -41,8 +41,8 @@ const PRIORITY_LABEL: Record<TargetPriority, string> = {
  * - Priority / Retarget (Mortar) / Aim Locked (Railgun) / Static (Barricade)
  * - Sell (~70% refund across all invested tracks)
  *
- * Also hosts the unified Mortar Retarget action bar with `minRange` dead-zone
- * validation and above-bar warning banner (`pointer-events-none`).
+ * Fully theme-aware across all 5 palettes (including Daylight) and renders the
+ * shared TowerSpriteCanvas sprite on its identity chip & retarget bar.
  */
 export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
   inspected,
@@ -60,6 +60,8 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
   const def = TOWER_BY_ID[inspected.towerId];
   if (!def) return null;
 
+  const spriteTier = (inspected.trackRanks?.uniquePerk ?? 0) + 1;
+
   // Unified Mortar Retargeting Bar (reuses Stage 2 target-zone Confirm/Cancel UX)
   if (inspected.retargetingMortar) {
     const canConfirm = inspected.retargetValid;
@@ -74,9 +76,9 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
             data-testid="retarget-warning-banner"
             role="status"
             aria-live="polite"
-            className="pointer-events-none flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-[#2b1015]/95 border border-red-500/85 text-red-100 text-xs sm:text-sm font-bold shadow-2xl max-w-full text-center leading-snug"
+            className="pointer-events-none flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-[var(--sf-surface)] border-2 border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] text-xs sm:text-sm font-bold shadow-2xl max-w-full text-center leading-snug"
           >
-            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-[var(--sf-danger-text)] shrink-0" />
             <span className="break-words">{activeWarning}</span>
           </div>
         )}
@@ -85,27 +87,29 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
           data-testid="mortar-retarget-banner"
           role="region"
           aria-label="Retargeting Mortar blast zone"
-          className="pointer-events-auto flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0e151f]/95 border border-emerald-400/75 shadow-2xl max-w-full"
+          className="pointer-events-auto flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--sf-surface)]/95 border border-[var(--sf-success-border)] shadow-2xl max-w-full"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#152420] border border-emerald-500/45 flex items-center justify-center shrink-0">
-              <TowerGlyph archetype={def.archetype} className="w-5 h-5" />
+            <div className="w-8 h-8 rounded-lg bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] flex items-center justify-center shrink-0">
+              <TowerSpriteCanvas towerId={def.id} tier={spriteTier} size={26} />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="font-display text-xs sm:text-sm font-bold text-slate-100 leading-none truncate">
+                <span className="font-display text-xs sm:text-sm font-bold text-[var(--sf-text)] leading-none truncate">
                   Retarget Mortar
                 </span>
                 {inspected.minRange !== null && (
-                  <span className="font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-400/45 text-rose-200 shrink-0">
+                  <span className="font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shrink-0">
                     MIN {Math.round(inspected.minRange)}u
                   </span>
                 )}
               </div>
               <div
                 className={`flex items-center gap-1 mt-0.5 text-[10px] sm:text-[11px] font-medium truncate ${
-                  canConfirm ? 'text-emerald-300' : 'text-rose-300'
+                  canConfirm
+                    ? 'text-[var(--sf-success-text)]'
+                    : 'text-[var(--sf-danger-text)]'
                 }`}
               >
                 <Crosshair className="w-3 h-3 shrink-0" />
@@ -127,7 +131,7 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
                 onCancelMortarRetarget();
               }}
               aria-label="Cancel Mortar retarget"
-              className="w-9 h-9 flex items-center justify-center rounded-lg bg-[#23151b] hover:bg-[#331c25] border border-red-500/40 text-red-300 transition-colors"
+              className="w-9 h-9 flex items-center justify-center rounded-lg bg-[var(--sf-danger-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -145,8 +149,8 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
               aria-label="Confirm Mortar target zone"
               className={`flex items-center gap-1 px-2.5 sm:px-3 h-9 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
                 canConfirm
-                  ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                  : 'bg-[#17202b] border border-[#253344] text-slate-500 cursor-not-allowed'
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  : 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
               }`}
             >
               <Check className="w-4 h-4 stroke-[2.5] shrink-0" />
@@ -193,17 +197,17 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
       {/* Subtle connector ring */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-[116px] h-[116px] rounded-full border border-slate-400/25"
+        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-[116px] h-[116px] rounded-full border border-[var(--sf-border-strong)]/60"
       />
 
       {/* Compact Tower Identity Tag above center */}
-      <div className="pointer-events-auto absolute -translate-x-1/2 -translate-y-[88px] flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0c131d]/95 border border-[#2c3d52] shadow-xl whitespace-nowrap">
-        <TowerGlyph archetype={def.archetype} className="w-3.5 h-3.5 shrink-0" />
-        <span className="font-display text-[11px] font-extrabold text-slate-100">
+      <div className="pointer-events-auto absolute -translate-x-1/2 -translate-y-[88px] flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--sf-surface)]/95 border border-[var(--sf-border-strong)] shadow-xl whitespace-nowrap">
+        <TowerSpriteCanvas towerId={def.id} tier={spriteTier} size={18} />
+        <span className="font-display text-[11px] font-extrabold text-[var(--sf-text)]">
           {def.name}
         </span>
         {!inspected.isBarricade && (
-          <span className="font-mono-num text-[10px] font-bold text-sky-300">
+          <span className="font-mono-num text-[10px] font-bold text-[var(--sf-secondary-text)]">
             {inspected.totalUpgradesPurchased}/{inspected.maxUpgradesPossible}
           </span>
         )}
@@ -216,7 +220,7 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
             onClose();
           }}
           aria-label="Close tower wheel"
-          className="ml-0.5 text-slate-400 hover:text-slate-100"
+          className="ml-0.5 text-[var(--sf-text-muted)] hover:text-[var(--sf-text)]"
         >
           <X className="w-3 h-3" />
         </button>
@@ -234,21 +238,21 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
             onOpenUpgrades();
           }}
           aria-label={`Open ${def.name} Upgrade & Info Sheet`}
-          className={`pointer-events-auto absolute -translate-x-[108px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[78px] px-2.5 py-1.5 rounded-xl border shadow-2xl transition-transform active:scale-95 ${
+          className={`pointer-events-auto absolute -translate-x-[108px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[78px] px-2.5 py-1.5 rounded-xl border shadow-2xl transition-transform active:scale-95 bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] ${
             inspected.minUpgradeCost === null
-              ? 'bg-[#101c24]/96 border-amber-400/60 text-amber-200 hover:bg-[#172834]'
+              ? 'border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
               : canAffordAnyUpgrade
-                ? 'bg-[#0d241c]/96 border-emerald-400/80 text-emerald-200 hover:bg-[#123328]'
-                : 'bg-[#0e1621]/96 border-[#2c3d52] text-slate-200 hover:bg-[#172334]'
+                ? 'border-[var(--sf-success-border)] text-[var(--sf-success-text)]'
+                : 'border-[var(--sf-border-strong)] text-[var(--sf-text)]'
           }`}
         >
           <ArrowUpCircle
             className={`w-4 h-4 mb-0.5 ${
               inspected.minUpgradeCost === null
-                ? 'text-amber-300'
+                ? 'text-[var(--sf-warning-text)]'
                 : canAffordAnyUpgrade
-                  ? 'text-emerald-400'
-                  : 'text-sky-300'
+                  ? 'text-[var(--sf-success-text)]'
+                  : 'text-[var(--sf-secondary-text)]'
             }`}
           />
           <span className="text-[11px] font-bold leading-none">Upgrades</span>
@@ -270,33 +274,33 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
             onBeginMortarRetarget();
           }}
           aria-label="Retarget Mortar blast zone"
-          className="pointer-events-auto absolute translate-x-[30px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[78px] px-2.5 py-1.5 rounded-xl bg-[#0f221b]/96 hover:bg-[#163127] border border-emerald-400/75 text-emerald-200 shadow-2xl transition-transform active:scale-95"
+          className="pointer-events-auto absolute translate-x-[30px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[78px] px-2.5 py-1.5 rounded-xl bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)] shadow-2xl transition-transform active:scale-95"
         >
-          <Crosshair className="w-4 h-4 mb-0.5 text-emerald-400" />
+          <Crosshair className="w-4 h-4 mb-0.5 text-[var(--sf-success-text)]" />
           <span className="text-[11px] font-bold leading-none">Retarget</span>
-          <span className="font-mono-num text-[9px] mt-0.5 text-emerald-300/90 whitespace-nowrap">
+          <span className="font-mono-num text-[9px] mt-0.5 opacity-90 whitespace-nowrap">
             ±{inspected.mortarScatterRadius ?? 70}u
           </span>
         </button>
       ) : isRailgun ? (
         <div
           data-testid="radial-aim-locked-btn"
-          className="pointer-events-auto absolute translate-x-[30px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[78px] px-2.5 py-1.5 rounded-xl bg-[#13192b]/96 border border-indigo-400/55 text-indigo-200 shadow-2xl select-none"
+          className="pointer-events-auto absolute translate-x-[30px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[78px] px-2.5 py-1.5 rounded-xl bg-[var(--sf-surface)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] shadow-2xl select-none"
         >
-          <Compass className="w-4 h-4 mb-0.5 text-indigo-300" />
+          <Compass className="w-4 h-4 mb-0.5 text-[var(--sf-secondary-text)]" />
           <span className="text-[11px] font-bold leading-none">Cone Aim</span>
-          <span className="font-mono-num text-[9px] mt-0.5 text-indigo-300/85 whitespace-nowrap">
+          <span className="font-mono-num text-[9px] mt-0.5 opacity-85 whitespace-nowrap">
             Locked
           </span>
         </div>
       ) : inspected.isBarricade ? (
         <div
           data-testid="radial-barricade-static-btn"
-          className="pointer-events-auto absolute -translate-x-[108px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[78px] px-2.5 py-1.5 rounded-xl bg-[#1d1911]/96 border border-amber-400/45 text-amber-200 shadow-2xl select-none"
+          className="pointer-events-auto absolute -translate-x-[108px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[78px] px-2.5 py-1.5 rounded-xl bg-[var(--sf-surface)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] shadow-2xl select-none"
         >
-          <Shield className="w-4 h-4 mb-0.5 text-amber-400" />
+          <Shield className="w-4 h-4 mb-0.5 text-[var(--sf-warning-text)]" />
           <span className="text-[11px] font-bold leading-none">Lane Seal</span>
-          <span className="font-mono-num text-[9px] mt-0.5 text-amber-300/80 whitespace-nowrap">
+          <span className="font-mono-num text-[9px] mt-0.5 opacity-85 whitespace-nowrap">
             Active
           </span>
         </div>
@@ -311,11 +315,11 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
             onCyclePriority();
           }}
           aria-label={`Cycle target priority (currently ${PRIORITY_LABEL[inspected.targetPriority]})`}
-          className="pointer-events-auto absolute translate-x-[30px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[78px] px-2.5 py-1.5 rounded-xl bg-[#111c2b]/96 hover:bg-[#19293e] border border-sky-400/60 text-sky-200 shadow-2xl transition-transform active:scale-95"
+          className="pointer-events-auto absolute translate-x-[30px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[78px] px-2.5 py-1.5 rounded-xl bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] shadow-2xl transition-transform active:scale-95"
         >
-          <Crosshair className="w-4 h-4 mb-0.5 text-sky-300" />
+          <Crosshair className="w-4 h-4 mb-0.5 text-[var(--sf-secondary-text)]" />
           <span className="text-[11px] font-bold leading-none">Priority</span>
-          <span className="font-mono-num text-[9px] mt-0.5 text-sky-300/90 whitespace-nowrap">
+          <span className="font-mono-num text-[9px] mt-0.5 opacity-90 whitespace-nowrap">
             {PRIORITY_LABEL[inspected.targetPriority]}
           </span>
         </button>
@@ -332,11 +336,11 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
           onSell();
         }}
         aria-label={`Sell ${def.name} for +$${inspected.sellRefund}`}
-        className="pointer-events-auto absolute -translate-x-1/2 translate-y-[42px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#271319]/96 hover:bg-[#381b23] border border-rose-500/65 text-rose-100 shadow-2xl transition-transform active:scale-95 whitespace-nowrap"
+        className="pointer-events-auto absolute -translate-x-1/2 translate-y-[42px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--sf-surface)] hover:bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shadow-2xl transition-transform active:scale-95 whitespace-nowrap"
       >
-        <Trash2 className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+        <Trash2 className="w-3.5 h-3.5 text-[var(--sf-danger-text)] shrink-0" />
         <span className="text-[11px] font-bold">Sell</span>
-        <span className="font-mono-num text-[11px] font-bold text-rose-300">
+        <span className="font-mono-num text-[11px] font-bold">
           +${inspected.sellRefund}
         </span>
       </button>

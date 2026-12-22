@@ -2,25 +2,91 @@ import { ENEMY_BY_ID, LEGACY_ENEMY_ID_MAP } from '../config/enemies';
 import { LEVEL_DEFS } from '../config/levels';
 import { DEFAULT_UNLOCKED_TOWERS, TOWER_BY_ID } from '../config/towers';
 import {
+  computeSoftCappedEffectiveLevels,
+  getCumulativeExponentialSpent,
+  getTotalTurretUpgradeSpentForRank,
   getTotalUpgradeSpentForRank,
+  getTurretUpgradeCost,
   getUpgradeRankCost,
   LEGACY_V3_UPGRADE_COSTS,
+  LEGACY_V4_RETIRED_NODES,
+  TURRET_UPGRADE_BY_KEY,
   UPGRADE_BY_ID,
 } from '../config/upgrades';
 import {
   EnemyArchetype,
+  FpsCap,
   GameMode,
+  GameSettings,
   HighScoreEntry,
   LevelDef,
   LevelStarRecord,
   PlayerModifiers,
   SaveData,
+  ThemeId,
+  TurretPermanentBonus,
 } from '../config/types';
+import {
+  DEFAULT_THEME_ID,
+  DEFAULT_UNLOCKED_THEMES,
+  SECTOR_THEME_REWARDS,
+  getSectorThemeReward,
+  isThemeId,
+} from '../config/themes';
+import { loadMutedPreference } from './audio';
 import { MAX_HIGH_SCORE_ENTRIES, recordHighScoreInSave } from './scoring';
 
 export const SAVE_STORAGE_KEY = 'swarmfront_td_save_v1';
 export const SAVE_SCHEMA_VERSION = 4;
 export const STARS_PER_LEVEL = 5;
+
+export const DEFAULT_GAME_SETTINGS: GameSettings = {
+  muted: false,
+  masterVolume: 0.8,
+  screenShake: true,
+  floatingLabels: true,
+  theme: DEFAULT_THEME_ID,
+  fpsCap: 60,
+};
+
+export function isValidFpsCap(val: unknown): val is FpsCap {
+  return val === 30 || val === 60 || val === 120;
+}
+
+export function sanitizeGameSettings(
+  raw: unknown,
+  fallbackMuted = DEFAULT_GAME_SETTINGS.muted
+): GameSettings {
+  if (!isPlainObject(raw)) {
+    return {
+      ...DEFAULT_GAME_SETTINGS,
+      muted: Boolean(fallbackMuted),
+    };
+  }
+  const volRaw = raw.masterVolume;
+  const masterVolume =
+    typeof volRaw === 'number' && Number.isFinite(volRaw)
+      ? Math.round(Math.max(0, Math.min(1, volRaw)) * 100) / 100
+      : DEFAULT_GAME_SETTINGS.masterVolume;
+
+  return {
+    muted:
+      typeof raw.muted === 'boolean' ? raw.muted : Boolean(fallbackMuted),
+    masterVolume,
+    screenShake:
+      typeof raw.screenShake === 'boolean'
+        ? raw.screenShake
+        : DEFAULT_GAME_SETTINGS.screenShake,
+    floatingLabels:
+      typeof raw.floatingLabels === 'boolean'
+        ? raw.floatingLabels
+        : DEFAULT_GAME_SETTINGS.floatingLabels,
+    theme: isThemeId(raw.theme) ? raw.theme : DEFAULT_THEME_ID,
+    fpsCap: isValidFpsCap(raw.fpsCap)
+      ? raw.fpsCap
+      : DEFAULT_GAME_SETTINGS.fpsCap,
+  };
+}
 
 function toSafeNonNegInt(val: unknown): number {
   return typeof val === 'number' && Number.isFinite(val)
@@ -41,11 +107,14 @@ export function createDefaultSave(): SaveData {
     version: SAVE_SCHEMA_VERSION,
     unlockedTowers: [...DEFAULT_UNLOCKED_TOWERS],
     upgradeRanks: {},
+    turretUpgradeRanks: {},
     biomassBank: 0,
     levelStars: {},
     highScores: {},
     seenEnemies: [],
+    unlockedThemes: [...DEFAULT_UNLOCKED_THEMES],
     autoWave: false,
+    settings: { ...DEFAULT_GAME_SETTINGS },
   };
 }
 
@@ -104,21 +173,44 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
     ]);
 
     const upgradeRanks: Record<string, number> = {};
+    const turretUpgradeRanks: Record<string, number> = {};
     let biomassBank = 0;
 
     if (isCurrentSchema) {
       biomassBank = toSafeNonNegInt(parsed.biomassBank);
       if (isPlainObject(parsed.upgradeRanks)) {
         for (const [nodeId, rawRank] of Object.entries(parsed.upgradeRanks)) {
-          if (!hasOwn(UPGRADE_BY_ID, nodeId)) continue;
-          const node = UPGRADE_BY_ID[nodeId];
-          const maxSanitized =
-            typeof node.maxRank === 'number' && Number.isFinite(node.maxRank)
-              ? Math.floor(node.maxRank)
-              : 500;
-          const clampedRank = Math.min(maxSanitized, toSafeNonNegInt(rawRank));
+          if (hasOwn(UPGRADE_BY_ID, nodeId)) {
+            const node = UPGRADE_BY_ID[nodeId];
+            const maxSanitized =
+              typeof node.maxRank === 'number' && Number.isFinite(node.maxRank)
+                ? Math.floor(node.maxRank)
+                : 500;
+            const clampedRank = Math.min(maxSanitized, toSafeNonNegInt(rawRank));
+            if (clampedRank > 0) {
+              upgradeRanks[nodeId] = clampedRank;
+            }
+          } else if (hasOwn(LEGACY_V4_RETIRED_NODES, nodeId)) {
+            // Seamlessly refund 100% of Biomass spent on retired pre-v0.9.6 global turret nodes
+            const legacyNode = LEGACY_V4_RETIRED_NODES[nodeId];
+            const clampedRank = Math.min(500, toSafeNonNegInt(rawRank));
+            if (clampedRank > 0) {
+              biomassBank += getCumulativeExponentialSpent(
+                legacyNode.baseCost,
+                legacyNode.costGrowth,
+                clampedRank,
+                500
+              );
+            }
+          }
+        }
+      }
+      if (isPlainObject(parsed.turretUpgradeRanks)) {
+        for (const [key, rawRank] of Object.entries(parsed.turretUpgradeRanks)) {
+          if (!hasOwn(TURRET_UPGRADE_BY_KEY, key)) continue;
+          const clampedRank = Math.min(500, toSafeNonNegInt(rawRank));
           if (clampedRank > 0) {
-            upgradeRanks[nodeId] = clampedRank;
+            turretUpgradeRanks[key] = clampedRank;
           }
         }
       }
@@ -205,15 +297,41 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
         )
       : [];
 
+    const unlockedThemesSet = new Set<ThemeId>(DEFAULT_UNLOCKED_THEMES);
+    if (Array.isArray(parsed.unlockedThemes)) {
+      for (const rawTheme of parsed.unlockedThemes) {
+        if (isThemeId(rawTheme)) {
+          unlockedThemesSet.add(rawTheme);
+        }
+      }
+    }
+    // Retroactively grant sector-clear theme rewards for already cleared sectors
+    for (const [sectorId, rewardTheme] of Object.entries(SECTOR_THEME_REWARDS)) {
+      if (levelStars[sectorId]?.normalClear) {
+        unlockedThemesSet.add(rewardTheme);
+      }
+    }
+    const unlockedThemes = Array.from(unlockedThemesSet);
+
+    const fallbackMuted =
+      parsed.settings === undefined ? loadMutedPreference() : false;
+    const sanitizedSettings = sanitizeGameSettings(parsed.settings, fallbackMuted);
+    if (!unlockedThemesSet.has(sanitizedSettings.theme)) {
+      sanitizedSettings.theme = DEFAULT_THEME_ID;
+    }
+
     return {
       version: SAVE_SCHEMA_VERSION,
       unlockedTowers: Array.from(unlockedSet),
       upgradeRanks,
+      turretUpgradeRanks,
       biomassBank,
       levelStars,
       highScores,
       seenEnemies,
+      unlockedThemes,
       autoWave: Boolean(parsed.autoWave),
+      settings: sanitizedSettings,
     };
   } catch {
     return createDefaultSave();
@@ -283,9 +401,15 @@ export function resetSaveData(): SaveData {
  */
 export function resetProgressPreservingSettings(currentSave?: SaveData | null): SaveData {
   const clean = createDefaultSave();
+  const preservedSettings = sanitizeGameSettings(currentSave?.settings);
+  const defaultUnlocked = new Set<ThemeId>(DEFAULT_UNLOCKED_THEMES);
+  if (!defaultUnlocked.has(preservedSettings.theme)) {
+    preservedSettings.theme = DEFAULT_THEME_ID;
+  }
   return {
     ...clean,
     autoWave: Boolean(currentSave?.autoWave),
+    settings: preservedSettings,
   };
 }
 
@@ -415,6 +539,98 @@ export function getBiomassSpentOnUpgrades(save: SaveData): number {
   return spent;
 }
 
+export function getTurretUpgradeRank(save: SaveData, upgradeKey: string): number {
+  if (!hasOwn(TURRET_UPGRADE_BY_KEY, upgradeKey)) return 0;
+  const ranks = isPlainObject(save?.turretUpgradeRanks)
+    ? save.turretUpgradeRanks
+    : undefined;
+  if (!ranks || !hasOwn(ranks, upgradeKey)) return 0;
+  return Math.min(500, toSafeNonNegInt(ranks[upgradeKey]));
+}
+
+export function getNextTurretUpgradeCost(
+  save: SaveData,
+  upgradeKey: string
+): number | null {
+  const def = hasOwn(TURRET_UPGRADE_BY_KEY, upgradeKey)
+    ? TURRET_UPGRADE_BY_KEY[upgradeKey]
+    : undefined;
+  if (!def) return null;
+  const rank = getTurretUpgradeRank(save, upgradeKey);
+  return getTurretUpgradeCost(def, rank);
+}
+
+export function getTotalTurretUpgradeRanks(save: SaveData): number {
+  const ranks = isPlainObject(save?.turretUpgradeRanks)
+    ? save.turretUpgradeRanks
+    : undefined;
+  if (!ranks) return 0;
+  let total = 0;
+  for (const key of Object.keys(ranks)) {
+    total += getTurretUpgradeRank(save, key);
+  }
+  return total;
+}
+
+export function getBiomassSpentOnTurretUpgrades(save: SaveData): number {
+  const ranks = isPlainObject(save?.turretUpgradeRanks)
+    ? save.turretUpgradeRanks
+    : undefined;
+  if (!ranks) return 0;
+  let spent = 0;
+  for (const key of Object.keys(ranks)) {
+    const def = hasOwn(TURRET_UPGRADE_BY_KEY, key)
+      ? TURRET_UPGRADE_BY_KEY[key]
+      : undefined;
+    if (!def) continue;
+    const rank = getTurretUpgradeRank(save, key);
+    if (rank > 0) {
+      spent += getTotalTurretUpgradeSpentForRank(def, rank);
+    }
+  }
+  return spent;
+}
+
+export function getTotalBiomassSpent(save: SaveData): number {
+  return getBiomassSpentOnUpgrades(save) + getBiomassSpentOnTurretUpgrades(save);
+}
+
+export function canPurchaseTurretUpgrade(
+  save: SaveData,
+  upgradeKey: string
+): boolean {
+  const def = hasOwn(TURRET_UPGRADE_BY_KEY, upgradeKey)
+    ? TURRET_UPGRADE_BY_KEY[upgradeKey]
+    : undefined;
+  if (!def) return false;
+  const unlocked = Array.isArray(save?.unlockedTowers) ? save.unlockedTowers : [];
+  if (!unlocked.includes(def.towerId)) return false;
+  const rank = getTurretUpgradeRank(save, upgradeKey);
+  const nextCost = getTurretUpgradeCost(def, rank);
+  return getAvailableBiomass(save) >= nextCost;
+}
+
+export function buyTurretUpgradeInSave(
+  save: SaveData,
+  upgradeKey: string
+): SaveData {
+  if (!canPurchaseTurretUpgrade(save, upgradeKey)) return save;
+  const def = TURRET_UPGRADE_BY_KEY[upgradeKey];
+  const currentRank = getTurretUpgradeRank(save, upgradeKey);
+  const nextCost = getTurretUpgradeCost(def, currentRank);
+  const prevRanks = isPlainObject(save?.turretUpgradeRanks)
+    ? save.turretUpgradeRanks
+    : {};
+  return {
+    ...save,
+    biomassBank: Math.max(0, getAvailableBiomass(save) - nextCost),
+    turretUpgradeRanks: {
+      ...prevRanks,
+      [upgradeKey]: currentRank + 1,
+    },
+  };
+}
+
 export function bankBiomassInSave(save: SaveData, amount: number): SaveData {
   const safeAdd = toSafeNonNegInt(amount);
   if (safeAdd <= 0) return save;
@@ -437,6 +653,27 @@ export function isHardcoreUnlocked(save: SaveData, levelId: string): boolean {
 
 export function isEndlessUnlocked(save: SaveData, levelId: string): boolean {
   return getLevelRecord(save, levelId).hardcoreClear;
+}
+
+export function getUnlockedThemes(save: SaveData): ThemeId[] {
+  const set = new Set<ThemeId>(DEFAULT_UNLOCKED_THEMES);
+  if (Array.isArray(save?.unlockedThemes)) {
+    for (const id of save.unlockedThemes) {
+      if (isThemeId(id)) {
+        set.add(id);
+      }
+    }
+  }
+  for (const [sectorId, rewardTheme] of Object.entries(SECTOR_THEME_REWARDS)) {
+    if (getLevelRecord(save, sectorId).normalClear) {
+      set.add(rewardTheme);
+    }
+  }
+  return Array.from(set);
+}
+
+export function isThemeUnlocked(save: SaveData, themeId: ThemeId): boolean {
+  return getUnlockedThemes(save).includes(themeId);
 }
 
 export function markEnemySeenInSave(
@@ -538,17 +775,34 @@ export function buyUpgradeInSave(save: SaveData, nodeId: string): SaveData {
 }
 
 /**
- * 1-tap Free Respec: refunds 100% of Biomass spent across all upgrade ranks
- * back into biomassBank while preserving all unlocked towers and earned level stars.
+ * 1-tap Free Respec: refunds 100% of Biomass spent across ALL global Skills and
+ * per-turret Biomass upgrades back into biomassBank while preserving all unlocked
+ * towers, unlocked themes, and earned level stars.
  */
 export function respecUpgradesInSave(save: SaveData): SaveData {
-  const refund = getBiomassSpentOnUpgrades(save);
-  const totalRanks = getTotalUpgradeRanks(save);
+  const refund = getTotalBiomassSpent(save);
+  const totalRanks =
+    getTotalUpgradeRanks(save) + getTotalTurretUpgradeRanks(save);
   if (refund <= 0 && totalRanks === 0) return save;
   return {
     ...save,
     biomassBank: getAvailableBiomass(save) + refund,
     upgradeRanks: {},
+    turretUpgradeRanks: {},
+  };
+}
+
+function createEmptyTurretBonus(): TurretPermanentBonus {
+  return {
+    damageMult: 1,
+    fireRateMult: 1,
+    rangeMult: 1,
+    splashRadiusMult: 1,
+    burnDurationMult: 1,
+    cryoPowerMult: 1,
+    shredDurationMult: 1,
+    shredAmountBonus: 0,
+    bonusPierce: 0,
   };
 }
 
@@ -562,8 +816,10 @@ export function computePlayerModifiers(save: SaveData): PlayerModifiers {
   let slowDurationPct = 0;
   let statusMasteryPct = 0;
   let bountyPct = 0;
-  let bonusBaseHp = 0;
+  let bonusBaseHpRaw = 0;
   let armorPierceBonus = 0;
+  let biomassYieldPct = 0;
+  let earlyWaveBonusPct = 0;
 
   const ranks = isPlainObject(save?.upgradeRanks) ? save.upgradeRanks : undefined;
   if (ranks) {
@@ -574,18 +830,76 @@ export function computePlayerModifiers(save: SaveData): PlayerModifiers {
       if (!node) continue;
       const rank = getUpgradeRank(save, nodeId);
       if (rank <= 0) continue;
+      const eff = computeSoftCappedEffectiveLevels(rank);
       const e = node.effect;
-      fireRatePct += (e.fireRatePct ?? 0) * rank;
-      damagePct += (e.damagePct ?? 0) * rank;
-      aoeRadiusPct += (e.aoeRadiusPct ?? 0) * rank;
-      rangePct += (e.rangePct ?? 0) * rank;
-      startingCashPct += (e.startingCashPct ?? 0) * rank;
-      barricadeDiscountPct += (e.barricadeDiscountPct ?? 0) * rank;
-      slowDurationPct += (e.slowDurationPct ?? 0) * rank;
-      statusMasteryPct += (e.statusMasteryPct ?? 0) * rank;
-      bountyPct += (e.bountyPct ?? 0) * rank;
-      bonusBaseHp += (e.bonusBaseHp ?? 0) * rank;
-      armorPierceBonus += (e.armorPierceBonus ?? 0) * rank;
+      fireRatePct += (e.fireRatePct ?? 0) * eff;
+      damagePct += (e.damagePct ?? 0) * eff;
+      aoeRadiusPct += (e.aoeRadiusPct ?? 0) * eff;
+      rangePct += (e.rangePct ?? 0) * eff;
+      startingCashPct += (e.startingCashPct ?? 0) * eff;
+      barricadeDiscountPct += (e.barricadeDiscountPct ?? 0) * eff;
+      slowDurationPct += (e.slowDurationPct ?? 0) * eff;
+      statusMasteryPct += (e.statusMasteryPct ?? 0) * eff;
+      bountyPct += (e.bountyPct ?? 0) * eff;
+      bonusBaseHpRaw += (e.bonusBaseHp ?? 0) * eff;
+      armorPierceBonus += (e.armorPierceBonus ?? 0) * eff;
+      biomassYieldPct += (e.biomassYieldPct ?? 0) * eff;
+      earlyWaveBonusPct += (e.earlyWaveBonusPct ?? 0) * eff;
+    }
+  }
+
+  const turretBonuses: Record<string, TurretPermanentBonus> = {};
+  const tRanks = isPlainObject(save?.turretUpgradeRanks)
+    ? save.turretUpgradeRanks
+    : undefined;
+  if (tRanks) {
+    for (const key of Object.keys(tRanks)) {
+      const def = hasOwn(TURRET_UPGRADE_BY_KEY, key)
+        ? TURRET_UPGRADE_BY_KEY[key]
+        : undefined;
+      if (!def) continue;
+      const rank = getTurretUpgradeRank(save, key);
+      if (rank <= 0) continue;
+      const eff = computeSoftCappedEffectiveLevels(rank);
+      const pct = (eff * def.perLevelPct) / 100;
+
+      let bonus = turretBonuses[def.towerId];
+      if (!bonus) {
+        bonus = createEmptyTurretBonus();
+        turretBonuses[def.towerId] = bonus;
+      }
+
+      if (def.trackId === 'damage') {
+        bonus.damageMult += pct;
+      } else if (def.trackId === 'fireRate') {
+        bonus.fireRateMult += pct;
+      } else if (def.trackId === 'special') {
+        switch (def.specialKind) {
+          case 'range':
+            bonus.rangeMult += pct;
+            break;
+          case 'burnDuration':
+            bonus.burnDurationMult += pct;
+            break;
+          case 'rangeAndSplash':
+            bonus.rangeMult += pct;
+            bonus.splashRadiusMult += pct;
+            break;
+          case 'cryoPower':
+            bonus.cryoPowerMult += pct;
+            break;
+          case 'railSpecial':
+            bonus.shredDurationMult += pct;
+            bonus.shredAmountBonus = Math.min(0.25, bonus.shredAmountBonus + eff * 0.015);
+            bonus.bonusPierce += Math.floor(eff / 4);
+            break;
+          case 'splashRadius':
+            bonus.splashRadiusMult += pct;
+            break;
+          default:
+            break;
+        }
+      }
     }
   }
 
@@ -599,8 +913,11 @@ export function computePlayerModifiers(save: SaveData): PlayerModifiers {
     slowDurationMult: 1 + slowDurationPct,
     statusMasteryMult: 1 + statusMasteryPct,
     bountyMult: 1 + bountyPct,
-    bonusBaseHp,
+    bonusBaseHp: Math.round(bonusBaseHpRaw),
     armorPierceBonus: Math.min(0.85, armorPierceBonus),
+    biomassYieldMult: 1 + biomassYieldPct,
+    earlyWaveBonusMult: 1 + earlyWaveBonusPct,
+    turretBonuses,
   };
 }
 
@@ -623,6 +940,7 @@ export function recordLevelVictory(
     endlessStar: boolean;
   };
   newStarsCount: number;
+  newlyUnlockedThemes: ThemeId[];
 } {
   const prev = getLevelRecord(save, level.id);
   const safeBio = toSafeNonNegInt(biomassEarned);
@@ -650,16 +968,26 @@ export function recordLevelVictory(
     bestBiomass: Math.max(prev.bestBiomass, safeBio),
   };
 
+  const prevUnlockedThemes = getUnlockedThemes(save);
+  const rewardTheme = getSectorThemeReward(level.id);
+  const newlyUnlockedThemes: ThemeId[] = [];
+  const nextUnlockedThemes = [...prevUnlockedThemes];
+  if (rewardTheme && !prevUnlockedThemes.includes(rewardTheme)) {
+    newlyUnlockedThemes.push(rewardTheme);
+    nextUnlockedThemes.push(rewardTheme);
+  }
+
   const newStarsCount = countLevelStars(merged) - countLevelStars(prev);
   const nextSave: SaveData = {
     ...save,
+    unlockedThemes: nextUnlockedThemes,
     levelStars: {
       ...save.levelStars,
       [level.id]: merged,
     },
   };
 
-  return { nextSave, starsEarnedThisRun, newStarsCount };
+  return { nextSave, starsEarnedThisRun, newStarsCount, newlyUnlockedThemes };
 }
 
 /**
@@ -693,6 +1021,7 @@ export function recordRunCompletion(
     endlessStar: boolean;
   };
   newStarsCount: number;
+  newlyUnlockedThemes: ThemeId[];
   isPersonalBest: boolean;
   highScoreRank: number | null;
 } {
@@ -709,6 +1038,7 @@ export function recordRunCompletion(
     endlessStar: false,
   };
   let newStarsCount = 0;
+  let newlyUnlockedThemes: ThemeId[] = [];
 
   if (params.victory && params.mode !== 'endless') {
     const res = recordLevelVictory(
@@ -724,6 +1054,7 @@ export function recordRunCompletion(
     workingSave = res.nextSave;
     starsEarnedThisRun = res.starsEarnedThisRun;
     newStarsCount = res.newStarsCount;
+    newlyUnlockedThemes = res.newlyUnlockedThemes;
   } else {
     const prev = getLevelRecord(workingSave, params.level.id);
     const earnedEndless =
@@ -764,6 +1095,7 @@ export function recordRunCompletion(
     nextSave: scoreRes.nextSave,
     starsEarnedThisRun,
     newStarsCount,
+    newlyUnlockedThemes,
     isPersonalBest: scoreRes.isPersonalBest,
     highScoreRank: scoreRes.rank,
   };

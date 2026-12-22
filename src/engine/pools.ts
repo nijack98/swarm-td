@@ -79,6 +79,8 @@ export class EnemyPool {
   readonly phaseFlags: Uint8Array;
 
   readonly hitFlash: Float32Array;
+  /** Crisp 2-frame (~34ms) high-contrast white impact flash for Elites/Bosses on Railgun/Synergy hits. */
+  readonly heavyFlash: Float32Array;
   readonly koTimer: Float32Array;
   readonly edgeIdx: Int16Array;
   readonly edgeForward: Uint8Array;
@@ -89,6 +91,7 @@ export class EnemyPool {
   readonly baseDamage: Uint8Array;
   readonly radius: Float32Array;
   readonly seed: Uint16Array;
+  readonly squadBias: Uint8Array;
 
   readonly activeList: Int32Array;
   private readonly posInActive: Int32Array;
@@ -130,6 +133,7 @@ export class EnemyPool {
     this.phaseFlags = new Uint8Array(capacity);
 
     this.hitFlash = new Float32Array(capacity);
+    this.heavyFlash = new Float32Array(capacity);
     this.koTimer = new Float32Array(capacity);
     this.edgeIdx = new Int16Array(capacity);
     this.edgeForward = new Uint8Array(capacity);
@@ -140,6 +144,7 @@ export class EnemyPool {
     this.baseDamage = new Uint8Array(capacity);
     this.radius = new Float32Array(capacity);
     this.seed = new Uint16Array(capacity);
+    this.squadBias = new Uint8Array(capacity);
 
     this.activeList = new Int32Array(capacity);
     this.posInActive = new Int32Array(capacity);
@@ -165,6 +170,7 @@ export class EnemyPool {
     this.isBoss[idx] = 0;
     this.koTimer[idx] = 0;
     this.hitFlash[idx] = 0;
+    this.heavyFlash[idx] = 0;
     this.burnTimer[idx] = 0;
     this.burnDps[idx] = 0;
     this.slowTimer[idx] = 0;
@@ -179,6 +185,7 @@ export class EnemyPool {
     this.bioShieldTimer[idx] = 0;
     this.abilityTimer[idx] = 0;
     this.phaseFlags[idx] = 0;
+    this.squadBias[idx] = 0;
     this.posInActive[idx] = this.activeCount;
     this.activeList[this.activeCount++] = idx;
     this.aliveCount++;
@@ -387,11 +394,14 @@ export const FLOATING_TEXT_POOL_CAPACITY = 24;
 export const FLOATING_TEXT_COLORS = [
   '#fbbf24', // 0: boss cash bounty gold
   '#34d399', // 1: early-wave bonus emerald
+  '#fb923c', // 2: Thermal Detonation fiery orange
+  '#38bdf8', // 3: Cryo Shatter icy cyan
+  '#f59e0b', // 4: Armor Shred amber-gold
 ];
 
 /**
- * Zero-GC fixed ring-buffer pool for subtle rising `+$X` floating cash pop-ups
- * (used strictly for Boss kills and Early-Wave bonuses; skipped on standard zombies).
+ * Zero-GC fixed ring-buffer pool for subtle rising floating pop-ups
+ * (Boss bounties, Early-Wave bonuses, and throttled Combined Arms combo callouts).
  */
 export class FloatingTextPool {
   readonly capacity: number;
@@ -402,6 +412,7 @@ export class FloatingTextPool {
   readonly life: Float32Array;
   readonly maxLife: Float32Array;
   readonly colorIdx: Uint8Array;
+  readonly compact: Uint8Array;
   readonly texts: string[];
   private cursor = 0;
 
@@ -414,6 +425,7 @@ export class FloatingTextPool {
     this.life = new Float32Array(capacity);
     this.maxLife = new Float32Array(capacity);
     this.colorIdx = new Uint8Array(capacity);
+    this.compact = new Uint8Array(capacity);
     this.texts = new Array<string>(capacity).fill('');
   }
 
@@ -428,7 +440,8 @@ export class FloatingTextPool {
     text: string,
     colorIdx = 0,
     maxLife = 1.15,
-    vy = -34
+    vy = -34,
+    isCompact = false
   ): void {
     const idx = this.cursor;
     this.cursor = (this.cursor + 1) % this.capacity;
@@ -439,6 +452,7 @@ export class FloatingTextPool {
     this.life[idx] = maxLife;
     this.maxLife[idx] = maxLife;
     this.colorIdx[idx] = colorIdx;
+    this.compact[idx] = isCompact ? 1 : 0;
     this.texts[idx] = text;
   }
 

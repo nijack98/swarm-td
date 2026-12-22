@@ -27,69 +27,69 @@ function getSpeedTheme(speed: SimSpeed): SpeedTheme {
   if (speed === 0) {
     return {
       stroke: '#f59e0b',
-      glow: 'rgba(245, 158, 11, 0.38)',
-      badgeText: 'text-amber-300',
+      glow: 'rgba(245, 158, 11, 0.35)',
+      badgeText: 'text-[var(--sf-warning-text)]',
       buttonClasses:
-        'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/75 text-amber-300',
+        'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]',
       label: 'Paused (0x)',
     };
   }
   if (speed === 0.5) {
     return {
-      stroke: '#38bdf8',
-      glow: 'rgba(56, 189, 248, 0.34)',
-      badgeText: 'text-sky-300',
+      stroke: '#0ea5e9',
+      glow: 'rgba(14, 165, 233, 0.32)',
+      badgeText: 'text-[var(--sf-secondary-text)]',
       buttonClasses:
-        'bg-[#132233] hover:bg-[#192d43] border-sky-400/60 text-sky-300',
+        'bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]',
       label: '0.5x',
     };
   }
   if (speed === 1) {
     return {
       stroke: '#10b981',
-      glow: 'rgba(16, 185, 129, 0.36)',
-      badgeText: 'text-emerald-300',
+      glow: 'rgba(16, 185, 129, 0.34)',
+      badgeText: 'text-[var(--sf-success-text)]',
       buttonClasses:
-        'bg-[#112423] hover:bg-[#16302e] border-emerald-400/65 text-emerald-300',
+        'bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-success-border)] text-[var(--sf-success-text)]',
       label: '1x',
     };
   }
   if (speed === 2) {
     return {
-      stroke: '#22d3ee',
-      glow: 'rgba(34, 211, 238, 0.36)',
-      badgeText: 'text-cyan-300',
+      stroke: '#06b6d4',
+      glow: 'rgba(6, 182, 212, 0.34)',
+      badgeText: 'text-[var(--sf-secondary-text)]',
       buttonClasses:
-        'bg-[#11252e] hover:bg-[#16313d] border-cyan-400/65 text-cyan-300',
+        'bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]',
       label: '2x',
     };
   }
   if (speed === 3) {
     return {
-      stroke: '#fbbf24',
-      glow: 'rgba(251, 191, 36, 0.36)',
-      badgeText: 'text-amber-300',
+      stroke: '#f59e0b',
+      glow: 'rgba(245, 158, 11, 0.34)',
+      badgeText: 'text-[var(--sf-warning-text)]',
       buttonClasses:
-        'bg-[#262013] hover:bg-[#332a17] border-amber-400/65 text-amber-300',
+        'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]',
       label: '3x',
     };
   }
   if (speed === 4) {
     return {
-      stroke: '#fb923c',
-      glow: 'rgba(251, 146, 60, 0.38)',
-      badgeText: 'text-orange-300',
+      stroke: '#f97316',
+      glow: 'rgba(249, 115, 22, 0.36)',
+      badgeText: 'text-[var(--sf-accent-text)]',
       buttonClasses:
-        'bg-[#2a1c12] hover:bg-[#382416] border-orange-400/70 text-orange-300',
+        'bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]',
       label: '4x',
     };
   }
   return {
-    stroke: '#f97316',
-    glow: 'rgba(249, 115, 22, 0.48)',
-    badgeText: 'text-orange-400',
+    stroke: '#ea580c',
+    glow: 'rgba(234, 88, 12, 0.42)',
+    badgeText: 'text-[var(--sf-accent-text)]',
     buttonClasses:
-      'bg-orange-500/22 hover:bg-orange-500/32 border-orange-400/85 text-orange-300',
+      'bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-accent)] text-[var(--sf-accent-text)]',
     label: '5x',
   };
 }
@@ -128,6 +128,7 @@ const TICK_OUTER = 70;
 /**
  * Unified Bottom-Left Speed Control Button + Expandable 270° Radial Speedometer Dial.
  * Snapped notches from far-left to far-right: 0x (Pause) -> 0.5x -> 1x -> 2x -> 3x -> 4x -> 5x.
+ * Fully theme-aware across all 5 visual palettes (including Daylight).
  */
 export const SpeedDial: React.FC<SpeedDialProps> = ({
   speed,
@@ -171,7 +172,6 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
 
   const handleDialPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    // Let center hub button handle its own click cleanly
     if ((e.target as HTMLElement).closest('[data-testid="speed-dial-center"]')) {
       return;
     }
@@ -245,9 +245,9 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
           onPointerMove={handleDialPointerMove}
           onPointerUp={handleDialPointerUp}
           onPointerCancel={handleDialPointerUp}
-          className="absolute bottom-[calc(100%+10px)] left-0 z-40 w-[212px] h-[212px] rounded-full bg-[#0c131d] border border-[#2d4057] shadow-2xl select-none touch-none"
+          className="absolute bottom-[calc(100%+10px)] left-0 z-40 w-[212px] h-[212px] rounded-full bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] shadow-2xl select-none touch-none"
           style={{
-            boxShadow: `0 16px 38px rgba(0, 0, 0, 0.65), 0 0 0 1px ${theme.glow}`,
+            boxShadow: `0 16px 34px rgba(15, 23, 42, 0.28), 0 0 0 1px ${theme.glow}`,
           }}
         >
           {/* SVG 270° Arc, Ticks, Needle & Active Knob */}
@@ -260,7 +260,7 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
             <path
               d={fullTrackPath}
               fill="none"
-              stroke="#1c2a3a"
+              stroke="var(--sf-dial-track)"
               strokeWidth="12"
               strokeLinecap="round"
             />
@@ -289,7 +289,13 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
                   y1={p1.y}
                   x2={p2.x}
                   y2={p2.y}
-                  stroke={isSelected ? '#f8fafc' : idx <= activeIdx ? theme.stroke : '#475569'}
+                  stroke={
+                    isSelected
+                      ? 'var(--sf-text)'
+                      : idx <= activeIdx
+                        ? theme.stroke
+                        : 'var(--sf-dial-tick)'
+                  }
                   strokeWidth={isSelected ? 3 : 1.75}
                   strokeLinecap="round"
                 />
@@ -312,11 +318,11 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
               cx={knobPos.x}
               cy={knobPos.y}
               r="9"
-              fill="#0d141e"
+              fill="var(--sf-surface)"
               stroke={theme.stroke}
               strokeWidth="3"
             />
-            <circle cx={knobPos.x} cy={knobPos.y} r="3.5" fill="#f8fafc" />
+            <circle cx={knobPos.x} cy={knobPos.y} r="3.5" fill="var(--sf-text)" />
           </svg>
 
           {/* Accessible & Tappable Notch Labels along the 270° Arc */}
@@ -346,8 +352,8 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
                 }}
                 className={`absolute -translate-x-1/2 -translate-y-1/2 w-8 h-6 flex items-center justify-center rounded-md font-mono-num text-[10px] font-bold transition-colors ${
                   isSelected
-                    ? `${theme.badgeText} bg-[#182536] border border-slate-300/60 shadow`
-                    : 'text-slate-400 hover:text-slate-100'
+                    ? `${theme.badgeText} bg-[var(--sf-surface-3)] border border-[var(--sf-border-strong)] shadow-sm`
+                    : 'text-[var(--sf-text-muted)] hover:text-[var(--sf-text)]'
                 }`}
               >
                 {notchLabel}
@@ -366,12 +372,12 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
               setOpen(false);
             }}
             aria-label={`Collapse speed dial (${theme.label})`}
-            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[56px] h-[56px] rounded-full bg-[#131d2b] hover:bg-[#1a283b] border border-[#31455e] flex flex-col items-center justify-center shadow-inner transition-colors"
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[56px] h-[56px] rounded-full bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] flex flex-col items-center justify-center shadow-inner transition-colors"
           >
             {effectiveSpeed === 0 ? (
               <>
-                <Pause className="w-4 h-4 text-amber-300 fill-current" />
-                <span className="font-mono-num text-[10px] font-bold text-amber-300 leading-none mt-0.5">
+                <Pause className="w-4 h-4 text-[var(--sf-warning-text)] fill-current" />
+                <span className="font-mono-num text-[10px] font-bold text-[var(--sf-warning-text)] leading-none mt-0.5">
                   0x
                 </span>
               </>
@@ -382,7 +388,7 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
                 >
                   {effectiveSpeed}x
                 </span>
-                <span className="text-[8px] uppercase tracking-wider text-slate-400 mt-0.5">
+                <span className="text-[8px] uppercase tracking-wider text-[var(--sf-text-muted)] mt-0.5">
                   Speed
                 </span>
               </>
@@ -392,7 +398,7 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
           {/* Bottom notch range hint in open 90° bottom gap */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 text-[9px] font-mono-num uppercase tracking-wider text-slate-500 whitespace-nowrap"
+            className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 text-[9px] font-mono-num uppercase tracking-wider text-[var(--sf-text-dim)] whitespace-nowrap"
           >
             {effectiveSpeed === 0 ? 'PAUSED' : 'DRAG ARC'}
           </div>

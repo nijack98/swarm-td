@@ -11,12 +11,7 @@ interface NextWavePreviewProps {
 
 /**
  * Collapsible Top-Left Next Wave Preview Widget.
- * - Collapsed: slim pill showing `NEXT: W#`, mini enemy archetype color dots,
- *   optional Boss warning icon, and expand chevron.
- * - Expanded: dark translucent card listing EnemyGlyph, name, scaled count,
- *   short trait hint, and red BOSS tag.
- * - Uses solid translucent surface (no backdrop-blur over live 60 FPS canvas).
- * - Isolates pointer events so tapping never interacts with the canvas below.
+ * Fully theme-aware across all 5 palettes (including Daylight).
  */
 export const NextWavePreview: React.FC<NextWavePreviewProps> = ({
   preview,
@@ -33,9 +28,9 @@ export const NextWavePreview: React.FC<NextWavePreviewProps> = ({
         data-testid="final-wave-badge"
         onPointerDown={stopCanvasPropagation}
         onClick={stopCanvasPropagation}
-        className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#101824]/92 border border-emerald-500/45 text-emerald-300 text-[11px] font-mono-num font-bold uppercase tracking-wider shadow-lg select-none"
+        className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--sf-surface)]/95 border border-[var(--sf-success-border)] text-[var(--sf-success-text)] text-[11px] font-mono-num font-bold uppercase tracking-wider shadow-lg select-none"
       >
-        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
         <span>FINAL WAVE</span>
       </div>
     );
@@ -65,10 +60,10 @@ export const NextWavePreview: React.FC<NextWavePreviewProps> = ({
           e.currentTarget.blur();
           onToggle();
         }}
-        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0d1520]/94 hover:bg-[#152132] border text-left shadow-lg transition-colors ${
+        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--sf-surface)]/95 hover:bg-[var(--sf-surface-hover)] border text-left shadow-lg transition-colors ${
           preview.hasBoss
-            ? 'border-rose-500/65 text-rose-100'
-            : 'border-[#2b3d52] text-slate-100'
+            ? 'border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
+            : 'border-[var(--sf-border-strong)] text-[var(--sf-text)]'
         }`}
       >
         <span className="font-mono-num text-[11px] font-extrabold tracking-wider whitespace-nowrap">
@@ -80,7 +75,7 @@ export const NextWavePreview: React.FC<NextWavePreviewProps> = ({
           {preview.enemies.slice(0, 5).map((enemy) => (
             <span
               key={enemy.enemyType}
-              className="w-2 h-2 rounded-full border border-slate-950/60 shrink-0"
+              className="w-2 h-2 rounded-full border border-black/35 shrink-0"
               style={{ backgroundColor: enemy.color }}
             />
           ))}
@@ -89,34 +84,34 @@ export const NextWavePreview: React.FC<NextWavePreviewProps> = ({
         {preview.hasBoss && (
           <Skull
             data-testid="next-wave-boss-icon"
-            className="w-3.5 h-3.5 text-rose-400 shrink-0"
+            className="w-3.5 h-3.5 text-[var(--sf-danger-text)] shrink-0"
             aria-label="Boss queued in next wave"
           />
         )}
 
         {expanded ? (
-          <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <ChevronUp className="w-3.5 h-3.5 text-[var(--sf-text-muted)] shrink-0" />
         ) : (
-          <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <ChevronDown className="w-3.5 h-3.5 text-[var(--sf-text-muted)] shrink-0" />
         )}
       </button>
 
-      {/* Expanded Dark Translucent Wave Intel Card */}
+      {/* Expanded Wave Intel Card */}
       {expanded && (
         <div
           data-testid="next-wave-preview-body"
-          className="mt-1.5 w-[248px] sm:w-[276px] rounded-xl bg-[#0c141f]/95 border border-[#2a3b4f] shadow-2xl overflow-hidden"
+          className="mt-1.5 w-[248px] sm:w-[276px] rounded-xl bg-[var(--sf-surface)]/96 border border-[var(--sf-border-strong)] shadow-2xl overflow-hidden"
         >
-          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[#1d2b3b] bg-[#111c2b]/90">
-            <span className="font-display text-xs font-extrabold text-slate-100 truncate">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--sf-border)] bg-[var(--sf-surface-2)]">
+            <span className="font-display text-xs font-extrabold text-[var(--sf-text)] truncate">
               {preview.label}
             </span>
-            <span className="font-mono-num text-[10px] font-bold text-slate-400 shrink-0">
+            <span className="font-mono-num text-[10px] font-bold text-[var(--sf-text-muted)] shrink-0">
               {preview.totalHostiles} hostiles
             </span>
           </div>
 
-          <div className="divide-y divide-[#1a2636] max-h-[240px] overflow-y-auto">
+          <div className="divide-y divide-[var(--sf-border)] max-h-[240px] overflow-y-auto">
             {preview.enemies.map((enemy) => (
               <div
                 key={enemy.enemyType}
@@ -127,8 +122,8 @@ export const NextWavePreview: React.FC<NextWavePreviewProps> = ({
                   <div
                     className={`w-6 h-6 rounded flex items-center justify-center shrink-0 border ${
                       enemy.isBoss
-                        ? 'bg-[#25121a] border-rose-500/55'
-                        : 'bg-[#141f2d] border-[#263649]'
+                        ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)]'
+                        : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)]'
                     }`}
                   >
                     <EnemyGlyph
@@ -139,25 +134,25 @@ export const NextWavePreview: React.FC<NextWavePreviewProps> = ({
                   </div>
                   <div className="min-w-0 leading-tight">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold text-slate-100 truncate">
+                      <span className="text-xs font-bold text-[var(--sf-text)] truncate">
                         {enemy.name}
                       </span>
                       {enemy.isBoss && (
                         <span
                           data-testid="next-wave-boss-tag"
-                          className="font-mono-num text-[9px] font-extrabold uppercase px-1 py-0.2 rounded bg-rose-500/22 border border-rose-400/55 text-rose-300 shrink-0"
+                          className="font-mono-num text-[9px] font-extrabold uppercase px-1 py-0.2 rounded bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shrink-0"
                         >
                           BOSS
                         </span>
                       )}
                     </div>
-                    <span className="block text-[10px] text-slate-400 truncate">
+                    <span className="block text-[10px] text-[var(--sf-text-muted)] truncate">
                       {enemy.shortTrait}
                     </span>
                   </div>
                 </div>
 
-                <span className="font-mono-num text-xs font-extrabold text-amber-300 shrink-0">
+                <span className="font-mono-num text-xs font-extrabold text-[var(--sf-star-text)] shrink-0">
                   ×{enemy.count}
                 </span>
               </div>

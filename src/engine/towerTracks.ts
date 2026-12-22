@@ -227,23 +227,36 @@ export function resolveTowerCombatStats(
     projectileSpeed = 315 + rateIdx * 16;
   }
 
+  const tb = mods.turretBonuses?.[def.id];
+  const tbDmg = tb?.damageMult ?? 1;
+  const tbRate = tb?.fireRateMult ?? 1;
+  const tbRange = tb?.rangeMult ?? 1;
+  const tbSplash = tb?.splashRadiusMult ?? 1;
+  const tbBurnDur = tb?.burnDurationMult ?? 1;
+  const tbCryo = tb?.cryoPowerMult ?? 1;
+  const tbShredDur = tb?.shredDurationMult ?? 1;
+  const tbShredBonus = tb?.shredAmountBonus ?? 0;
+  const tbPierce = tb?.bonusPierce ?? 0;
+
   return {
-    damage: baseDamage * mods.damageMult,
-    fireRate: baseFireRate * mods.fireRateMult,
-    range: def.archetype === 'mortar' ? range : range * mods.rangeMult,
-    splashRadius: splashRadius * mods.aoeRadiusMult,
+    damage: baseDamage * mods.damageMult * tbDmg,
+    fireRate: baseFireRate * mods.fireRateMult * tbRate,
+    range: def.archetype === 'mortar' ? range : range * mods.rangeMult * tbRange,
+    splashRadius: splashRadius * mods.aoeRadiusMult * tbSplash,
     scatterRadius,
     coneAngleRad: coneAngleRad * Math.min(1.3, mods.aoeRadiusMult),
     slowFactor: Math.min(
       0.8,
-      slowFactor * (1 + (mods.statusMasteryMult - 1) * 0.5)
+      slowFactor *
+        (1 + (mods.statusMasteryMult - 1) * 0.5) *
+        (1 + (tbCryo - 1) * 0.35)
     ),
-    slowDuration: slowDuration * mods.slowDurationMult,
-    burnDps: burnDps * mods.damageMult * mods.statusMasteryMult,
-    burnDuration: burnDuration * mods.statusMasteryMult,
-    pierceCount,
-    shredDuration: shredDuration * mods.statusMasteryMult,
-    shredAmount,
+    slowDuration: slowDuration * mods.slowDurationMult * tbCryo,
+    burnDps: burnDps * mods.damageMult * mods.statusMasteryMult * tbDmg,
+    burnDuration: burnDuration * mods.statusMasteryMult * tbBurnDur,
+    pierceCount: pierceCount + tbPierce,
+    shredDuration: shredDuration * mods.statusMasteryMult * tbShredDur,
+    shredAmount: Math.min(0.85, shredAmount + tbShredBonus),
     armorPierce: Math.min(1, armorPierce + mods.armorPierceBonus),
     stunDuration,
     projectileSpeed,

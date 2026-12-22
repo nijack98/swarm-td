@@ -6,21 +6,295 @@
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
+/* ============================================================================
+   SWARMFRONT 5-THEME SEMANTIC TOKEN SYSTEM (v0.9.2-alpha)
+   Applies live to all UI chrome alongside matching HTML5 Canvas palettes.
+   ============================================================================ */
+:root,
+[data-theme="tactical-dark"] {
+  --sf-bg: #0b1016;
+  --sf-canvas-bg: #0e151d;
+  --sf-surface: #101822;
+  --sf-surface-2: #131d29;
+  --sf-surface-3: #182330;
+  --sf-surface-hover: #213042;
+  --sf-backdrop: rgba(4, 8, 13, 0.8);
+  --sf-border: rgba(51, 65, 85, 0.72);
+  --sf-border-strong: rgba(71, 85, 105, 0.9);
+  --sf-text: #e8eef5;
+  --sf-text-secondary: #cbd5e1;
+  --sf-text-muted: #94a3b8;
+  --sf-text-dim: #64748b;
+  --sf-accent: #f97316;
+  --sf-accent-hover: #fb923c;
+  --sf-accent-fg: #0b0f14;
+  --sf-accent-soft: rgba(249, 115, 22, 0.14);
+  --sf-accent-border: rgba(249, 115, 22, 0.55);
+  --sf-accent-text: #fb923c;
+  --sf-secondary: #38bdf8;
+  --sf-secondary-soft: rgba(56, 189, 248, 0.12);
+  --sf-secondary-border: rgba(56, 189, 248, 0.45);
+  --sf-secondary-text: #7dd3fc;
+  --sf-roadmap-done: #f97316;
+  --sf-roadmap-line: #f97316;
+  --sf-roadmap-upcoming: #475569;
+  --sf-grid-line: rgba(148, 163, 184, 0.06);
+  --sf-vignette: rgba(4, 8, 13, 0.85);
+  --sf-star-text: #fbbf24;
+  --sf-bio-text: #34d399;
+  --sf-admin-text: #e879f9;
+  --sf-danger-soft: rgba(239, 68, 68, 0.16);
+  --sf-danger-border: rgba(248, 113, 113, 0.55);
+  --sf-danger-text: #fca5a5;
+  --sf-success-soft: rgba(16, 185, 129, 0.16);
+  --sf-success-border: rgba(52, 211, 153, 0.55);
+  --sf-success-text: #6ee7b7;
+  --sf-warning-soft: rgba(245, 158, 11, 0.16);
+  --sf-warning-border: rgba(251, 191, 36, 0.55);
+  --sf-warning-text: #fde68a;
+  --sf-diagram-bg: #0b121a;
+  --sf-diagram-card: #15202e;
+  --sf-diagram-road: #1e293b;
+  --sf-diagram-track: #1f2c3c;
+  --sf-dial-track: #1c2a3a;
+  --sf-dial-tick: #475569;
+}
+
+[data-theme="daylight"] {
+  --sf-bg: #e7eef5;
+  --sf-canvas-bg: #dfe7ef;
+  --sf-surface: #ffffff;
+  --sf-surface-2: #f4f7fb;
+  --sf-surface-3: #e8eff7;
+  --sf-surface-hover: #dce6f2;
+  --sf-backdrop: rgba(15, 23, 42, 0.48);
+  --sf-border: rgba(148, 163, 184, 0.55);
+  --sf-border-strong: rgba(100, 116, 139, 0.72);
+  --sf-text: #0f172a;
+  --sf-text-secondary: #334155;
+  --sf-text-muted: #475569;
+  --sf-text-dim: #64748b;
+  --sf-accent: #ea580c;
+  --sf-accent-hover: #c2410c;
+  --sf-accent-fg: #ffffff;
+  --sf-accent-soft: rgba(234, 88, 12, 0.12);
+  --sf-accent-border: rgba(234, 88, 12, 0.55);
+  --sf-accent-text: #c2410c;
+  --sf-secondary: #0284c7;
+  --sf-secondary-soft: rgba(2, 132, 199, 0.11);
+  --sf-secondary-border: rgba(2, 132, 199, 0.45);
+  --sf-secondary-text: #0369a1;
+  --sf-roadmap-done: #ea580c;
+  --sf-roadmap-line: #ea580c;
+  --sf-roadmap-upcoming: #94a3b8;
+  --sf-grid-line: rgba(30, 41, 59, 0.075);
+  --sf-vignette: rgba(148, 163, 184, 0.34);
+  --sf-star-text: #b45309;
+  --sf-bio-text: #047857;
+  --sf-admin-text: #a21caf;
+  --sf-danger-soft: rgba(220, 38, 38, 0.1);
+  --sf-danger-border: rgba(220, 38, 38, 0.48);
+  --sf-danger-text: #b91c1c;
+  --sf-success-soft: rgba(5, 150, 105, 0.11);
+  --sf-success-border: rgba(5, 150, 105, 0.5);
+  --sf-success-text: #047857;
+  --sf-warning-soft: rgba(217, 119, 6, 0.12);
+  --sf-warning-border: rgba(217, 119, 6, 0.52);
+  --sf-warning-text: #b45309;
+  --sf-diagram-bg: #edf3f8;
+  --sf-diagram-card: #ffffff;
+  --sf-diagram-road: #cbd5e1;
+  --sf-diagram-track: #cbd5e1;
+  --sf-dial-track: #d5e0ec;
+  --sf-dial-tick: #64748b;
+}
+
+[data-theme="amber-crt"] {
+  --sf-bg: #0f0b05;
+  --sf-canvas-bg: #141008;
+  --sf-surface: #191208;
+  --sf-surface-2: #21180b;
+  --sf-surface-3: #2a1e0e;
+  --sf-surface-hover: #362713;
+  --sf-backdrop: rgba(8, 5, 2, 0.84);
+  --sf-border: rgba(180, 83, 9, 0.45);
+  --sf-border-strong: rgba(217, 119, 6, 0.72);
+  --sf-text: #fef3c7;
+  --sf-text-secondary: #fde68a;
+  --sf-text-muted: #d9a04b;
+  --sf-text-dim: #92672e;
+  --sf-accent: #f59e0b;
+  --sf-accent-hover: #fbbf24;
+  --sf-accent-fg: #140e04;
+  --sf-accent-soft: rgba(245, 158, 11, 0.15);
+  --sf-accent-border: rgba(245, 158, 11, 0.6);
+  --sf-accent-text: #fbbf24;
+  --sf-secondary: #a3e635;
+  --sf-secondary-soft: rgba(163, 230, 53, 0.12);
+  --sf-secondary-border: rgba(163, 230, 53, 0.42);
+  --sf-secondary-text: #bef264;
+  --sf-roadmap-done: #f59e0b;
+  --sf-roadmap-line: #f59e0b;
+  --sf-roadmap-upcoming: #6b4c1e;
+  --sf-grid-line: rgba(245, 158, 11, 0.08);
+  --sf-vignette: rgba(6, 4, 1, 0.9);
+  --sf-star-text: #fcd34d;
+  --sf-bio-text: #a3e635;
+  --sf-admin-text: #f0abfc;
+  --sf-danger-soft: rgba(239, 68, 68, 0.18);
+  --sf-danger-border: rgba(248, 113, 113, 0.58);
+  --sf-danger-text: #fca5a5;
+  --sf-success-soft: rgba(132, 204, 22, 0.16);
+  --sf-success-border: rgba(163, 230, 53, 0.52);
+  --sf-success-text: #bef264;
+  --sf-warning-soft: rgba(245, 158, 11, 0.18);
+  --sf-warning-border: rgba(251, 191, 36, 0.62);
+  --sf-warning-text: #fde68a;
+  --sf-diagram-bg: #120d06;
+  --sf-diagram-card: #21180b;
+  --sf-diagram-road: #332411;
+  --sf-diagram-track: #302210;
+  --sf-dial-track: #2e210e;
+  --sf-dial-tick: #785525;
+}
+
+[data-theme="arctic-slate"] {
+  --sf-bg: #0c1522;
+  --sf-canvas-bg: #101b29;
+  --sf-surface: #132132;
+  --sf-surface-2: #18293d;
+  --sf-surface-3: #1f334a;
+  --sf-surface-hover: #27405c;
+  --sf-backdrop: rgba(6, 12, 22, 0.82);
+  --sf-border: rgba(100, 145, 190, 0.42);
+  --sf-border-strong: rgba(125, 211, 252, 0.55);
+  --sf-text: #f0f9ff;
+  --sf-text-secondary: #cfe7fa;
+  --sf-text-muted: #8cb2d4;
+  --sf-text-dim: #5d82a6;
+  --sf-accent: #06b6d4;
+  --sf-accent-hover: #22d3ee;
+  --sf-accent-fg: #04131c;
+  --sf-accent-soft: rgba(6, 182, 212, 0.16);
+  --sf-accent-border: rgba(34, 211, 238, 0.58);
+  --sf-accent-text: #67e8f9;
+  --sf-secondary: #93c5fd;
+  --sf-secondary-soft: rgba(147, 197, 253, 0.13);
+  --sf-secondary-border: rgba(147, 197, 253, 0.45);
+  --sf-secondary-text: #bfdbfe;
+  --sf-roadmap-done: #06b6d4;
+  --sf-roadmap-line: #06b6d4;
+  --sf-roadmap-upcoming: #47688a;
+  --sf-grid-line: rgba(186, 230, 253, 0.065);
+  --sf-vignette: rgba(5, 11, 20, 0.86);
+  --sf-star-text: #fbbf24;
+  --sf-bio-text: #34d399;
+  --sf-admin-text: #e879f9;
+  --sf-danger-soft: rgba(244, 63, 94, 0.16);
+  --sf-danger-border: rgba(251, 113, 133, 0.55);
+  --sf-danger-text: #fda4af;
+  --sf-success-soft: rgba(16, 185, 129, 0.16);
+  --sf-success-border: rgba(52, 211, 153, 0.55);
+  --sf-success-text: #6ee7b7;
+  --sf-warning-soft: rgba(245, 158, 11, 0.16);
+  --sf-warning-border: rgba(251, 191, 36, 0.55);
+  --sf-warning-text: #fde68a;
+  --sf-diagram-bg: #0c1724;
+  --sf-diagram-card: #18293d;
+  --sf-diagram-road: #243b55;
+  --sf-diagram-track: #233850;
+  --sf-dial-track: #1f334a;
+  --sf-dial-tick: #5d82a6;
+}
+
+[data-theme="night-ops"] {
+  --sf-bg: #020403;
+  --sf-canvas-bg: #050907;
+  --sf-surface: #09100c;
+  --sf-surface-2: #0e1812;
+  --sf-surface-3: #132219;
+  --sf-surface-hover: #1b2f23;
+  --sf-backdrop: rgba(1, 3, 2, 0.88);
+  --sf-border: rgba(34, 197, 94, 0.28);
+  --sf-border-strong: rgba(74, 222, 128, 0.52);
+  --sf-text: #e6f9ed;
+  --sf-text-secondary: #bbf7d0;
+  --sf-text-muted: #76b88e;
+  --sf-text-dim: #467859;
+  --sf-accent: #22c55e;
+  --sf-accent-hover: #4ade80;
+  --sf-accent-fg: #031208;
+  --sf-accent-soft: rgba(34, 197, 94, 0.15);
+  --sf-accent-border: rgba(74, 222, 128, 0.58);
+  --sf-accent-text: #4ade80;
+  --sf-secondary: #34d399;
+  --sf-secondary-soft: rgba(52, 211, 153, 0.12);
+  --sf-secondary-border: rgba(52, 211, 153, 0.42);
+  --sf-secondary-text: #6ee7b7;
+  --sf-roadmap-done: #22c55e;
+  --sf-roadmap-line: #22c55e;
+  --sf-roadmap-upcoming: #2d593e;
+  --sf-grid-line: rgba(74, 222, 128, 0.07);
+  --sf-vignette: rgba(0, 2, 1, 0.92);
+  --sf-star-text: #fbbf24;
+  --sf-bio-text: #4ade80;
+  --sf-admin-text: #e879f9;
+  --sf-danger-soft: rgba(239, 68, 68, 0.18);
+  --sf-danger-border: rgba(248, 113, 113, 0.58);
+  --sf-danger-text: #fca5a5;
+  --sf-success-soft: rgba(34, 197, 94, 0.16);
+  --sf-success-border: rgba(74, 222, 128, 0.55);
+  --sf-success-text: #86efac;
+  --sf-warning-soft: rgba(245, 158, 11, 0.18);
+  --sf-warning-border: rgba(251, 191, 36, 0.58);
+  --sf-warning-text: #fde68a;
+  --sf-diagram-bg: #040806;
+  --sf-diagram-card: #0e1812;
+  --sf-diagram-road: #16281d;
+  --sf-diagram-track: #16261c;
+  --sf-dial-track: #13241a;
+  --sf-dial-tick: #3b6b4d;
+}
+
 @layer base {
   html,
   body,
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background-color: #0b1016;
-    color: #e8eef5;
+    background-color: var(--sf-bg);
+    color: var(--sf-text);
     font-family: var(--font-sans);
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+.sf-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.sf-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.sf-safe-x {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.sf-menu-backdrop {
+  background-color: var(--sf-bg);
+  background-image:
+    radial-gradient(circle at 50% 0%, var(--sf-accent-soft), transparent 52%),
+    radial-gradient(circle at 50% 100%, var(--sf-vignette), transparent 68%),
+    linear-gradient(to right, var(--sf-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--sf-grid-line) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
 }
 
 .font-display {
@@ -113,4 +387,29 @@
 
 .animate-reset-pop {
   animation: resetModalPop 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes roadmapPulseRing {
+  0% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+.animate-roadmap-pulse {
+  animation: roadmapPulseRing 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-roadmap-pulse {
+    animation: none;
+  }
 }

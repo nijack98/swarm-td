@@ -5,7 +5,7 @@ import {
   applyTrayDragThumbOffset,
   classifyTrayGesture,
 } from '../engine/trayGesture';
-import { TowerGlyph } from './TowerGlyph';
+import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
 interface TowerTrayProps {
   cash: number;
@@ -155,7 +155,7 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
       ref={trayRef}
       aria-label="Tower Tray"
       data-testid="tower-tray"
-      className="relative z-20 shrink-0 bg-[#0d131b] border-t border-[#223041] [@media(min-aspect-ratio:115/100)]:border-t-0 [@media(min-aspect-ratio:115/100)]:border-l [@media(min-aspect-ratio:115/100)]:w-[92px] sm:[@media(min-aspect-ratio:115/100)]:w-[104px] overflow-x-auto [@media(min-aspect-ratio:115/100)]:overflow-x-hidden [@media(min-aspect-ratio:115/100)]:overflow-y-auto touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y overscroll-contain select-none"
+      className="relative z-20 shrink-0 bg-[var(--sf-surface)] border-t border-[var(--sf-border)] [@media(min-aspect-ratio:115/100)]:border-t-0 [@media(min-aspect-ratio:115/100)]:border-l [@media(min-aspect-ratio:115/100)]:w-[92px] sm:[@media(min-aspect-ratio:115/100)]:w-[104px] overflow-x-auto [@media(min-aspect-ratio:115/100)]:overflow-x-hidden [@media(min-aspect-ratio:115/100)]:overflow-y-auto touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y overscroll-contain select-none"
     >
       <div className="flex flex-row [@media(min-aspect-ratio:115/100)]:flex-col gap-1.5 p-1.5 sm:p-2 w-max [@media(min-aspect-ratio:115/100)]:w-full touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y">
         {TOWER_DEFS.map((tower) => {
@@ -186,19 +186,19 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
               }
               className={`relative flex flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 w-[66px] [@media(min-aspect-ratio:115/100)]:w-full min-h-[60px] transition-colors shrink-0 touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y ${
                 !unlocked
-                  ? 'bg-[#0b1017] border-[#1d2836] opacity-55 cursor-not-allowed'
+                  ? 'bg-[var(--sf-surface-2)]/60 border-[var(--sf-border)] opacity-55 cursor-not-allowed'
                   : isActive
-                    ? 'bg-[#172838] border-emerald-400 ring-1 ring-emerald-400/50'
+                    ? 'bg-[var(--sf-accent-soft)] border-emerald-500 ring-1 ring-emerald-500/50'
                     : affordable
-                      ? 'bg-[#141e2a] hover:bg-[#1b2938] border-[#29394c] cursor-grab active:cursor-grabbing'
-                      : 'bg-[#111822] border-[#212d3b] opacity-70 cursor-grab'
+                      ? 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)] cursor-grab active:cursor-grabbing'
+                      : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] opacity-70 cursor-grab'
               }`}
             >
               {/* Terrain indicator dot */}
               {unlocked && tower.placementType === 'water' && (
                 <span
                   title="Water only"
-                  className="absolute top-1 right-1 text-cyan-400"
+                  className="absolute top-1 right-1 text-[var(--sf-secondary-text)]"
                 >
                   <Waves className="w-3 h-3" />
                 </span>
@@ -206,31 +206,34 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
               {unlocked && tower.placementType === 'barricade' && (
                 <span
                   title="Barricade slot"
-                  className="absolute top-0.5 right-1.5 font-mono-num text-[10px] font-bold text-amber-400"
+                  className="absolute top-0.5 right-1.5 font-mono-num text-[10px] font-bold text-[var(--sf-accent-text)]"
                 >
                   #
                 </span>
               )}
               {!unlocked && (
-                <span className="absolute top-1 right-1 text-slate-500">
+                <span className="absolute top-1 right-1 text-[var(--sf-text-dim)]">
                   <Lock className="w-3 h-3" />
                 </span>
               )}
 
-              <TowerGlyph
-                archetype={tower.archetype}
-                className="w-6 h-6 sm:w-7 sm:h-7 mb-0.5"
+              <TowerSpriteCanvas
+                towerId={tower.id}
+                tier={1}
+                size={30}
+                locked={!unlocked}
+                className="mb-0.5"
               />
-              <span className="text-[10px] font-semibold text-slate-200 leading-tight truncate max-w-full">
+              <span className="text-[10px] font-semibold text-[var(--sf-text)] leading-tight truncate max-w-full">
                 {tower.name}
               </span>
               <span
                 className={`font-mono-num text-[11px] font-bold leading-tight ${
                   !unlocked
-                    ? 'text-slate-500'
+                    ? 'text-[var(--sf-text-dim)]'
                     : affordable
-                      ? 'text-amber-400'
-                      : 'text-rose-400'
+                      ? 'text-[var(--sf-accent-text)]'
+                      : 'text-rose-500'
                 }`}
               >
                 {unlocked ? `$${cost}` : `${tower.starUnlockCost}★`}

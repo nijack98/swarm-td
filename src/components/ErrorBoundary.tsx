@@ -80,22 +80,22 @@ export class ErrorBoundary extends React.Component<
       <div
         data-testid="error-boundary-fallback"
         role="alert"
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0b1016] text-slate-100 overflow-y-auto"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--sf-bg)] text-[var(--sf-text)] overflow-y-auto"
       >
-        <div className="w-full max-w-lg rounded-xl border border-red-500/60 bg-[#121923] p-5 sm:p-6 shadow-2xl">
-          <div className="text-xs font-mono-num font-bold uppercase tracking-wider text-red-400 mb-1">
+        <div className="w-full max-w-lg rounded-xl border border-[var(--sf-danger-border)] bg-[var(--sf-surface)] p-5 sm:p-6 shadow-2xl">
+          <div className="text-xs font-mono-num font-bold uppercase tracking-wider text-[var(--sf-danger-text)] mb-1">
             Runtime Error Detected
           </div>
-          <h1 className="font-display text-2xl font-extrabold text-slate-100 mb-2">
+          <h1 className="font-display text-2xl font-extrabold text-[var(--sf-text)] mb-2">
             Swarmfront Encountered a Crash
           </h1>
-          <p className="text-xs text-slate-300 mb-4 leading-relaxed">
+          <p className="text-xs text-[var(--sf-text-secondary)] mb-4 leading-relaxed">
             A rendering or save-data error interrupted the application. You can reload the app or reset local save data to recover cleanly.
           </p>
 
           <div
             data-testid="error-boundary-message"
-            className="rounded-lg border border-red-500/35 bg-[#0a0f15] p-3 mb-4 font-mono-num text-xs text-red-200 break-words whitespace-pre-wrap max-h-44 overflow-y-auto"
+            className="rounded-lg border border-[var(--sf-danger-border)] bg-[var(--sf-surface-2)] p-3 mb-4 font-mono-num text-xs text-[var(--sf-danger-text)] break-words whitespace-pre-wrap max-h-44 overflow-y-auto"
           >
             {this.state.errorMessage}
             {this.state.errorStack ? `\n\n${this.state.errorStack}` : ''}
@@ -106,14 +106,14 @@ export class ErrorBoundary extends React.Component<
               type="button"
               data-testid="error-boundary-reset-save-btn"
               onClick={this.handleResetSaveData}
-              className="flex-1 min-w-[160px] py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-display text-base font-extrabold uppercase tracking-wider min-h-[44px]"
+              className="flex-1 min-w-[160px] py-2.5 px-4 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider min-h-[44px]"
             >
               Reset Save Data
             </button>
             <button
               type="button"
               onClick={this.handleReload}
-              className="py-2.5 px-4 rounded-lg bg-[#1b2634] hover:bg-[#253447] border border-[#2f4258] text-slate-200 text-xs font-bold uppercase tracking-wider min-h-[44px]"
+              className="py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs font-bold uppercase tracking-wider min-h-[44px]"
             >
               Reload
             </button>

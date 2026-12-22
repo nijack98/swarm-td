@@ -1,7 +1,8 @@
 import React from 'react';
-import { BookOpen, Check, Lock, ShieldAlert, X } from 'lucide-react';
+import { BookOpen, Check, Flame, Lock, ShieldAlert, Snowflake, X, Zap } from 'lucide-react';
 import { ENEMY_BY_ID, ENEMY_DEFS } from '../config/enemies';
 import { EnemyArchetype } from '../config/types';
+import { COMBINED_ARMS_SYNERGIES } from '../engine/synergies';
 import { EnemyGlyph } from './EnemyGlyph';
 
 interface EnemyIntelAlertProps {
@@ -12,7 +13,7 @@ interface EnemyIntelAlertProps {
 
 /**
  * Compact First-Seen Enemy Alert Pop-Up.
- * Auto-pauses simulation on first encounter and NEVER auto-unpauses when dismissed.
+ * Auto-pauses simulation on first encounter and resumes at 1x when acknowledged.
  */
 export const EnemyIntelAlert: React.FC<EnemyIntelAlertProps> = ({
   enemyId,
@@ -25,20 +26,20 @@ export const EnemyIntelAlert: React.FC<EnemyIntelAlertProps> = ({
   return (
     <div
       data-testid="first-seen-intel-alert"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#070b10]/78"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--sf-backdrop)]"
       role="dialog"
       aria-modal="true"
       aria-label={`New Enemy Identified: ${def.name}`}
     >
       <div
-        className={`w-full max-w-sm bg-[#111821] border-2 rounded-xl p-4 sm:p-5 shadow-2xl ${
-          def.isBoss ? 'border-rose-500/80' : 'border-amber-400/70'
+        className={`w-full max-w-sm bg-[var(--sf-surface)] border-2 rounded-xl p-4 sm:p-5 shadow-2xl ${
+          def.isBoss ? 'border-rose-500/80' : 'border-[var(--sf-accent)]'
         }`}
       >
         <div className="flex items-center justify-between gap-2 mb-3">
           <div
             className={`flex items-center gap-1.5 ${
-              def.isBoss ? 'text-rose-400' : 'text-amber-400'
+              def.isBoss ? 'text-[var(--sf-danger-text)]' : 'text-[var(--sf-accent-text)]'
             }`}
           >
             <ShieldAlert className="w-4 h-4 shrink-0" />
@@ -46,69 +47,69 @@ export const EnemyIntelAlert: React.FC<EnemyIntelAlertProps> = ({
               {def.isBoss ? 'Boss Threat Identified' : 'New Hostile Identified'}
             </span>
           </div>
-          <span className="text-[10px] font-mono-num uppercase tracking-wider text-amber-300/90 bg-amber-500/15 border border-amber-400/35 px-2 py-0.5 rounded">
+          <span className="text-[10px] font-mono-num uppercase tracking-wider text-[var(--sf-accent-text)] bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] px-2 py-0.5 rounded">
             Paused
           </span>
         </div>
 
-        <div className="flex items-center gap-3.5 mb-3.5 bg-[#0c1219] border border-[#1f2c3b] rounded-lg p-3">
+        <div className="flex items-center gap-3.5 mb-3.5 bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-lg p-3">
           <div
             className={`w-14 h-14 shrink-0 rounded-lg border flex items-center justify-center ${
               def.isBoss
-                ? 'bg-[#211219] border-rose-500/50'
-                : 'bg-[#141e2b] border-[#2a394c]'
+                ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)]'
+                : 'bg-[var(--sf-surface-3)] border-[var(--sf-border-strong)]'
             }`}
           >
             <EnemyGlyph shape={def.shape} color={def.color} className="w-11 h-11" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h3 className="font-display text-xl font-extrabold text-slate-100 leading-tight truncate">
+              <h3 className="font-display text-xl font-extrabold text-[var(--sf-text)] leading-tight truncate">
                 {def.name}
               </h3>
               {def.isBoss && (
-                <span className="text-[10px] font-mono-num font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-300 shrink-0">
+                <span className="text-[10px] font-mono-num font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shrink-0">
                   BOSS
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-400">{def.classification}</p>
+            <p className="text-xs text-[var(--sf-text-muted)]">{def.classification}</p>
           </div>
         </div>
 
         {/* Core Stats */}
-        <div className="grid grid-cols-3 gap-2 mb-3 text-center bg-[#0c1219] border border-[#1f2c3b] rounded-lg p-2.5">
+        <div className="grid grid-cols-3 gap-2 mb-3 text-center bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-lg p-2.5">
           <div>
-            <div className="font-mono-num text-sm font-bold text-rose-300">
+            <div className="font-mono-num text-sm font-bold text-[var(--sf-danger-text)]">
               {def.hp.toLocaleString()}
             </div>
-            <div className="text-[10px] text-slate-400 uppercase">Base HP</div>
+            <div className="text-[10px] text-[var(--sf-text-muted)] uppercase">Base HP</div>
           </div>
           <div>
-            <div className="font-mono-num text-sm font-bold text-sky-300">
+            <div className="font-mono-num text-sm font-bold text-[var(--sf-secondary-text)]">
               {def.speed}
             </div>
-            <div className="text-[10px] text-slate-400 uppercase">Speed</div>
+            <div className="text-[10px] text-[var(--sf-text-muted)] uppercase">Speed</div>
           </div>
           <div>
-            <div className="font-mono-num text-sm font-bold text-emerald-300">
+            <div className="font-mono-num text-sm font-bold text-[var(--sf-bio-text)]">
               +{def.biomassValue}
             </div>
-            <div className="text-[10px] text-slate-400 uppercase">Biomass</div>
+            <div className="text-[10px] text-[var(--sf-text-muted)] uppercase">Biomass</div>
           </div>
         </div>
 
-        <div className="text-xs text-slate-300 bg-[#0d141d] border border-[#223042] rounded-lg px-3 py-2 mb-2.5">
-          <span className="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">
+        <div className="text-xs text-[var(--sf-text-secondary)] bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-lg px-3 py-2 mb-2.5">
+          <span className="text-[10px] uppercase tracking-wider text-[var(--sf-text-muted)] block mb-1">
             Armor &amp; Combat Traits
           </span>
-          <span className="font-semibold text-slate-100 block mb-1.5">{def.trait}</span>
+          <span className="font-semibold text-[var(--sf-text)] block mb-1.5">{def.trait}</span>
           {def.traits.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {def.traits.map((tag) => (
                 <span
                   key={tag}
-                  className="text-[10px] font-mono-num font-semibold px-1.5 py-0.5 rounded bg-[#162130] border border-[#2c3f55] text-slate-200"
+                  className="text-[10px] font-mono-num font-semibold px-1.5 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]"
                 >
                   {tag}
                 </span>
@@ -117,7 +118,7 @@ export const EnemyIntelAlert: React.FC<EnemyIntelAlertProps> = ({
           )}
         </div>
 
-        <p className="text-xs text-amber-100/90 leading-relaxed mb-4 bg-amber-500/[0.08] border border-amber-400/25 rounded-lg px-3 py-2">
+        <p className="text-xs text-[var(--sf-text)] leading-relaxed mb-4 bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] rounded-lg px-3 py-2">
           {def.tacticalTip}
         </p>
 
@@ -125,7 +126,7 @@ export const EnemyIntelAlert: React.FC<EnemyIntelAlertProps> = ({
           type="button"
           data-testid="acknowledge-intel-btn"
           onClick={onAcknowledge}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-slate-950 font-display text-base font-extrabold uppercase tracking-wider min-h-[44px]"
+          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.99] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider min-h-[44px]"
         >
           <Check className="w-4 h-4 stroke-[2.8]" />
           <span>
@@ -133,7 +134,7 @@ export const EnemyIntelAlert: React.FC<EnemyIntelAlertProps> = ({
           </span>
         </button>
 
-        <p className="mt-2 text-[11px] text-center text-slate-400">
+        <p className="mt-2 text-[11px] text-center text-[var(--sf-text-muted)]">
           Added to Field Manual · Resumes at 1x speed
         </p>
       </div>
@@ -145,68 +146,140 @@ interface FieldManualModalProps {
   seenEnemies: EnemyArchetype[];
   adminMode?: boolean;
   inMatch: boolean;
-  onClose: () => void;
+  embedded?: boolean;
+  onClose?: () => void;
+}
+
+function getSynergyIcon(id: string) {
+  if (id === 'thermal_detonation') {
+    return <Flame className="w-4 h-4 text-orange-400 shrink-0" />;
+  }
+  if (id === 'cryo_shatter') {
+    return <Snowflake className="w-4 h-4 text-sky-400 shrink-0" />;
+  }
+  return <Zap className="w-4 h-4 text-amber-400 shrink-0" />;
 }
 
 /**
- * Data-driven Enemy Encyclopedia ("Field Manual").
- * Opens anytime from the Top HUD Book button or Title Screen.
+ * Data-driven Enemy Encyclopedia & Combined Arms Synergies ("Field Manual").
+ * Renders either as a standalone modal (in-match / standalone) or embedded inside the Main Menu Tutorial tab.
  */
 export const FieldManualModal: React.FC<FieldManualModalProps> = ({
   seenEnemies,
   adminMode = false,
   inMatch,
+  embedded = false,
   onClose,
 }) => {
   const seenSet = new Set<EnemyArchetype>(seenEnemies);
   const unlockedCount = ENEMY_DEFS.filter((e) => seenSet.has(e.id)).length;
 
-  return (
+  const content = (
     <div
-      data-testid="field-manual-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-[#070a0f]/86"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Field Manual Enemy Encyclopedia"
+      data-testid={embedded ? 'field-manual-embedded' : 'field-manual-dialog'}
+      className={
+        embedded
+          ? 'w-full flex flex-col bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl overflow-hidden'
+          : 'w-full max-w-2xl max-h-[88vh] flex flex-col bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-xl shadow-2xl overflow-hidden'
+      }
     >
-      <div className="w-full max-w-2xl max-h-[88vh] flex flex-col bg-[#111821] border border-[#2a394b] rounded-xl shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-[#0d131b] border-b border-[#223041] shrink-0">
-          <div className="flex items-center gap-2.5">
-            <BookOpen className="w-5 h-5 text-amber-400 shrink-0" />
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-display text-xl font-bold tracking-wide text-slate-100 leading-tight">
-                  Field Manual
-                </h2>
-                {adminMode && (
-                  <span className="px-1.5 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/70 text-amber-200 font-mono-num text-[10px] font-extrabold uppercase tracking-wider">
-                    ADMIN
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-400">
-                Hostile Specimens Identified:{' '}
-                <span className="font-mono-num font-bold text-amber-300">
-                  {unlockedCount} / {ENEMY_DEFS.length}
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-[var(--sf-surface-2)] border-b border-[var(--sf-border)] shrink-0">
+        <div className="flex items-center gap-2.5">
+          <BookOpen className="w-5 h-5 text-[var(--sf-accent-text)] shrink-0" />
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="font-display text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight">
+                {embedded ? 'Enemy & Boss Roster' : 'Field Manual'}
+              </h2>
+              {adminMode && (
+                <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-500/50 text-[var(--sf-admin-text)] font-mono-num text-[11px] font-extrabold uppercase tracking-wider">
+                  ADMIN
                 </span>
-              </p>
+              )}
             </div>
+            <p className="text-[13px] text-[var(--sf-text-muted)]">
+              Hostile Specimens Identified:{' '}
+              <span className="font-mono-num font-bold text-[var(--sf-accent-text)]">
+                {unlockedCount} / {ENEMY_DEFS.length}
+              </span>
+            </p>
           </div>
+        </div>
 
+        {!embedded && onClose && (
           <button
             type="button"
             data-testid="close-field-manual-btn"
             onClick={onClose}
             aria-label="Close Field Manual"
-            className="w-9 h-9 flex items-center justify-center rounded-lg bg-[#192431] hover:bg-[#233244] border border-[#2c3d51] text-slate-200 transition-colors"
+            className="w-12 h-12 flex items-center justify-center rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
-        </div>
+        )}
+      </div>
+
+      {/* Scrollable Body */}
+      <div
+        className={
+          embedded
+            ? 'p-4 sm:p-5 space-y-4'
+            : 'flex-1 overflow-y-auto p-4 sm:p-5 space-y-4'
+        }
+      >
+        {/* Combined Arms Synergies Tactical Doctrine Panel */}
+        <section
+          data-testid="field-manual-synergies"
+          aria-label="Combined Arms Synergies"
+          className="rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-3.5 sm:p-4"
+        >
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <h3 className="font-display text-base sm:text-lg font-extrabold tracking-wide uppercase text-[var(--sf-accent-text)]">
+              Combined Arms Synergies
+            </h3>
+            <span className="text-[11px] font-mono-num font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
+              3 Active Combos
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {COMBINED_ARMS_SYNERGIES.map((syn) => (
+              <div
+                key={syn.id}
+                data-testid={`synergy-card-${syn.id}`}
+                className="rounded-lg border border-[var(--sf-border)] bg-[var(--sf-surface)] p-3 flex flex-col gap-1.5"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {getSynergyIcon(syn.id)}
+                    <span className="font-display text-sm font-bold text-[var(--sf-text)] truncate">
+                      {syn.name}
+                    </span>
+                  </div>
+                  <span
+                    className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0"
+                    style={{
+                      color: syn.accentHex,
+                      backgroundColor: 'var(--sf-surface-3)',
+                      border: `1px solid ${syn.accentHex}`,
+                    }}
+                  >
+                    {syn.calloutTag}
+                  </span>
+                </div>
+                <div className="text-xs font-mono-num font-semibold text-[var(--sf-secondary-text)]">
+                  {syn.formula}
+                </div>
+                <p className="text-[13px] text-[var(--sf-text-muted)] leading-relaxed">
+                  {syn.summary}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
 
         {/* Enemy Cards */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+        <div className="space-y-3">
           {ENEMY_DEFS.map((enemy) => {
             const unlocked = seenSet.has(enemy.id);
             return (
@@ -217,9 +290,9 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
                 className={`rounded-lg border p-3.5 transition-colors ${
                   unlocked
                     ? enemy.isBoss
-                      ? 'bg-[#14131c] border-rose-500/45'
-                      : 'bg-[#0e151f] border-[#263648]'
-                    : 'bg-[#0b1017] border-[#1b2430]'
+                      ? 'bg-[var(--sf-surface-2)] border-rose-500/55'
+                      : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)]'
+                    : 'bg-[var(--sf-surface-2)]/60 border-[var(--sf-border)] opacity-80'
                 }`}
               >
                 <div className="flex items-start gap-3.5">
@@ -227,9 +300,9 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
                     className={`w-12 h-12 shrink-0 rounded-lg border flex items-center justify-center ${
                       unlocked
                         ? enemy.isBoss
-                          ? 'bg-[#22131b] border-rose-500/45'
-                          : 'bg-[#15202e] border-[#2d3e52]'
-                        : 'bg-[#101620] border-[#1d2734]'
+                          ? 'bg-rose-500/15 border-rose-500/45'
+                          : 'bg-[var(--sf-surface-3)] border-[var(--sf-border-strong)]'
+                        : 'bg-[var(--sf-surface-3)] border-[var(--sf-border)]'
                     }`}
                   >
                     <EnemyGlyph
@@ -245,60 +318,60 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                         <div>
                           <div className="flex items-center gap-1.5">
-                            <h3 className="font-display text-base font-bold text-slate-100 leading-tight">
+                            <h3 className="font-display text-base font-bold text-[var(--sf-text)] leading-tight">
                               {enemy.name}
                             </h3>
                             {enemy.isBoss && (
-                              <span className="text-[10px] font-mono-num font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-300">
+                              <span className="text-[11px] font-mono-num font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]">
                                 BOSS
                               </span>
                             )}
                           </div>
-                          <span className="text-[11px] text-slate-400">
+                          <span className="text-xs text-[var(--sf-text-muted)]">
                             {enemy.classification}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2 text-[11px] font-mono-num">
-                          <span className="px-2 py-0.5 rounded bg-[#16202d] border border-[#29384a] text-rose-300 font-bold">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
+                          <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-danger-text)] font-bold">
                             HP {enemy.hp.toLocaleString()}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-[#16202d] border border-[#29384a] text-sky-300 font-bold">
+                          <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-secondary-text)] font-bold">
                             SPD {enemy.speed}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-[#122422] border border-emerald-500/40 text-emerald-300 font-bold">
+                          <span className="px-2 py-0.5 rounded bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] text-[var(--sf-bio-text)] font-bold">
                             +{enemy.biomassValue} BIO
                           </span>
                         </div>
                       </div>
 
-                      <div className="text-[11px] text-slate-300 font-medium mb-1.5">
-                        Trait: <span className="text-slate-100">{enemy.trait}</span>
+                      <div className="text-xs text-[var(--sf-text-secondary)] font-medium mb-1.5">
+                        Trait: <span className="text-[var(--sf-text)]">{enemy.trait}</span>
                       </div>
                       {enemy.traits.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mb-1.5">
                           {enemy.traits.map((tag) => (
                             <span
                               key={tag}
-                              className="text-[10px] font-mono-num font-semibold px-1.5 py-0.5 rounded bg-[#162130] border border-[#2a3b4f] text-slate-300"
+                              className="text-[11px] font-mono-num font-semibold px-1.5 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]"
                             >
                               {tag}
                             </span>
                           ))}
                         </div>
                       )}
-                      <p className="text-xs text-slate-400 leading-relaxed">
+                      <p className="text-[13px] text-[var(--sf-text-muted)] leading-relaxed">
                         {enemy.tacticalTip}
                       </p>
                     </div>
                   ) : (
                     <div className="flex-1 min-w-0 py-1">
-                      <div className="flex items-center gap-1.5 text-slate-500 mb-1">
+                      <div className="flex items-center gap-1.5 text-[var(--sf-text-dim)] mb-1">
                         <Lock className="w-3.5 h-3.5 shrink-0" />
-                        <span className="font-display text-sm font-bold uppercase tracking-wider">
-                          {enemy.isBoss ? 'Classified Boss Threat' : 'Unidentified Specimen'}
+                        <span className="font-mono-num text-xs font-extrabold uppercase tracking-wider">
+                          [ UNDISCOVERED THREAT ]
                         </span>
                       </div>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-[13px] text-[var(--sf-text-dim)]">
                         Encounter this hostile in active combat to unlock full anatomical stats and tactical intel.
                       </p>
                     </div>
@@ -308,10 +381,12 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
             );
           })}
         </div>
+      </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 bg-[#0d131b] border-t border-[#223041] shrink-0">
-          <span className="text-xs text-slate-400">
+      {/* Footer (standalone modal only) */}
+      {!embedded && onClose && (
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 bg-[var(--sf-surface-2)] border-t border-[var(--sf-border)] shrink-0">
+          <span className="text-xs text-[var(--sf-text-muted)]">
             {inMatch
               ? 'Simulation remains paused when you close this manual.'
               : 'New hostiles are automatically logged on first sight.'}
@@ -319,12 +394,26 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg bg-[#1d2a3a] hover:bg-[#27384d] border border-[#32465e] text-slate-100 text-xs font-bold uppercase tracking-wider min-h-[38px]"
+            className="px-4 py-2 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs font-bold uppercase tracking-wider min-h-[38px]"
           >
             Close
           </button>
         </div>
-      </div>
+      )}
+    </div>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <div
+      data-testid="field-manual-modal"
+      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-[var(--sf-backdrop)]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Field Manual Enemy Encyclopedia"
+    >
+      {content}
     </div>
   );
 };

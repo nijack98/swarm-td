@@ -1,15 +1,19 @@
 import { ENEMY_DEFS } from '../config/enemies';
+import { THEME_LIST } from '../config/themes';
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
-import { EnemyArchetype, SaveData } from '../config/types';
-import { UPGRADE_BY_ID } from '../config/upgrades';
+import { EnemyArchetype, SaveData, ThemeId } from '../config/types';
+import { TURRET_UPGRADE_BY_KEY, UPGRADE_BY_ID } from '../config/upgrades';
 import {
   areUpgradePrereqsMet,
+  canPurchaseTurretUpgrade,
   canPurchaseUpgrade,
   canUnlockTower,
+  getTurretUpgradeRank,
   getUpgradeRank,
   isEndlessUnlocked,
   isHardcoreUnlocked,
   isLevelUnlocked,
+  isThemeUnlocked,
 } from './progression';
 
 /** Separate localStorage key isolated from player progression SaveData. */
@@ -23,6 +27,7 @@ export const ADMIN_MODE_STORAGE_KEY = 'swarmfront_td_admin_mode_v1';
 export interface AdminSandboxOverrides {
   extraUnlockedTowers: string[];
   upgradeRankOverrides: Record<string, number>;
+  turretUpgradeRankOverrides: Record<string, number>;
   respecCleared: boolean;
 }
 
@@ -30,6 +35,7 @@ export function createEmptyAdminSandbox(): AdminSandboxOverrides {
   return {
     extraUnlockedTowers: [],
     upgradeRankOverrides: {},
+    turretUpgradeRankOverrides: {},
     respecCleared: false,
   };
 }
@@ -103,11 +109,26 @@ export function getEffectiveSave(
     }
   }
 
+  const mergedTurretRanks: Record<string, number> = sandbox.respecCleared
+    ? {}
+    : { ...(realSave.turretUpgradeRanks ?? {}) };
+  for (const [key, rank] of Object.entries(sandbox.turretUpgradeRankOverrides)) {
+    if (!hasOwn(TURRET_UPGRADE_BY_KEY, key)) continue;
+    const safeRank = Math.max(0, Math.floor(rank));
+    if (safeRank > 0) {
+      mergedTurretRanks[key] = safeRank;
+    } else {
+      delete mergedTurretRanks[key];
+    }
+  }
+
   return {
     ...realSave,
     unlockedTowers: Array.from(unlockedSet),
     seenEnemies: Array.from(seenSet),
+    unlockedThemes: THEME_LIST.map((t) => t.id),
     upgradeRanks: mergedRanks,
+    turretUpgradeRanks: mergedTurretRanks,
   };
 }
 
@@ -133,6 +154,14 @@ export function isEffectiveEndlessUnlocked(
   adminMode: boolean
 ): boolean {
   return adminMode ? true : isEndlessUnlocked(save, levelId);
+}
+
+export function isEffectiveThemeUnlocked(
+  save: SaveData,
+  themeId: ThemeId,
+  adminMode: boolean
+): boolean {
+  return adminMode ? true : isThemeUnlocked(save, themeId);
 }
 
 export function canEffectiveUnlockTower(
@@ -164,6 +193,19 @@ export function canEffectivePurchaseUpgrade(
   return areUpgradePrereqsMet(effectiveSave, nodeId);
 }
 
+export function canEffectivePurchaseTurretUpgrade(
+  effectiveSave: SaveData,
+  upgradeKey: string,
+  adminMode: boolean
+): boolean {
+  if (!adminMode) return canPurchaseTurretUpgrade(effectiveSave, upgradeKey);
+  const def = hasOwn(TURRET_UPGRADE_BY_KEY, upgradeKey)
+    ? TURRET_UPGRADE_BY_KEY[upgradeKey]
+    : undefined;
+  if (!def) return false;
+  return effectiveSave.unlockedTowers.includes(def.towerId);
+}
+
 /**
  * Unlocks a tower in the ephemeral Admin sandbox without touching real SaveData.
  */
@@ -181,7 +223,7 @@ export function unlockTowerInAdminSandbox(
 }
 
 /**
- * Increments a Skill Tree node rank in the ephemeral Admin sandbox without
+ * Increments a global Skill node rank in the ephemeral Admin sandbox without
  * deducting real Biomass or modifying real SaveData.
  */
 export function buyUpgradeInAdminSandbox(
@@ -202,8 +244,31 @@ export function buyUpgradeInAdminSandbox(
 }
 
 /**
- * Resets Skill Tree ranks inside the ephemeral Admin sandbox without altering
- * real SaveData.
+ * Increments a per-turret Biomass upgrade track in the ephemeral Admin sandbox
+ * without deducting real Biomass or modifying real SaveData.
+ */
+export function buyTurretUpgradeInAdminSandbox(
+  realSave: SaveData,
+  sandbox: AdminSandboxOverrides,
+  upgradeKey: string
+): AdminSandboxOverrides {
+  const effective = getEffectiveSave(realSave, true, sandbox);
+  if (!canEffectivePurchaseTurretUpgrade(effective, upgradeKey, true)) {
+    return sandbox;
+  }
+  const nextRank = getTurretUpgradeRank(effective, upgradeKey) + 1;
+  return {
+    ...sandbox,
+    turretUpgradeRankOverrides: {
+      ...sandbox.turretUpgradeRankOverrides,
+      [upgradeKey]: nextRank,
+    },
+  };
+}
+
+/**
+ * Resets global Skill and per-turret Biomass ranks inside the ephemeral Admin
+ * sandbox without altering real SaveData.
  */
 export function respecAdminSandbox(
   sandbox: AdminSandboxOverrides
@@ -211,6 +276,7 @@ export function respecAdminSandbox(
   return {
     ...sandbox,
     upgradeRankOverrides: {},
+    turretUpgradeRankOverrides: {},
     respecCleared: true,
   };
 }

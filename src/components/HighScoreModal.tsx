@@ -8,7 +8,8 @@ interface HighScoreModalProps {
   save: SaveData;
   initialLevelId: string;
   initialMode: GameMode;
-  onClose: () => void;
+  embedded?: boolean;
+  onClose?: () => void;
 }
 
 const MODES: { id: GameMode; label: string }[] = [
@@ -29,11 +30,13 @@ function formatShortDate(iso: string): string {
 
 /**
  * Per-Level & Per-Mode Top-5 High Score Board ranked by Biomass harvested.
+ * Supports both standalone modal and embedded Main Menu tab layouts.
  */
 export const HighScoreModal: React.FC<HighScoreModalProps> = ({
   save,
   initialLevelId,
   initialMode,
+  embedded = false,
   onClose,
 }) => {
   const [levelId, setLevelId] = useState(initialLevelId);
@@ -43,163 +46,178 @@ export const HighScoreModal: React.FC<HighScoreModalProps> = ({
     LEVEL_DEFS.find((l) => l.id === levelId) ?? LEVEL_DEFS[0];
   const entries = getHighScoresForLevelMode(save, selectedLevel.id, mode);
 
-  return (
+  const panel = (
     <div
-      data-testid="high-score-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-[#070a0f]/86"
-      role="dialog"
-      aria-modal="true"
-      aria-label="High Score Board"
+      data-testid={embedded ? 'high-score-tab-panel' : 'high-score-modal-panel'}
+      className={
+        embedded
+          ? 'w-full flex flex-col bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl overflow-hidden'
+          : 'w-full max-w-2xl max-h-[88vh] flex flex-col bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-xl shadow-2xl overflow-hidden'
+      }
     >
-      <div className="w-full max-w-2xl max-h-[88vh] flex flex-col bg-[#111821] border border-[#2a394b] rounded-xl shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-[#0d131b] border-b border-[#223041] shrink-0">
-          <div className="flex items-center gap-2.5">
-            <Trophy className="w-5 h-5 text-amber-400 shrink-0" />
-            <div>
-              <h2 className="font-display text-xl font-bold tracking-wide text-slate-100 leading-tight">
-                High Score Board
-              </h2>
-              <p className="text-xs text-slate-400">
-                Top 5 runs per sector &amp; mode ranked by Biomass harvested
-              </p>
-            </div>
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 bg-[var(--sf-surface-2)] border-b border-[var(--sf-border)] shrink-0">
+        <div className="flex items-center gap-2.5">
+          <Trophy className="w-5 h-5 text-[var(--sf-accent-text)] shrink-0" />
+          <div>
+            <h2 className="font-display text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight">
+              Leaderboards
+            </h2>
+            <p className="text-xs text-[var(--sf-text-muted)]">
+              Top 5 runs per sector &amp; mode ranked by Biomass harvested
+            </p>
           </div>
+        </div>
 
+        {!embedded && onClose && (
           <button
             type="button"
             data-testid="close-high-scores-btn"
             onClick={onClose}
-            aria-label="Close High Score Board"
-            className="w-9 h-9 flex items-center justify-center rounded-lg bg-[#192431] hover:bg-[#233244] border border-[#2c3d51] text-slate-200 transition-colors"
+            aria-label="Close Leaderboards"
+            className="w-12 h-12 flex items-center justify-center rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
+        )}
+      </div>
+
+      {/* Filters: Sector + Mode */}
+      <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-[var(--sf-border)] space-y-2.5 shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {LEVEL_DEFS.map((lvl) => (
+            <button
+              key={lvl.id}
+              type="button"
+              onClick={() => setLevelId(lvl.id)}
+              className={`px-3 py-2 rounded-xl border text-[13px] font-bold truncate transition-colors min-h-[48px] ${
+                lvl.id === selectedLevel.id
+                  ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] text-[var(--sf-accent-text)]'
+                  : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] text-[var(--sf-text-secondary)] hover:border-[var(--sf-border-strong)]'
+              }`}
+            >
+              {lvl.index + 1}. {lvl.name}
+            </button>
+          ))}
         </div>
 
-        {/* Filters: Sector + Mode */}
-        <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-[#1d2836] space-y-2.5 shrink-0">
-          <div className="grid grid-cols-3 gap-2">
-            {LEVEL_DEFS.map((lvl) => (
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="grid grid-cols-3 sm:flex items-center w-full sm:w-auto bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-xl p-1 gap-1">
+            {MODES.map((m) => (
               <button
-                key={lvl.id}
+                key={m.id}
                 type="button"
-                onClick={() => setLevelId(lvl.id)}
-                className={`px-2.5 py-2 rounded-lg border text-xs font-bold truncate transition-colors min-h-[38px] ${
-                  lvl.id === selectedLevel.id
-                    ? 'bg-[#1c2938] border-amber-400 text-amber-300'
-                    : 'bg-[#0e151e] border-[#223041] text-slate-300 hover:border-slate-500'
+                onClick={() => setMode(m.id)}
+                className={`px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors min-h-[44px] ${
+                  mode === m.id
+                    ? m.id === 'hardcore'
+                      ? 'bg-red-600 text-white'
+                      : m.id === 'endless'
+                        ? 'bg-violet-600 text-white'
+                        : 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
+                    : 'text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)]'
                 }`}
               >
-                {lvl.index + 1}. {lvl.name}
+                {m.label}
               </button>
             ))}
           </div>
 
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center bg-[#0c1219] border border-[#223041] rounded-lg p-0.5">
-              {MODES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setMode(m.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors min-h-[32px] ${
-                    mode === m.id
-                      ? m.id === 'hardcore'
-                        ? 'bg-red-600 text-white'
-                        : m.id === 'endless'
-                          ? 'bg-violet-600 text-white'
-                          : 'bg-amber-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            {mode === 'endless' && (
-              <span className="text-[11px] font-mono-num text-violet-300">
-                Star 5 Target:{' '}
-                {selectedLevel.challenges.endlessBiomassThreshold.toLocaleString()}{' '}
-                Biomass
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Leaderboard Rows */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-          {entries.length === 0 ? (
-            <div className="py-10 text-center bg-[#0c1219] border border-[#1d2836] rounded-lg">
-              <Skull className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-              <div className="text-sm font-semibold text-slate-300 mb-1">
-                No Combat Records Yet
-              </div>
-              <p className="text-xs text-slate-500">
-                Deploy into {selectedLevel.name} ({mode}) to record your first Biomass harvest.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {entries.map((entry, idx) => (
-                <div
-                  key={`${entry.dateIso}-${idx}`}
-                  data-testid={`highscore-row-${idx + 1}`}
-                  className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg border ${
-                    idx === 0
-                      ? 'bg-[#132222] border-emerald-400/55'
-                      : 'bg-[#0e151f] border-[#212f40]'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-7 h-7 rounded-md flex items-center justify-center font-mono-num text-xs font-extrabold shrink-0 ${
-                        idx === 0
-                          ? 'bg-emerald-400 text-slate-950'
-                          : idx === 1
-                            ? 'bg-slate-300 text-slate-950'
-                            : idx === 2
-                              ? 'bg-amber-700/80 text-amber-100'
-                              : 'bg-[#182230] text-slate-400'
-                      }`}
-                    >
-                      #{idx + 1}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center gap-1 font-mono-num text-base font-extrabold text-emerald-300">
-                          <Dna className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          {(entry.biomass ?? 0).toLocaleString()} Biomass
-                        </span>
-                        {idx === 0 && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-300 bg-amber-500/15 border border-amber-400/35 px-1.5 py-0.5 rounded">
-                            <Award className="w-3 h-3" />
-                            Best
-                          </span>
-                        )}
-                        {entry.victory && (
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 bg-emerald-500/15 border border-emerald-400/30 px-1.5 py-0.5 rounded">
-                            Clear
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-400 font-mono-num">
-                        {(entry.kills ?? 0).toLocaleString()} Kills · Wave{' '}
-                        {entry.waveReached ?? 0}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-[11px] font-mono-num text-slate-500 shrink-0">
-                    {formatShortDate(entry.dateIso)}
-                  </div>
-                </div>
-              ))}
-            </div>
+          {mode === 'endless' && (
+            <span className="text-xs font-mono-num text-violet-500 font-semibold">
+              Star 5 Target:{' '}
+              {selectedLevel.challenges.endlessBiomassThreshold.toLocaleString()}{' '}
+              Biomass
+            </span>
           )}
         </div>
       </div>
+
+      {/* Leaderboard Rows */}
+      <div className={`p-4 sm:p-5 ${embedded ? '' : 'flex-1 overflow-y-auto'}`}>
+        {entries.length === 0 ? (
+          <div className="py-10 text-center bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-xl px-4">
+            <Skull className="w-8 h-8 text-[var(--sf-text-dim)] mx-auto mb-2" />
+            <div className="text-sm font-semibold text-[var(--sf-text)] mb-1">
+              No Combat Records Yet
+            </div>
+            <p className="text-[13px] text-[var(--sf-text-muted)]">
+              Deploy into {selectedLevel.name} ({mode}) to record your first Biomass harvest.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {entries.map((entry, idx) => (
+              <div
+                key={`${entry.dateIso}-${idx}`}
+                data-testid={`highscore-row-${idx + 1}`}
+                className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border ${
+                  idx === 0
+                    ? 'bg-emerald-500/[0.08] border-emerald-500/55'
+                    : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)]'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center font-mono-num text-xs font-extrabold shrink-0 ${
+                      idx === 0
+                        ? 'bg-emerald-500 text-slate-950'
+                        : idx === 1
+                          ? 'bg-slate-300 text-slate-950'
+                          : idx === 2
+                            ? 'bg-amber-600 text-white'
+                            : 'bg-[var(--sf-surface-3)] text-[var(--sf-text-muted)]'
+                    }`}
+                  >
+                    #{idx + 1}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 font-mono-num text-base font-extrabold text-[var(--sf-bio-text)]">
+                        <Dna className="w-3.5 h-3.5 shrink-0" />
+                        {(entry.biomass ?? 0).toLocaleString()} Biomass
+                      </span>
+                      {idx === 0 && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--sf-accent-text)] bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] px-1.5 py-0.5 rounded">
+                          <Award className="w-3 h-3" />
+                          Best
+                        </span>
+                      )}
+                      {entry.victory && (
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--sf-bio-text)] bg-emerald-500/15 border border-emerald-500/35 px-1.5 py-0.5 rounded">
+                          Clear
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[var(--sf-text-muted)] font-mono-num">
+                      {(entry.kills ?? 0).toLocaleString()} Kills · Wave{' '}
+                      {entry.waveReached ?? 0}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-xs font-mono-num text-[var(--sf-text-dim)] shrink-0">
+                  {formatShortDate(entry.dateIso)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  if (embedded) return panel;
+
+  return (
+    <div
+      data-testid="high-score-modal"
+      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-[var(--sf-backdrop)]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="High Score Board"
+    >
+      {panel}
     </div>
   );
 };

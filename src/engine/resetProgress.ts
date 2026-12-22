@@ -7,6 +7,7 @@ import {
   getAvailableStars,
   getLevelRecord,
   getTotalEarnedStars,
+  getTotalTurretUpgradeRanks,
   getTotalUpgradeRanks,
 } from './progression';
 
@@ -169,7 +170,8 @@ export function buildResetDrainSnapshot(save: SaveData): ResetDrainSnapshot {
     availableBiomass: getAvailableBiomass(save),
     unlockedExtraTowers: Math.max(0, unlockedCount - DEFAULT_UNLOCKED_TOWERS.length),
     defaultTowersCount: DEFAULT_UNLOCKED_TOWERS.length,
-    totalSkillRanks: getTotalUpgradeRanks(save),
+    totalSkillRanks:
+      getTotalUpgradeRanks(save) + getTotalTurretUpgradeRanks(save),
     seenEnemiesCount: Array.isArray(save.seenEnemies) ? save.seenEnemies.length : 0,
     levelStarCounts,
     bestBiomassByKey,

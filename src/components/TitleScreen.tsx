@@ -1,15 +1,16 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   BookOpen,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Dna,
   History,
   Infinity as InfinityIcon,
   Lock,
   Play,
+  Settings,
   ShieldAlert,
-  ShieldCheck,
-  Sliders,
-  Trash2,
   Trophy,
   Wrench,
 } from 'lucide-react';
@@ -17,7 +18,8 @@ import { CURRENT_VERSION } from '../config/changelog';
 import { ENEMY_DEFS } from '../config/enemies';
 import { LEVEL_DEFS } from '../config/levels';
 import { TOWER_DEFS } from '../config/towers';
-import { GameMode, SaveData } from '../config/types';
+import { GameMode, SaveData, ThemeId } from '../config/types';
+import { formatCompactBiomass } from '../config/upgrades';
 import {
   isEffectiveEndlessUnlocked,
   isEffectiveHardcoreUnlocked,
@@ -28,52 +30,68 @@ import {
   getAvailableBiomass,
   getAvailableStars,
   getLevelRecord,
-  getMaxPossibleStars,
   getTotalEarnedStars,
-  getTotalUpgradeRanks,
 } from '../engine/progression';
 import {
   ResetDrainSnapshot,
   computeDrainedValue,
 } from '../engine/resetProgress';
 import { getHighScoreBoardKey, getHighScoresForLevelMode } from '../engine/scoring';
+import { ArmoryModal } from './ArmoryModal';
 import { StarGlyph, SwarmfrontEmblem } from './TowerGlyph';
+import { TutorialManualPanel } from './TutorialManualPanel';
+
+export type MainMenuTab = 'play' | 'armory' | 'manual';
 
 interface TitleScreenProps {
   save: SaveData;
+  activeTheme: ThemeId;
+  unlockedThemes: ThemeId[];
   adminMode: boolean;
+  activeTab: MainMenuTab;
   selectedLevelId: string;
   selectedMode: GameMode;
   resetDrain?: { snapshot: ResetDrainSnapshot; progress: number } | null;
+  onChangeTab: (tab: MainMenuTab) => void;
   onSelectLevel: (levelId: string) => void;
   onSelectMode: (mode: GameMode) => void;
   onStart: () => void;
-  onOpenArmory: () => void;
-  onOpenSkillTree: () => void;
-  onOpenHighScores: () => void;
-  onOpenFieldManual: () => void;
+  onUnlockTower: (towerId: string) => void;
+  onBuyTurretUpgrade: (upgradeKey: string) => void;
+  onSelectTheme: (themeId: ThemeId) => void;
+  onBuyUpgrade: (nodeId: string) => void;
+  onRespec: () => void;
+  onOpenLeaderboards: () => void;
+  onOpenSettings: () => void;
   onOpenChangelog: () => void;
-  onOpenResetProgress: () => void;
-  onToggleAdminMode: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   save,
+  activeTheme,
+  unlockedThemes,
   adminMode,
+  activeTab,
   selectedLevelId,
   selectedMode,
   resetDrain = null,
+  onChangeTab,
   onSelectLevel,
   onSelectMode,
   onStart,
-  onOpenArmory,
-  onOpenSkillTree,
-  onOpenHighScores,
-  onOpenFieldManual,
+  onUnlockTower,
+  onBuyTurretUpgrade,
+  onSelectTheme,
+  onBuyUpgrade,
+  onRespec,
+  onOpenLeaderboards,
+  onOpenSettings,
   onOpenChangelog,
-  onOpenResetProgress,
-  onToggleAdminMode,
 }) => {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const swipeStartXRef = useRef<number | null>(null);
+  const swipeStartYRef = useRef<number | null>(null);
+
   const isDraining = Boolean(resetDrain);
   const drainP = resetDrain?.progress ?? 0;
   const snap = resetDrain?.snapshot ?? null;
@@ -82,7 +100,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const rawAvailableBiomass = getAvailableBiomass(save);
   const rawTotalStars = getTotalEarnedStars(save);
   const rawUnlockedTowers = save.unlockedTowers.length;
-  const rawSkillRanks = getTotalUpgradeRanks(save);
   const rawSeenEnemies = save.seenEnemies.length;
 
   const availableStars = snap
@@ -101,19 +118,37 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         snap.defaultTowersCount
       )
     : rawUnlockedTowers;
-  const skillRanksDisplay = snap
-    ? computeDrainedValue(snap.totalSkillRanks, drainP, 0)
-    : rawSkillRanks;
   const seenEnemiesDisplay = snap
     ? computeDrainedValue(snap.seenEnemiesCount, drainP, 0)
     : rawSeenEnemies;
 
-  const maxStars = getMaxPossibleStars();
-  const currentLevel =
-    LEVEL_DEFS.find((l) => l.id === selectedLevelId) ?? LEVEL_DEFS[0];
+  const currentIndex = Math.max(
+    0,
+    LEVEL_DEFS.findIndex((l) => l.id === selectedLevelId)
+  );
+  const currentLevel = LEVEL_DEFS[currentIndex] ?? LEVEL_DEFS[0];
+  const currentUnlocked = isEffectiveLevelUnlocked(
+    save,
+    currentLevel.index,
+    adminMode
+  );
   const currentRecord = getLevelRecord(save, currentLevel.id);
-  const hardcoreReady = isEffectiveHardcoreUnlocked(save, currentLevel.id, adminMode);
-  const endlessReady = isEffectiveEndlessUnlocked(save, currentLevel.id, adminMode);
+  const rawLevelStars = countLevelStars(currentRecord);
+  const displayedLevelStars = snap
+    ? computeDrainedValue(
+        snap.levelStarCounts[currentLevel.id] ?? rawLevelStars,
+        drainP,
+        0
+      )
+    : rawLevelStars;
+
+  const hardcoreReady =
+    currentUnlocked &&
+    isEffectiveHardcoreUnlocked(save, currentLevel.id, adminMode);
+  const endlessReady =
+    currentUnlocked &&
+    isEffectiveEndlessUnlocked(save, currentLevel.id, adminMode);
+
   const modeTopEntry =
     getHighScoresForLevelMode(save, currentLevel.id, selectedMode)[0] ?? null;
   const modeBoardKey = getHighScoreBoardKey(currentLevel.id, selectedMode);
@@ -125,15 +160,84 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   );
   const showAdminInfinity = adminMode && !isDraining;
 
+  const switchToLevelIndex = (nextIdx: number) => {
+    if (isDraining) return;
+    const wrapped = (nextIdx + LEVEL_DEFS.length) % LEVEL_DEFS.length;
+    const target = LEVEL_DEFS[wrapped];
+    if (!target) return;
+    onSelectLevel(target.id);
+    if (
+      selectedMode === 'endless' &&
+      !isEffectiveEndlessUnlocked(save, target.id, adminMode)
+    ) {
+      onSelectMode(
+        isEffectiveHardcoreUnlocked(save, target.id, adminMode)
+          ? 'hardcore'
+          : 'normal'
+      );
+    } else if (
+      selectedMode === 'hardcore' &&
+      !isEffectiveHardcoreUnlocked(save, target.id, adminMode)
+    ) {
+      onSelectMode('normal');
+    }
+  };
+
+  const handleCardTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    swipeStartXRef.current = e.touches[0].clientX;
+    swipeStartYRef.current = e.touches[0].clientY;
+  };
+
+  const handleCardTouchEnd = (e: React.TouchEvent) => {
+    if (swipeStartXRef.current === null || swipeStartYRef.current === null) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - swipeStartXRef.current;
+    const dy = touch.clientY - swipeStartYRef.current;
+    swipeStartXRef.current = null;
+    swipeStartYRef.current = null;
+    if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+      switchToLevelIndex(dx < 0 ? currentIndex + 1 : currentIndex - 1);
+    }
+  };
+
+  const primaryTabs: {
+    id: MainMenuTab;
+    label: string;
+    badge?: string;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      id: 'play',
+      label: 'Play',
+      icon: <Play className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
+    },
+    {
+      id: 'armory',
+      label: 'Armory',
+      badge: `${unlockedTowersDisplay}/${TOWER_DEFS.length}`,
+      icon: <Wrench className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
+    },
+    {
+      id: 'manual',
+      label: 'Manual',
+      badge: `${seenEnemiesDisplay}/${ENEMY_DEFS.length}`,
+      icon: <BookOpen className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
+    },
+  ];
+
+  const deployDisabled = isDraining || !currentUnlocked;
+
   return (
     <div
       data-testid="title-screen"
       data-draining={isDraining ? 'true' : 'false'}
-      className={`fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-7 overflow-y-auto bg-[#090e14] [background-image:radial-gradient(ellipse_at_top_left,rgba(56,189,248,0.11),transparent_52%),radial-gradient(ellipse_at_bottom_right,rgba(245,158,11,0.08),transparent_48%),linear-gradient(to_right,rgba(148,163,184,0.045)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.045)_1px,transparent_1px)] [background-size:100%_100%,100%_100%,36px_36px,36px_36px] ${
+      className={`sf-menu-backdrop sf-safe-top sf-safe-x fixed inset-0 z-20 h-[100dvh] flex flex-col overflow-hidden ${
         isDraining ? 'select-none' : ''
       }`}
     >
-      {/* Subtle crimson vignette & lock indicator while draining stats down to zero */}
+      {/* Subtle crimson vignette while draining stats down to zero */}
       {isDraining && (
         <div
           aria-hidden="true"
@@ -142,490 +246,580 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         />
       )}
 
-      {/* Top Row: Emblem + Dual Currency Counters (Stars & Biomass) */}
-      <div className="flex flex-wrap items-start justify-between gap-3 max-w-5xl w-full mx-auto">
-        <div className="flex flex-col gap-1">
-          <SwarmfrontEmblem />
-          <p className="text-xs sm:text-sm text-slate-300 max-w-md pl-1">
-            Funnel multi-lane swarms with Hard Maze barricades and defend the core at 60 FPS.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isDraining && (
-            <div
-              data-testid="reset-drain-banner"
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-950/85 border border-red-500/60 text-red-200 font-mono-num text-[11px] font-bold uppercase tracking-wider animate-pulse"
-            >
-              <span className="w-2 h-2 rounded-full bg-red-400" />
-              <span>Wiping Progress…</span>
-            </div>
-          )}
-
-          {showAdminInfinity && (
-            <div
-              data-testid="title-admin-badge"
-              title="Admin Mode active — all levels unlocked & infinite Stars/Biomass (real save untouched)"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500/20 to-fuchsia-500/25 border border-fuchsia-400/75 text-amber-200 font-mono-num text-[11px] font-extrabold uppercase tracking-wider shadow-[0_0_12px_rgba(217,70,239,0.2)]"
-            >
-              <span className="w-2 h-2 rounded-full bg-fuchsia-400" />
-              <span>ADMIN</span>
-            </div>
-          )}
-
-          <div
-            data-testid="title-stars-counter"
-            className={`flex items-center gap-2 rounded-lg px-3 py-2 border transition-colors ${
-              isDraining
-                ? 'bg-[#251215] border-red-500/70 animate-pulse'
-                : showAdminInfinity
-                  ? 'bg-fuchsia-950/35 border-fuchsia-400/60'
-                  : 'bg-[#121922] border-[#2a3849]'
-            }`}
-          >
-            <StarGlyph filled={!isDraining || totalStars > 0} className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-            <div className="leading-tight">
-              <div
-                className={`font-mono-num text-sm sm:text-base font-bold transition-colors ${
-                  isDraining ? 'text-red-300' : 'text-amber-400'
-                }`}
-              >
-                {showAdminInfinity ? (
-                  '∞'
-                ) : (
-                  <>
-                    {availableStars}
-                    <span className="text-[11px] text-slate-400 font-normal">
-                      {' '}
-                      / {totalStars} ({maxStars})
-                    </span>
-                  </>
+      {/* Compact Top Bar (Order 1 on both Mobile and Desktop) */}
+      <header className="order-1 shrink-0 w-full border-b border-[var(--sf-border)] bg-[var(--sf-surface)]/95">
+        <div className="max-w-5xl mx-auto px-2.5 sm:px-6 min-h-[56px] py-1 flex items-center justify-between gap-1.5 sm:gap-2">
+          {/* Left: Compact SWARMFRONT Mark + tiny version tag */}
+          <div className="flex items-center min-w-0">
+            <div className="flex flex-col min-w-0">
+              <SwarmfrontEmblem className="w-[112px] sm:w-[172px] h-auto shrink-0" />
+              <div className="flex items-center gap-1 pl-0.5 leading-none mt-0.5">
+                <span
+                  data-testid="top-version-label"
+                  className="font-mono-num text-[11px] font-medium tracking-tight text-[var(--sf-text-muted)] whitespace-nowrap"
+                >
+                  {CURRENT_VERSION}
+                </span>
+                {showAdminInfinity && (
+                  <span
+                    data-testid="title-admin-badge"
+                    title="Admin Mode active — all sectors, modes, turrets & Field Manual unlocked (real save untouched)"
+                    className="font-mono-num text-[11px] font-extrabold uppercase tracking-tight text-[var(--sf-admin-text)] whitespace-nowrap"
+                  >
+                    · ADMIN
+                  </span>
                 )}
               </div>
-              <div className={`text-[10px] ${isDraining ? 'text-red-300/80' : 'text-slate-400'}`}>
-                Stars · Towers
-              </div>
             </div>
           </div>
 
-          <div
-            data-testid="title-biomass-counter"
-            className={`flex items-center gap-2 rounded-lg px-3 py-2 border transition-colors ${
-              isDraining
-                ? 'bg-[#251215] border-orange-500/70 animate-pulse'
-                : showAdminInfinity
-                  ? 'bg-fuchsia-950/35 border-fuchsia-400/60'
-                  : 'bg-[#101e1e] border-emerald-500/40'
-            }`}
-          >
-            <Dna
-              className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${
+          {/* Right: Compact Stars / Biomass readouts + Trophy, Roadmap, Settings icon buttons */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {isDraining && (
+              <span
+                data-testid="reset-drain-banner"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] font-mono-num text-xs font-bold uppercase tracking-wider animate-pulse"
+              >
+                Wiping…
+              </span>
+            )}
+
+            {/* Compact Combined Stars & Biomass Capsule */}
+            <div
+              className={`flex items-center rounded-xl px-2 sm:px-3 min-h-[40px] border transition-colors ${
                 isDraining
-                  ? 'text-orange-400'
-                  : showAdminInfinity
-                    ? 'text-fuchsia-300'
-                    : 'text-emerald-400'
+                  ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] animate-pulse'
+                  : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)]'
               }`}
-            />
-            <div className="leading-tight">
+            >
               <div
-                className={`font-mono-num text-sm sm:text-base font-bold transition-colors ${
-                  isDraining
-                    ? 'text-orange-300'
-                    : showAdminInfinity
-                      ? 'text-amber-200'
-                      : 'text-emerald-300'
-                }`}
+                data-testid="title-stars-counter"
+                title={
+                  showAdminInfinity
+                    ? 'Unlimited Stars (Admin Mode)'
+                    : `${availableStars} available Stars (${totalStars} earned)`
+                }
+                className="flex items-center gap-1 pr-2 border-r border-[var(--sf-border)]"
               >
-                {showAdminInfinity ? '∞' : availableBiomass.toLocaleString()}
-              </div>
-              <div
-                className={`text-[10px] ${
-                  isDraining
-                    ? 'text-orange-300/80'
-                    : showAdminInfinity
-                      ? 'text-fuchsia-300/90'
-                      : 'text-emerald-400/80'
-                }`}
-              >
-                Biomass · Skills
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Command Panel (Asymmetric Left-Weighted over Live Canvas) */}
-      <div className="my-auto py-3 max-w-5xl w-full mx-auto">
-        <div className="max-w-[45rem] bg-[#111821]/95 border border-[#263445] rounded-xl p-4 sm:p-5 shadow-2xl">
-          {/* Sector Cards */}
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <h2 className="font-display text-lg sm:text-xl font-bold tracking-wide text-slate-100">
-              Select Sector
-            </h2>
-            <span className="text-xs text-slate-400">
-              {adminMode
-                ? 'Admin Mode: All Sectors & Modes Unlocked'
-                : '5 Stars per sector · Beat Hardcore to unlock Endless'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
-            {LEVEL_DEFS.map((lvl) => {
-              const unlocked = isEffectiveLevelUnlocked(save, lvl.index, adminMode);
-              const rec = getLevelRecord(save, lvl.id);
-              const rawStars = countLevelStars(rec);
-              const stars = snap
-                ? computeDrainedValue(snap.levelStarCounts[lvl.id] ?? rawStars, drainP, 0)
-                : rawStars;
-              const isSelected = lvl.id === selectedLevelId;
-              return (
-                <button
-                  key={lvl.id}
-                  type="button"
-                  disabled={!unlocked || isDraining}
-                  onClick={() => {
-                    onSelectLevel(lvl.id);
-                    if (
-                      selectedMode === 'endless' &&
-                      !isEffectiveEndlessUnlocked(save, lvl.id, adminMode)
-                    ) {
-                      onSelectMode(
-                        isEffectiveHardcoreUnlocked(save, lvl.id, adminMode)
-                          ? 'hardcore'
-                          : 'normal'
-                      );
-                    } else if (
-                      selectedMode === 'hardcore' &&
-                      !isEffectiveHardcoreUnlocked(save, lvl.id, adminMode)
-                    ) {
-                      onSelectMode('normal');
-                    }
-                  }}
-                  aria-label={`Select Sector ${lvl.index + 1}: ${lvl.name}`}
-                  className={`text-left p-3 rounded-lg border transition-colors min-h-[44px] ${
-                    !unlocked
-                      ? 'bg-[#0c1118] border-[#1d2734] text-slate-500 cursor-not-allowed'
-                      : isDraining
-                        ? 'bg-[#1a1317] border-red-500/40 text-slate-200 cursor-wait'
-                        : isSelected
-                          ? 'bg-[#1a2533] border-amber-400 text-slate-100'
-                          : 'bg-[#131c26] border-[#263445] text-slate-200 hover:border-slate-400'
+                <StarGlyph
+                  filled={!isDraining || totalStars > 0}
+                  className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"
+                />
+                <span
+                  className={`font-mono-num text-xs sm:text-sm font-bold whitespace-nowrap ${
+                    isDraining
+                      ? 'text-red-400'
+                      : showAdminInfinity
+                        ? 'text-[var(--sf-admin-text)]'
+                        : 'text-[var(--sf-star-text)]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1.5 mb-1">
-                    <span className="font-display text-[15px] font-bold tracking-wide whitespace-nowrap">
-                      {lvl.index + 1}. {lvl.name}
-                    </span>
-                    {!unlocked && <Lock className="w-3.5 h-3.5 shrink-0 text-slate-500" />}
-                  </div>
-                  <div className="text-[11px] text-slate-400 mb-2">
-                    {lvl.laneCount} Lanes · {lvl.difficultyLabel}
-                  </div>
-                  <div className="flex items-center gap-1" aria-label={`${stars} of 5 stars`}>
-                    <StarGlyph filled={snap ? stars >= 1 : rec.normalClear} className="w-3.5 h-3.5" />
-                    <StarGlyph filled={snap ? stars >= 2 : rec.perfectHp} className="w-3.5 h-3.5" />
-                    <StarGlyph filled={snap ? stars >= 3 : rec.speedClear} className="w-3.5 h-3.5" />
-                    <StarGlyph filled={snap ? stars >= 4 : rec.hardcoreClear} hardcore className="w-3.5 h-3.5" />
-                    <StarGlyph filled={snap ? stars >= 5 : rec.endlessStar} endless className="w-3.5 h-3.5" />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Selected Sector Briefing & 5-Star Checklist */}
-          <div className="bg-[#0d131b] border border-[#1f2b3a] rounded-lg p-3 mb-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-display text-base font-bold text-slate-100">
-                    {currentLevel.name}
-                  </span>
-                  {showBestBadge && (
-                    <span
-                      data-testid="title-best-biomass"
-                      className={`text-[11px] font-mono-num px-1.5 py-0.5 rounded border transition-colors ${
-                        isDraining
-                          ? 'text-red-300 bg-red-500/15 border-red-400/45 animate-pulse'
-                          : 'text-emerald-300 bg-emerald-500/10 border-emerald-400/30'
-                      }`}
-                    >
-                      Best: {displayedBestBiomass.toLocaleString()} Bio
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs text-slate-400">{currentLevel.subtitle}</div>
+                  {showAdminInfinity ? '∞' : availableStars}
+                </span>
               </div>
 
-              {/* Normal / Hardcore / Endless Mode Toggle */}
-              <div className="flex items-center bg-[#151e29] border border-[#273547] rounded-lg p-0.5 shrink-0">
+              <div
+                data-testid="title-biomass-counter"
+                title={
+                  showAdminInfinity
+                    ? 'Unlimited Biomass (Admin Mode)'
+                    : `${availableBiomass.toLocaleString()} Biomass available`
+                }
+                className="flex items-center gap-1 pl-2"
+              >
+                <Dna
+                  className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
+                    isDraining
+                      ? 'text-orange-400'
+                      : showAdminInfinity
+                        ? 'text-[var(--sf-admin-text)]'
+                        : 'text-[var(--sf-bio-text)]'
+                  }`}
+                />
+                <span
+                  className={`font-mono-num text-xs sm:text-sm font-bold whitespace-nowrap ${
+                    isDraining
+                      ? 'text-orange-400'
+                      : showAdminInfinity
+                        ? 'text-[var(--sf-admin-text)]'
+                        : 'text-[var(--sf-bio-text)]'
+                  }`}
+                >
+                  {showAdminInfinity ? '∞' : formatCompactBiomass(availableBiomass)}
+                </span>
+              </div>
+            </div>
+
+            {/* Leaderboards Trophy Icon Button */}
+            <button
+              type="button"
+              data-testid="open-leaderboards-btn"
+              disabled={isDraining}
+              onClick={onOpenLeaderboards}
+              aria-label="Open Leaderboards"
+              title="Leaderboards (Top Biomass Runs)"
+              className="w-10 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+            >
+              <Trophy className="w-[18px] h-[18px]" />
+            </button>
+
+            {/* Update Log / Visual Roadmap Icon Button */}
+            <button
+              type="button"
+              data-testid="title-version-badge"
+              disabled={isDraining}
+              onClick={onOpenChangelog}
+              aria-label={`Open Update Log and Visual Roadmap (${CURRENT_VERSION})`}
+              title={`Update Log & Visual Roadmap (${CURRENT_VERSION})`}
+              className="w-10 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+            >
+              <History className="w-[18px] h-[18px]" />
+            </button>
+
+            {/* Settings Gear Icon Button */}
+            <button
+              type="button"
+              data-testid="open-settings-btn"
+              disabled={isDraining}
+              onClick={onOpenSettings}
+              aria-label="Open Settings"
+              title="Settings, Themes, FPS Cap & Dev Tools"
+              className="w-10 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+            >
+              <Settings className="w-[18px] h-[18px]" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Primary 3-Destination Navigation:
+          - Mobile (< 768px): Docked Bottom Navigation Bar (order-3)
+          - Desktop (>= 768px): Centered Top Pill Bar (md:order-2) */}
+      <nav
+        data-testid="main-menu-tabs"
+        role="tablist"
+        aria-label="Primary Menu Navigation"
+        className="order-3 md:order-2 shrink-0 w-full border-t md:border-t-0 border-[var(--sf-border)] bg-[var(--sf-surface)] md:bg-transparent sf-safe-bottom md:pb-0 md:pt-3 md:px-6"
+      >
+        <div className="grid grid-cols-3 md:flex md:items-center md:justify-center md:w-fit md:mx-auto md:p-1 md:rounded-2xl md:bg-[var(--sf-surface)] md:border md:border-[var(--sf-border)] md:shadow-sm md:gap-1">
+          {primaryTabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                data-testid={`menu-tab-${tab.id}`}
+                disabled={isDraining}
+                onClick={() => onChangeTab(tab.id)}
+                className={`relative flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-2 px-2 md:px-5 min-h-[56px] md:min-h-[48px] md:rounded-xl font-display font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
+                  isActive
+                    ? 'text-[var(--sf-accent-text)] bg-[var(--sf-accent-soft)] md:bg-[var(--sf-accent)] md:text-[var(--sf-accent-fg)]'
+                    : 'text-[var(--sf-text-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)]'
+                }`}
+              >
+                {tab.icon}
+                <span className="text-[11px] md:text-sm uppercase leading-none">
+                  {tab.label}
+                </span>
+                {tab.badge && (
+                  <span
+                    className={`hidden md:inline font-mono-num text-[11px] font-semibold opacity-90 ${
+                      isActive ? 'text-[var(--sf-accent-fg)]' : 'text-[var(--sf-text-muted)]'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Single-Focus Scrollable Center Stage (Order 2 on Mobile, Order 3 on Desktop) */}
+      <div
+        data-testid="menu-center-stage"
+        className="order-2 md:order-3 flex-1 min-h-0 overflow-y-auto overscroll-contain"
+      >
+        {activeTab === 'play' ? (
+          <div
+            data-testid="menu-panel-play"
+            className="max-w-xl mx-auto w-full min-h-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col justify-between md:justify-center gap-4"
+          >
+            {/* Single Focused Sector Card with Prev/Next Arrows & Horizontal Touch Swipe */}
+            <section
+              data-testid={`sector-card-${currentLevel.id}`}
+              aria-label={`Selected Sector: ${currentLevel.name}`}
+              onTouchStart={handleCardTouchStart}
+              onTouchEnd={handleCardTouchEnd}
+              className="w-full bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-2xl p-4 sm:p-6 shadow-xl space-y-4"
+            >
+              {/* Card Header: < Prev | Sector Title & Index | Next > */}
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  data-testid="sector-prev-btn"
+                  disabled={isDraining}
+                  onClick={() => switchToLevelIndex(currentIndex - 1)}
+                  aria-label="Previous Sector"
+                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+
+                <div className="flex-1 min-w-0 text-center px-1">
+                  <div className="font-mono-num text-[11px] font-semibold uppercase tracking-widest text-[var(--sf-text-muted)]">
+                    Sector {currentLevel.index + 1} of {LEVEL_DEFS.length}
+                  </div>
+                  <div className="flex items-center justify-center gap-1.5 mt-0.5">
+                    {!currentUnlocked && (
+                      <Lock
+                        className="w-4 h-4 text-[var(--sf-text-muted)] shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] truncate leading-tight">
+                      {currentLevel.name}
+                    </h1>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="sector-next-btn"
+                  disabled={isDraining}
+                  onClick={() => switchToLevelIndex(currentIndex + 1)}
+                  aria-label="Next Sector"
+                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Clean Sector Pager Dots (accessible direct jump) */}
+              <div
+                className="flex items-center justify-center gap-1"
+                role="group"
+                aria-label="Choose Sector"
+              >
+                {LEVEL_DEFS.map((lvl, idx) => {
+                  const isCurrent = idx === currentIndex;
+                  const lvlUnlocked = isEffectiveLevelUnlocked(
+                    save,
+                    lvl.index,
+                    adminMode
+                  );
+                  return (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      data-testid={`sector-dot-${lvl.id}`}
+                      aria-label={`Jump to Sector ${lvl.index + 1}: ${lvl.name}${lvlUnlocked ? '' : ' (Locked)'}`}
+                      aria-current={isCurrent ? 'true' : undefined}
+                      disabled={isDraining}
+                      onClick={() => switchToLevelIndex(idx)}
+                      className="min-h-[48px] px-2.5 flex items-center justify-center focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] rounded-lg"
+                    >
+                      <span
+                        className={`block h-2 rounded-full transition-all ${
+                          isCurrent
+                            ? 'w-7 bg-[var(--sf-accent)]'
+                            : lvlUnlocked
+                              ? 'w-2 bg-[var(--sf-border-strong)]'
+                              : 'w-2 bg-[var(--sf-border)] opacity-55'
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Quiet Unboxed Sector Metadata + 5-Star Progress Pips */}
+              <div className="flex flex-col items-center gap-2.5 pt-1 pb-2 border-y border-[var(--sf-border)]">
+                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] sm:text-sm font-medium text-[var(--sf-text-secondary)]">
+                  <span data-testid="sector-lane-badge" className="font-mono-num font-bold text-[var(--sf-text)]">
+                    {currentLevel.laneCount} Lanes
+                  </span>
+                  <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                    ·
+                  </span>
+                  <span>{currentLevel.difficultyLabel}</span>
+                  {showBestBadge && (
+                    <>
+                      <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                        ·
+                      </span>
+                      <span
+                        data-testid="title-best-biomass"
+                        className={`font-mono-num font-bold ${
+                          isDraining
+                            ? 'text-red-400 animate-pulse'
+                            : 'text-[var(--sf-bio-text)]'
+                        }`}
+                      >
+                        Best {displayedBestBiomass.toLocaleString()} Bio
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div
+                  className="flex items-center gap-2"
+                  aria-label={`${displayedLevelStars} of 5 stars earned`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <StarGlyph
+                      filled={snap ? displayedLevelStars >= 1 : currentRecord.normalClear}
+                      className="w-5 h-5"
+                    />
+                    <StarGlyph
+                      filled={snap ? displayedLevelStars >= 2 : currentRecord.perfectHp}
+                      className="w-5 h-5"
+                    />
+                    <StarGlyph
+                      filled={snap ? displayedLevelStars >= 3 : currentRecord.speedClear}
+                      className="w-5 h-5"
+                    />
+                    <StarGlyph
+                      filled={snap ? displayedLevelStars >= 4 : currentRecord.hardcoreClear}
+                      hardcore
+                      className="w-5 h-5"
+                    />
+                    <StarGlyph
+                      filled={snap ? displayedLevelStars >= 5 : currentRecord.endlessStar}
+                      endless
+                      className="w-5 h-5"
+                    />
+                  </div>
+                  <span className="font-mono-num text-xs font-bold text-[var(--sf-text-muted)]">
+                    {displayedLevelStars}/5
+                  </span>
+                </div>
+              </div>
+
+              {/* Compact 3-Segment Difficulty Mode Pill Toggle */}
+              <div
+                role="group"
+                aria-label="Mission Difficulty Mode"
+                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)]"
+              >
                 <button
                   type="button"
                   data-testid="mode-normal-btn"
-                  disabled={isDraining}
+                  aria-pressed={selectedMode === 'normal'}
+                  disabled={!currentUnlocked || isDraining}
                   onClick={() => onSelectMode('normal')}
-                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap min-h-[34px] disabled:opacity-60 ${
+                  className={`flex items-center justify-center gap-1.5 px-2 min-h-[48px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
                     selectedMode === 'normal'
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] shadow-sm'
+                      : 'text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)]'
                   }`}
                 >
-                  Normal
+                  <span>Normal</span>
                 </button>
+
                 <button
                   type="button"
                   data-testid="mode-hardcore-btn"
+                  aria-pressed={selectedMode === 'hardcore'}
                   disabled={!hardcoreReady || isDraining}
                   onClick={() => onSelectMode('hardcore')}
                   title={
                     hardcoreReady
                       ? 'Hardcore: +65% HP, +24% Speed, +65% Swarm Density'
-                      : 'Clear Normal mode first to unlock Hardcore'
+                      : 'Clear Normal mode on this sector to unlock Hardcore'
                   }
-                  className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap min-h-[34px] ${
+                  className={`flex items-center justify-center gap-1.5 px-2 min-h-[48px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] ${
                     !hardcoreReady
-                      ? 'text-slate-600 cursor-not-allowed'
+                      ? 'text-[var(--sf-text-dim)] cursor-not-allowed'
                       : selectedMode === 'hardcore'
-                        ? 'bg-red-600 text-white'
-                        : 'text-red-300 hover:text-white'
+                        ? 'bg-red-600 text-white shadow-sm'
+                        : 'text-rose-500 hover:text-[var(--sf-text)]'
                   }`}
                 >
                   {!hardcoreReady ? (
-                    <Lock className="w-3 h-3" />
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
                   ) : (
-                    <ShieldAlert className="w-3 h-3" />
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                   )}
-                  Hardcore
+                  <span>Hardcore</span>
                 </button>
+
                 <button
                   type="button"
                   data-testid="mode-endless-btn"
+                  aria-pressed={selectedMode === 'endless'}
                   disabled={!endlessReady || isDraining}
                   onClick={() => onSelectMode('endless')}
                   title={
                     endlessReady
-                      ? `Endless: Infinite escalating waves — harvest ${currentLevel.challenges.endlessBiomassThreshold.toLocaleString()} Biomass for Star 5`
-                      : 'Beat Hardcore mode on this sector to unlock Endless'
+                      ? `Endless: Infinite waves — harvest ${currentLevel.challenges.endlessBiomassThreshold.toLocaleString()} Biomass for Star 5`
+                      : 'Clear Hardcore mode on this sector to unlock Endless'
                   }
-                  className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap min-h-[34px] ${
+                  className={`flex items-center justify-center gap-1.5 px-2 min-h-[48px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] ${
                     !endlessReady
-                      ? 'text-slate-600 cursor-not-allowed'
+                      ? 'text-[var(--sf-text-dim)] cursor-not-allowed'
                       : selectedMode === 'endless'
-                        ? 'bg-violet-600 text-white'
-                        : 'text-violet-300 hover:text-white'
+                        ? 'bg-violet-600 text-white shadow-sm'
+                        : 'text-violet-500 hover:text-[var(--sf-text)]'
                   }`}
                 >
                   {!endlessReady ? (
-                    <Lock className="w-3 h-3" />
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
                   ) : (
-                    <InfinityIcon className="w-3.5 h-3.5" />
+                    <InfinityIcon className="w-4 h-4 shrink-0" />
                   )}
-                  Endless
+                  <span>Endless</span>
                 </button>
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-slate-300 pt-2 border-t border-[#1d2836]">
-              <div className="flex items-center gap-2">
-                <StarGlyph filled={currentRecord.normalClear} className="w-3.5 h-3.5 shrink-0" />
-                <span className="leading-snug">{currentLevel.challenges.normalClearLabel}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <StarGlyph filled={currentRecord.perfectHp} className="w-3.5 h-3.5 shrink-0" />
-                <span className="leading-snug">{currentLevel.challenges.perfectHpLabel}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <StarGlyph filled={currentRecord.speedClear} className="w-3.5 h-3.5 shrink-0" />
-                <span className="leading-snug">{currentLevel.challenges.speedClearLabel}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <StarGlyph filled={currentRecord.hardcoreClear} hardcore className="w-3.5 h-3.5 shrink-0" />
-                <span className="leading-snug">{currentLevel.challenges.hardcoreLabel}</span>
-              </div>
-              <div className="flex items-center gap-2 sm:col-span-2">
-                <StarGlyph filled={currentRecord.endlessStar} endless className="w-3.5 h-3.5 shrink-0" />
-                <span className="leading-snug text-violet-200/95">
-                  {currentLevel.challenges.endlessLabel}
-                </span>
-              </div>
-            </div>
-          </div>
+              {/* Collapsible Details Drawer (collapsed by default) */}
+              <div className="border-t border-[var(--sf-border)] pt-2">
+                <button
+                  type="button"
+                  data-testid="sector-details-toggle"
+                  aria-expanded={detailsOpen}
+                  onClick={() => setDetailsOpen((prev) => !prev)}
+                  className="w-full min-h-[48px] px-2 flex items-center justify-between gap-2 rounded-xl text-left text-[13px] sm:text-sm font-semibold text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)]"
+                >
+                  <span>Details &amp; 5-Star Objectives</span>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 text-[var(--sf-text-muted)] transition-transform duration-200 ${
+                      detailsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
 
-          {/* Primary Action + Armory / Skill Tree / High Scores / Field Manual */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-start="true"
-              disabled={isDraining}
-              onClick={onStart}
-              className={`flex-1 min-w-[160px] flex items-center justify-center gap-2 px-5 py-3 rounded-lg active:scale-[0.98] font-display text-lg font-extrabold tracking-wider uppercase transition-all min-h-[48px] whitespace-nowrap disabled:opacity-50 disabled:cursor-wait ${
-                selectedMode === 'endless'
-                  ? 'bg-violet-500 hover:bg-violet-400 text-slate-950'
-                  : selectedMode === 'hardcore'
-                    ? 'bg-red-500 hover:bg-red-400 text-slate-950'
-                    : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-              }`}
-            >
-              <Play className="w-5 h-5 fill-current" />
-              Deploy{' '}
-              {selectedMode === 'hardcore'
-                ? 'Hardcore'
-                : selectedMode === 'endless'
-                  ? 'Endless'
-                  : ''}
-            </button>
+                {detailsOpen && (
+                  <div
+                    data-testid="sector-details-drawer"
+                    className="mt-2 px-2 pb-1 space-y-3"
+                  >
+                    <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] leading-relaxed">
+                      {currentLevel.subtitle}
+                    </p>
 
-            <button
-              type="button"
-              disabled={isDraining}
-              onClick={onOpenArmory}
-              className={`flex items-center justify-center gap-1.5 px-3 py-3 rounded-lg border text-sm font-semibold transition-colors min-h-[48px] whitespace-nowrap disabled:cursor-wait ${
-                isDraining
-                  ? 'bg-[#211417] border-red-500/45 text-red-200 animate-pulse'
-                  : 'bg-[#192431] hover:bg-[#223041] border-[#2f4156] text-slate-100'
-              }`}
-            >
-              <Wrench className={`w-4 h-4 ${isDraining ? 'text-red-400' : 'text-amber-400'}`} />
-              <span>Armory</span>
-              <span
-                data-testid="title-armory-count"
-                className={`font-mono-num text-[11px] ${
-                  isDraining ? 'text-red-300 font-bold' : 'text-slate-400'
+                    <div className="space-y-2 text-[13px] text-[var(--sf-text-secondary)] pt-2 border-t border-[var(--sf-border)]">
+                      <div className="flex items-start gap-2">
+                        <StarGlyph
+                          filled={currentRecord.normalClear}
+                          className="w-4 h-4 shrink-0 mt-0.5"
+                        />
+                        <span className="leading-snug">
+                          {currentLevel.challenges.normalClearLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <StarGlyph
+                          filled={currentRecord.perfectHp}
+                          className="w-4 h-4 shrink-0 mt-0.5"
+                        />
+                        <span className="leading-snug">
+                          {currentLevel.challenges.perfectHpLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <StarGlyph
+                          filled={currentRecord.speedClear}
+                          className="w-4 h-4 shrink-0 mt-0.5"
+                        />
+                        <span className="leading-snug">
+                          {currentLevel.challenges.speedClearLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <StarGlyph
+                          filled={currentRecord.hardcoreClear}
+                          hardcore
+                          className="w-4 h-4 shrink-0 mt-0.5"
+                        />
+                        <span className="leading-snug">
+                          {currentLevel.challenges.hardcoreLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <StarGlyph
+                          filled={currentRecord.endlessStar}
+                          endless
+                          className="w-4 h-4 shrink-0 mt-0.5"
+                        />
+                        <span className="leading-snug text-violet-500 font-medium">
+                          {currentLevel.challenges.endlessLabel}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Prominent Primary DEPLOY CTA in natural thumb reach above mobile bottom nav */}
+            <div className="w-full pt-1">
+              <button
+                type="button"
+                data-testid="deploy-mission-btn"
+                data-start="true"
+                disabled={deployDisabled}
+                onClick={onStart}
+                className={`w-full flex items-center justify-center gap-2.5 px-6 min-h-[56px] rounded-2xl active:scale-[0.985] font-display text-2xl font-extrabold tracking-wider uppercase transition-all shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-55 disabled:cursor-not-allowed ${
+                  !currentUnlocked
+                    ? 'bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] shadow-none'
+                    : selectedMode === 'endless'
+                      ? 'bg-violet-600 hover:bg-violet-500 text-white'
+                      : selectedMode === 'hardcore'
+                        ? 'bg-red-600 hover:bg-red-500 text-white'
+                        : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
                 }`}
               >
-                {unlockedTowersDisplay}/{TOWER_DEFS.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={isDraining}
-              onClick={onOpenSkillTree}
-              className={`flex items-center justify-center gap-1.5 px-3 py-3 rounded-lg border text-sm font-semibold transition-colors min-h-[48px] whitespace-nowrap disabled:cursor-wait ${
-                isDraining
-                  ? 'bg-[#211417] border-orange-500/45 text-orange-200 animate-pulse'
-                  : 'bg-[#192431] hover:bg-[#223041] border-[#2f4156] text-slate-100'
-              }`}
-            >
-              <Sliders className={`w-4 h-4 ${isDraining ? 'text-orange-400' : 'text-sky-400'}`} />
-              <span>Skills</span>
-              {(skillRanksDisplay > 0 || isDraining) && (
-                <span
-                  data-testid="title-skills-count"
-                  className={`font-mono-num text-[11px] ${
-                    isDraining ? 'text-orange-300 font-bold' : 'text-sky-300'
-                  }`}
-                >
-                  Rk {skillRanksDisplay}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="open-high-scores-btn"
-              disabled={isDraining}
-              onClick={onOpenHighScores}
-              className="flex items-center justify-center gap-1.5 px-3 py-3 rounded-lg bg-[#192431] hover:bg-[#223041] border border-[#2f4156] text-slate-100 text-sm font-semibold transition-colors min-h-[48px] whitespace-nowrap disabled:opacity-50 disabled:cursor-wait"
-            >
-              <Trophy className="w-4 h-4 text-amber-400" />
-              Scores
-            </button>
-
-            <button
-              type="button"
-              data-testid="title-field-manual-btn"
-              disabled={isDraining}
-              onClick={onOpenFieldManual}
-              className={`flex items-center justify-center gap-1.5 px-3 py-3 rounded-lg border text-sm font-semibold transition-colors min-h-[48px] whitespace-nowrap disabled:cursor-wait ${
-                isDraining
-                  ? 'bg-[#211417] border-red-500/45 text-red-200 animate-pulse'
-                  : 'bg-[#192431] hover:bg-[#223041] border-[#2f4156] text-slate-100'
-              }`}
-            >
-              <BookOpen className={`w-4 h-4 ${isDraining ? 'text-red-400' : 'text-emerald-400'}`} />
-              <span>Manual</span>
-              {(seenEnemiesDisplay > 0 || isDraining) && (
-                <span
-                  data-testid="title-manual-count"
-                  className={`font-mono-num text-[11px] ${
-                    isDraining ? 'text-red-300 font-bold' : 'text-emerald-300/90'
-                  }`}
-                >
-                  {seenEnemiesDisplay}/{ENEMY_DEFS.length}
-                </span>
-              )}
-            </button>
+                {!currentUnlocked ? (
+                  <>
+                    <Lock className="w-5 h-5 shrink-0" />
+                    <span className="text-lg">Clear Sector {currentLevel.index} to Unlock</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-5 h-5 fill-current shrink-0" />
+                    <span>
+                      Deploy
+                      {selectedMode === 'hardcore'
+                        ? ' · Hardcore'
+                        : selectedMode === 'endless'
+                          ? ' · Endless'
+                          : ''}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
+        ) : (
+          <div className="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-5">
+            {activeTab === 'armory' && (
+              <ArmoryModal
+                save={save}
+                activeTheme={activeTheme}
+                unlockedThemes={unlockedThemes}
+                adminMode={adminMode}
+                embedded
+                onUnlockTower={onUnlockTower}
+                onBuyTurretUpgrade={onBuyTurretUpgrade}
+                onBuyUpgrade={onBuyUpgrade}
+                onRespec={onRespec}
+                onSelectTheme={onSelectTheme}
+              />
+            )}
 
-      {/* Footer Control Hint + Admin Mode Toggle + Restrained Reset Progress + Version Badge */}
-      <div className="max-w-5xl w-full mx-auto text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2 pt-2">
-        <span>Drag Towers to Place · Block Lanes with Barricades · Space/P Emergency Pause</span>
-        <div className="flex flex-wrap items-center gap-2 ml-auto">
-          <button
-            type="button"
-            data-testid="admin-mode-toggle"
-            aria-pressed={adminMode}
-            disabled={isDraining}
-            onClick={onToggleAdminMode}
-            aria-label={`Admin Mode ${adminMode ? 'ON' : 'OFF'}`}
-            title={
-              adminMode
-                ? 'Admin Mode ON: all levels unlocked & infinite Stars/Biomass (real progress preserved)'
-                : 'Enable Admin Mode to unlock all levels/modes & test with infinite Stars/Biomass without overwriting your save'
-            }
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-mono-num text-[11px] font-bold transition-all min-h-[32px] disabled:opacity-40 disabled:cursor-wait ${
-              adminMode
-                ? 'bg-gradient-to-r from-amber-500/20 to-fuchsia-500/25 hover:from-amber-500/30 hover:to-fuchsia-500/35 border-fuchsia-400/75 text-amber-200 shadow-[0_0_12px_rgba(217,70,239,0.22)]'
-                : 'bg-[#121924]/90 hover:bg-[#1a2434] border-[#28384c] hover:border-fuchsia-400/50 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <ShieldCheck
-              className={`w-3.5 h-3.5 shrink-0 ${
-                adminMode ? 'text-fuchsia-300' : 'text-slate-500'
-              }`}
-            />
-            <span>Admin Mode</span>
-            <span
-              className={`px-1 py-0.5 rounded text-[9px] uppercase leading-none ${
-                adminMode
-                  ? 'bg-fuchsia-500/35 text-amber-200'
-                  : 'bg-[#1b2534] text-slate-500'
-              }`}
-            >
-              {adminMode ? 'ON' : 'OFF'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="open-reset-progress-btn"
-            disabled={isDraining}
-            onClick={onOpenResetProgress}
-            aria-label="Reset All Progress"
-            title="Permanently wipe all saved progression"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1a1115]/90 hover:bg-[#2a141b] border border-red-900/55 hover:border-red-500/75 font-semibold text-[11px] text-red-300/85 hover:text-red-200 transition-colors min-h-[32px] disabled:opacity-40 disabled:cursor-wait"
-          >
-            <Trash2 className="w-3.5 h-3.5 text-red-400/90 shrink-0" />
-            <span>Reset Progress</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="title-version-badge"
-            disabled={isDraining}
-            onClick={onOpenChangelog}
-            aria-label={`Version ${CURRENT_VERSION} — Open Update Log`}
-            title="View Update Log & Build History"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#111924]/90 hover:bg-[#192535] border border-[#28384c] hover:border-sky-400/60 font-mono-num text-[11px] font-semibold text-slate-300 hover:text-sky-200 transition-colors min-h-[32px] disabled:opacity-40"
-          >
-            <History className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-            <span>{CURRENT_VERSION}</span>
-          </button>
-        </div>
+            {activeTab === 'manual' && (
+              <TutorialManualPanel
+                unlockedTowers={save.unlockedTowers}
+                seenEnemies={save.seenEnemies}
+                adminMode={adminMode}
+              />
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

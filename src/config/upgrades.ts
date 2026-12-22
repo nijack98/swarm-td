@@ -1,9 +1,55 @@
-import { UpgradeNodeDef } from './types';
+import {
+  TurretBiomassUpgradeDef,
+  TurretUpgradeTrackId,
+  UpgradeNodeDef,
+} from './types';
+
+/**
+ * Endless soft-cap constants (`v0.9.6-alpha`):
+ * - Levels 1..10 grant 100% of `baseGain` per level.
+ * - Levels above 10 remain endless with escalating Biomass costs, while marginal
+ *   stat gain scales smoothly via `baseGain / (1 + SOFT_CAP_DECAY_RATE * (lvl - 10))`.
+ */
+export const SOFT_CAP_LEVEL = 10;
+export const SOFT_CAP_DECAY_RATE = 0.08;
+
+/**
+ * Returns the marginal gain multiplier for advancing to 1-indexed `levelNumber`.
+ */
+export function computeSoftCappedLevelMarginal(levelNumber: number): number {
+  const lvl = Math.floor(levelNumber);
+  if (!Number.isFinite(lvl) || lvl <= 0) return 0;
+  if (lvl <= SOFT_CAP_LEVEL) return 1;
+  return 1 / (1 + SOFT_CAP_DECAY_RATE * (lvl - SOFT_CAP_LEVEL));
+}
+
+/**
+ * Computes the cumulative effective level multiplier for `rank` levels,
+ * matching linear scaling through Level 10 and smooth diminishing returns above Level 10.
+ */
+export function computeSoftCappedEffectiveLevels(rank: number): number {
+  const safeRank = Number.isFinite(rank) ? Math.max(0, Math.floor(rank)) : 0;
+  if (safeRank <= SOFT_CAP_LEVEL) return safeRank;
+  let total = SOFT_CAP_LEVEL;
+  for (let lvl = SOFT_CAP_LEVEL + 1; lvl <= safeRank; lvl++) {
+    total += 1 / (1 + SOFT_CAP_DECAY_RATE * (lvl - SOFT_CAP_LEVEL));
+  }
+  return total;
+}
+
+/**
+ * Computes the marginal effective level increment gained by purchasing the next level (`currentRank -> currentRank + 1`).
+ */
+export function computeSoftCappedNextIncrement(currentRank: number): number {
+  const safeRank = Number.isFinite(currentRank)
+    ? Math.max(0, Math.floor(currentRank))
+    : 0;
+  return computeSoftCappedLevelMarginal(safeRank + 1);
+}
 
 /**
  * Legacy v3 one-time Biomass upgrade costs used exclusively when migrating
- * v3 boolean `purchasedUpgrades` saves into v4 repeatable `upgradeRanks`
- * (100% of previously spent Biomass is refunded directly into `biomassBank`).
+ * v3 boolean `purchasedUpgrades` saves into v4+ repeatable saves.
  */
 export const LEGACY_V3_UPGRADE_COSTS: Record<string, number> = {
   fp_rate_1: 250,
@@ -19,152 +65,104 @@ export const LEGACY_V3_UPGRADE_COSTS: Record<string, number> = {
 };
 
 /**
- * Endless Repeatable Exponential Skill Tree organized across 3 branches.
- * Nodes have NO hard rank cap — exponential per-rank cost growth
- * (`round(baseCost * costGrowth^rank)`) acts as the natural progression gate,
- * and 100% of spent Biomass is refundable via Free Respec.
+ * Legacy v4 turret-wide Skill Tree nodes retired in v0.9.6-alpha when turret upgrades
+ * moved onto per-turret tracks inside Armory -> Towers.
+ * Used during safe migration to refund 100% of Biomass spent on these deprecated IDs.
+ */
+export const LEGACY_V4_RETIRED_NODES: Record<
+  string,
+  { baseCost: number; costGrowth: number }
+> = {
+  fp_rate_1: { baseCost: 250, costGrowth: 1.55 },
+  fp_dmg_1: { baseCost: 350, costGrowth: 1.58 },
+  fp_pierce_1: { baseCost: 450, costGrowth: 1.62 },
+  tac_aoe_1: { baseCost: 250, costGrowth: 1.56 },
+  tac_range_1: { baseCost: 350, costGrowth: 1.58 },
+  tac_cryo_1: { baseCost: 400, costGrowth: 1.6 },
+};
+
+/**
+ * Global Non-Turret Endless Biomass Upgrades housed inside `Armory -> Skills` (`v0.9.6-alpha`).
+ * Normal full scaling for Levels 1–10, smooth diminishing returns above Level 10,
+ * exponential Biomass cost curve, and 100% Free Respec.
  */
 export const UPGRADE_NODES: UpgradeNodeDef[] = [
-  // Branch 1: Firepower
   {
-    id: 'fp_rate_1',
-    name: 'Overclocked Servos',
-    branch: 'firepower',
+    id: 'log_biomass_1',
+    name: 'Biomass Harvesters',
+    branch: 'economy',
     tier: 1,
-    baseCost: 250,
-    costGrowth: 1.55,
-    statLabel: 'Fire Rate',
-    statUnit: 'pct',
-    perRankDisplayValue: 2,
-    summary: '+2% Fire Rate per rank for all turrets.',
-    effect: { fireRatePct: 0.02 },
-  },
-  {
-    id: 'fp_dmg_1',
-    name: 'Tungsten Rounds',
-    branch: 'firepower',
-    tier: 2,
-    baseCost: 350,
-    costGrowth: 1.58,
-    statLabel: 'Base Damage',
-    statUnit: 'pct',
-    perRankDisplayValue: 3,
-    requires: ['fp_rate_1'],
-    summary: '+3% Base Damage per rank for all turrets.',
-    effect: { damagePct: 0.03 },
-  },
-  {
-    id: 'fp_pierce_1',
-    name: 'Depleted Sabots',
-    branch: 'firepower',
-    tier: 3,
-    baseCost: 450,
-    costGrowth: 1.62,
-    statLabel: 'Armor Penetration',
-    statUnit: 'pct',
-    perRankDisplayValue: 3,
-    requires: ['fp_dmg_1'],
-    summary: '+3% Armor Penetration per rank against armored targets.',
-    effect: { armorPierceBonus: 0.03 },
-  },
-
-  // Branch 2: Tactics
-  {
-    id: 'tac_aoe_1',
-    name: 'Expanded Blast Cones',
-    branch: 'tactics',
-    tier: 1,
-    baseCost: 250,
+    baseCost: 240,
     costGrowth: 1.56,
-    statLabel: 'AoE / Cone Radius',
+    statLabel: 'Biomass Yield',
     statUnit: 'pct',
-    perRankDisplayValue: 3,
-    summary: '+3% AoE splash, Pyro cone, and Cryo pulse radius per rank.',
-    effect: { aoeRadiusPct: 0.03 },
+    perRankDisplayValue: 4,
+    summary: '+4% Biomass harvested from kills and clears (diminishes after Lv 10).',
+    effect: { biomassYieldPct: 0.04 },
   },
-  {
-    id: 'tac_range_1',
-    name: 'Tactical Optics',
-    branch: 'tactics',
-    tier: 2,
-    baseCost: 350,
-    costGrowth: 1.58,
-    statLabel: 'Targeting Range',
-    statUnit: 'pct',
-    perRankDisplayValue: 2,
-    requires: ['tac_aoe_1'],
-    summary: '+2% Targeting Range per rank on all turrets.',
-    effect: { rangePct: 0.02 },
-  },
-  {
-    id: 'tac_cryo_1',
-    name: 'Thermal & Cryo Mastery',
-    branch: 'tactics',
-    tier: 3,
-    baseCost: 400,
-    costGrowth: 1.6,
-    statLabel: 'Slow & Burn Power',
-    statUnit: 'pct',
-    perRankDisplayValue: 3,
-    requires: ['tac_range_1'],
-    summary: '+3% Slow & Burn status effectiveness and duration per rank.',
-    effect: { statusMasteryPct: 0.03, slowDurationPct: 0.03 },
-  },
-
-  // Branch 3: Logistics
   {
     id: 'log_cash_1',
     name: 'Forward Supply Drop',
-    branch: 'logistics',
+    branch: 'economy',
     tier: 1,
     baseCost: 250,
     costGrowth: 1.56,
     statLabel: 'Starting Cash',
     statUnit: 'pct',
     perRankDisplayValue: 4,
-    summary: '+4% Starting Cash per rank on every mission.',
+    summary: '+4% Starting Cash at mission deployment (diminishes after Lv 10).',
     effect: { startingCashPct: 0.04 },
-  },
-  {
-    id: 'log_barricade_1',
-    name: 'Prefabricated Gates',
-    branch: 'logistics',
-    tier: 2,
-    baseCost: 320,
-    costGrowth: 1.58,
-    statLabel: 'Barricade Cost',
-    statUnit: 'negPct',
-    perRankDisplayValue: 3,
-    requires: ['log_cash_1'],
-    summary: '-3% Barricade Cost per rank for rapid Hard Maze setups.',
-    effect: { barricadeDiscountPct: 0.03 },
   },
   {
     id: 'log_bounty_1',
     name: 'Salvage Protocol',
-    branch: 'logistics',
+    branch: 'economy',
     tier: 2,
-    baseCost: 360,
-    costGrowth: 1.6,
+    baseCost: 310,
+    costGrowth: 1.58,
     statLabel: 'Cash Bounty',
     statUnit: 'pct',
     perRankDisplayValue: 3,
-    requires: ['log_cash_1'],
-    summary: '+3% Cash Bounty per rank from eliminated swarms.',
+    summary: '+3% in-match Cash Bounty from eliminated zombies (diminishes after Lv 10).',
     effect: { bountyPct: 0.03 },
+  },
+  {
+    id: 'log_early_1',
+    name: 'Rapid Dispatch',
+    branch: 'logistics',
+    tier: 2,
+    baseCost: 280,
+    costGrowth: 1.56,
+    statLabel: 'Early-Wave Bonus',
+    statUnit: 'pct',
+    perRankDisplayValue: 6,
+    summary: '+6% max Early-Wave Call cash payout on every wave (diminishes after Lv 10).',
+    effect: { earlyWaveBonusPct: 0.06 },
+  },
+  {
+    id: 'log_barricade_1',
+    name: 'Prefabricated Gates',
+    branch: 'defense',
+    tier: 2,
+    baseCost: 290,
+    costGrowth: 1.57,
+    statLabel: 'Barricade Cost',
+    statUnit: 'negPct',
+    perRankDisplayValue: 3,
+    summary: '-3% Barricade build cost for faster Hard Maze routing (diminishes after Lv 10).',
+    effect: { barricadeDiscountPct: 0.03 },
   },
   {
     id: 'log_fortress_1',
     name: 'Reinforced Bulkheads',
-    branch: 'logistics',
+    branch: 'defense',
     tier: 3,
-    baseCost: 450,
-    costGrowth: 1.65,
+    baseCost: 420,
+    costGrowth: 1.64,
     statLabel: 'Max Base HP',
     statUnit: 'flat',
     perRankDisplayValue: 1,
-    requires: ['log_barricade_1', 'log_bounty_1'],
-    summary: '+1 Max Base HP per rank to absorb late-wave breaches.',
+    summary: '+1 Max Base HP to absorb late-wave breaches (diminishes after Lv 10).',
     effect: { bonusBaseHp: 1 },
   },
 ];
@@ -174,18 +172,284 @@ export const UPGRADE_BY_ID: Record<string, UpgradeNodeDef> = Object.fromEntries(
 );
 
 /**
+ * Per-Turret Endless Biomass Upgrades (`Armory -> Towers`, 3 tracks per combat turret).
+ * Escalating Biomass costs with linear scaling for Lv 1–10 and smooth diminishing returns after Lv 10.
+ */
+export function getTurretUpgradeKey(
+  towerId: string,
+  trackId: TurretUpgradeTrackId
+): string {
+  return `${towerId}:${trackId}`;
+}
+
+export const TURRET_UPGRADE_DEFS: TurretBiomassUpgradeDef[] = [
+  // Vulcan
+  {
+    key: getTurretUpgradeKey('vulcan', 'damage'),
+    towerId: 'vulcan',
+    trackId: 'damage',
+    name: 'Damage',
+    statLabel: 'Damage',
+    perLevelPct: 3,
+    baseCost: 220,
+    costGrowth: 1.54,
+  },
+  {
+    key: getTurretUpgradeKey('vulcan', 'fireRate'),
+    towerId: 'vulcan',
+    trackId: 'fireRate',
+    name: 'Fire Rate',
+    statLabel: 'Fire Rate',
+    perLevelPct: 2.5,
+    baseCost: 220,
+    costGrowth: 1.54,
+  },
+  {
+    key: getTurretUpgradeKey('vulcan', 'special'),
+    towerId: 'vulcan',
+    trackId: 'special',
+    name: 'Range Optics',
+    statLabel: 'Range',
+    perLevelPct: 2.5,
+    baseCost: 240,
+    costGrowth: 1.55,
+    specialKind: 'range',
+  },
+
+  // Pyro
+  {
+    key: getTurretUpgradeKey('pyro', 'damage'),
+    towerId: 'pyro',
+    trackId: 'damage',
+    name: 'Damage',
+    statLabel: 'Damage & Burn',
+    perLevelPct: 3,
+    baseCost: 230,
+    costGrowth: 1.54,
+  },
+  {
+    key: getTurretUpgradeKey('pyro', 'fireRate'),
+    towerId: 'pyro',
+    trackId: 'fireRate',
+    name: 'Fire Rate',
+    statLabel: 'Fire Rate',
+    perLevelPct: 2.5,
+    baseCost: 230,
+    costGrowth: 1.54,
+  },
+  {
+    key: getTurretUpgradeKey('pyro', 'special'),
+    towerId: 'pyro',
+    trackId: 'special',
+    name: 'Burn Duration',
+    statLabel: 'Burn Duration',
+    perLevelPct: 4,
+    baseCost: 250,
+    costGrowth: 1.55,
+    specialKind: 'burnDuration',
+  },
+
+  // Gunboat
+  {
+    key: getTurretUpgradeKey('gunboat', 'damage'),
+    towerId: 'gunboat',
+    trackId: 'damage',
+    name: 'Damage',
+    statLabel: 'Damage',
+    perLevelPct: 3,
+    baseCost: 240,
+    costGrowth: 1.55,
+  },
+  {
+    key: getTurretUpgradeKey('gunboat', 'fireRate'),
+    towerId: 'gunboat',
+    trackId: 'fireRate',
+    name: 'Fire Rate',
+    statLabel: 'Fire Rate',
+    perLevelPct: 2.5,
+    baseCost: 240,
+    costGrowth: 1.55,
+  },
+  {
+    key: getTurretUpgradeKey('gunboat', 'special'),
+    towerId: 'gunboat',
+    trackId: 'special',
+    name: 'Range & Splash',
+    statLabel: 'Range & Splash',
+    perLevelPct: 3,
+    baseCost: 260,
+    costGrowth: 1.56,
+    specialKind: 'rangeAndSplash',
+  },
+
+  // Cryo
+  {
+    key: getTurretUpgradeKey('cryo', 'damage'),
+    towerId: 'cryo',
+    trackId: 'damage',
+    name: 'Damage',
+    statLabel: 'Pulse Damage',
+    perLevelPct: 3,
+    baseCost: 240,
+    costGrowth: 1.55,
+  },
+  {
+    key: getTurretUpgradeKey('cryo', 'fireRate'),
+    towerId: 'cryo',
+    trackId: 'fireRate',
+    name: 'Fire Rate',
+    statLabel: 'Pulse Rate',
+    perLevelPct: 2.5,
+    baseCost: 240,
+    costGrowth: 1.55,
+  },
+  {
+    key: getTurretUpgradeKey('cryo', 'special'),
+    towerId: 'cryo',
+    trackId: 'special',
+    name: 'Chill / Shatter',
+    statLabel: 'Chill & Shatter',
+    perLevelPct: 4,
+    baseCost: 260,
+    costGrowth: 1.56,
+    specialKind: 'cryoPower',
+  },
+
+  // Railgun
+  {
+    key: getTurretUpgradeKey('railgun', 'damage'),
+    towerId: 'railgun',
+    trackId: 'damage',
+    name: 'Damage',
+    statLabel: 'Rail Damage',
+    perLevelPct: 3,
+    baseCost: 260,
+    costGrowth: 1.56,
+  },
+  {
+    key: getTurretUpgradeKey('railgun', 'fireRate'),
+    towerId: 'railgun',
+    trackId: 'fireRate',
+    name: 'Fire Rate',
+    statLabel: 'Charge Rate',
+    perLevelPct: 2.5,
+    baseCost: 260,
+    costGrowth: 1.56,
+  },
+  {
+    key: getTurretUpgradeKey('railgun', 'special'),
+    towerId: 'railgun',
+    trackId: 'special',
+    name: 'Pierce / Shred',
+    statLabel: 'Shred & Pierce',
+    perLevelPct: 4,
+    baseCost: 280,
+    costGrowth: 1.56,
+    specialKind: 'railSpecial',
+  },
+
+  // Mortar
+  {
+    key: getTurretUpgradeKey('mortar', 'damage'),
+    towerId: 'mortar',
+    trackId: 'damage',
+    name: 'Damage',
+    statLabel: 'Shell Damage',
+    perLevelPct: 3,
+    baseCost: 260,
+    costGrowth: 1.56,
+  },
+  {
+    key: getTurretUpgradeKey('mortar', 'fireRate'),
+    towerId: 'mortar',
+    trackId: 'fireRate',
+    name: 'Fire Rate',
+    statLabel: 'Fire Rate',
+    perLevelPct: 2.5,
+    baseCost: 260,
+    costGrowth: 1.56,
+  },
+  {
+    key: getTurretUpgradeKey('mortar', 'special'),
+    towerId: 'mortar',
+    trackId: 'special',
+    name: 'Blast Radius',
+    statLabel: 'Blast Radius',
+    perLevelPct: 3.5,
+    baseCost: 280,
+    costGrowth: 1.56,
+    specialKind: 'splashRadius',
+  },
+];
+
+export const TURRET_UPGRADE_BY_KEY: Record<string, TurretBiomassUpgradeDef> =
+  Object.fromEntries(TURRET_UPGRADE_DEFS.map((u) => [u.key, u]));
+
+export const TURRET_UPGRADES_BY_TOWER: Record<string, TurretBiomassUpgradeDef[]> =
+  TURRET_UPGRADE_DEFS.reduce<Record<string, TurretBiomassUpgradeDef[]>>(
+    (acc, def) => {
+      if (!acc[def.towerId]) acc[def.towerId] = [];
+      acc[def.towerId].push(def);
+      return acc;
+    },
+    {}
+  );
+
+/**
+ * Computes the Biomass cost to advance an exponential node from `currentRank` to `currentRank + 1`.
+ */
+export function getExponentialRankCost(
+  baseCost: number,
+  costGrowth: number,
+  currentRank: number
+): number {
+  const safeRank = Math.max(0, Math.floor(currentRank));
+  const raw = Math.round(baseCost * Math.pow(costGrowth, safeRank));
+  if (!Number.isFinite(raw) || raw > Number.MAX_SAFE_INTEGER) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  return raw;
+}
+
+/**
  * Computes the Biomass cost to advance `node` from `currentRank` to `currentRank + 1`.
  */
 export function getUpgradeRankCost(
   node: UpgradeNodeDef,
   currentRank: number
 ): number {
-  const safeRank = Math.max(0, Math.floor(currentRank));
-  const raw = Math.round(node.baseCost * Math.pow(node.costGrowth, safeRank));
-  if (!Number.isFinite(raw) || raw > Number.MAX_SAFE_INTEGER) {
-    return Number.MAX_SAFE_INTEGER;
+  return getExponentialRankCost(node.baseCost, node.costGrowth, currentRank);
+}
+
+/**
+ * Computes the Biomass cost to advance a per-turret upgrade track from `currentRank` to `currentRank + 1`.
+ */
+export function getTurretUpgradeCost(
+  def: TurretBiomassUpgradeDef,
+  currentRank: number
+): number {
+  return getExponentialRankCost(def.baseCost, def.costGrowth, currentRank);
+}
+
+/**
+ * Computes cumulative Biomass spent across `rank` exponential purchases.
+ */
+export function getCumulativeExponentialSpent(
+  baseCost: number,
+  costGrowth: number,
+  rank: number,
+  cap = 500
+): number {
+  const clamped = Math.max(0, Math.min(cap, Math.floor(rank)));
+  let total = 0;
+  for (let r = 0; r < clamped; r++) {
+    const stepCost = getExponentialRankCost(baseCost, costGrowth, r);
+    if (total + stepCost >= Number.MAX_SAFE_INTEGER) {
+      return Number.MAX_SAFE_INTEGER;
+    }
+    total += stepCost;
   }
-  return raw;
+  return total;
 }
 
 /**
@@ -199,16 +463,14 @@ export function getTotalUpgradeSpentForRank(
     typeof node.maxRank === 'number' && Number.isFinite(node.maxRank)
       ? Math.floor(node.maxRank)
       : 500;
-  const clamped = Math.max(0, Math.min(cap, Math.floor(rank)));
-  let total = 0;
-  for (let r = 0; r < clamped; r++) {
-    const stepCost = getUpgradeRankCost(node, r);
-    if (total + stepCost >= Number.MAX_SAFE_INTEGER) {
-      return Number.MAX_SAFE_INTEGER;
-    }
-    total += stepCost;
-  }
-  return total;
+  return getCumulativeExponentialSpent(node.baseCost, node.costGrowth, rank, cap);
+}
+
+export function getTotalTurretUpgradeSpentForRank(
+  def: TurretBiomassUpgradeDef,
+  rank: number
+): number {
+  return getCumulativeExponentialSpent(def.baseCost, def.costGrowth, rank, 500);
 }
 
 /**
@@ -230,37 +492,91 @@ export function formatCompactBiomass(value: number): string {
     if (safe >= u.threshold) {
       const scaled = safe / u.threshold;
       const decimals = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
-      const trimmed = scaled.toFixed(decimals).replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
+      const trimmed = scaled
+        .toFixed(decimals)
+        .replace(/\.0+$/, '')
+        .replace(/(\.\d*[1-9])0+$/, '$1');
       return `${trimmed}${u.suffix}`;
     }
   }
   return safe.toLocaleString();
 }
 
+function formatScaledNumber(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  if (Math.abs(rounded - Math.round(rounded)) < 0.001) {
+    return `${Math.round(rounded)}`;
+  }
+  return rounded.toFixed(1);
+}
+
 /**
- * Formats a node's cumulative numeric bonus at a given rank (e.g. "+12%", "-9%", "+3").
+ * Formats a global Skill node's soft-capped cumulative numeric bonus at `rank`
+ * (e.g. "+12%", "-9%", "+42.4%", "+3").
  */
 export function formatUpgradeBonusValue(
   node: UpgradeNodeDef,
   rank: number
 ): string {
-  const safeRank = Math.max(0, Math.floor(rank));
-  const raw = safeRank * node.perRankDisplayValue;
+  const effLevels = computeSoftCappedEffectiveLevels(rank);
+  const raw = effLevels * node.perRankDisplayValue;
+  const formatted = formatScaledNumber(raw);
   if (node.statUnit === 'negPct') {
-    return raw === 0 ? '0%' : `-${raw}%`;
+    return raw <= 0 ? '0%' : `-${formatted}%`;
   }
   if (node.statUnit === 'pct') {
-    return `+${raw}%`;
+    return `+${formatted}%`;
   }
-  return `+${raw}`;
+  return `+${formatted}`;
 }
 
 /**
- * Formats a full human-readable bonus string (e.g. "+12% Fire Rate").
+ * Formats the marginal `+next` gain for purchasing the next rank of a global Skill node.
+ */
+export function formatUpgradeNextIncrementValue(
+  node: UpgradeNodeDef,
+  currentRank: number
+): string {
+  const nextMult = computeSoftCappedNextIncrement(currentRank);
+  const delta = nextMult * node.perRankDisplayValue;
+  const formatted = formatScaledNumber(delta);
+  if (node.statUnit === 'negPct') {
+    return `-${formatted}%`;
+  }
+  if (node.statUnit === 'pct') {
+    return `+${formatted}%`;
+  }
+  return `+${formatted}`;
+}
+
+/**
+ * Formats a full human-readable bonus string (e.g. "+12% Biomass Yield").
  */
 export function formatUpgradeBonus(
   node: UpgradeNodeDef,
   rank: number
 ): string {
   return `${formatUpgradeBonusValue(node, rank)} ${node.statLabel}`;
+}
+
+/**
+ * Formats a per-turret Biomass track's soft-capped cumulative bonus (e.g. "+9%", "+32.8%").
+ */
+export function formatTurretUpgradeBonus(
+  def: TurretBiomassUpgradeDef,
+  rank: number
+): string {
+  const effLevels = computeSoftCappedEffectiveLevels(rank);
+  return `+${formatScaledNumber(effLevels * def.perLevelPct)}%`;
+}
+
+/**
+ * Formats a per-turret Biomass track's marginal `+next` gain (e.g. "+3%", "+2.2%").
+ */
+export function formatTurretUpgradeNextIncrement(
+  def: TurretBiomassUpgradeDef,
+  currentRank: number
+): string {
+  const nextMult = computeSoftCappedNextIncrement(currentRank);
+  return `+${formatScaledNumber(nextMult * def.perLevelPct)}%`;
 }

@@ -10,7 +10,9 @@ import {
   ActiveBossHudInfo,
   BarricadeSlotDef,
   EnemyArchetype,
+  FpsCap,
   GameMode,
+  GameSettings,
   HudSnapshot,
   InspectedTowerInfo,
   LevelDef,
@@ -23,11 +25,13 @@ import {
   SimSpeed,
   TargetPriority,
   TerrainShape,
+  ThemeId,
   TowerTrackId,
   TowerTrackRanks,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../config/types';
+import { ThemePalette, getThemePalette } from '../config/themes';
 import { TacticalAudio } from './audio';
 import { Camera2D } from './camera';
 import {
@@ -49,10 +53,19 @@ import {
 } from './mapGeometry';
 import {
   CompiledGraph,
+  DangerHeatKillKind,
+  HordeHeatField,
+  ROUTE_HEAT_REFRESH_INTERVAL,
   RouteTable,
+  TRAIL_HEAT_STEP_RATE,
+  boostDangerHeat,
+  boostTrailHeat,
   compileLevelGraph,
   computeRouteTable,
+  createHordeHeatField,
+  decayHordeHeatField,
   pickNextDirectedEdge,
+  refreshRouteTableWeightsInPlace,
   validateBarricadePlacement,
 } from './pathfinding';
 import {
@@ -63,6 +76,7 @@ import {
   FLOATING_TEXT_COLORS,
   FloatingTextPool,
   PARTICLE_FLAME,
+  PARTICLE_ICE,
   PARTICLE_PALETTE,
   PARTICLE_RING,
   PARTICLE_SPARK,
@@ -81,6 +95,7 @@ import {
   getLevelRecord,
   markEnemySeenInSave,
   recordRunCompletion,
+  sanitizeGameSettings,
 } from './progression';
 import {
   AUTO_WAVE_BREATHER_SECONDS,
@@ -90,8 +105,25 @@ import {
   computeWaveProgress,
   shouldTriggerVictory,
 } from './scoring';
-import { SPEED_NOTCHES, computeSimulationSubsteps } from './simClock';
+import {
+  SPEED_NOTCHES,
+  computeSimulationSubsteps,
+  shouldRenderFrame,
+} from './simClock';
 import { SpatialHashGrid } from './spatialGrid';
+import {
+  ARMOR_SHRED_MIN_DURATION,
+  CRYO_SHATTER_MAX_TARGETS,
+  CRYO_SHATTER_RADIUS,
+  THERMAL_BLAST_MAX_PER_IMPACT,
+  THERMAL_BLAST_RADIUS,
+  canTriggerCryoShatter,
+  canTriggerThermalDetonation,
+  computeCryoShatterDamage,
+  computeThermalDetonationDamage,
+  countTowerUpgradeTierSum,
+  isEliteOrBossEnemy,
+} from './synergies';
 import {
   MORTAR_DEFAULT_MIN_RANGE,
   RAILGUN_CORE_RATIO,
@@ -147,6 +179,7 @@ interface ActiveSpawnStream {
   timer: number;
   spawnNodeIndices: number[];
   spawnCursor: number;
+  squadOffset: number;
   hpMult: number;
   speedMult: number;
   killRewardMult: number;
@@ -204,6 +237,9 @@ const DEFAULT_MODIFIERS: PlayerModifiers = {
   bountyMult: 1,
   bonusBaseHp: 0,
   armorPierceBonus: 0,
+  biomassYieldMult: 1,
+  earlyWaveBonusMult: 1,
+  turretBonuses: {},
 };
 
 /** Relative drag fine-tuning sensitivity in PENDING_PLACEMENT mode. */
@@ -259,7 +295,9 @@ export class SwarmEngine {
   private modifiers: PlayerModifiers = DEFAULT_MODIFIERS;
 
   private graph: CompiledGraph;
+  private heatField: HordeHeatField;
   private routeTable: RouteTable;
+  private routeHeatRefreshTimer = 0;
   private blockedEdgeIds = new Set<string>();
   private placedTowers: PlacedTower[] = [];
   private nextTowerInstanceId = 1;
@@ -303,12 +341,23 @@ export class SwarmEngine {
   private rejectedFlashTimer = 0;
   private lastBlockedToastSlotId: string | null = null;
 
-  // Visual juice
+  // Visual juice & Combined Arms Synergy scratch buffers (zero-GC)
   private baseHitFlash = 0;
   private shakeTrauma = 0;
   private hitstopTimer = 0;
   private visualTime = 0;
   private attractSpawnTimer = 0;
+  private readonly synergyQueryBuf = new Int32Array(ENEMY_POOL_CAPACITY);
+  private lastDetonateLabelMs = -Infinity;
+  private lastShatterLabelMs = -Infinity;
+  private lastShredLabelMs = -Infinity;
+  private multiKillWindowMs = -Infinity;
+  private multiKillBurstCount = 0;
+  private lastMultiKillRingMs = -Infinity;
+
+  // Settings & active Canvas theme palette
+  private settings: GameSettings;
+  private themePalette: ThemePalette;
 
   // Loop & FPS telemetry
   private rafId = 0;
@@ -332,12 +381,22 @@ export class SwarmEngine {
     this.ctx = ctx;
     this.saveSnapshot = initialSave;
     this.autoWave = Boolean(initialSave.autoWave);
+    this.settings = sanitizeGameSettings(initialSave.settings);
+    this.themePalette = getThemePalette(this.settings.theme);
+    this.audio.setMuted(this.settings.muted);
+    this.audio.setMasterVolume(this.settings.masterVolume);
     this.seenEnemiesSet = new Set<EnemyArchetype>(initialSave.seenEnemies ?? []);
     this.modifiers = computePlayerModifiers(initialSave);
     this.callbacks = callbacks;
 
     this.graph = compileLevelGraph(this.level);
-    this.routeTable = computeRouteTable(this.graph, this.blockedEdgeIds);
+    this.heatField = createHordeHeatField(this.graph);
+    this.routeHeatRefreshTimer = 0;
+    this.routeTable = computeRouteTable(
+      this.graph,
+      this.blockedEdgeIds,
+      this.heatField
+    );
 
     this.setupResize();
     this.setupPointerListeners();
@@ -363,7 +422,7 @@ export class SwarmEngine {
     if (w <= 0 || h <= 0) return;
     this.ctx.save();
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.ctx.fillStyle = '#090e14';
+    this.ctx.fillStyle = this.themePalette.canvas.menuBackdrop;
     this.ctx.fillRect(0, 0, w, h);
     this.ctx.restore();
   }
@@ -377,6 +436,39 @@ export class SwarmEngine {
     this.autoWave = Boolean(save.autoWave);
     this.seenEnemiesSet = new Set<EnemyArchetype>(save.seenEnemies ?? []);
     this.modifiers = computePlayerModifiers(save);
+    if (save.settings) {
+      this.applySettings(sanitizeGameSettings(save.settings));
+    }
+  }
+
+  /**
+   * Immediately applies Audio, Visual Juice, 5-Theme Canvas palette, and FPS Battery Saver
+   * settings without resetting active match wave, cash, towers, or enemy state.
+   */
+  applySettings(next: GameSettings): void {
+    const sanitized = sanitizeGameSettings(next);
+    const themeChanged = sanitized.theme !== this.settings.theme;
+    this.settings = sanitized;
+    this.audio.setMuted(sanitized.muted);
+    this.audio.setMasterVolume(sanitized.masterVolume);
+
+    if (!sanitized.screenShake) {
+      this.shakeTrauma = 0;
+    }
+    if (!sanitized.floatingLabels) {
+      this.floatingTexts.reset();
+    }
+
+    if (themeChanged) {
+      this.themePalette = getThemePalette(sanitized.theme);
+      this.terrainDirty = true;
+      if (this.screen === 'title') {
+        this.clearCanvasToStaticGround();
+      } else {
+        this.render();
+      }
+    }
+    this.emitHud(true);
   }
 
   setAutoWave(enabled: boolean): void {
@@ -551,6 +643,13 @@ export class SwarmEngine {
 
   toggleMute(): boolean {
     const muted = this.audio.toggleMute();
+    this.settings = { ...this.settings, muted };
+    const nextSave: SaveData = {
+      ...this.saveSnapshot,
+      settings: this.settings,
+    };
+    this.saveSnapshot = nextSave;
+    this.callbacks.onSaveUpdated?.(nextSave);
     this.emitHud(true);
     return muted;
   }
@@ -619,8 +718,20 @@ export class SwarmEngine {
     audioEnabled: boolean;
     audioContextCreated: boolean;
     muted: boolean;
+    masterVolume: number;
+    screenShake: boolean;
+    floatingLabels: boolean;
+    theme: ThemeId;
+    fpsCap: FpsCap;
     shakeTrauma: number;
     activeFloatingTexts: number;
+    hordePathing: {
+      maxDangerHeat: number;
+      maxTrailHeat: number;
+      activeEdgeCount: number;
+      activeEdgeIds: string[];
+      edgeDangerHeat: Record<string, number>;
+    };
   } {
     let sampleEnemy: { x: number; y: number } | null = null;
     for (let k = 0; k < this.enemies.activeCount; k++) {
@@ -713,8 +824,50 @@ export class SwarmEngine {
       audioEnabled: this.audio.isEnabled(),
       audioContextCreated: this.audio.hasContext(),
       muted: this.audio.isMuted(),
+      masterVolume: this.settings.masterVolume,
+      screenShake: this.settings.screenShake,
+      floatingLabels: this.settings.floatingLabels,
+      theme: this.settings.theme,
+      fpsCap: this.settings.fpsCap,
       shakeTrauma: Math.round(this.shakeTrauma * 1000) / 1000,
       activeFloatingTexts: this.floatingTexts.countActive(),
+      hordePathing: this.buildHordePathingDebugStats(),
+    };
+  }
+
+  private buildHordePathingDebugStats(): {
+    maxDangerHeat: number;
+    maxTrailHeat: number;
+    activeEdgeCount: number;
+    activeEdgeIds: string[];
+    edgeDangerHeat: Record<string, number>;
+  } {
+    let maxDangerHeat = 0;
+    let maxTrailHeat = 0;
+    const edgeDangerHeat: Record<string, number> = {};
+    for (let i = 0; i < this.heatField.edgeCount; i++) {
+      const d = this.heatField.dangerHeat[i];
+      const t = this.heatField.trailHeat[i];
+      if (d > maxDangerHeat) maxDangerHeat = d;
+      if (t > maxTrailHeat) maxTrailHeat = t;
+      if (d >= 0.01) {
+        edgeDangerHeat[this.graph.edges[i].id] = Math.round(d * 1000) / 1000;
+      }
+    }
+    const occupied = new Set<string>();
+    for (let k = 0; k < this.enemies.activeCount; k++) {
+      const idx = this.enemies.activeList[k];
+      if (this.enemies.koTimer[idx] > 0) continue;
+      const e = this.graph.edges[this.enemies.edgeIdx[idx]];
+      if (e) occupied.add(e.id);
+    }
+    const activeEdgeIds = Array.from(occupied);
+    return {
+      maxDangerHeat: Math.round(maxDangerHeat * 1000) / 1000,
+      maxTrailHeat: Math.round(maxTrailHeat * 1000) / 1000,
+      activeEdgeCount: activeEdgeIds.length,
+      activeEdgeIds,
+      edgeDangerHeat,
     };
   }
 
@@ -743,7 +896,7 @@ export class SwarmEngine {
       this.cash += bonus;
       const baseIdx = this.graph.baseNodeIndices[0] ?? 0;
       const baseNode = this.graph.nodes[baseIdx];
-      if (baseNode) {
+      if (baseNode && this.settings.floatingLabels) {
         this.floatingTexts.spawn(
           baseNode.x,
           Math.max(42, baseNode.y - 36),
@@ -783,6 +936,7 @@ export class SwarmEngine {
       timer: 0,
       spawnNodeIndices: [...this.graph.spawnNodeIndices],
       spawnCursor: 0,
+      squadOffset: 0,
       hpMult: bal.hpMult,
       speedMult: bal.speedMult,
       killRewardMult: bal.killRewardMult,
@@ -935,6 +1089,8 @@ export class SwarmEngine {
       invalidReason: null,
       lastEmittedKey: '',
     };
+    this.audio.unlockFromGesture();
+    this.audio.playSelect();
     this.revalidatePendingPlacement(true);
   }
 
@@ -1068,7 +1224,8 @@ export class SwarmEngine {
       const check = validateBarricadePlacement(
         this.graph,
         this.blockedEdgeIds,
-        slot.blocksEdges
+        slot.blocksEdges,
+        this.heatField
       );
       if (!check.valid || !check.route) {
         this.rejectedBarricadeSlotId = slot.id;
@@ -1082,6 +1239,7 @@ export class SwarmEngine {
         this.blockedEdgeIds.add(eid);
       }
       this.routeTable = check.route;
+      this.routeHeatRefreshTimer = 0;
       this.rerouteActiveEnemiesAfterMazeChange();
       this.terrainDirty = true;
 
@@ -1373,6 +1531,10 @@ export class SwarmEngine {
     if (this.previewUpgradeTrack === trackId) return;
     this.previewUpgradeTrack = trackId;
     if (this.inspectedTowerId !== null && this.isInteractiveMatch()) {
+      if (trackId !== null) {
+        this.audio.unlockFromGesture();
+        this.audio.playUpgradePreview();
+      }
       this.render();
     }
   }
@@ -1386,6 +1548,8 @@ export class SwarmEngine {
     this.retargetingMortar = false;
     this.retargetDraftWorld = null;
     this.inspectedTowerId = found.instanceId;
+    this.audio.unlockFromGesture();
+    this.audio.playSelect();
     this.emitInspector();
   }
 
@@ -1528,7 +1692,12 @@ export class SwarmEngine {
         for (const eid of slot.blocksEdges) {
           this.blockedEdgeIds.delete(eid);
         }
-        this.routeTable = computeRouteTable(this.graph, this.blockedEdgeIds);
+        this.routeTable = computeRouteTable(
+          this.graph,
+          this.blockedEdgeIds,
+          this.heatField
+        );
+        this.routeHeatRefreshTimer = 0;
         this.rerouteActiveEnemiesAfterMazeChange();
         this.terrainDirty = true;
       }
@@ -1586,8 +1755,14 @@ export class SwarmEngine {
     this.tallObstacles = level.mapObstacles.filter((o) => o.blocksLOS);
     this.mode = mode;
     this.graph = compileLevelGraph(level);
+    this.heatField = createHordeHeatField(this.graph);
+    this.routeHeatRefreshTimer = 0;
     this.blockedEdgeIds.clear();
-    this.routeTable = computeRouteTable(this.graph, this.blockedEdgeIds);
+    this.routeTable = computeRouteTable(
+      this.graph,
+      this.blockedEdgeIds,
+      this.heatField
+    );
     this.placedTowers = [];
     this.nextTowerInstanceId = 1;
     this.previewUpgradeTrack = null;
@@ -1830,7 +2005,10 @@ export class SwarmEngine {
     if (!nextWave) {
       return { bonus: 0, maxBonus: 0, progress: 1 };
     }
-    const maxBonus = Math.max(0, Math.round(nextWave.earlyBonus));
+    const maxBonus = Math.max(
+      0,
+      Math.round(nextWave.earlyBonus * this.modifiers.earlyWaveBonusMult)
+    );
     if (this.waitingBetweenWaves) {
       return { bonus: 0, maxBonus, progress: 1 };
     }
@@ -1856,6 +2034,7 @@ export class SwarmEngine {
     const bal = computeWaveBalance(this.level, waveIndex, this.mode);
     let addedCount = 0;
 
+    let groupIdx = 0;
     for (const group of waveDef.groups) {
       const spawnIndices =
         group.spawnNodeIds && group.spawnNodeIds.length > 0
@@ -1879,11 +2058,13 @@ export class SwarmEngine {
         timer: group.delay,
         spawnNodeIndices: spawnIndices,
         spawnCursor: 0,
+        squadOffset: (waveIndex * 3 + groupIdx) & 3,
         hpMult: bal.hpMult,
         speedMult: bal.speedMult,
         killRewardMult: bal.killRewardMult,
         armorBonus: bal.armorBonus,
       });
+      groupIdx++;
     }
 
     this.currentWaveTotalEnemies = Math.max(1, addedCount + prevRemaining + prevAlive);
@@ -1901,7 +2082,14 @@ export class SwarmEngine {
     }
     this.rafId = requestAnimationFrame(this.loop);
 
-    const rawDt = Math.min(Math.max((now - this.lastFrameTime) / 1000, 0), 0.05);
+    // 3-Stage Battery Saver / FPS Cap gate: skipped ticks do NOT advance lastFrameTime
+    // so rawDt preserves exact wall-clock elapsed time for 100% gameplay parity at 30/60/120 FPS.
+    const elapsedMs = now - this.lastFrameTime;
+    if (!shouldRenderFrame(elapsedMs, this.settings.fpsCap)) {
+      return;
+    }
+
+    const rawDt = Math.min(Math.max(elapsedMs / 1000, 0), 0.05);
     this.lastFrameTime = now;
 
     this.fpsFrames++;
@@ -1956,6 +2144,14 @@ export class SwarmEngine {
   private stepSimulation(dt: number): void {
     this.visualTime += dt;
 
+    // Zero-GC Dynamic Horde Pathing heat decay + throttled in-place route refresh (~0.45s)
+    decayHordeHeatField(this.heatField, dt);
+    this.routeHeatRefreshTimer += dt;
+    if (this.routeHeatRefreshTimer >= ROUTE_HEAT_REFRESH_INTERVAL) {
+      this.routeHeatRefreshTimer = 0;
+      refreshRouteTableWeightsInPlace(this.graph, this.routeTable, this.heatField);
+    }
+
     if (this.attractMode) {
       this.attractSpawnTimer -= dt;
       if (this.attractSpawnTimer <= 0 && this.enemies.aliveCount < 160) {
@@ -1975,7 +2171,7 @@ export class SwarmEngine {
                     : 'shambler';
         const spawnIdx =
           this.graph.spawnNodeIndices[r % this.graph.spawnNodeIndices.length];
-        this.spawnEnemyOnGraph(type, spawnIdx, 1.15, 1.0);
+        this.spawnEnemyOnGraph(type, spawnIdx, 1.15, 1.0, 1.0, 0, r & 3);
       }
     } else if (!this.isPrepPhase) {
       this.elapsedSeconds += dt;
@@ -1988,6 +2184,9 @@ export class SwarmEngine {
         while (s.timer <= 0 && s.remaining > 0) {
           const spawnNodeIdx =
             s.spawnNodeIndices[s.spawnCursor % s.spawnNodeIndices.length];
+          // Rotate deterministic squad lane preference every sub-group of 4 enemies
+          // so waves split into readable parallel streams across 2-4 lanes
+          const squadBias = (s.squadOffset + (s.spawnCursor >> 2)) & 3;
           s.spawnCursor++;
           this.spawnEnemyOnGraph(
             s.enemyType,
@@ -1995,7 +2194,8 @@ export class SwarmEngine {
             s.hpMult,
             s.speedMult,
             s.killRewardMult,
-            s.armorBonus
+            s.armorBonus,
+            squadBias
           );
           s.remaining--;
           s.timer += s.spawnInterval;
@@ -2100,7 +2300,8 @@ export class SwarmEngine {
     hpMult: number,
     speedMult: number,
     killRewardMult = 1.0,
-    armorBonus = 0
+    armorBonus = 0,
+    squadBias = 0
   ): void {
     const idx = this.enemies.allocate();
     if (idx === -1) return;
@@ -2109,7 +2310,12 @@ export class SwarmEngine {
     const def = ENEMY_BY_ID[archetype];
     const baseStats = ENEMY_STATS[code];
     const seed = this.nextSeed();
-    const edgeOpt = pickNextDirectedEdge(this.routeTable, spawnNodeIdx, seed);
+    const edgeOpt = pickNextDirectedEdge(
+      this.routeTable,
+      spawnNodeIdx,
+      seed,
+      squadBias
+    );
     if (!edgeOpt) {
       this.enemies.release(idx);
       return;
@@ -2138,6 +2344,7 @@ export class SwarmEngine {
       ? baseStats.radius
       : baseStats.radius * (0.94 + (seed % 7) * 0.02);
     this.enemies.seed[idx] = seed;
+    this.enemies.squadBias[idx] = squadBias & 3;
 
     if (def.healInterval && def.healInterval > 0) {
       this.enemies.abilityTimer[idx] = def.healInterval * 0.55;
@@ -2221,6 +2428,7 @@ export class SwarmEngine {
     pool.baseDamage[idx] = baseStats.baseDamage;
     pool.radius[idx] = baseStats.radius * (0.94 + (seed % 7) * 0.02);
     pool.seed[idx] = seed;
+    pool.squadBias[idx] = pool.squadBias[parentIdx];
 
     pool.edgeIdx[idx] = eIdx;
     pool.edgeForward[idx] = forward ? 1 : 0;
@@ -2298,6 +2506,9 @@ export class SwarmEngine {
 
       if (pool.hitFlash[idx] > 0) {
         pool.hitFlash[idx] = Math.max(0, pool.hitFlash[idx] - dt);
+      }
+      if (pool.heavyFlash[idx] > 0) {
+        pool.heavyFlash[idx] = Math.max(0, pool.heavyFlash[idx] - dt);
       }
 
       // Zero-GC Status Effect Timers
@@ -2392,7 +2603,8 @@ export class SwarmEngine {
         const nextOpt = pickNextDirectedEdge(
           this.routeTable,
           arrivedNodeIdx,
-          pool.seed[idx] + hops * 7
+          pool.seed[idx] + hops * 7,
+          pool.squadBias[idx]
         );
         if (!nextOpt) {
           reachedBase = true;
@@ -2410,7 +2622,9 @@ export class SwarmEngine {
         if (!this.attractMode && this.screen === 'playing') {
           this.baseHp = Math.max(0, this.baseHp - dmg);
           this.baseHitFlash = 0.35;
-          this.shakeTrauma = Math.min(0.9, this.shakeTrauma + 0.38);
+          if (this.settings.screenShake) {
+            this.shakeTrauma = Math.min(0.9, this.shakeTrauma + 0.38);
+          }
           this.audio.playBaseHit();
           if (this.baseHp <= 0) {
             // Freeze simulation cleanly and display dedicated BASE BREACHED Defeat Overlay
@@ -2427,6 +2641,8 @@ export class SwarmEngine {
       pool.edgeIdx[idx] = eIdx;
       pool.edgeForward[idx] = forward ? 1 : 0;
       pool.edgeProgress[idx] = prog;
+      // Gently reinforce Horde Trail heat along actively traversed edges
+      boostTrailHeat(this.heatField, eIdx, TRAIL_HEAT_STEP_RATE * dt);
 
       const t = prog / edge.length;
       const dir = forward ? 1 : -1;
@@ -2826,28 +3042,91 @@ export class SwarmEngine {
           }
         }
 
+        let railThermalCount = 0;
         for (let i = 0; i < hitCount; i++) {
           const eIdx = this.railHitIdx[i];
           const proj = this.railHitProj[i];
           const falloffMult = getRailgunDamageFalloffMultiplier(proj, effRange);
           if (falloffMult <= 0) continue;
 
+          const wasShredded = this.enemies.shredTimer[eIdx] > 0;
+          const shredDur = Math.max(ARMOR_SHRED_MIN_DURATION, stats.shredDuration);
           this.enemies.shredTimer[eIdx] = Math.max(
             this.enemies.shredTimer[eIdx],
-            stats.shredDuration
+            shredDur
           );
           this.enemies.shredAmount[eIdx] = Math.max(
             this.enemies.shredAmount[eIdx],
             stats.shredAmount
           );
+
+          // Combined Arms: Armor Shred metallic sparks, audio, and Elite/Boss callout
+          if (!wasShredded) {
+            const tx = ex[eIdx];
+            const ty = ey[eIdx];
+            for (let s = 0; s < 3; s++) {
+              const sa = Math.random() * Math.PI * 2;
+              const sp = 45 + Math.random() * 65;
+              this.particles.spawn(
+                PARTICLE_SPARK,
+                tx,
+                ty,
+                Math.cos(sa) * sp,
+                Math.sin(sa) * sp,
+                0.19,
+                2.5,
+                s === 0 ? 6 : 0
+              );
+            }
+            if (!this.attractMode) {
+              this.audio.playArmorShred();
+              if (
+                this.settings.floatingLabels &&
+                isEliteOrBossEnemy(
+                  this.enemies.type[eIdx],
+                  this.enemies.isBoss[eIdx]
+                )
+              ) {
+                const nowMs = performance.now();
+                if (nowMs - this.lastShredLabelMs >= 420) {
+                  this.lastShredLabelMs = nowMs;
+                  this.floatingTexts.spawn(
+                    tx,
+                    ty - this.enemies.radius[eIdx] - 8,
+                    'SHRED',
+                    4,
+                    0.85,
+                    -26,
+                    true
+                  );
+                }
+              }
+            }
+          }
+
           const isHeavy =
             this.enemies.isBoss[eIdx] === 1 || this.enemies.armor[eIdx] >= 0.25;
           const baseDmg = isHeavy ? effDamage * stats.bossHeavyBonusMult : effDamage;
           const dmg = baseDmg * falloffMult;
+          const canDetonate =
+            railThermalCount < THERMAL_BLAST_MAX_PER_IMPACT &&
+            canTriggerThermalDetonation({
+              burnTimer: this.enemies.burnTimer[eIdx],
+              sourceArchetype: 'railgun',
+              synergyDepth: 0,
+            });
+          const hitX = ex[eIdx];
+          const hitY = ey[eIdx];
           this.applyDamageToEnemy(eIdx, dmg, effPierce, st, {
-            toSourceX: sx - ex[eIdx],
-            toSourceY: sy - ey[eIdx],
+            toSourceX: sx - hitX,
+            toSourceY: sy - hitY,
+            sourceArchetype: 'railgun',
+            synergyDepth: 0,
           });
+          if (canDetonate) {
+            railThermalCount++;
+            this.triggerThermalDetonation(hitX, hitY, dmg, st);
+          }
         }
 
         const pIdx = this.projectiles.allocate();
@@ -3108,6 +3387,7 @@ export class SwarmEngine {
           const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
           const hitX = this.enemies.x[targetIdx];
           const hitY = this.enemies.y[targetIdx];
+          const projArchetype = kind === PROJ_NAVAL_BULLET ? 'gunboat' : 'kinetic';
           const res = this.applyDamageToEnemy(
             targetIdx,
             p.damage[idx],
@@ -3116,6 +3396,8 @@ export class SwarmEngine {
             {
               toSourceX: p.startX[idx] - hitX,
               toSourceY: p.startY[idx] - hitY,
+              sourceArchetype: projArchetype,
+              synergyDepth: 0,
             }
           );
           // Optional splash & concussive slow from Gunboat Track C / Destroyer Retrofit or Vulcan Shrapnel
@@ -3194,17 +3476,32 @@ export class SwarmEngine {
           );
           const srcId = p.sourceSlotIdx[idx];
           const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+          let mortarThermalCount = 0;
           for (let i = 0; i < hitCount; i++) {
             const eIdx = this.queryBuf[i];
-            const dist = Math.hypot(this.enemies.x[eIdx] - ex, this.enemies.y[eIdx] - ey);
+            const tx = this.enemies.x[eIdx];
+            const ty = this.enemies.y[eIdx];
+            const dist = Math.hypot(tx - ex, ty - ey);
             const falloff = Math.max(0.45, 1 - (dist / splash) * 0.5);
+            const hitDmg = p.damage[idx] * falloff;
+            const canDetonate =
+              mortarThermalCount < THERMAL_BLAST_MAX_PER_IMPACT &&
+              canTriggerThermalDetonation({
+                burnTimer: this.enemies.burnTimer[eIdx],
+                sourceArchetype: 'mortar',
+                synergyDepth: 0,
+              });
             this.applyDamageToEnemy(
               eIdx,
-              p.damage[idx] * falloff,
+              hitDmg,
               p.armorPierce[idx],
               st,
-              { isAoE: true }
+              { isAoE: true, sourceArchetype: 'mortar', synergyDepth: 0 }
             );
+            if (canDetonate) {
+              mortarThermalCount++;
+              this.triggerThermalDetonation(tx, ty, hitDmg, st);
+            }
             // Concussion Stun in inner blast zone (Bosses resist 60% of stun duration)
             if (
               stunBase > 0 &&
@@ -3236,11 +3533,135 @@ export class SwarmEngine {
               i === 0 ? 10 : i % 2 === 0 ? 1 : 5
             );
           }
-          if (!this.attractMode) {
+          if (!this.attractMode && this.settings.screenShake) {
             this.shakeTrauma = Math.min(0.65, this.shakeTrauma + 0.16);
           }
           this.audio.playExplosion();
           p.release(idx);
+        }
+      }
+    }
+  }
+
+  private triggerThermalDetonation(
+    x: number,
+    y: number,
+    triggerHitDamage: number,
+    sourceTower: PlacedTower | null
+  ): void {
+    const tierSum = countTowerUpgradeTierSum(sourceTower?.trackRanks);
+    const blastDmg = computeThermalDetonationDamage(
+      triggerHitDamage,
+      Math.max(1, this.currentWaveIdx),
+      tierSum
+    );
+    const radius = THERMAL_BLAST_RADIUS * this.modifiers.aoeRadiusMult;
+    const nearCount = this.spatialGrid.queryRadius(
+      x,
+      y,
+      radius,
+      this.enemies,
+      this.synergyQueryBuf
+    );
+    for (let i = 0; i < nearCount; i++) {
+      const nIdx = this.synergyQueryBuf[i];
+      if (this.enemies.active[nIdx] === 0 || this.enemies.koTimer[nIdx] > 0) continue;
+      this.applyDamageToEnemy(nIdx, blastDmg, 0.2, sourceTower, {
+        isFireDamage: true,
+        isAoE: true,
+        isThermalDetonation: true,
+        synergyDepth: 1,
+      });
+    }
+
+    // Fiery orange shock-ring + ember sparks
+    this.particles.spawn(PARTICLE_RING, x, y, 0, 0, 0.28, radius, 1);
+    for (let s = 0; s < 5; s++) {
+      const a = (s / 5) * Math.PI * 2 + Math.random() * 0.5;
+      const spd = 65 + Math.random() * 85;
+      this.particles.spawn(
+        PARTICLE_SPARK,
+        x,
+        y,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd,
+        0.22 + Math.random() * 0.08,
+        3.2,
+        s % 2 === 0 ? 1 : 0
+      );
+    }
+
+    if (!this.attractMode) {
+      this.audio.playThermalDetonation();
+      if (this.settings.floatingLabels) {
+        const nowMs = performance.now();
+        if (nowMs - this.lastDetonateLabelMs >= 360) {
+          this.lastDetonateLabelMs = nowMs;
+          this.floatingTexts.spawn(x, y - 14, 'DETONATE', 2, 0.82, -30, true);
+        }
+      }
+    }
+  }
+
+  private triggerCryoShatter(
+    killedIdx: number,
+    x: number,
+    y: number,
+    finisherDamage: number,
+    killedMaxHp: number,
+    sourceTower: PlacedTower | null
+  ): void {
+    const tierSum = countTowerUpgradeTierSum(sourceTower?.trackRanks);
+    const cryoBonusMult = this.modifiers.turretBonuses?.cryo?.cryoPowerMult ?? 1;
+    const shardDmg =
+      computeCryoShatterDamage(finisherDamage, killedMaxHp, tierSum) *
+      cryoBonusMult;
+    const radius = CRYO_SHATTER_RADIUS * this.modifiers.aoeRadiusMult;
+    const nearCount = this.spatialGrid.queryRadius(
+      x,
+      y,
+      radius,
+      this.enemies,
+      this.synergyQueryBuf
+    );
+
+    let struck = 0;
+    for (let i = 0; i < nearCount && struck < CRYO_SHATTER_MAX_TARGETS; i++) {
+      const nIdx = this.synergyQueryBuf[i];
+      if (nIdx === killedIdx) continue;
+      if (this.enemies.active[nIdx] === 0 || this.enemies.koTimer[nIdx] > 0) continue;
+      struck++;
+      this.applyDamageToEnemy(nIdx, shardDmg, 0.15, sourceTower, {
+        isAoE: true,
+        isCryoShatter: true,
+        synergyDepth: 1,
+      });
+    }
+
+    // Crisp icy blue diamond shards
+    this.particles.spawn(PARTICLE_RING, x, y, 0, 0, 0.22, radius * 0.72, 3);
+    for (let s = 0; s < 6; s++) {
+      const a = (s / 6) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 75 + Math.random() * 85;
+      this.particles.spawn(
+        PARTICLE_ICE,
+        x,
+        y,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd,
+        0.24 + Math.random() * 0.08,
+        4.2,
+        s % 3 === 0 ? 6 : 3
+      );
+    }
+
+    if (!this.attractMode) {
+      this.audio.playCryoShatter();
+      if (this.settings.floatingLabels) {
+        const nowMs = performance.now();
+        if (nowMs - this.lastShatterLabelMs >= 380) {
+          this.lastShatterLabelMs = nowMs;
+          this.floatingTexts.spawn(x, y - 12, 'SHATTER', 3, 0.8, -28, true);
         }
       }
     }
@@ -3257,6 +3678,10 @@ export class SwarmEngine {
       isAoE?: boolean;
       toSourceX?: number;
       toSourceY?: number;
+      sourceArchetype?: 'kinetic' | 'flamethrower' | 'cryo' | 'railgun' | 'gunboat' | 'mortar' | 'barricade';
+      isThermalDetonation?: boolean;
+      isCryoShatter?: boolean;
+      synergyDepth?: number;
     }
   ): { frontalBlocked: boolean; shieldAbsorbed: number } {
     const pool = this.enemies;
@@ -3264,12 +3689,14 @@ export class SwarmEngine {
       return { frontalBlocked: false, shieldAbsorbed: 0 };
     }
 
+    const shredActive = pool.shredTimer[eIdx] > 0;
     const res = resolveEnemyDamage({
       rawDamage,
       armor: pool.armor[eIdx],
       flatArmor: pool.flatArmor[eIdx],
       armorPierce,
-      shredAmount: pool.shredTimer[eIdx] > 0 ? pool.shredAmount[eIdx] : 0,
+      shredAmount: shredActive ? pool.shredAmount[eIdx] : 0,
+      shredActive,
       isFireDamage: Boolean(opts?.isFireDamage),
       burnResistance: opts?.isBurnTick ? 0 : pool.burnResistance[eIdx],
       isAoE: Boolean(opts?.isAoE),
@@ -3286,6 +3713,15 @@ export class SwarmEngine {
       // Keep hitFlash snappy (~48ms) and only on direct hits (not periodic burn ticks)
       if (!opts?.isBurnTick) {
         pool.hitFlash[eIdx] = 0.048;
+        // Brief 2-frame (~34ms) crisp white hit-flash on Elites/Bosses for Thermal Detonation, Cryo Shatter, or Railgun
+        if (
+          (opts?.isThermalDetonation ||
+            opts?.isCryoShatter ||
+            opts?.sourceArchetype === 'railgun') &&
+          isEliteOrBossEnemy(pool.type[eIdx], pool.isBoss[eIdx])
+        ) {
+          pool.heavyFlash[eIdx] = 0.036;
+        }
       }
     } else if (res.shieldAbsorbed > 0) {
       pool.hitFlash[eIdx] = Math.max(pool.hitFlash[eIdx], 0.035);
@@ -3295,6 +3731,21 @@ export class SwarmEngine {
       const code = pool.type[eIdx];
       const isBoss = pool.isBoss[eIdx] === 1;
       const isHeavy = isBoss || code === 3 || code === 4;
+      const slowAtKill = pool.slowTimer[eIdx];
+      const maxHpAtKill = pool.maxHp[eIdx];
+      const ex = pool.x[eIdx];
+      const ey = pool.y[eIdx];
+
+      const deathEdgeIdx = pool.edgeIdx[eIdx];
+      const killKind: DangerHeatKillKind = isBoss
+        ? 'boss'
+        : opts?.isThermalDetonation
+          ? 'thermal_detonation'
+          : opts?.sourceArchetype === 'mortar'
+            ? 'mortar'
+            : 'normal';
+      boostDangerHeat(this.heatField, deathEdgeIdx, killKind);
+
       pool.markKo(eIdx, isHeavy ? 0.24 : 0.16);
       this.totalKills++;
       if (sourceTower) sourceTower.kills++;
@@ -3305,11 +3756,12 @@ export class SwarmEngine {
         this.cash += bounty;
 
         const baseBiomass = ENEMY_STATS[code]?.biomassValue ?? 10;
-        this.biomassEarned += computeKillBiomass(
-          baseBiomass,
-          Math.max(1, this.currentWaveIdx),
-          this.mode
-        );
+        this.biomassEarned +=
+          computeKillBiomass(
+            baseBiomass,
+            Math.max(1, this.currentWaveIdx),
+            this.mode
+          ) * this.modifiers.biomassYieldMult;
 
         // Award Star 5 live during Endless Mode once Biomass harvested passes level threshold
         if (
@@ -3332,9 +3784,19 @@ export class SwarmEngine {
         }
       }
 
+      // Combined Arms: Cryo Shatter on chilled/frozen kill by Vulcan or Gunboat
+      if (
+        opts?.sourceArchetype &&
+        canTriggerCryoShatter({
+          slowTimer: slowAtKill,
+          sourceArchetype: opts.sourceArchetype,
+          synergyDepth: opts.synergyDepth ?? 0,
+        })
+      ) {
+        this.triggerCryoShatter(eIdx, ex, ey, rawDamage, maxHpAtKill, sourceTower);
+      }
+
       const burst = isBoss ? 10 : isHeavy ? 4 : 2 + (eIdx & 1);
-      const ex = pool.x[eIdx];
-      const ey = pool.y[eIdx];
       for (let i = 0; i < burst; i++) {
         const a = Math.random() * Math.PI * 2;
         const spd = 42 + Math.random() * (isBoss ? 135 : 68);
@@ -3351,13 +3813,40 @@ export class SwarmEngine {
       }
       if (isBoss && !this.attractMode) {
         this.hitstopTimer = 0.04;
-        this.shakeTrauma = Math.min(0.85, this.shakeTrauma + 0.34);
+        if (this.settings.screenShake) {
+          this.shakeTrauma = Math.min(0.85, this.shakeTrauma + 0.34);
+        }
         this.particles.spawn(PARTICLE_RING, ex, ey, 0, 0, 0.4, 56, 2);
         this.audio.playBossKill();
         const bossCash = Math.max(1, Math.round(awardedBounty));
-        this.floatingTexts.spawn(ex, ey - 14, `+$${bossCash}`, 0, 1.25, -34);
+        if (this.settings.floatingLabels) {
+          this.floatingTexts.spawn(ex, ey - 14, `+$${bossCash}`, 0, 1.25, -34);
+        }
       } else if (!this.attractMode) {
-        this.audio.playEnemyKill();
+        const nowMs = performance.now();
+        if (nowMs - this.multiKillWindowMs <= 180) {
+          this.multiKillBurstCount++;
+          if (
+            this.multiKillBurstCount >= 2 &&
+            nowMs - this.lastMultiKillRingMs >= 165
+          ) {
+            this.lastMultiKillRingMs = nowMs;
+            this.particles.spawn(
+              PARTICLE_RING,
+              ex,
+              ey,
+              0,
+              0,
+              0.18,
+              isHeavy ? 26 : 18,
+              6
+            );
+          }
+        } else {
+          this.multiKillBurstCount = 1;
+        }
+        this.multiKillWindowMs = nowMs;
+        this.audio.playEnemyKill(nowMs);
       }
     }
 
@@ -3397,11 +3886,13 @@ export class SwarmEngine {
 
     const victoryBiomassBonus =
       victory && this.mode !== 'endless'
-        ? computeVictoryBiomassBonus(
-            this.baseHp,
-            this.maxBaseHp,
-            this.mode,
-            this.level.index
+        ? Math.round(
+            computeVictoryBiomassBonus(
+              this.baseHp,
+              this.maxBaseHp,
+              this.mode,
+              this.level.index
+            ) * this.modifiers.biomassYieldMult
           )
         : 0;
 
@@ -3448,6 +3939,7 @@ export class SwarmEngine {
       peakSwarm: this.peakSwarm,
       starsEarnedThisRun: res.starsEarnedThisRun,
       newStarsCount: res.newStarsCount,
+      newlyUnlockedThemes: res.newlyUnlockedThemes,
     };
 
     this.emitHud(true);
@@ -3486,10 +3978,11 @@ export class SwarmEngine {
     const g = cache.getContext('2d');
     if (!g) return;
 
+    const pal = this.themePalette.canvas;
     g.clearRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
     // Subtle sector perimeter frame
-    g.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+    g.strokeStyle = pal.perimeterStroke;
     g.lineWidth = 1.5;
     g.strokeRect(4, 4, WORLD_WIDTH - 8, WORLD_HEIGHT - 8);
 
@@ -3497,15 +3990,15 @@ export class SwarmEngine {
     for (const wz of this.level.waterZones) {
       g.save();
       this.traceTerrainShape(g, wz.shape);
-      g.fillStyle = '#0c2c42';
+      g.fillStyle = pal.waterFill;
       g.fill();
-      g.strokeStyle = '#0ea5e9';
+      g.strokeStyle = pal.waterStroke;
       g.lineWidth = 2.2;
       g.stroke();
 
       // Subtle inner depth ripple & clipped diagonal water wave hatch
       g.clip();
-      g.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+      g.strokeStyle = pal.waterRipple;
       g.lineWidth = 1.4;
       g.beginPath();
       for (let wy = 10; wy < WORLD_HEIGHT; wy += 18) {
@@ -3524,7 +4017,7 @@ export class SwarmEngine {
     for (let i = 0; i < this.graph.edges.length; i++) {
       const edge = this.graph.edges[i];
       const blocked = this.routeTable.blockedEdgeMask[i] === 1;
-      g.strokeStyle = blocked ? '#1f161b' : '#263547';
+      g.strokeStyle = blocked ? pal.roadOuterBlocked : pal.roadOuter;
       g.lineWidth = 42;
       g.beginPath();
       g.moveTo(edge.ax, edge.ay);
@@ -3536,7 +4029,7 @@ export class SwarmEngine {
     for (let i = 0; i < this.graph.edges.length; i++) {
       const edge = this.graph.edges[i];
       const blocked = this.routeTable.blockedEdgeMask[i] === 1;
-      g.strokeStyle = blocked ? '#161115' : '#182330';
+      g.strokeStyle = blocked ? pal.roadInnerBlocked : pal.roadInner;
       g.lineWidth = 34;
       g.beginPath();
       g.moveTo(edge.ax, edge.ay);
@@ -3545,9 +4038,7 @@ export class SwarmEngine {
 
       g.save();
       g.setLineDash([8, 12]);
-      g.strokeStyle = blocked
-        ? 'rgba(239, 68, 68, 0.28)'
-        : 'rgba(148, 163, 184, 0.16)';
+      g.strokeStyle = blocked ? pal.roadDashBlocked : pal.roadDash;
       g.lineWidth = 2;
       g.beginPath();
       g.moveTo(edge.ax, edge.ay);
@@ -3559,11 +4050,11 @@ export class SwarmEngine {
     // 4. Junction hubs
     for (const node of this.graph.nodes) {
       if (node.kind === 'junction') {
-        g.fillStyle = '#182330';
+        g.fillStyle = pal.junctionFill;
         g.beginPath();
         g.arc(node.x, node.y, 17, 0, Math.PI * 2);
         g.fill();
-        g.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+        g.strokeStyle = pal.junctionStroke;
         g.lineWidth = 1.5;
         g.stroke();
       }
@@ -3575,11 +4066,11 @@ export class SwarmEngine {
         this.renderTallObstacle(g, obs);
       } else {
         g.save();
-        // Low Obstacle (blocksPlacement only, shoot over): warm amber-brown rubble / crates / crater
+        // Low Obstacle (blocksPlacement only, shoot over): warm rubble / crates / crater
         this.traceTerrainShape(g, obs.shape);
-        g.fillStyle = '#29221c';
+        g.fillStyle = pal.lowObsFill;
         g.fill();
-        g.strokeStyle = '#78716c';
+        g.strokeStyle = pal.lowObsStroke;
         g.lineWidth = 1.6;
         g.setLineDash([4, 3]);
         g.stroke();
@@ -3587,7 +4078,7 @@ export class SwarmEngine {
 
         if (obs.shape.kind === 'rect') {
           const { x, y, width, height } = obs.shape;
-          g.strokeStyle = 'rgba(168, 162, 158, 0.35)';
+          g.strokeStyle = pal.lowObsDetail;
           g.lineWidth = 1.2;
           g.strokeRect(x + 4, y + 4, width - 8, height - 8);
           g.beginPath();
@@ -3597,7 +4088,7 @@ export class SwarmEngine {
           g.lineTo(x + 4, y + height - 4);
           g.stroke();
         } else {
-          g.strokeStyle = 'rgba(168, 162, 158, 0.35)';
+          g.strokeStyle = pal.lowObsDetail;
           g.lineWidth = 1.2;
           g.beginPath();
           g.arc(obs.shape.x, obs.shape.y, obs.shape.radius * 0.58, 0, Math.PI * 2);
@@ -3610,7 +4101,7 @@ export class SwarmEngine {
     // 6. Spawn portals
     for (const spawnIdx of this.graph.spawnNodeIndices) {
       const n = this.graph.nodes[spawnIdx];
-      g.fillStyle = '#291219';
+      g.fillStyle = pal.spawnFill;
       g.beginPath();
       g.arc(n.x, n.y, 24, 0, Math.PI * 2);
       g.fill();
@@ -3630,7 +4121,7 @@ export class SwarmEngine {
     // 7. Base bastion
     for (const baseIdx of this.graph.baseNodeIndices) {
       const n = this.graph.nodes[baseIdx];
-      g.fillStyle = '#0d2621';
+      g.fillStyle = pal.baseFill;
       g.beginPath();
       g.arc(n.x, n.y, 31, 0, Math.PI * 2);
       g.fill();
@@ -3659,17 +4150,18 @@ export class SwarmEngine {
       this.rebuildTerrainCache();
     }
 
+    const pal = this.themePalette.canvas;
     const ctx = this.ctx;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // Full-bleed dark tactical surface
-    ctx.fillStyle = '#0e151d';
+    // Full-bleed themed tactical surface
+    ctx.fillStyle = pal.background;
     ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
 
     let shakeX = 0;
     let shakeY = 0;
-    if (this.shakeTrauma > 0) {
+    if (this.shakeTrauma > 0 && this.settings.screenShake) {
       const mag = this.shakeTrauma * this.shakeTrauma * 6.5;
       shakeX = (Math.random() - 0.5) * mag;
       shakeY = (Math.random() - 0.5) * mag;
@@ -3686,7 +4178,7 @@ export class SwarmEngine {
     const endX = Math.ceil(vis.maxX / gridStep) * gridStep;
     const startY = Math.floor(vis.minY / gridStep) * gridStep;
     const endY = Math.ceil(vis.maxY / gridStep) * gridStep;
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+    ctx.strokeStyle = pal.gridLine;
     ctx.lineWidth = 1 / this.camera.zoom;
     ctx.beginPath();
     for (let gx = startX; gx <= endX; gx += gridStep) {
@@ -3711,9 +4203,9 @@ export class SwarmEngine {
         for (const wz of this.level.waterZones) {
           ctx.save();
           this.traceTerrainShape(ctx, wz.shape);
-          ctx.fillStyle = 'rgba(6, 182, 212, 0.14)';
+          ctx.fillStyle = pal.waterHighlightFill;
           ctx.fill();
-          ctx.strokeStyle = '#38bdf8';
+          ctx.strokeStyle = pal.waterHighlightStroke;
           ctx.lineWidth = 2.8;
           ctx.setLineDash([8, 5]);
           ctx.stroke();
@@ -3721,6 +4213,9 @@ export class SwarmEngine {
         }
       }
     }
+
+    // 2b. Subtle theme-aware Danger Heat ground wash on active kill-zone segments
+    this.renderDangerHeatOverlay(ctx);
 
     // 3. Animated directional chevrons along open BFS routes
     this.renderOpenRouteChevrons(ctx);
@@ -3749,9 +4244,11 @@ export class SwarmEngine {
     // 7. Projectiles, Railgun beams, Cryo rings, Mortar shells
     this.renderProjectiles(ctx);
 
-    // 8. Non-flame Pooled Particles (impacts, explosions, rings) & Floating Cash Pops
+    // 8. Non-flame Pooled Particles (impacts, explosions, rings) & Floating Cash/Combo Pops
     this.renderParticles(ctx);
-    this.renderFloatingTexts(ctx);
+    if (this.settings.floatingLabels) {
+      this.renderFloatingTexts(ctx);
+    }
 
     // 9. Ghost Tower & exact footprint outline in PENDING_PLACEMENT / tray-drag
     this.renderPendingPlacementGhost(ctx);
@@ -3766,19 +4263,63 @@ export class SwarmEngine {
     ctx.restore();
   }
 
+  private renderDangerHeatOverlay(ctx: CanvasRenderingContext2D): void {
+    const danger = this.heatField.visualDangerHeat;
+    const blockedMask = this.routeTable.blockedEdgeMask;
+    const edges = this.graph.edges;
+    const pal = this.themePalette.canvas;
+
+    let anyHeat = false;
+    for (let i = 0; i < edges.length; i++) {
+      if (blockedMask[i] === 0 && danger[i] >= 0.04) {
+        anyHeat = true;
+        break;
+      }
+    }
+    if (!anyHeat) return;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < edges.length; i++) {
+      if (blockedMask[i] === 1) continue;
+      const heat = danger[i];
+      if (heat < 0.04) continue;
+      const edge = edges[i];
+      // Subtle, fast-fading charred/dusty ground scorch strictly capped to ~10-16% alpha
+      const outerAlpha = Math.min(0.14, heat * 0.14);
+      const innerAlpha = Math.min(0.1, heat * 0.1);
+
+      ctx.strokeStyle = `rgba(${pal.dangerHeatRgb}, ${outerAlpha.toFixed(3)})`;
+      ctx.lineWidth = 26;
+      ctx.beginPath();
+      ctx.moveTo(edge.ax, edge.ay);
+      ctx.lineTo(edge.bx, edge.by);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(${pal.dangerHeatCoreRgb}, ${innerAlpha.toFixed(3)})`;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(edge.ax, edge.ay);
+      ctx.lineTo(edge.bx, edge.by);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private renderOpenRouteChevrons(ctx: CanvasRenderingContext2D): void {
     const phase = (this.visualTime * 48) % 64;
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
+    ctx.strokeStyle = this.themePalette.canvas.routeChevron;
     ctx.lineWidth = 2;
     ctx.beginPath();
 
     for (let n = 0; n < this.routeTable.optionsByNode.length; n++) {
       const opts = this.routeTable.optionsByNode[n];
       if (!opts || opts.length === 0) continue;
-      const bestDist = opts[0].totalDist;
+      const bestWeighted = opts[0].weightedDist;
       for (let i = 0; i < opts.length; i++) {
         const opt = opts[i];
-        if (opt.totalDist > bestDist * 1.18) break;
+        if (opt.weightedDist > bestWeighted * 1.22) break;
         const edge = this.graph.edges[opt.edgeIdx];
         const dir = opt.forward ? 1 : -1;
         const ux = edge.ux * dir;
@@ -4620,6 +5161,7 @@ export class SwarmEngine {
     const angles = pool.angle;
     const radii = pool.radius;
     const hitFlash = pool.hitFlash;
+    const heavyFlash = pool.heavyFlash;
     const slowTimer = pool.slowTimer;
     const burnTimer = pool.burnTimer;
     const shredTimer = pool.shredTimer;
@@ -4841,6 +5383,18 @@ export class SwarmEngine {
     }
     ctx.stroke();
 
+    // 2-frame crisp white hit-flash on Elites/Bosses struck by Railgun, Thermal Detonation, or Cryo Shatter
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (heavyFlash[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] * 0.96;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], Math.max(2, r), 0, Math.PI * 2);
+    }
+    ctx.fill();
+
     // 4. Minimal Crisp Status Effect Indicators (Zero-GC Batched)
     // Slow: crisp cyan outline ring
     ctx.strokeStyle = '#38bdf8';
@@ -4918,14 +5472,28 @@ export class SwarmEngine {
     }
     ctx.fill();
 
-    // Armor Shred: violet broken-shield diamond pip
-    ctx.fillStyle = '#a78bfa';
+    // Armor Shred (+20% all incoming damage): cracked orange-white outline ring + diamond pip
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([4, 3]);
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
       if (shredTimer[idx] <= 0 || koTimer[idx] > 0) continue;
-      const px = xs[idx] + radii[idx] * 0.55;
-      const py = ys[idx] - radii[idx] * 0.55;
+      const r = radii[idx] + 2.6;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#fed7aa';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (shredTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      const px = xs[idx] + radii[idx] * 0.58;
+      const py = ys[idx] - radii[idx] * 0.58;
       const sz = Math.max(2.6, radii[idx] * 0.3);
       ctx.moveTo(px, py - sz);
       ctx.lineTo(px + sz, py);
@@ -5172,19 +5740,20 @@ export class SwarmEngine {
     g: CanvasRenderingContext2D,
     obs: MapObstacleDef
   ): void {
+    const pal = this.themePalette.canvas;
     g.save();
     // Elevated drop shadow
     g.save();
     g.translate(5, 6);
     this.traceTerrainShape(g, obs.shape);
-    g.fillStyle = 'rgba(3, 6, 12, 0.65)';
+    g.fillStyle = pal.tallObsShadow;
     g.fill();
     g.restore();
 
     this.traceTerrainShape(g, obs.shape);
-    g.fillStyle = '#334155';
+    g.fillStyle = pal.tallObsFill;
     g.fill();
-    g.strokeStyle = '#cbd5e1';
+    g.strokeStyle = pal.tallObsStroke;
     g.lineWidth = 2.4;
     g.stroke();
 
@@ -5192,7 +5761,7 @@ export class SwarmEngine {
     g.save();
     this.traceTerrainShape(g, obs.shape);
     g.clip();
-    g.strokeStyle = 'rgba(248, 250, 252, 0.15)';
+    g.strokeStyle = pal.tallObsHatch;
     g.lineWidth = 2;
     g.beginPath();
     const bounds =
@@ -5222,9 +5791,9 @@ export class SwarmEngine {
 
     // Crisp high-contrast "LOS" badge
     const c = this.getShapeCenter(obs.shape);
-    g.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    g.fillStyle = pal.tallObsBadgeBg;
     g.fillRect(c.x - 16, c.y - 6, 32, 12);
-    g.fillStyle = '#e2e8f0';
+    g.fillStyle = pal.tallObsBadgeText;
     g.font = 'bold 8px "JetBrains Mono", monospace';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -5427,6 +5996,19 @@ export class SwarmEngine {
         ctx.beginPath();
         ctx.arc(pt.x[i], pt.y[i], Math.max(4, r), 0, Math.PI * 2);
         ctx.stroke();
+      } else if (kind === PARTICLE_ICE) {
+        // Cryo Shatter crystalline diamond shard
+        const sz = pt.size[i] * (0.45 + ratio * 0.65);
+        const px = pt.x[i];
+        const py = pt.y[i];
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(px, py - sz);
+        ctx.lineTo(px + sz * 0.65, py);
+        ctx.lineTo(px, py + sz);
+        ctx.lineTo(px - sz * 0.65, py);
+        ctx.closePath();
+        ctx.fill();
       } else {
         ctx.fillStyle = color;
         const sz = pt.size[i] * ratio;
@@ -5448,11 +6030,10 @@ export class SwarmEngine {
     if (!hasAny) return;
 
     ctx.save();
-    ctx.font = '800 14px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 3.2;
-    ctx.strokeStyle = 'rgba(9, 14, 20, 0.9)';
+    ctx.strokeStyle = this.themePalette.canvas.floatingTextStroke;
 
     for (let i = 0; i < ft.capacity; i++) {
       if (ft.active[i] === 0) continue;
@@ -5460,6 +6041,10 @@ export class SwarmEngine {
       // Quick fade-in, crisp hold, smooth fade-out
       const alpha = ratio > 0.85 ? (1 - ratio) / 0.15 : Math.min(1, ratio * 1.45);
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.font =
+        ft.compact[i] === 1
+          ? '800 10px "JetBrains Mono", monospace'
+          : '800 14px "JetBrains Mono", monospace';
       const label = ft.texts[i];
       const tx = ft.x[i];
       const ty = ft.y[i];

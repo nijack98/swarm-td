@@ -4,12 +4,16 @@
  * Hazmat Burn resistance, Stun/Slow/Rally movement speed, and Bio-Shield absorption.
  */
 
+import { ARMOR_SHRED_DAMAGE_AMP } from './synergies';
+
 export interface DamageResolutionInput {
   rawDamage: number;
   armor: number;
   flatArmor: number;
   armorPierce: number;
   shredAmount: number;
+  /** True when the enemy currently has the Railgun Armor Shred debuff (+20% all incoming damage). */
+  shredActive?: boolean;
   frontalReduction: number;
   burnResistance: number;
   isFireDamage: boolean;
@@ -86,7 +90,7 @@ export function computeEffectiveMoveSpeed(
 
 /**
  * Resolves a single hit against an enemy's defenses (Armor, Flat Armor, Shred,
- * Frontal Riot Shield, Fire/Burn Resistance, and Boss Bio-Shield).
+ * Frontal Riot Shield, Fire/Burn Resistance, +20% Shred amplification, and Boss Bio-Shield).
  */
 export function resolveEnemyDamage(
   input: DamageResolutionInput
@@ -129,7 +133,12 @@ export function resolveEnemyDamage(
     }
   }
 
-  // 5. Boss Bio-Shield absorption
+  // 5. Combined Arms Armor Shred amplification (+20% incoming damage from ALL sources)
+  if (input.shredActive) {
+    dmg *= 1 + ARMOR_SHRED_DAMAGE_AMP;
+  }
+
+  // 6. Boss Bio-Shield absorption
   let shieldAbsorbed = 0;
   let remainingShieldHp = Math.max(0, input.bioShieldHp);
   let hpDamage = dmg;

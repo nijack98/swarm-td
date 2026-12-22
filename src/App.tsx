@@ -1,38 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { LEVEL_BY_ID, LEVEL_DEFS } from './config/levels';
+import { DEFAULT_THEME_ID, applyThemeToDocument } from './config/themes';
 import {
   EnemyArchetype,
   GameMode,
+  GameSettings,
   HudSnapshot,
   InspectedTowerInfo,
   PendingPlacementInfo,
   RunOutcome,
   SaveData,
+  ThemeId,
   TowerTrackId,
 } from './config/types';
 import { SwarmEngine } from './engine/SwarmEngine';
 import { buildNextWavePreview } from './engine/wavePreview';
 import {
   AdminSandboxOverrides,
+  buyTurretUpgradeInAdminSandbox,
   buyUpgradeInAdminSandbox,
   createEmptyAdminSandbox,
   getEffectiveSave,
+  isEffectiveThemeUnlocked,
   loadAdminMode,
   persistAdminMode,
   respecAdminSandbox,
   unlockTowerInAdminSandbox,
 } from './engine/adminMode';
 import {
+  buyTurretUpgradeInSave,
   buyUpgradeInSave,
   computePlayerModifiers,
+  getUnlockedThemes,
   isEndlessUnlocked,
   isHardcoreUnlocked,
   isLevelUnlocked,
+  isThemeUnlocked,
   loadSaveData,
   persistSaveData,
   resetProgressAndPersist,
   respecUpgradesInSave,
+  sanitizeGameSettings,
   unlockTowerInSave,
 } from './engine/progression';
 import {
@@ -50,8 +59,8 @@ import { HighScoreModal } from './components/HighScoreModal';
 import { NextWavePreview } from './components/NextWavePreview';
 import { PlacementControls } from './components/PlacementControls';
 import { ResetProgressModal } from './components/ResetProgressModal';
-import { SkillTreeModal } from './components/SkillTreeModal';
-import { TitleScreen } from './components/TitleScreen';
+import { SettingsModal } from './components/SettingsModal';
+import { MainMenuTab, TitleScreen } from './components/TitleScreen';
 import { TowerRadialWheel } from './components/TowerRadialWheel';
 import { TowerTray } from './components/TowerTray';
 import { TowerUpgradeSheetModal } from './components/TowerUpgradeSheetModal';
@@ -70,6 +79,7 @@ type OverlayKind =
   | 'manual'
   | 'scores'
   | 'changelog'
+  | 'settings'
   | 'reset';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -118,6 +128,7 @@ export default function App() {
   );
   const [selectedLevelId, setSelectedLevelId] = useState<string>(LEVEL_DEFS[0].id);
   const [selectedMode, setSelectedMode] = useState<GameMode>('normal');
+  const [activeMenuTab, setActiveMenuTab] = useState<MainMenuTab>('play');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [inspectedTower, setInspectedTower] = useState<InspectedTowerInfo | null>(null);
   const [upgradeSheetOpen, setUpgradeSheetOpen] = useState(false);
@@ -133,9 +144,23 @@ export default function App() {
     progress: number;
   } | null>(null);
 
+  const gameSettings = useMemo(
+    () => sanitizeGameSettings(save.settings),
+    [save.settings]
+  );
+
+  useEffect(() => {
+    applyThemeToDocument(gameSettings.theme);
+  }, [gameSettings.theme]);
+
   const effectiveSave = useMemo(
     () => getEffectiveSave(save, adminMode, adminSandbox),
     [save, adminMode, adminSandbox]
+  );
+
+  const effectiveUnlockedThemes = useMemo(
+    () => getUnlockedThemes(effectiveSave),
+    [effectiveSave]
   );
 
   const playerModifiers = useMemo(
@@ -242,11 +267,14 @@ export default function App() {
         if (!adminModeRef.current) {
           setSave(nextSave);
           persistSaveData(nextSave);
-        } else if (Boolean(nextSave.autoWave) !== Boolean(saveRef.current.autoWave)) {
-          // Only sync basic UI preference (autoWave), never overwrite real progression fields
+        } else {
+          // Only sync basic UI preferences (autoWave & settings), never overwrite real progression fields
           const patchedReal: SaveData = {
             ...saveRef.current,
             autoWave: Boolean(nextSave.autoWave),
+            settings: nextSave.settings
+              ? sanitizeGameSettings(nextSave.settings)
+              : saveRef.current.settings,
           };
           setSave(patchedReal);
           persistSaveData(patchedReal);
@@ -285,15 +313,54 @@ export default function App() {
     persistSaveData(next);
   }, []);
 
+  const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
+    const safePatch: Partial<GameSettings> = { ...patch };
+    if (
+      safePatch.theme &&
+      !isEffectiveThemeUnlocked(saveRef.current, safePatch.theme, adminModeRef.current)
+    ) {
+      showToastRef.current('Clear the required sector to unlock this theme.', 'info');
+      delete safePatch.theme;
+      if (Object.keys(safePatch).length === 0) return;
+    }
+    const current = sanitizeGameSettings(saveRef.current.settings);
+    const merged = sanitizeGameSettings({ ...current, ...safePatch });
+    applyThemeToDocument(merged.theme);
+    const nextReal: SaveData = {
+      ...saveRef.current,
+      settings: merged,
+    };
+    saveRef.current = nextReal;
+    setSave(nextReal);
+    persistSaveData(nextReal);
+    engineRef.current?.applySettings(merged);
+  }, []);
+
   const handleToggleAdminMode = useCallback(() => {
     const nextAdmin = !adminModeRef.current;
     setAdminMode(nextAdmin);
     persistAdminMode(nextAdmin);
 
     if (!nextAdmin) {
-      // Discard sandbox overrides and restore real level/mode selection cleanly
+      // Discard sandbox overrides and restore real level/mode/theme selection cleanly
       setAdminSandbox(createEmptyAdminSandbox());
       const realSave = saveRef.current;
+      const curSettings = sanitizeGameSettings(realSave.settings);
+      if (!isThemeUnlocked(realSave, curSettings.theme)) {
+        const revertedSettings: GameSettings = {
+          ...curSettings,
+          theme: DEFAULT_THEME_ID,
+        };
+        const updatedReal: SaveData = {
+          ...realSave,
+          settings: revertedSettings,
+        };
+        saveRef.current = updatedReal;
+        setSave(updatedReal);
+        persistSaveData(updatedReal);
+        applyThemeToDocument(DEFAULT_THEME_ID);
+        engineRef.current?.applySettings(revertedSettings);
+      }
       const curLvl = LEVEL_DEFS.find((l) => l.id === selectedLevelId) ?? LEVEL_DEFS[0];
       const safeLvl = isLevelUnlocked(realSave, curLvl.index) ? curLvl : LEVEL_DEFS[0];
       if (safeLvl.id !== selectedLevelId) {
@@ -307,7 +374,7 @@ export default function App() {
       showToast('Admin Mode OFF — real progress restored.', 'info');
     } else {
       showToast(
-        'Admin Mode ON — all levels, turrets, Field Manual & infinite resources active (save protected).',
+        'Admin Mode ON — all levels, themes, turrets, Field Manual & infinite resources active (save protected).',
         'info'
       );
     }
@@ -402,6 +469,27 @@ export default function App() {
     [adminMode, adminSandbox, save, commitSave, showToast]
   );
 
+  const handleBuyTurretUpgrade = useCallback(
+    (upgradeKey: string) => {
+      if (adminMode) {
+        const nextSandbox = buyTurretUpgradeInAdminSandbox(
+          save,
+          adminSandbox,
+          upgradeKey
+        );
+        if (nextSandbox !== adminSandbox) {
+          setAdminSandbox(nextSandbox);
+        }
+        return;
+      }
+      const next = buyTurretUpgradeInSave(save, upgradeKey);
+      if (next !== save) {
+        commitSave(next);
+      }
+    },
+    [adminMode, adminSandbox, save, commitSave]
+  );
+
   const handleBuyUpgrade = useCallback(
     (nodeId: string) => {
       if (adminMode) {
@@ -422,7 +510,10 @@ export default function App() {
   const handleRespec = useCallback(() => {
     if (adminMode) {
       setAdminSandbox((prev) => respecAdminSandbox(prev));
-      showToast('Admin sandbox skill ranks cleared (real save untouched).', 'info');
+      showToast(
+        'Admin sandbox Biomass upgrades cleared (real save untouched).',
+        'info'
+      );
       return;
     }
     const next = respecUpgradesInSave(save);
@@ -500,7 +591,7 @@ export default function App() {
       }
 
       if (hud.screen === 'title') {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (activeMenuTab === 'play' && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           handleStart();
         }
@@ -567,6 +658,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     hud.screen,
+    activeMenuTab,
     activeOverlay,
     activeIntelEnemy,
     pendingPlacement,
@@ -595,7 +687,7 @@ export default function App() {
   }, [hud.levelId, hud.wave, hud.mode]);
 
   return (
-    <main className="relative flex flex-col w-full h-full overflow-hidden bg-[#0e151d]">
+    <main className="relative flex flex-col w-full h-full overflow-hidden bg-[var(--sf-canvas-bg)]">
       {/* Compact Top HUD Bar */}
       {showGameplayHud && (
         <TopHudBar
@@ -654,7 +746,7 @@ export default function App() {
                       engineRef.current?.setPaused(false);
                     }}
                     aria-label="Simulation paused. Click to resume"
-                    className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#121923]/92 hover:bg-[#1a2433] border border-amber-400/60 text-amber-300 text-[11px] font-mono-num font-bold tracking-wider uppercase shadow-lg transition-all"
+                    className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--sf-surface)]/95 hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] text-[11px] font-mono-num font-bold tracking-wider uppercase shadow-lg transition-all"
                   >
                     <span className="w-2 h-2 rounded-full bg-amber-400" />
                     <span>PAUSED</span>
@@ -745,24 +837,29 @@ export default function App() {
         />
       )}
 
-      {/* Title Screen over Live Canvas Attract-Mode */}
+      {/* Mobile-First Tabbed Main Menu (Zero background sim / zero audio) */}
       {hud.screen === 'title' && (
         <TitleScreen
           save={effectiveSave}
+          activeTheme={gameSettings.theme}
+          unlockedThemes={effectiveUnlockedThemes}
           adminMode={adminMode}
+          activeTab={activeMenuTab}
           selectedLevelId={selectedLevelId}
           selectedMode={selectedMode}
           resetDrain={resetDrain}
+          onChangeTab={setActiveMenuTab}
           onSelectLevel={setSelectedLevelId}
           onSelectMode={setSelectedMode}
           onStart={handleStart}
-          onOpenArmory={() => setActiveOverlay('armory')}
-          onOpenSkillTree={() => setActiveOverlay('skills')}
-          onOpenHighScores={() => setActiveOverlay('scores')}
-          onOpenFieldManual={() => setActiveOverlay('manual')}
+          onUnlockTower={handleUnlockTower}
+          onBuyTurretUpgrade={handleBuyTurretUpgrade}
+          onSelectTheme={(theme: ThemeId) => handleUpdateSettings({ theme })}
+          onBuyUpgrade={handleBuyUpgrade}
+          onRespec={handleRespec}
+          onOpenLeaderboards={() => setActiveOverlay('scores')}
+          onOpenSettings={() => setActiveOverlay('settings')}
           onOpenChangelog={() => setActiveOverlay('changelog')}
-          onOpenResetProgress={() => setActiveOverlay('reset')}
-          onToggleAdminMode={handleToggleAdminMode}
         />
       )}
 
@@ -773,6 +870,9 @@ export default function App() {
           onResume={() => {
             setActiveOverlay('none');
             engineRef.current?.setPaused(false);
+          }}
+          onOpenSettings={() => {
+            setActiveOverlay('settings');
           }}
           onOpenFieldManual={() => {
             setActiveOverlay('manual');
@@ -800,6 +900,7 @@ export default function App() {
           inspected={inspectedTower}
           cash={hud.cash}
           modifiers={playerModifiers}
+          themeId={gameSettings.theme}
           onPreviewTrackChange={handlePreviewTrackChange}
           onUpgradeTrack={handleUpgradeTowerTrack}
           onSell={() => {
@@ -839,23 +940,19 @@ export default function App() {
         />
       )}
 
-      {/* Armory Modal */}
-      {activeOverlay === 'armory' && (
+      {/* Unified Armory Modal (Towers / Skills / Themes / Commander / Field Ops / Medals) */}
+      {(activeOverlay === 'armory' || activeOverlay === 'skills') && (
         <ArmoryModal
           save={effectiveSave}
+          activeTheme={gameSettings.theme}
+          unlockedThemes={effectiveUnlockedThemes}
           adminMode={adminMode}
+          initialSubTab={activeOverlay === 'skills' ? 'skills' : 'towers'}
           onUnlockTower={handleUnlockTower}
-          onClose={() => setActiveOverlay('none')}
-        />
-      )}
-
-      {/* Skill Tree Modal */}
-      {activeOverlay === 'skills' && (
-        <SkillTreeModal
-          save={effectiveSave}
-          adminMode={adminMode}
+          onBuyTurretUpgrade={handleBuyTurretUpgrade}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
+          onSelectTheme={(theme: ThemeId) => handleUpdateSettings({ theme })}
           onClose={() => setActiveOverlay('none')}
         />
       )}
@@ -880,10 +977,25 @@ export default function App() {
         />
       )}
 
-      {/* Version & Update Log Modal (auto-pauses when opened in-match, never auto-unpauses) */}
+      {/* Version, Update Log & Visual Roadmap Modal (auto-pauses when opened in-match, never auto-unpauses) */}
       {activeOverlay === 'changelog' && (
         <ChangelogModal
           inMatch={showGameplayHud}
+          onClose={() => setActiveOverlay('none')}
+        />
+      )}
+
+      {/* Dedicated Persisted Settings Modal (accessible from Main Menu and in-match Pause) */}
+      {activeOverlay === 'settings' && (
+        <SettingsModal
+          settings={gameSettings}
+          unlockedThemes={effectiveUnlockedThemes}
+          inMatch={showGameplayHud}
+          liveFps={hud.fps}
+          adminMode={adminMode}
+          onUpdateSettings={handleUpdateSettings}
+          onToggleAdminMode={handleToggleAdminMode}
+          onOpenResetProgress={() => setActiveOverlay('reset')}
           onClose={() => setActiveOverlay('none')}
         />
       )}
@@ -913,20 +1025,20 @@ export default function App() {
             data-testid="global-toast"
             role="alert"
             aria-live="assertive"
-            className={`pointer-events-none fixed top-12 sm:top-14 left-1/2 z-50 animate-toast flex items-center gap-2 px-3.5 py-2 rounded-lg border shadow-2xl text-xs sm:text-sm font-bold max-w-[calc(100vw-24px)] text-center leading-snug ${
+            className={`pointer-events-none fixed top-12 sm:top-14 left-1/2 z-50 animate-toast flex items-center gap-2 px-3.5 py-2 rounded-lg border bg-[var(--sf-surface)] shadow-2xl text-xs sm:text-sm font-bold max-w-[calc(100vw-24px)] text-center leading-snug ${
               toast.tone === 'error'
-                ? 'bg-[#2b1015] border-red-500 text-red-100'
+                ? 'border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
                 : toast.tone === 'success'
-                  ? 'bg-[#0e241d] border-emerald-500 text-emerald-100'
-                  : 'bg-[#121c29] border-sky-400/60 text-sky-100'
+                  ? 'border-[var(--sf-success-border)] text-[var(--sf-success-text)]'
+                  : 'border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]'
             }`}
           >
             {toast.tone === 'error' ? (
-              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-[var(--sf-danger-text)] shrink-0" />
             ) : toast.tone === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[var(--sf-success-text)] shrink-0" />
             ) : (
-              <Info className="w-4 h-4 text-sky-400 shrink-0" />
+              <Info className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />
             )}
             <span className="break-words">{toast.text}</span>
           </div>
