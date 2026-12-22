@@ -14,8 +14,10 @@ import {
 } from '../config/themes';
 import { BOSS_ARCHETYPES, ENEMY_BY_ID, ENEMY_DEFS } from '../config/enemies';
 import {
+  BIOME_PACKS,
   LEVEL_DEFS,
   MODE_BALANCE_MULTIPLIERS,
+  PLAYABLE_BIOME_ID,
   computeWaveBalance,
   generateEndlessWave,
   getWaveDefForRun,
@@ -3305,6 +3307,44 @@ test('v0.9.8-alpha Procedural Static Map Renderer is deterministic per map and r
     }
   }
 });
+
+test('3-stage Play flow Biome Packs: Testing Grounds holds all 10 sectors and 10 upcoming biomes are locked Coming Soon', () => {
+  assert.equal(BIOME_PACKS.length, 11);
+  const playable = BIOME_PACKS.filter((p) => p.playable);
+  const locked = BIOME_PACKS.filter((p) => !p.playable);
+
+  assert.equal(playable.length, 1);
+  assert.equal(playable[0].id, PLAYABLE_BIOME_ID);
+  assert.equal(playable[0].name, 'Testing Grounds');
+  assert.deepEqual(
+    playable[0].levelIds,
+    LEVEL_DEFS.map((l) => l.id)
+  );
+
+  assert.equal(locked.length, 10);
+  assert.deepEqual(
+    locked.map((p) => p.name),
+    [
+      'Industrial Bridgehead',
+      'Flooded Dockyards',
+      'Overgrown Depot',
+      'Ashfall Quarries',
+      'Coastal Drydock',
+      'Ruined Suburbs',
+      'Abandoned Rail Yard',
+      'Quarantine Wall',
+      'Submerged Causeway',
+      'Sub-Zero Reactor',
+    ]
+  );
+  for (const pack of locked) {
+    assert.equal(pack.playable, false);
+    assert.deepEqual(pack.levelIds, []);
+  }
+  assert.equal(new Set(BIOME_PACKS.map((p) => p.id)).size, BIOME_PACKS.length);
+  assert.equal(new Set(BIOME_PACKS.map((p) => p.name)).size, BIOME_PACKS.length);
+});
+
 
 
 

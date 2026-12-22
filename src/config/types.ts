@@ -390,6 +390,15 @@ export interface LevelDef {
   challenges: LevelChallenges;
 }
 
+export interface BiomePackDef {
+  id: string;
+  name: string;
+  description: string;
+  playable: boolean;
+  /** Ordered level IDs contained in this biome pack when playable. */
+  levelIds: string[];
+}
+
 export interface LevelStarRecord {
   normalClear: boolean;
   perfectHp: boolean;

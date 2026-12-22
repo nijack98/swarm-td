@@ -1,5 +1,12 @@
 import { BOSS_ARCHETYPES } from './enemies';
-import { EnemyArchetype, GameMode, LevelDef, WaveDef, WaveGroup } from './types';
+import {
+  BiomePackDef,
+  EnemyArchetype,
+  GameMode,
+  LevelDef,
+  WaveDef,
+  WaveGroup,
+} from './types';
 
 export interface ModeBalanceMultipliers {
   enemyHpMult: number;
@@ -2193,3 +2200,28 @@ export const LEVEL_DEFS: LevelDef[] = [
 export const LEVEL_BY_ID: Record<string, LevelDef> = Object.fromEntries(
   LEVEL_DEFS.map((l) => [l.id, l])
 );
+
+export const PLAYABLE_BIOME_ID = 'testing-grounds';
+
+/**
+ * Stage 1 Biome Map Packs for the 3-stage Play selector (Biome -> Level -> Game Mode).
+ * "Testing Grounds" holds all 10 playable tactical sectors; the remaining 10 biomes
+ * are displayed as locked Coming Soon packs.
+ */
+export const BIOME_PACKS: readonly BiomePackDef[] = [
+  {
+    id: PLAYABLE_BIOME_ID,
+    name: 'Testing Grounds',
+    description:
+      '10 tactical proving-ground sectors built for combined-arms playtesting.',
+    playable: true,
+    levelIds: LEVEL_DEFS.map((l) => l.id),
+  },
+  ...LEVEL_DEFS.map((l) => ({
+    id: `biome-${l.id}`,
+    name: l.plannedTheme,
+    description: 'Upcoming biome map pack.',
+    playable: false,
+    levelIds: [] as string[],
+  })),
+];

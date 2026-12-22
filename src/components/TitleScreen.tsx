@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
   ChevronDown,
   ChevronLeft,
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react';
 import { CURRENT_VERSION } from '../config/changelog';
 import { ENEMY_DEFS } from '../config/enemies';
-import { LEVEL_DEFS } from '../config/levels';
+import { BIOME_PACKS, LEVEL_DEFS } from '../config/levels';
 import { TOWER_DEFS } from '../config/towers';
 import { GameMode, SaveData, ThemeId } from '../config/types';
 import { formatCompactBiomass } from '../config/upgrades';
@@ -45,6 +46,7 @@ import { StarGlyph, SwarmfrontEmblem } from './TowerGlyph';
 import { TutorialManualPanel } from './TutorialManualPanel';
 
 export type MainMenuTab = 'play' | 'armory' | 'manual';
+export type PlayStage = 'biome' | 'level' | 'mode';
 
 interface TitleScreenProps {
   save: SaveData;
@@ -91,6 +93,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenSettings,
   onOpenChangelog,
 }) => {
+  const [playStage, setPlayStage] = useState<PlayStage>('biome');
   const [detailsOpen, setDetailsOpen] = useState(false);
   const swipeStartXRef = useRef<number | null>(null);
   const swipeStartYRef = useRef<number | null>(null);
@@ -162,6 +165,33 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     modeTopEntry || (snap && (snap.bestBiomassByKey[modeBoardKey] ?? 0) > 0)
   );
   const showAdminInfinity = adminMode && !isDraining;
+  const effectivePlayStage: PlayStage =
+    playStage === 'mode' && !currentUnlocked ? 'level' : playStage;
+
+  const playableBiome =
+    BIOME_PACKS.find((pack) => pack.playable) ?? BIOME_PACKS[0];
+  const upcomingBiomes = BIOME_PACKS.filter((pack) => !pack.playable);
+  const rawClearedSectors = LEVEL_DEFS.filter(
+    (lvl) => getLevelRecord(save, lvl.id).normalClear
+  ).length;
+  const clearedSectorsCount = snap
+    ? computeDrainedValue(rawClearedSectors, drainP, 0)
+    : rawClearedSectors;
+  const maxCampaignStars = LEVEL_DEFS.length * 5;
+
+  const goToPlayStage = (nextStage: PlayStage, isBack = false) => {
+    if (isDraining) return;
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    if (isBack) {
+      audio.playMenuToggle(false);
+    } else {
+      audio.playMenuTab();
+    }
+    getSharedHaptics().uiTap();
+    setDetailsOpen(false);
+    setPlayStage(nextStage);
+  };
 
   const switchToLevelIndex = (nextIdx: number) => {
     if (isDraining) return;
@@ -457,436 +487,660 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         className="order-2 md:order-3 flex-1 min-h-0 overflow-y-auto overscroll-contain"
       >
         {activeTab === 'play' ? (
-          <div
-            data-testid="menu-panel-play"
-            className="max-w-xl mx-auto w-full min-h-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col justify-between md:justify-center gap-4"
-          >
-            {/* Single Focused Sector Card with Prev/Next Arrows & Horizontal Touch Swipe */}
-            <section
-              data-testid={`sector-card-${currentLevel.id}`}
-              aria-label={`Selected Sector: ${currentLevel.name}`}
-              onTouchStart={handleCardTouchStart}
-              onTouchEnd={handleCardTouchEnd}
-              className="w-full bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-2xl p-4 sm:p-6 shadow-xl space-y-4"
+          effectivePlayStage === 'biome' ? (
+            /* =============================================================
+               STAGE 1: BIOME SELECT (Testing Grounds + 10 Coming Soon Packs)
+               ============================================================= */
+            <div
+              data-testid="menu-panel-play"
+              data-play-stage="biome"
+              className="max-w-2xl mx-auto w-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col gap-4"
             >
-              {/* Card Header: < Prev | Sector Title & Index | Next > */}
+              <div className="flex items-end justify-between gap-2 px-0.5">
+                <div>
+                  <div className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]">
+                    Step 1 / 3 · Select Biome
+                  </div>
+                  <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight mt-0.5">
+                    Deployment Zones
+                  </h1>
+                </div>
+                <span className="font-mono-num text-[11px] font-semibold text-[var(--sf-text-muted)]">
+                  1 / {BIOME_PACKS.length} Active
+                </span>
+              </div>
+
+              {/* Featured Playable Biome Card: Testing Grounds */}
+              {playableBiome && (
+                <button
+                  type="button"
+                  data-testid={`biome-card-${playableBiome.id}`}
+                  disabled={isDraining}
+                  onClick={() => goToPlayStage('level', false)}
+                  className="group w-full text-left bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-2)] border-2 border-[var(--sf-accent-border)] hover:border-[var(--sf-accent)] rounded-2xl p-4 sm:p-5 shadow-xl transition-all active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider">
+                          <Compass className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          Playable
+                        </span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)] font-mono-num text-[10px] font-bold uppercase tracking-wider">
+                          {playableBiome.levelIds.length} Sectors
+                        </span>
+                      </div>
+
+                      <div>
+                        <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight">
+                          {playableBiome.name}
+                        </h2>
+                        <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] mt-0.5 leading-snug">
+                          {playableBiome.description}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs font-mono-num font-bold text-[var(--sf-text-muted)]">
+                        <span className="inline-flex items-center gap-1 text-[var(--sf-star-text)]">
+                          <StarGlyph filled className="w-3.5 h-3.5 shrink-0" />
+                          {totalStars}/{maxCampaignStars} Stars
+                        </span>
+                        <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                          ·
+                        </span>
+                        <span className="text-[var(--sf-text-secondary)]">
+                          {clearedSectorsCount}/{LEVEL_DEFS.length} Cleared
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="w-12 h-12 rounded-xl bg-[var(--sf-accent)] group-hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] flex items-center justify-center shrink-0 shadow-md transition-colors">
+                      <ChevronRight className="w-6 h-6" />
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {/* Locked Non-Clickable Coming Soon Biome Pack Cards */}
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]">
+                    Upcoming Biomes
+                  </span>
+                  <span className="font-mono-num text-[11px] font-semibold text-[var(--sf-text-dim)]">
+                    Coming Soon
+                  </span>
+                </div>
+
+                <div
+                  data-testid="upcoming-biomes-grid"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pb-2"
+                >
+                  {upcomingBiomes.map((pack) => (
+                    <div
+                      key={pack.id}
+                      data-testid={`biome-card-${pack.id}`}
+                      aria-disabled="true"
+                      className="min-h-[64px] px-3.5 py-3 rounded-xl bg-[var(--sf-surface)] border border-[var(--sf-border)] flex items-center justify-between gap-2.5 opacity-75 select-none cursor-not-allowed"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-10 h-10 rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] flex items-center justify-center text-[var(--sf-text-dim)] shrink-0">
+                          <Lock className="w-4 h-4" aria-hidden="true" />
+                        </div>
+                        <span className="font-display text-lg font-bold tracking-wide text-[var(--sf-text-secondary)] truncate leading-tight">
+                          {pack.name}
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)] font-mono-num text-[10px] font-bold uppercase tracking-wider text-[var(--sf-text-dim)] whitespace-nowrap shrink-0">
+                        Coming Soon
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : effectivePlayStage === 'level' ? (
+            /* =============================================================
+               STAGE 2: LEVEL SELECT (10 Sectors inside Testing Grounds)
+               ============================================================= */
+            <div
+              data-testid="menu-panel-play"
+              data-play-stage="level"
+              className="max-w-xl mx-auto w-full min-h-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col justify-between md:justify-center gap-3.5"
+            >
+              {/* Top Stage Bar: Back to Biomes + Breadcrumb */}
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  data-testid="sector-prev-btn"
+                  data-testid="back-to-biomes-btn"
                   disabled={isDraining}
-                  onClick={() => switchToLevelIndex(currentIndex - 1)}
-                  aria-label="Previous Sector"
-                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+                  onClick={() => goToPlayStage('biome', true)}
+                  className="min-h-[48px] px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
                 >
-                  <ChevronLeft className="w-5 h-5" />
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  <span>Back to Biomes</span>
                 </button>
+                <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] text-right truncate">
+                  {playableBiome?.name ?? 'Testing Grounds'} · 2 / 3
+                </span>
+              </div>
 
-                <div className="flex-1 min-w-0 text-center px-1">
-                  <div
-                    data-testid="sector-counter"
-                    className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]"
+              {/* Single Focused Sector Card with Prev/Next Arrows & Horizontal Touch Swipe */}
+              <section
+                data-testid={`sector-card-${currentLevel.id}`}
+                aria-label={`Selected Sector: ${currentLevel.name}`}
+                onTouchStart={handleCardTouchStart}
+                onTouchEnd={handleCardTouchEnd}
+                className="w-full bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-2xl p-4 sm:p-6 shadow-xl space-y-4"
+              >
+                {/* Card Header: < Prev | Sector Title & Index | Next > */}
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    data-testid="sector-prev-btn"
+                    disabled={isDraining}
+                    onClick={() => switchToLevelIndex(currentIndex - 1)}
+                    aria-label="Previous Sector"
+                    className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
                   >
-                    SECTOR {currentLevel.index + 1} / {LEVEL_DEFS.length}
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+
+                  <div className="flex-1 min-w-0 text-center px-1">
+                    <div
+                      data-testid="sector-counter"
+                      className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]"
+                    >
+                      SECTOR {currentLevel.index + 1} / {LEVEL_DEFS.length}
+                    </div>
+                    <div className="flex items-center justify-center gap-1.5 mt-0.5">
+                      {!currentUnlocked && (
+                        <Lock
+                          className="w-4 h-4 text-[var(--sf-text-muted)] shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] truncate leading-tight">
+                        {currentLevel.name}
+                      </h1>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-center gap-1.5 mt-0.5">
-                    {!currentUnlocked && (
-                      <Lock
-                        className="w-4 h-4 text-[var(--sf-text-muted)] shrink-0"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] truncate leading-tight">
-                      {currentLevel.name}
-                    </h1>
-                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="sector-next-btn"
+                    disabled={isDraining}
+                    onClick={() => switchToLevelIndex(currentIndex + 1)}
+                    aria-label="Next Sector"
+                    className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  data-testid="sector-next-btn"
-                  disabled={isDraining}
-                  onClick={() => switchToLevelIndex(currentIndex + 1)}
-                  aria-label="Next Sector"
-                  className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+                {/* Slim Touch-Friendly 1–10 Sector Quick-Jump Strip */}
+                <div
+                  data-testid="sector-quick-jump"
+                  className="grid grid-cols-5 sm:grid-cols-10 gap-1.5"
+                  role="group"
+                  aria-label="Quick-jump to Sector 1 through 10"
                 >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Slim Touch-Friendly 1–10 Sector Quick-Jump Strip */}
-              <div
-                data-testid="sector-quick-jump"
-                className="grid grid-cols-5 sm:grid-cols-10 gap-1.5"
-                role="group"
-                aria-label="Quick-jump to Sector 1 through 10"
-              >
-                {LEVEL_DEFS.map((lvl, idx) => {
-                  const isCurrent = idx === currentIndex;
-                  const lvlUnlocked = isEffectiveLevelUnlocked(
-                    save,
-                    lvl.index,
-                    adminMode
-                  );
-                  const lvlCleared = getLevelRecord(save, lvl.id).normalClear;
-                  return (
-                    <button
-                      key={lvl.id}
-                      type="button"
-                      data-testid={`sector-dot-${lvl.id}`}
-                      aria-label={`Jump to Sector ${lvl.index + 1}: ${lvl.name}${lvlUnlocked ? '' : ' (Locked)'}`}
-                      aria-current={isCurrent ? 'true' : undefined}
-                      title={`Sector ${lvl.index + 1} — ${lvl.name}${lvlUnlocked ? '' : ' (Locked)'}`}
-                      disabled={isDraining}
-                      onClick={() => switchToLevelIndex(idx)}
-                      className={`relative min-h-[38px] sm:min-h-[34px] px-1 rounded-lg border font-mono-num text-xs font-bold flex items-center justify-center transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 ${
-                        isCurrent
-                          ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] border-[var(--sf-accent)] shadow-sm'
-                          : lvlUnlocked
-                            ? 'bg-[var(--sf-surface-2)] text-[var(--sf-text)] border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] hover:bg-[var(--sf-surface-hover)]'
-                            : 'bg-[var(--sf-surface-2)]/55 text-[var(--sf-text-dim)] border-[var(--sf-border)]/60 hover:text-[var(--sf-text-muted)]'
-                      }`}
-                    >
-                      <span>{lvl.index + 1}</span>
-                      {lvlCleared && !isCurrent && !isDraining && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--sf-star-text)]"
-                        />
-                      )}
-                      {!lvlUnlocked && !isCurrent && (
-                        <Lock
-                          aria-hidden="true"
-                          className="w-2.5 h-2.5 ml-0.5 opacity-60 shrink-0"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Quiet Unboxed Sector Metadata + Planned Biome Teaser + 5-Star Progress Pips */}
-              <div className="flex flex-col items-center gap-2 pt-2 pb-2.5 border-y border-[var(--sf-border)]">
-                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] sm:text-sm font-medium text-[var(--sf-text-secondary)]">
-                  <span data-testid="sector-lane-badge" className="font-mono-num font-bold text-[var(--sf-text)]">
-                    {currentLevel.laneCount} Lanes
-                  </span>
-                  <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
-                    ·
-                  </span>
-                  <span>{currentLevel.difficultyLabel}</span>
-                  {showBestBadge && (
-                    <>
-                      <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
-                        ·
-                      </span>
-                      <span
-                        data-testid="title-best-biomass"
-                        className={`font-mono-num font-bold ${
-                          isDraining
-                            ? 'text-red-400 animate-pulse'
-                            : 'text-[var(--sf-bio-text)]'
+                  {LEVEL_DEFS.map((lvl, idx) => {
+                    const isCurrent = idx === currentIndex;
+                    const lvlUnlocked = isEffectiveLevelUnlocked(
+                      save,
+                      lvl.index,
+                      adminMode
+                    );
+                    const lvlCleared = getLevelRecord(save, lvl.id).normalClear;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        data-testid={`sector-dot-${lvl.id}`}
+                        aria-label={`Jump to Sector ${lvl.index + 1}: ${lvl.name}${lvlUnlocked ? '' : ' (Locked)'}`}
+                        aria-current={isCurrent ? 'true' : undefined}
+                        title={`Sector ${lvl.index + 1} — ${lvl.name}${lvlUnlocked ? '' : ' (Locked)'}`}
+                        disabled={isDraining}
+                        onClick={() => switchToLevelIndex(idx)}
+                        className={`relative min-h-[48px] sm:min-h-[40px] px-1 rounded-lg border font-mono-num text-xs font-bold flex items-center justify-center transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 ${
+                          isCurrent
+                            ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] border-[var(--sf-accent)] shadow-sm'
+                            : lvlUnlocked
+                              ? 'bg-[var(--sf-surface-2)] text-[var(--sf-text)] border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] hover:bg-[var(--sf-surface-hover)]'
+                              : 'bg-[var(--sf-surface-2)]/55 text-[var(--sf-text-dim)] border-[var(--sf-border)]/60 hover:text-[var(--sf-text-muted)]'
                         }`}
                       >
-                        Best {displayedBestBiomass.toLocaleString()} Bio
+                        <span>{lvl.index + 1}</span>
+                        {lvlCleared && !isCurrent && !isDraining && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--sf-star-text)]"
+                          />
+                        )}
+                        {!lvlUnlocked && !isCurrent && (
+                          <Lock
+                            aria-hidden="true"
+                            className="w-2.5 h-2.5 ml-0.5 opacity-60 shrink-0"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Clean Unboxed Sector Metadata + 5-Star Progress Pips */}
+                <div className="flex flex-col items-center gap-2.5 pt-2 pb-2.5 border-y border-[var(--sf-border)]">
+                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] sm:text-sm font-medium text-[var(--sf-text-secondary)]">
+                    <span
+                      data-testid="sector-lane-badge"
+                      className="font-mono-num font-bold text-[var(--sf-text)]"
+                    >
+                      {currentLevel.laneCount} Lanes
+                    </span>
+                    <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                      ·
+                    </span>
+                    <span>{currentLevel.difficultyLabel}</span>
+                    {showBestBadge && (
+                      <>
+                        <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                          ·
+                        </span>
+                        <span
+                          data-testid="title-best-biomass"
+                          className={`font-mono-num font-bold ${
+                            isDraining
+                              ? 'text-red-400 animate-pulse'
+                              : 'text-[var(--sf-bio-text)]'
+                          }`}
+                        >
+                          Best {displayedBestBiomass.toLocaleString()} Bio
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <div
+                    className="flex items-center gap-2"
+                    aria-label={`${displayedLevelStars} of 5 stars earned`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <StarGlyph
+                        filled={snap ? displayedLevelStars >= 1 : currentRecord.normalClear}
+                        className="w-5 h-5"
+                      />
+                      <StarGlyph
+                        filled={snap ? displayedLevelStars >= 2 : currentRecord.perfectHp}
+                        className="w-5 h-5"
+                      />
+                      <StarGlyph
+                        filled={snap ? displayedLevelStars >= 3 : currentRecord.speedClear}
+                        className="w-5 h-5"
+                      />
+                      <StarGlyph
+                        filled={snap ? displayedLevelStars >= 4 : currentRecord.hardcoreClear}
+                        hardcore
+                        className="w-5 h-5"
+                      />
+                      <StarGlyph
+                        filled={snap ? displayedLevelStars >= 5 : currentRecord.endlessStar}
+                        endless
+                        className="w-5 h-5"
+                      />
+                    </div>
+                    <span className="font-mono-num text-xs font-bold text-[var(--sf-text-muted)]">
+                      {displayedLevelStars}/5
+                    </span>
+                  </div>
+                </div>
+
+                {/* Collapsible Details Drawer (collapsed by default) */}
+                <div>
+                  <button
+                    type="button"
+                    data-testid="sector-details-toggle"
+                    aria-expanded={detailsOpen}
+                    onClick={() => {
+                      const next = !detailsOpen;
+                      const audio = getSharedAudio();
+                      audio.unlockFromGesture();
+                      audio.playMenuToggle(next);
+                      getSharedHaptics().uiTap();
+                      setDetailsOpen(next);
+                    }}
+                    className="w-full min-h-[48px] px-2 flex items-center justify-between gap-2 rounded-xl text-left text-[13px] sm:text-sm font-semibold text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)]"
+                  >
+                    <span>Details &amp; 5-Star Objectives</span>
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 text-[var(--sf-text-muted)] transition-transform duration-200 ${
+                        detailsOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {detailsOpen && (
+                    <div
+                      data-testid="sector-details-drawer"
+                      className="mt-2 px-2 pb-1 space-y-3"
+                    >
+                      <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] leading-relaxed">
+                        {currentLevel.subtitle}
+                      </p>
+
+                      <div className="space-y-2 text-[13px] text-[var(--sf-text-secondary)] pt-2 border-t border-[var(--sf-border)]">
+                        <div className="flex items-start gap-2">
+                          <StarGlyph
+                            filled={currentRecord.normalClear}
+                            className="w-4 h-4 shrink-0 mt-0.5"
+                          />
+                          <span className="leading-snug">
+                            {currentLevel.challenges.normalClearLabel}
+                          </span>
+                        </div>
+                        <div className="flex items-start gap-2">
+                          <StarGlyph
+                            filled={currentRecord.perfectHp}
+                            className="w-4 h-4 shrink-0 mt-0.5"
+                          />
+                          <span className="leading-snug">
+                            {currentLevel.challenges.perfectHpLabel}
+                          </span>
+                        </div>
+                        <div className="flex items-start gap-2">
+                          <StarGlyph
+                            filled={currentRecord.speedClear}
+                            className="w-4 h-4 shrink-0 mt-0.5"
+                          />
+                          <span className="leading-snug">
+                            {currentLevel.challenges.speedClearLabel}
+                          </span>
+                        </div>
+                        <div className="flex items-start gap-2">
+                          <StarGlyph
+                            filled={currentRecord.hardcoreClear}
+                            hardcore
+                            className="w-4 h-4 shrink-0 mt-0.5"
+                          />
+                          <span className="leading-snug">
+                            {currentLevel.challenges.hardcoreLabel}
+                          </span>
+                        </div>
+                        <div className="flex items-start gap-2">
+                          <StarGlyph
+                            filled={currentRecord.endlessStar}
+                            endless
+                            className="w-4 h-4 shrink-0 mt-0.5"
+                          />
+                          <span className="leading-snug text-violet-500 font-medium">
+                            {currentLevel.challenges.endlessLabel}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Stage 2 Primary CTA: Advance to Stage 3 (Game Mode Select) */}
+              <div className="w-full pt-1">
+                <button
+                  type="button"
+                  data-testid="select-mode-btn"
+                  disabled={deployDisabled}
+                  onClick={() => goToPlayStage('mode', false)}
+                  className={`w-full flex items-center justify-center gap-2 px-6 min-h-[56px] rounded-2xl active:scale-[0.985] font-display text-2xl font-extrabold tracking-wider uppercase transition-all shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-55 disabled:cursor-not-allowed ${
+                    !currentUnlocked
+                      ? 'bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] shadow-none'
+                      : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
+                  }`}
+                >
+                  {!currentUnlocked ? (
+                    <>
+                      <Lock className="w-5 h-5 shrink-0" />
+                      <span className="text-lg">
+                        Clear Sector {currentLevel.index} to Unlock
                       </span>
                     </>
-                  )}
-                </div>
-
-                {/* Subtle Planned Biome Teaser Badge (Proving Ground active look) */}
-                <div
-                  data-testid="sector-planned-biome-badge"
-                  title="Currently running in Proving Ground test layout — custom biome visuals planned for a future update"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[11px] font-medium text-[var(--sf-text-muted)] max-w-full"
-                >
-                  <Compass
-                    className="w-3 h-3 text-[var(--sf-secondary-text)] shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">
-                    Planned Biome:{' '}
-                    <span className="font-semibold text-[var(--sf-text-secondary)]">
-                      {currentLevel.plannedTheme}
-                    </span>
-                  </span>
-                </div>
-
-                <div
-                  className="flex items-center gap-2"
-                  aria-label={`${displayedLevelStars} of 5 stars earned`}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <StarGlyph
-                      filled={snap ? displayedLevelStars >= 1 : currentRecord.normalClear}
-                      className="w-5 h-5"
-                    />
-                    <StarGlyph
-                      filled={snap ? displayedLevelStars >= 2 : currentRecord.perfectHp}
-                      className="w-5 h-5"
-                    />
-                    <StarGlyph
-                      filled={snap ? displayedLevelStars >= 3 : currentRecord.speedClear}
-                      className="w-5 h-5"
-                    />
-                    <StarGlyph
-                      filled={snap ? displayedLevelStars >= 4 : currentRecord.hardcoreClear}
-                      hardcore
-                      className="w-5 h-5"
-                    />
-                    <StarGlyph
-                      filled={snap ? displayedLevelStars >= 5 : currentRecord.endlessStar}
-                      endless
-                      className="w-5 h-5"
-                    />
-                  </div>
-                  <span className="font-mono-num text-xs font-bold text-[var(--sf-text-muted)]">
-                    {displayedLevelStars}/5
-                  </span>
-                </div>
-              </div>
-
-              {/* Compact 3-Segment Difficulty Mode Pill Toggle */}
-              <div
-                role="group"
-                aria-label="Mission Difficulty Mode"
-                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)]"
-              >
-                <button
-                  type="button"
-                  data-testid="mode-normal-btn"
-                  aria-pressed={selectedMode === 'normal'}
-                  disabled={!currentUnlocked || isDraining}
-                  onClick={() => {
-                    const audio = getSharedAudio();
-                    audio.unlockFromGesture();
-                    audio.playMenuToggle(true);
-                    getSharedHaptics().uiTap();
-                    onSelectMode('normal');
-                  }}
-                  className={`flex items-center justify-center gap-1.5 px-2 min-h-[48px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
-                    selectedMode === 'normal'
-                      ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] shadow-sm'
-                      : 'text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)]'
-                  }`}
-                >
-                  <span>Normal</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="mode-hardcore-btn"
-                  aria-pressed={selectedMode === 'hardcore'}
-                  disabled={!hardcoreReady || isDraining}
-                  onClick={() => {
-                    const audio = getSharedAudio();
-                    audio.unlockFromGesture();
-                    audio.playMenuToggle(true);
-                    getSharedHaptics().uiTap();
-                    onSelectMode('hardcore');
-                  }}
-                  title={
-                    hardcoreReady
-                      ? 'Hardcore: +65% HP, +24% Speed, +65% Swarm Density'
-                      : 'Clear Normal mode on this sector to unlock Hardcore'
-                  }
-                  className={`flex items-center justify-center gap-1.5 px-2 min-h-[48px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] ${
-                    !hardcoreReady
-                      ? 'text-[var(--sf-text-dim)] cursor-not-allowed'
-                      : selectedMode === 'hardcore'
-                        ? 'bg-red-600 text-white shadow-sm'
-                        : 'text-rose-500 hover:text-[var(--sf-text)]'
-                  }`}
-                >
-                  {!hardcoreReady ? (
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
                   ) : (
-                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    <>
+                      <span>Choose Game Mode</span>
+                      <ChevronRight className="w-6 h-6 shrink-0" />
+                    </>
                   )}
-                  <span>Hardcore</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="mode-endless-btn"
-                  aria-pressed={selectedMode === 'endless'}
-                  disabled={!endlessReady || isDraining}
-                  onClick={() => {
-                    const audio = getSharedAudio();
-                    audio.unlockFromGesture();
-                    audio.playMenuToggle(true);
-                    getSharedHaptics().uiTap();
-                    onSelectMode('endless');
-                  }}
-                  title={
-                    endlessReady
-                      ? `Endless: Infinite waves — harvest ${currentLevel.challenges.endlessBiomassThreshold.toLocaleString()} Biomass for Star 5`
-                      : 'Clear Hardcore mode on this sector to unlock Endless'
-                  }
-                  className={`flex items-center justify-center gap-1.5 px-2 min-h-[48px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] ${
-                    !endlessReady
-                      ? 'text-[var(--sf-text-dim)] cursor-not-allowed'
-                      : selectedMode === 'endless'
-                        ? 'bg-violet-600 text-white shadow-sm'
-                        : 'text-violet-500 hover:text-[var(--sf-text)]'
-                  }`}
-                >
-                  {!endlessReady ? (
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <InfinityIcon className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>Endless</span>
                 </button>
               </div>
-
-              {/* Collapsible Details Drawer (collapsed by default) */}
-              <div className="border-t border-[var(--sf-border)] pt-2">
-                <button
-                  type="button"
-                  data-testid="sector-details-toggle"
-                  aria-expanded={detailsOpen}
-                  onClick={() => {
-                    const next = !detailsOpen;
-                    const audio = getSharedAudio();
-                    audio.unlockFromGesture();
-                    audio.playMenuToggle(next);
-                    getSharedHaptics().uiTap();
-                    setDetailsOpen(next);
-                  }}
-                  className="w-full min-h-[48px] px-2 flex items-center justify-between gap-2 rounded-xl text-left text-[13px] sm:text-sm font-semibold text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)]"
-                >
-                  <span>Details &amp; 5-Star Objectives</span>
-                  <ChevronDown
-                    className={`w-4 h-4 shrink-0 text-[var(--sf-text-muted)] transition-transform duration-200 ${
-                      detailsOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {detailsOpen && (
-                  <div
-                    data-testid="sector-details-drawer"
-                    className="mt-2 px-2 pb-1 space-y-3"
-                  >
-                    <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] leading-relaxed">
-                      {currentLevel.subtitle}
-                    </p>
-
-                    <div
-                      data-testid="sector-details-planned-biome"
-                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-xs"
-                    >
-                      <span className="inline-flex items-center gap-1.5 text-[var(--sf-text-muted)] font-medium">
-                        <Compass
-                          className="w-3.5 h-3.5 text-[var(--sf-secondary-text)] shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          Planned Biome:{' '}
-                          <strong className="text-[var(--sf-text)] font-semibold">
-                            {currentLevel.plannedTheme}
-                          </strong>
-                        </span>
-                      </span>
-                      <span className="font-mono-num text-[10px] font-semibold uppercase tracking-wider text-[var(--sf-text-dim)]">
-                        Proving Ground Active
-                      </span>
-                    </div>
-
-                    <div className="space-y-2 text-[13px] text-[var(--sf-text-secondary)] pt-2 border-t border-[var(--sf-border)]">
-                      <div className="flex items-start gap-2">
-                        <StarGlyph
-                          filled={currentRecord.normalClear}
-                          className="w-4 h-4 shrink-0 mt-0.5"
-                        />
-                        <span className="leading-snug">
-                          {currentLevel.challenges.normalClearLabel}
-                        </span>
-                      </div>
-                      <div className="flex items-start gap-2">
-                        <StarGlyph
-                          filled={currentRecord.perfectHp}
-                          className="w-4 h-4 shrink-0 mt-0.5"
-                        />
-                        <span className="leading-snug">
-                          {currentLevel.challenges.perfectHpLabel}
-                        </span>
-                      </div>
-                      <div className="flex items-start gap-2">
-                        <StarGlyph
-                          filled={currentRecord.speedClear}
-                          className="w-4 h-4 shrink-0 mt-0.5"
-                        />
-                        <span className="leading-snug">
-                          {currentLevel.challenges.speedClearLabel}
-                        </span>
-                      </div>
-                      <div className="flex items-start gap-2">
-                        <StarGlyph
-                          filled={currentRecord.hardcoreClear}
-                          hardcore
-                          className="w-4 h-4 shrink-0 mt-0.5"
-                        />
-                        <span className="leading-snug">
-                          {currentLevel.challenges.hardcoreLabel}
-                        </span>
-                      </div>
-                      <div className="flex items-start gap-2">
-                        <StarGlyph
-                          filled={currentRecord.endlessStar}
-                          endless
-                          className="w-4 h-4 shrink-0 mt-0.5"
-                        />
-                        <span className="leading-snug text-violet-500 font-medium">
-                          {currentLevel.challenges.endlessLabel}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </section>
-
-            {/* Prominent Primary DEPLOY CTA in natural thumb reach above mobile bottom nav */}
-            <div className="w-full pt-1">
-              <button
-                type="button"
-                data-testid="deploy-mission-btn"
-                data-start="true"
-                disabled={deployDisabled}
-                onClick={onStart}
-                className={`w-full flex items-center justify-center gap-2.5 px-6 min-h-[56px] rounded-2xl active:scale-[0.985] font-display text-2xl font-extrabold tracking-wider uppercase transition-all shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-55 disabled:cursor-not-allowed ${
-                  !currentUnlocked
-                    ? 'bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] shadow-none'
-                    : selectedMode === 'endless'
-                      ? 'bg-violet-600 hover:bg-violet-500 text-white'
-                      : selectedMode === 'hardcore'
-                        ? 'bg-red-600 hover:bg-red-500 text-white'
-                        : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
-                }`}
-              >
-                {!currentUnlocked ? (
-                  <>
-                    <Lock className="w-5 h-5 shrink-0" />
-                    <span className="text-lg">Clear Sector {currentLevel.index} to Unlock</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-5 h-5 fill-current shrink-0" />
-                    <span>
-                      Deploy
-                      {selectedMode === 'hardcore'
-                        ? ' · Hardcore'
-                        : selectedMode === 'endless'
-                          ? ' · Endless'
-                          : ''}
-                    </span>
-                  </>
-                )}
-              </button>
             </div>
-          </div>
+          ) : (
+            /* =============================================================
+               STAGE 3: GAME MODE SELECT & DEPLOY
+               ============================================================= */
+            <div
+              data-testid="menu-panel-play"
+              data-play-stage="mode"
+              className="max-w-xl mx-auto w-full min-h-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col justify-between md:justify-center gap-3.5"
+            >
+              {/* Top Stage Bar: Back to Levels + Breadcrumb */}
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  data-testid="back-to-levels-btn"
+                  disabled={isDraining}
+                  onClick={() => goToPlayStage('level', true)}
+                  className="min-h-[48px] px-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+                >
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  <span>Back to Levels</span>
+                </button>
+                <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] text-right truncate">
+                  Step 3 / 3 · Game Mode
+                </span>
+              </div>
+
+              {/* Game Mode Selection Card */}
+              <section
+                data-testid="mode-select-card"
+                aria-label={`Choose Game Mode for ${currentLevel.name}`}
+                className="w-full bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-2xl p-4 sm:p-6 shadow-xl space-y-4"
+              >
+                {/* Selected Sector Recap */}
+                <div className="text-center space-y-1.5 pb-3 border-b border-[var(--sf-border)]">
+                  <div className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]">
+                    {playableBiome?.name ?? 'Testing Grounds'} · SECTOR{' '}
+                    {currentLevel.index + 1} / {LEVEL_DEFS.length}
+                  </div>
+                  <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight">
+                    {currentLevel.name}
+                  </h1>
+                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] text-[var(--sf-text-secondary)]">
+                    <span className="font-mono-num font-bold text-[var(--sf-text)]">
+                      {currentLevel.laneCount} Lanes
+                    </span>
+                    <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                      ·
+                    </span>
+                    <span>{currentLevel.difficultyLabel}</span>
+                    {showBestBadge && (
+                      <>
+                        <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                          ·
+                        </span>
+                        <span
+                          data-testid="title-best-biomass"
+                          className={`font-mono-num font-bold ${
+                            isDraining
+                              ? 'text-red-400 animate-pulse'
+                              : 'text-[var(--sf-bio-text)]'
+                          }`}
+                        >
+                          Best {displayedBestBiomass.toLocaleString()} Bio
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Compact 3-Segment Difficulty Mode Pill Toggle */}
+                <div className="space-y-2.5">
+                  <div className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)] text-center">
+                    Select Difficulty
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Mission Difficulty Mode"
+                    className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)]"
+                  >
+                    <button
+                      type="button"
+                      data-testid="mode-normal-btn"
+                      aria-pressed={selectedMode === 'normal'}
+                      disabled={!currentUnlocked || isDraining}
+                      onClick={() => {
+                        const audio = getSharedAudio();
+                        audio.unlockFromGesture();
+                        audio.playMenuToggle(true);
+                        getSharedHaptics().uiTap();
+                        onSelectMode('normal');
+                      }}
+                      className={`flex items-center justify-center gap-1.5 px-2 min-h-[52px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
+                        selectedMode === 'normal'
+                          ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] shadow-sm'
+                          : 'text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)]'
+                      }`}
+                    >
+                      <span>Normal</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="mode-hardcore-btn"
+                      aria-pressed={selectedMode === 'hardcore'}
+                      disabled={!hardcoreReady || isDraining}
+                      onClick={() => {
+                        const audio = getSharedAudio();
+                        audio.unlockFromGesture();
+                        audio.playMenuToggle(true);
+                        getSharedHaptics().uiTap();
+                        onSelectMode('hardcore');
+                      }}
+                      title={
+                        hardcoreReady
+                          ? 'Hardcore: +65% HP, +24% Speed, +65% Swarm Density'
+                          : 'Clear Normal mode on this sector to unlock Hardcore'
+                      }
+                      className={`flex items-center justify-center gap-1.5 px-2 min-h-[52px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] ${
+                        !hardcoreReady
+                          ? 'text-[var(--sf-text-dim)] cursor-not-allowed'
+                          : selectedMode === 'hardcore'
+                            ? 'bg-red-600 text-white shadow-sm'
+                            : 'text-rose-500 hover:text-[var(--sf-text)]'
+                      }`}
+                    >
+                      {!hardcoreReady ? (
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>Hardcore</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="mode-endless-btn"
+                      aria-pressed={selectedMode === 'endless'}
+                      disabled={!endlessReady || isDraining}
+                      onClick={() => {
+                        const audio = getSharedAudio();
+                        audio.unlockFromGesture();
+                        audio.playMenuToggle(true);
+                        getSharedHaptics().uiTap();
+                        onSelectMode('endless');
+                      }}
+                      title={
+                        endlessReady
+                          ? `Endless: Infinite waves — harvest ${currentLevel.challenges.endlessBiomassThreshold.toLocaleString()} Biomass for Star 5`
+                          : 'Clear Hardcore mode on this sector to unlock Endless'
+                      }
+                      className={`flex items-center justify-center gap-1.5 px-2 min-h-[52px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] ${
+                        !endlessReady
+                          ? 'text-[var(--sf-text-dim)] cursor-not-allowed'
+                          : selectedMode === 'endless'
+                            ? 'bg-violet-600 text-white shadow-sm'
+                            : 'text-violet-500 hover:text-[var(--sf-text)]'
+                      }`}
+                    >
+                      {!endlessReady ? (
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <InfinityIcon className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>Endless</span>
+                    </button>
+                  </div>
+
+                  {/* Active Mode Summary */}
+                  <div
+                    data-testid="mode-summary-banner"
+                    className="px-3.5 py-2.5 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-xs sm:text-[13px] text-[var(--sf-text-secondary)] text-center leading-relaxed"
+                  >
+                    {selectedMode === 'normal' ? (
+                      <span>
+                        Standard {currentLevel.waves.length}-wave defense. Clear to earn
+                        Stars &amp; unlock Hardcore.
+                      </span>
+                    ) : selectedMode === 'hardcore' ? (
+                      <span>
+                        High-intensity assault:{' '}
+                        <strong className="text-[var(--sf-danger-text)]">
+                          +65% HP, +24% Speed &amp; +65% Swarm Density
+                        </strong>
+                        . Clear to unlock Endless.
+                      </span>
+                    ) : (
+                      <span>
+                        Infinite escalating waves. Harvest{' '}
+                        <strong className="text-[var(--sf-bio-text)]">
+                          {currentLevel.challenges.endlessBiomassThreshold.toLocaleString()}{' '}
+                          Biomass
+                        </strong>{' '}
+                        to earn Star 5.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* Prominent Primary DEPLOY CTA in natural thumb reach above mobile bottom nav */}
+              <div className="w-full pt-1">
+                <button
+                  type="button"
+                  data-testid="deploy-mission-btn"
+                  data-start="true"
+                  disabled={deployDisabled}
+                  onClick={onStart}
+                  className={`w-full flex items-center justify-center gap-2.5 px-6 min-h-[56px] rounded-2xl active:scale-[0.985] font-display text-2xl font-extrabold tracking-wider uppercase transition-all shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-55 disabled:cursor-not-allowed ${
+                    !currentUnlocked
+                      ? 'bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] shadow-none'
+                      : selectedMode === 'endless'
+                        ? 'bg-violet-600 hover:bg-violet-500 text-white'
+                        : selectedMode === 'hardcore'
+                          ? 'bg-red-600 hover:bg-red-500 text-white'
+                          : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
+                  }`}
+                >
+                  <Play className="w-5 h-5 fill-current shrink-0" />
+                  <span>
+                    Deploy
+                    {selectedMode === 'hardcore'
+                      ? ' · Hardcore'
+                      : selectedMode === 'endless'
+                        ? ' · Endless'
+                        : ''}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )
         ) : (
           <div className="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-5">
             {activeTab === 'armory' && (
