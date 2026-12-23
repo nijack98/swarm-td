@@ -447,12 +447,12 @@ export const MapGeneratorModal: React.FC<MapGeneratorModalProps> = ({
           {/* Live Preview Canvas */}
           <div
             ref={previewContainerRef}
-            className="w-full aspect-[16/10] max-h-[240px] sm:max-h-[260px] rounded-xl overflow-hidden border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)]"
+            className="shrink-0 relative w-full h-[210px] sm:h-[260px] rounded-xl overflow-hidden border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)]"
           >
             <canvas
               ref={canvasRef}
               data-testid="gen-preview-canvas"
-              className="block w-full h-full"
+              className="absolute inset-0 block w-full h-full"
               aria-label={`Preview of generated ${previewLevel.generatorArchetypeLabel} ${previewLevel.mapSizeLabel} map`}
             />
           </div>
