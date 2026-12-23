@@ -2,7 +2,11 @@ import React from 'react';
 import { BookOpen, Check, Flame, Lock, ShieldAlert, Snowflake, X, Zap } from 'lucide-react';
 import { ENEMY_BY_ID, ENEMY_DEFS } from '../config/enemies';
 import { EnemyArchetype } from '../config/types';
-import { COMBINED_ARMS_SYNERGIES } from '../engine/synergies';
+import {
+  COMBINED_ARMS_SYNERGIES,
+  getMissingTowerCountForSynergy,
+  isSynergyUnlocked,
+} from '../engine/synergies';
 import { EnemyGlyph } from './EnemyGlyph';
 
 interface EnemyIntelAlertProps {
@@ -144,6 +148,7 @@ export const EnemyIntelAlert: React.FC<EnemyIntelAlertProps> = ({
 
 interface FieldManualModalProps {
   seenEnemies: EnemyArchetype[];
+  unlockedTowers?: string[];
   adminMode?: boolean;
   inMatch: boolean;
   embedded?: boolean;
@@ -151,10 +156,10 @@ interface FieldManualModalProps {
 }
 
 function getSynergyIcon(id: string) {
-  if (id === 'thermal_detonation') {
+  if (id === 'thermal_detonation' || id === 'funnel_inferno' || id === 'caustic_pyre') {
     return <Flame className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />;
   }
-  if (id === 'cryo_shatter') {
+  if (id === 'cryo_shatter' || id === 'frost_broadside') {
     return <Snowflake className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />;
   }
   return <Zap className="w-4 h-4 text-[var(--sf-star-text)] shrink-0" />;
@@ -162,10 +167,11 @@ function getSynergyIcon(id: string) {
 
 /**
  * Data-driven Enemy Encyclopedia & Combined Arms Synergies ("Field Manual").
- * Renders either as a standalone modal (in-match / standalone) or embedded inside the Main Menu Tutorial tab.
+ * Renders either as a standalone modal (in-match / standalone) or embedded inside the Main Menu Manual tab.
  */
 export const FieldManualModal: React.FC<FieldManualModalProps> = ({
   seenEnemies,
+  unlockedTowers = [],
   adminMode = false,
   inMatch,
   embedded = false,
@@ -173,6 +179,9 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
 }) => {
   const seenSet = new Set<EnemyArchetype>(seenEnemies);
   const unlockedCount = ENEMY_DEFS.filter((e) => seenSet.has(e.id)).length;
+  const unlockedSynCount = COMBINED_ARMS_SYNERGIES.filter((s) =>
+    isSynergyUnlocked(s, unlockedTowers, adminMode)
+  ).length;
 
   const content = (
     <div
@@ -228,55 +237,82 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
             : 'flex-1 overflow-y-auto p-4 sm:p-5 space-y-4'
         }
       >
-        {/* Combined Arms Synergies Tactical Doctrine Panel */}
-        <section
-          data-testid="field-manual-synergies"
-          aria-label="Combined Arms Synergies"
-          className="rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-3.5 sm:p-4"
-        >
-          <div className="flex items-center justify-between gap-2 mb-2.5">
-            <h3 className="font-display text-base sm:text-lg font-extrabold tracking-wide uppercase text-[var(--sf-accent-text)]">
-              Combined Arms Synergies
-            </h3>
-            <span className="text-[11px] font-mono-num font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
-              3 Active Combos
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {COMBINED_ARMS_SYNERGIES.map((syn) => (
-              <div
-                key={syn.id}
-                data-testid={`synergy-card-${syn.id}`}
-                className="rounded-lg border border-[var(--sf-border)] bg-[var(--sf-surface)] p-3 flex flex-col gap-1.5"
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    {getSynergyIcon(syn.id)}
-                    <span className="font-display text-sm font-bold text-[var(--sf-text)] truncate">
-                      {syn.name}
-                    </span>
-                  </div>
-                  <span
-                    className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0"
-                    style={{
-                      color: syn.accentHex,
-                      backgroundColor: 'var(--sf-surface-3)',
-                      border: `1px solid ${syn.accentHex}`,
-                    }}
+        {/* Combined Arms Synergies (only shown in standalone in-match pause modal; Main Menu has dedicated Synergies tab) */}
+        {!embedded && (
+          <section
+            data-testid="field-manual-synergies"
+            aria-label="Combined Arms Synergies"
+            className="rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-3.5 sm:p-4"
+          >
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <h3 className="font-display text-base sm:text-lg font-extrabold tracking-wide uppercase text-[var(--sf-accent-text)]">
+                Combined Arms Synergies
+              </h3>
+              <span className="text-[11px] font-mono-num font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
+                {unlockedSynCount} / {COMBINED_ARMS_SYNERGIES.length} Unlocked
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {COMBINED_ARMS_SYNERGIES.map((syn) => {
+                const synUnlocked = isSynergyUnlocked(syn, unlockedTowers, adminMode);
+                if (!synUnlocked) {
+                  const missing = getMissingTowerCountForSynergy(syn, unlockedTowers, adminMode);
+                  return (
+                    <div
+                      key={syn.id}
+                      data-testid={`synergy-card-${syn.id}`}
+                      data-unlocked="false"
+                      className="rounded-lg border border-[var(--sf-border)] bg-[var(--sf-surface)]/75 p-3 flex items-center gap-2.5"
+                    >
+                      <Lock className="w-4 h-4 text-[var(--sf-text-dim)] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="font-mono-num text-xs font-extrabold uppercase tracking-wider text-[var(--sf-text-muted)]">
+                          [ CLASSIFIED ]
+                        </div>
+                        <div className="text-xs text-[var(--sf-text-dim)]">
+                          Unlock {missing} more turret{missing === 1 ? '' : 's'} in Armory
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div
+                    key={syn.id}
+                    data-testid={`synergy-card-${syn.id}`}
+                    data-unlocked="true"
+                    className="rounded-lg border border-[var(--sf-border)] bg-[var(--sf-surface)] p-3 flex flex-col gap-1.5"
                   >
-                    {syn.calloutTag}
-                  </span>
-                </div>
-                <div className="text-xs font-mono-num font-semibold text-[var(--sf-secondary-text)]">
-                  {syn.formula}
-                </div>
-                <p className="text-[13px] text-[var(--sf-text-muted)] leading-relaxed">
-                  {syn.summary}
-                </p>
-              </div>
-            ))}
-          </div>
-        </section>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {getSynergyIcon(syn.id)}
+                        <span className="font-display text-sm font-bold text-[var(--sf-text)] truncate">
+                          {syn.name}
+                        </span>
+                      </div>
+                      <span
+                        className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0"
+                        style={{
+                          color: syn.accentHex,
+                          backgroundColor: 'var(--sf-surface-3)',
+                          border: `1px solid ${syn.accentHex}`,
+                        }}
+                      >
+                        {syn.calloutTag}
+                      </span>
+                    </div>
+                    <div className="text-xs font-mono-num font-semibold text-[var(--sf-secondary-text)]">
+                      {syn.formula}
+                    </div>
+                    <p className="text-[13px] text-[var(--sf-text-muted)] leading-relaxed">
+                      {syn.summary}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Enemy Cards */}
         <div className="space-y-3">

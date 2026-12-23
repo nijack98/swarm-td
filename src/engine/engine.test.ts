@@ -153,18 +153,28 @@ import {
   updateAccountProfileInSave,
   updateCosmeticsInSave,
 } from './progression';
+import { buildDynamicManualGuideSections } from '../config/manualData';
 import {
   ARMOR_SHRED_DAMAGE_AMP,
   ARMOR_SHRED_MIN_DURATION,
   COMBINED_ARMS_SYNERGIES,
+  CONDUCTIVE_SURGE_SLOW_AMP,
   CRYO_SHATTER_MAX_TARGETS,
+  SYNERGY_BY_ID,
   THERMAL_BLAST_MAX_PER_IMPACT,
+  canTriggerConductiveSurge,
   canTriggerCryoShatter,
   canTriggerThermalDetonation,
+  computeConductiveSurgeDamage,
   computeCryoShatterDamage,
   computeThermalDetonationDamage,
   countTowerUpgradeTierSum,
+  getMissingTowerCountForSynergy,
+  getSynergiesForTower,
+  getUnlockedSynergies,
+  getUnlockedSynergiesForTower,
   isEliteOrBossEnemy,
+  isSynergyUnlocked,
 } from './synergies';
 import {
   ADMIN_MODE_STORAGE_KEY,
@@ -2212,7 +2222,7 @@ test('2-Stage Upgrade Preview computes accurate stat deltas, ghost flags, and in
 });
 
 test('Combined Arms Synergies (v0.9.0-alpha): Thermal Detonation, Cryo Shatter, and Railgun +20% Armor Shred amp', () => {
-  assert.equal(COMBINED_ARMS_SYNERGIES.length, 3);
+  assert.equal(COMBINED_ARMS_SYNERGIES.length, 12);
   assert.equal(ARMOR_SHRED_DAMAGE_AMP, 0.2);
   assert.equal(ARMOR_SHRED_MIN_DURATION, 4.5);
   assert.equal(CRYO_SHATTER_MAX_TARGETS, 4);
@@ -2728,12 +2738,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.10.0-alpha');
-  assert.equal(CHANGELOG.length, 31);
+  assert.equal(CURRENT_VERSION, 'v0.11.0-alpha');
+  assert.equal(CHANGELOG.length, 32);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.0-alpha',
       'v0.10.0-alpha',
       'v0.9.9-alpha',
       'v0.9.8-alpha',
@@ -4354,3 +4365,115 @@ test('v0.10.0-alpha Account Profile, 16 Avatars, Cosmetic XP (Zero Combat Bonus)
   assert.equal(appleRes.ok, false);
   assert.equal(appleRes.status, 'local_only');
 });
+
+test('v0.11.0-alpha Dynamic Data-Driven Manual, 12 All-Turret Synergies, Conductive Surge & Strict Unlock-Aware Filtering', () => {
+  // 1. Every turret in TOWER_DEFS defines central manual metadata and participates in >= 2 synergies
+  const branchIds = new Set(BARRICADE_BRANCHES.map((b) => b.id));
+  for (const tower of TOWER_DEFS) {
+    assert.ok(tower.manual, `${tower.id} must define central manual metadata on TOWER_DEFS`);
+    assert.ok(tower.manual!.placementTip.trim().length > 15, `${tower.id} placementTip empty`);
+    assert.ok(tower.manual!.strength.trim().length > 15, `${tower.id} strength empty`);
+    assert.ok(tower.manual!.weakness.trim().length > 15, `${tower.id} weakness empty`);
+
+    const towerSynergies = getSynergiesForTower(tower.id);
+    assert.ok(
+      towerSynergies.length >= 2,
+      `${tower.id} must participate in >= 2 synergies (got ${towerSynergies.length})`
+    );
+  }
+
+  // 2. Every synergy references valid turret IDs and optional barricade branches
+  assert.equal(COMBINED_ARMS_SYNERGIES.length, 12);
+  assert.equal(Object.keys(SYNERGY_BY_ID).length, 12);
+  for (const syn of COMBINED_ARMS_SYNERGIES) {
+    assert.ok(syn.requiredTowerIds.length >= 2);
+    for (const reqId of syn.requiredTowerIds) {
+      assert.ok(TOWER_BY_ID[reqId], `Synergy ${syn.id} references unknown tower ${reqId}`);
+    }
+    for (const bId of syn.barricadeBranchIds ?? []) {
+      assert.ok(branchIds.has(bId), `Synergy ${syn.id} references unknown barricade branch ${bId}`);
+    }
+    assert.ok(syn.shortSummary.trim().length > 10);
+    assert.ok(syn.summary.trim().length > 20);
+    assert.ok(syn.tacticalNote.trim().length > 20);
+  }
+
+  // 3. Strict Synergy Unlock Rule: reveals ONLY when ALL required turrets are unlocked (or Admin Mode)
+  const freshSave = createDefaultSave();
+  // Starter unlocked towers: vulcan, pyro, gunboat, barricade -> only funnel_inferno (pyro + barricade) has all required towers
+  const starterUnlocked = getUnlockedSynergies(freshSave.unlockedTowers, false);
+  assert.deepEqual(
+    starterUnlocked.map((s) => s.id),
+    ['funnel_inferno']
+  );
+  assert.equal(getUnlockedSynergiesForTower('vulcan', freshSave.unlockedTowers, false).length, 0);
+  assert.equal(getUnlockedSynergiesForTower('pyro', freshSave.unlockedTowers, false).length, 1);
+  assert.equal(
+    getMissingTowerCountForSynergy(SYNERGY_BY_ID.high_ground_shredder, freshSave.unlockedTowers, false),
+    2
+  );
+
+  // Partial unlock of a 3-turret synergy (barricade + radar unlocked, flak still locked) stays strictly CLASSIFIED
+  const partialTowers = [...freshSave.unlockedTowers, 'radar'];
+  assert.equal(
+    isSynergyUnlocked(SYNERGY_BY_ID.high_ground_shredder, partialTowers, false),
+    false
+  );
+  assert.equal(
+    getMissingTowerCountForSynergy(SYNERGY_BY_ID.high_ground_shredder, partialTowers, false),
+    1
+  );
+  const fullKillBoxTowers = [...partialTowers, 'flak'];
+  assert.equal(
+    isSynergyUnlocked(SYNERGY_BY_ID.high_ground_shredder, fullKillBoxTowers, false),
+    true
+  );
+
+  // Admin Mode reveals all 12 synergies without mutating save
+  assert.equal(getUnlockedSynergies(freshSave.unlockedTowers, true).length, 12);
+
+  // 4. Conductive Surge live engine math (+20% Tesla chain damage on chilled/slowed targets)
+  assert.equal(CONDUCTIVE_SURGE_SLOW_AMP, 0.2);
+  assert.equal(canTriggerConductiveSurge(0), false);
+  assert.equal(canTriggerConductiveSurge(1.2), true);
+  assert.equal(computeConductiveSurgeDamage(50, 0), 50);
+  assert.equal(computeConductiveSurgeDamage(50, 1.5), 60);
+
+  // 5. Dynamic Manual Basics sections strictly omit locked turret links & names on a starter profile
+  const starterGuide = buildDynamicManualGuideSections(freshSave.unlockedTowers, false);
+  assert.equal(starterGuide.length, 6);
+  const starterLinkItemIds = starterGuide
+    .flatMap((c) => c.quickLinks)
+    .map((ql) => ql.target.itemId)
+    .filter(Boolean) as string[];
+  for (const itemId of starterLinkItemIds) {
+    assert.ok(
+      freshSave.unlockedTowers.includes(itemId),
+      `Starter guide leaked quick-link to locked tower ${itemId}`
+    );
+  }
+  const lockedNames = TOWER_DEFS.filter((t) => !freshSave.unlockedTowers.includes(t.id)).map(
+    (t) => t.name
+  );
+  const starterGuideSerialized = JSON.stringify(starterGuide);
+  for (const lockedName of lockedNames) {
+    assert.equal(
+      starterGuideSerialized.includes(lockedName),
+      false,
+      `Starter guide leaked locked turret name "${lockedName}"`
+    );
+  }
+  const barricadesCard = starterGuide.find((c) => c.id === 'barricades');
+  assert.ok(barricadesCard);
+  assert.equal(barricadesCard!.quickLinks.length, 4);
+
+  // Admin Mode reveals unlocked quick-links across guide cards
+  const adminGuide = buildDynamicManualGuideSections(freshSave.unlockedTowers, true);
+  const adminLinkIds = new Set(
+    adminGuide.flatMap((c) => c.quickLinks).map((ql) => ql.target.itemId)
+  );
+  assert.ok(adminLinkIds.has('railgun'));
+  assert.ok(adminLinkIds.has('mortar'));
+  assert.ok(adminLinkIds.has('radar'));
+});
+

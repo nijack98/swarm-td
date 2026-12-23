@@ -51,6 +51,7 @@ import {
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
 import { getHighScoreBoardKey, getHighScoresForLevelMode } from '../engine/scoring';
+import { ManualJumpTarget } from '../config/manualData';
 import { AccountPanel } from './AccountPanel';
 import { ArmoryModal } from './ArmoryModal';
 import { CosmeticsPanel } from './CosmeticsPanel';
@@ -115,6 +116,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 }) => {
   const [playStage, setPlayStage] = useState<PlayStage>('biome');
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [manualJumpTarget, setManualJumpTarget] =
+    useState<ManualJumpTarget | null>(null);
   const swipeStartXRef = useRef<number | null>(null);
   const swipeStartYRef = useRef<number | null>(null);
 
@@ -1234,6 +1237,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onBuyTurretUpgrade={onBuyTurretUpgrade}
                 onBuyUpgrade={onBuyUpgrade}
                 onRespec={onRespec}
+                onOpenManualTarget={(target) => {
+                  setManualJumpTarget(target);
+                  onChangeTab('manual');
+                }}
               />
             )}
 
@@ -1256,6 +1263,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 unlockedTowers={save.unlockedTowers}
                 seenEnemies={save.seenEnemies}
                 adminMode={adminMode}
+                jumpTarget={manualJumpTarget}
+                onConsumeJumpTarget={() => setManualJumpTarget(null)}
+                onJumpToArmory={() => onChangeTab('armory')}
               />
             )}
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowUp,
   Award,
+  BookOpen,
   Check,
   Dna,
   Flame,
@@ -12,6 +13,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { ManualJumpTarget } from '../config/manualData';
 import { TOWER_DEFS } from '../config/towers';
 import { SaveData } from '../config/types';
 import {
@@ -61,6 +63,7 @@ interface ArmoryModalProps {
   onBuyTurretUpgrade: (upgradeKey: string) => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
+  onOpenManualTarget?: (target: ManualJumpTarget) => void;
   onClose?: () => void;
 }
 
@@ -152,6 +155,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onBuyTurretUpgrade,
   onBuyUpgrade,
   onRespec,
+  onOpenManualTarget,
   onClose,
 }) => {
   const [subTab, setSubTab] = useState<ArmorySubTab>(initialSubTab);
@@ -397,16 +401,78 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               const t1 = tower.tiers[0];
               const turretTracks = TURRET_UPGRADES_BY_TOWER[tower.id] ?? [];
 
+              if (!unlocked) {
+                return (
+                  <div
+                    key={tower.id}
+                    data-testid={`armory-tower-card-${tower.id}`}
+                    data-unlocked="false"
+                    className="flex flex-col justify-between gap-3 p-4 rounded-xl border bg-[var(--sf-surface-2)]/75 border-[var(--sf-border)]"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3 mb-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="relative w-12 h-12 rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] flex items-center justify-center shrink-0 overflow-hidden">
+                            <TowerSpriteCanvas
+                              towerId={tower.id}
+                              tier={1}
+                              size={42}
+                              locked
+                              className="opacity-25 blur-[1.5px]"
+                            />
+                            <Lock className="w-4 h-4 text-[var(--sf-text-muted)] absolute" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-mono-num text-sm font-extrabold uppercase tracking-wider text-[var(--sf-text-muted)] leading-tight">
+                              [ CLASSIFIED ]
+                            </div>
+                            <div className="text-xs text-[var(--sf-text-dim)]">
+                              Redacted Weapon Platform
+                            </div>
+                          </div>
+                        </div>
+
+                        <span className="flex items-center gap-1 text-xs font-mono-num font-bold text-[var(--sf-star-text)] shrink-0">
+                          <StarGlyph filled className="w-3.5 h-3.5" />
+                          {tower.starUnlockCost}
+                        </span>
+                      </div>
+
+                      <p className="text-[13px] text-[var(--sf-text-muted)] leading-relaxed">
+                        Unlock this platform with Stars to reveal its weapon specs, combat doctrine, synergies, and 3 endless Biomass upgrade tracks.
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5 pt-2 border-t border-[var(--sf-border)]">
+                      <button
+                        type="button"
+                        disabled={!affordable}
+                        onClick={() => onUnlockTower(tower.id)}
+                        aria-label={`Unlock classified platform for ${tower.starUnlockCost} stars`}
+                        className={`w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-[13px] font-bold transition-colors min-h-[48px] ${
+                          affordable
+                            ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
+                            : 'bg-[var(--sf-surface-3)] text-[var(--sf-text-dim)] border border-[var(--sf-border)] cursor-not-allowed'
+                        }`}
+                      >
+                        {!affordable && <Lock className="w-4 h-4" />}
+                        <span>
+                          {adminMode
+                            ? 'Unlock Platform (Admin Free)'
+                            : `Unlock Platform (${tower.starUnlockCost} Stars)`}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
               return (
                 <div
                   key={tower.id}
                   data-testid={`armory-tower-card-${tower.id}`}
-                  data-unlocked={unlocked ? 'true' : 'false'}
-                  className={`flex flex-col justify-between gap-3 p-4 rounded-xl border ${
-                    unlocked
-                      ? 'bg-[var(--sf-surface-2)] border-[var(--sf-border-strong)]'
-                      : 'bg-[var(--sf-surface-2)]/75 border-[var(--sf-border)]'
-                  }`}
+                  data-unlocked="true"
+                  className="flex flex-col justify-between gap-3 p-4 rounded-xl border bg-[var(--sf-surface-2)] border-[var(--sf-border-strong)]"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3 mb-2">
@@ -416,7 +482,6 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                             towerId={tower.id}
                             tier={1}
                             size={42}
-                            locked={!unlocked}
                           />
                         </div>
                         <div className="min-w-0">
@@ -429,17 +494,34 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                         </div>
                       </div>
 
-                      {unlocked ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        {onOpenManualTarget && (
+                          <button
+                            type="button"
+                            data-testid={`armory-open-manual-${tower.id}`}
+                            onClick={() => {
+                              const audio = getSharedAudio();
+                              audio.unlockFromGesture();
+                              audio.playMenuTab();
+                              getSharedHaptics().uiTap();
+                              onOpenManualTarget({
+                                tab: 'turrets',
+                                itemId: tower.id,
+                                returnToArmory: true,
+                              });
+                            }}
+                            aria-label={`Open Manual entry for ${tower.name}`}
+                            className="inline-flex items-center gap-1 px-2.5 min-h-[48px] rounded-lg bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-xs font-bold text-[var(--sf-secondary-text)] transition-colors"
+                          >
+                            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                            <span>Manual</span>
+                          </button>
+                        )}
                         <span className="flex items-center gap-1 text-xs font-semibold text-[var(--sf-bio-text)] shrink-0">
                           <Check className="w-3.5 h-3.5" />
                           Unlocked
                         </span>
-                      ) : (
-                        <span className="flex items-center gap-1 text-xs font-mono-num font-bold text-[var(--sf-star-text)] shrink-0">
-                          <StarGlyph filled className="w-3.5 h-3.5" />
-                          {tower.starUnlockCost}
-                        </span>
-                      )}
+                      </div>
                     </div>
 
                     <p className="text-[13px] text-[var(--sf-text-secondary)] leading-relaxed mb-2.5">
@@ -481,7 +563,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                   </div>
 
                   {/* Per-Turret 3 Endless Biomass Upgrade Tracks (for Unlocked Combat Turrets) */}
-                  {unlocked && turretTracks.length > 0 && (
+                  {turretTracks.length > 0 && (
                     <div
                       data-testid={`armory-turret-upgrades-${tower.id}`}
                       className="pt-2.5 border-t border-[var(--sf-border)] space-y-1.5"
@@ -569,32 +651,6 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                           </div>
                         );
                       })}
-                    </div>
-                  )}
-
-                  {!unlocked && (
-                    <div className="space-y-1.5 pt-2 border-t border-[var(--sf-border)]">
-                      <p className="text-[11px] text-[var(--sf-text-muted)]">
-                        Unlock with Stars to access 3 endless Biomass upgrade tracks.
-                      </p>
-                      <button
-                        type="button"
-                        disabled={!affordable}
-                        onClick={() => onUnlockTower(tower.id)}
-                        aria-label={`Unlock ${tower.name} for ${tower.starUnlockCost} stars`}
-                        className={`w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-[13px] font-bold transition-colors min-h-[48px] ${
-                          affordable
-                            ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
-                            : 'bg-[var(--sf-surface-3)] text-[var(--sf-text-dim)] border border-[var(--sf-border)] cursor-not-allowed'
-                        }`}
-                      >
-                        {!affordable && <Lock className="w-4 h-4" />}
-                        <span>
-                          {adminMode
-                            ? `Unlock ${tower.name} (Admin Free)`
-                            : `Unlock ${tower.name} (${tower.starUnlockCost} Stars)`}
-                        </span>
-                      </button>
                     </div>
                   )}
                 </div>

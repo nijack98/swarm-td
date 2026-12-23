@@ -1,10 +1,38 @@
-import React, { useState } from 'react';
-import { BookOpen, Compass, Crosshair, Lock, ShieldAlert } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  BookOpen,
+  Compass,
+  Crosshair,
+  Flame,
+  Lock,
+  ShieldAlert,
+  Snowflake,
+  Sparkles,
+  Wrench,
+  Zap,
+} from 'lucide-react';
+import { BARRICADE_BRANCHES, BARRICADE_BRANCH_BY_ID } from '../config/barricades';
 import { ENEMY_DEFS } from '../config/enemies';
-import { TOWER_DEFS } from '../config/towers';
-import { EnemyArchetype } from '../config/types';
+import {
+  ManualGuideCardMeta,
+  ManualJumpTarget,
+  ManualSubTab,
+  buildDynamicManualGuideSections,
+} from '../config/manualData';
+import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
+import { BarricadeBranchId, EnemyArchetype } from '../config/types';
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
+import {
+  COMBINED_ARMS_SYNERGIES,
+  getMissingTowerCountForSynergy,
+  getSynergiesForTower,
+  getUnlockedSynergies,
+  getUnlockedSynergiesForTower,
+  isSynergyUnlocked,
+} from '../engine/synergies';
 import { FieldManualModal } from './FieldManualModal';
 import { StarGlyph } from './TowerGlyph';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
@@ -13,185 +41,439 @@ interface TutorialManualPanelProps {
   unlockedTowers: string[];
   seenEnemies: EnemyArchetype[];
   adminMode?: boolean;
+  jumpTarget?: ManualJumpTarget | null;
+  onConsumeJumpTarget?: () => void;
+  onJumpToArmory?: () => void;
 }
 
-type ManualSubTab = 'guide' | 'turrets' | 'roster';
-
-interface TurretManualDossier {
-  placementTip: string;
-  strength: string;
-  weakness: string;
-  synergyCombo: string;
+interface ManualBackState {
+  fromTab: ManualSubTab;
+  fromItemId?: string;
+  fromBranchId?: BarricadeBranchId;
+  returnToArmory?: boolean;
 }
 
-const TURRET_MANUAL_DOSSIERS: Record<string, TurretManualDossier> = {
-  vulcan: {
-    placementTip:
-      'Pack tightly around inner lane bends where its compact r=16 footprint maximizes time-on-target.',
-    strength:
-      'High-cadence kinetic DPS that shreds fast Runners and finishes weakened packs cheaply.',
-    weakness:
-      'Reduced output against heavy armor until DU Rotary Rounds or Armor Shred support is online.',
-    synergyCombo:
-      'Cryo Shatter — finishing Cryo-chilled zombies pops freezing shrapnel across adjacent swarms.',
-  },
-  pyro: {
-    placementTip:
-      'Anchor directly at lane mouths or barricade-forced U-turns so every zombie walks into the flame cone.',
-    strength:
-      'Pierces unlimited packed targets in its cone and applies lingering Burn damage over time.',
-    weakness:
-      'Short reach requires forward positioning and clear line-of-sight past Tall Obstacles.',
-    synergyCombo:
-      'Thermal Detonation — Pyro Burn primes targets for Mortar shells and Railgun lances to detonate.',
-  },
-  gunboat: {
-    placementTip:
-      'Deploy inside blue Water basins along river crossings to add firepower without using land build space.',
-    strength:
-      'Strong mid-range twin naval cannons with solid armor pierce and upgradeable shockwave splash.',
-    weakness:
-      'Strictly restricted to Water tiles and blocked by Tall Obstacles between shore and road.',
-    synergyCombo:
-      'Cryo Shatter — rapid twin kinetic volleys rapidly trigger shatter bursts on chilled shoreline packs.',
-  },
-  barricade: {
-    placementTip:
-      'Snap onto yellow # Barricade Slots, then tap it to choose 1 of 4 invincible branches: Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon.',
-    strength:
-      'Stays 100% indestructible! Spike/Slime open their lane into a full-lane hazard; Platform hosts a boosted turret; Spotlight marks targets in an aimable cone.',
-    weakness:
-      'Cannot seal 100% of paths—later sectors limit barricade slots, so combine specializations with multi-lane coverage.',
-    synergyCombo:
-      'High Ground & Spotlight — mount Flak or Railgun on a Turret Platform and mark bosses with a Spotlight Beacon.',
-  },
-  cryo: {
-    placementTip:
-      'Center near lane junctions so each radial pulse chills multiple intersecting routes at once.',
-    strength:
-      'Heavy AoE slow clumps runners and brutes tightly together, multiplying every AoE turret nearby.',
-    weakness:
-      'Modest direct pulse damage—needs kinetic or explosive follow-up to secure kills.',
-    synergyCombo:
-      'Cryo Shatter — chilled enemies killed by Vulcan or Gunboats burst into icy shrapnel.',
-  },
-  railgun: {
-    placementTip:
-      'Lock its firing cone straight down the longest unobstructed road lane for maximum multi-target pierce.',
-    strength:
-      'Massive single-line armor pierce that cleaves armored Brutes, Juggernauts, and Bosses.',
-    weakness:
-      'Slow capacitor reload and locked cone angle require deliberate Stage-2 aiming with clear LOS.',
-    synergyCombo:
-      'Armor Shred (+20% DMG) & Thermal Detonation — shreds bosses while detonating burning lines.',
-  },
-  mortar: {
-    placementTip:
-      'Tuck safely behind Tall Obstacles outside the 72u minimum range and lock aim onto key choke intersections.',
-    strength:
-      'Global map reach that arcs cleanly over Tall Obstacles with concussion stun and shrinking scatter.',
-    weakness:
-      'Slow shell travel time struggles against lone sprinters unless slowed or funneled first.',
-    synergyCombo:
-      'Thermal Detonation — landing HE shells on Pyro-burning hordes triggers fiery blast shockwaves.',
-  },
-  tesla: {
-    placementTip:
-      'Place beside dense bends or Slime Strips so lightning jumps cleanly across tightly packed swarms.',
-    strength:
-      'High-voltage arcs bounce between clustered enemies instantly with zero travel time and late-tier stun.',
-    weakness:
-      'Loses efficiency against lone isolated targets without nearby enemies to chain into.',
-    synergyCombo:
-      'Crowd Control — Slime Strips and Cryo keep packs bunched inside Tesla jump reach.',
-  },
-  acid: {
-    placementTip:
-      'Cover heavy-armor lanes to melt Brutes, Riot Shielders, and Bosses with corrosive splash.',
-    strength:
-      'Armor-melting splash applies ongoing corrosive damage, Armor Shred, and bonus damage vulnerability.',
-    weakness:
-      'Moderate projectile speed—performs best against slowed groups and chunky fronts.',
-    synergyCombo:
-      'Melt & Shred — pairs with Vulcan, Gunboat, and Flak to chew through stripped bosses.',
-  },
-  radar: {
-    placementTip:
-      'Centralize inside your main turret cluster so its aura links to as many damage dealers as possible.',
-    strength:
-      'Amplifies range, fire rate, and (with upgrades) damage and armor pierce of every nearby turret.',
-    weakness:
-      'Deals zero damage on its own—only worth building when surrounded by active combat turrets.',
-    synergyCombo:
-      'Kill-Box Multiplier — supercharges perched Turret Platform weapons, Railguns, and Flak cannons.',
-  },
-  flak: {
-    placementTip:
-      'Set priority to Armored or Strongest and give it long sightlines on boss and Brute lanes.',
-    strength:
-      'Single-target rapid-fire ramp-up shreds tough enemies and bosses faster the longer it stays locked on.',
-    weakness:
-      'Resets its damage ramp when switching targets—pair with swarm-clearing turrets for trash waves.',
-    synergyCombo:
-      'Boss Melt — Radar + Spotlight Beacon + Acid Spitter pushes Flak into massive boss DPS.',
-  },
+const TAB_LABELS: Record<ManualSubTab, string> = {
+  guide: 'Basics',
+  turrets: 'Turrets',
+  synergies: 'Synergies',
+  roster: 'Enemies',
 };
 
+function getSynergyGlyph(id: string) {
+  if (id === 'thermal_detonation' || id === 'funnel_inferno' || id === 'caustic_pyre') {
+    return <Flame className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />;
+  }
+  if (id === 'cryo_shatter' || id === 'frost_broadside' || id === 'conductive_surge') {
+    return <Snowflake className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />;
+  }
+  return <Zap className="w-4 h-4 text-[var(--sf-star-text)] shrink-0" />;
+}
+
+function renderGuideDiagram(cardId: ManualGuideCardMeta['id']) {
+  if (cardId === 'placement') {
+    return (
+      <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
+        <svg
+          viewBox="0 0 320 112"
+          className="w-full h-auto aspect-[320/112] block"
+          preserveAspectRatio="xMidYMid meet"
+          role="img"
+          aria-label="Diagram of dragging a turret onto a tactical pad and confirming placement"
+        >
+          <defs>
+            <pattern id="tutGridPlacement" width="20" height="20" patternUnits="userSpaceOnUse">
+              <path d="M 20 0 L 0 0 0 20" fill="none" stroke="var(--sf-border)" strokeWidth="1" />
+            </pattern>
+          </defs>
+          <rect width="320" height="112" fill="url(#tutGridPlacement)" />
+          <rect
+            x="14"
+            y="30"
+            width="52"
+            height="52"
+            rx="7"
+            fill="var(--sf-diagram-card)"
+            stroke="var(--sf-secondary)"
+            strokeWidth="1.5"
+          />
+          <circle cx="40" cy="51" r="10" fill="#f59e0b" stroke="var(--sf-text)" strokeWidth="1.4" />
+          <rect x="46" y="48" width="10" height="6" rx="1.5" fill="var(--sf-text-secondary)" />
+          <text x="40" y="74" textAnchor="middle" fill="var(--sf-text)" fontSize="9" fontWeight="700">
+            TRAY
+          </text>
+          <path
+            d="M 72 54 Q 116 18 156 50"
+            fill="none"
+            stroke="var(--sf-secondary)"
+            strokeWidth="2"
+            strokeDasharray="5 4"
+          />
+          <polygon points="158,52 148,46 152,39" fill="var(--sf-secondary)" />
+          <circle
+            cx="174"
+            cy="56"
+            r="32"
+            fill="var(--sf-success-soft)"
+            stroke="var(--sf-success-border)"
+            strokeWidth="1.5"
+            strokeDasharray="4 3"
+          />
+          <circle cx="174" cy="56" r="11" fill="#f59e0b" stroke="var(--sf-success-text)" strokeWidth="2" />
+          <rect x="180" y="53" width="12" height="6" rx="1.5" fill="var(--sf-text)" />
+          <rect x="228" y="28" width="76" height="24" rx="6" fill="#059669" />
+          <text x="266" y="43" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="800">
+            CONFIRM ✓
+          </text>
+          <rect
+            x="228"
+            y="60"
+            width="76"
+            height="22"
+            rx="6"
+            fill="var(--sf-diagram-card)"
+            stroke="var(--sf-border-strong)"
+            strokeWidth="1.2"
+          />
+          <text x="266" y="74" textAnchor="middle" fill="var(--sf-text-secondary)" fontSize="9" fontWeight="700">
+            STAGE-2 AIM
+          </text>
+        </svg>
+      </div>
+    );
+  }
+
+  if (cardId === 'economy') {
+    return (
+      <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
+        <svg
+          viewBox="0 0 320 112"
+          className="w-full h-auto aspect-[320/112] block"
+          preserveAspectRatio="xMidYMid meet"
+          role="img"
+          aria-label="Diagram of Core Defense earning Stars for Armory unlocks and Biomass for endless Skills"
+        >
+          <polygon points="54,20 80,35 80,65 54,80 28,65 28,35" fill="#047857" stroke="#34d399" strokeWidth="2.2" />
+          <text x="54" y="54" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="800">
+            CORE
+          </text>
+          <text x="54" y="96" textAnchor="middle" fill="var(--sf-success-text)" fontSize="8" fontWeight="700">
+            DEFEND
+          </text>
+          <path d="M 94 38 H 142" stroke="#f59e0b" strokeWidth="2" />
+          <polygon points="146,38 138,33 138,43" fill="#f59e0b" />
+          <path d="M 94 70 H 142" stroke="#10b981" strokeWidth="2" />
+          <polygon points="146,70 138,65 138,75" fill="#10b981" />
+          <rect
+            x="152"
+            y="22"
+            width="152"
+            height="28"
+            rx="6"
+            fill="var(--sf-diagram-card)"
+            stroke="#f59e0b"
+            strokeWidth="1.4"
+          />
+          <text x="228" y="40" textAnchor="middle" fill="var(--sf-star-text)" fontSize="10" fontWeight="800">
+            ★ STARS → ARMORY
+          </text>
+          <rect
+            x="152"
+            y="58"
+            width="152"
+            height="28"
+            rx="6"
+            fill="var(--sf-diagram-card)"
+            stroke="#10b981"
+            strokeWidth="1.4"
+          />
+          <text x="228" y="76" textAnchor="middle" fill="var(--sf-bio-text)" fontSize="10" fontWeight="800">
+            DNA BIOMASS → SKILLS
+          </text>
+        </svg>
+      </div>
+    );
+  }
+
+  if (cardId === 'barricades') {
+    return (
+      <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
+        <svg
+          viewBox="0 0 320 112"
+          className="w-full h-auto aspect-[320/112] block"
+          preserveAspectRatio="xMidYMid meet"
+          role="img"
+          aria-label="Diagram showing a barricade on a yellow slot specializing into Spike, Slime, Turret Platform, or Spotlight"
+        >
+          <path d="M 18 30 H 302" stroke="var(--sf-diagram-road)" strokeWidth="16" strokeLinecap="round" />
+          <path d="M 18 84 H 302" stroke="var(--sf-diagram-road)" strokeWidth="16" strokeLinecap="round" />
+          <path d="M 94 30 V 84 M 228 30 V 84" stroke="var(--sf-diagram-road)" strokeWidth="14" />
+          <rect x="148" y="19" width="26" height="22" rx="4" fill="#3a3319" stroke="#eab308" strokeWidth="2" />
+          <line x1="154" y1="21" x2="160" y2="39" stroke="#eab308" strokeWidth="2" />
+          <line x1="162" y1="21" x2="168" y2="39" stroke="#eab308" strokeWidth="2" />
+          <path
+            d="M 24 30 H 94 V 84 H 228 V 30 H 294"
+            fill="none"
+            stroke="var(--sf-secondary)"
+            strokeWidth="2.8"
+            strokeLinejoin="round"
+          />
+          <polygon points="298,30 288,24 288,36" fill="var(--sf-secondary)" />
+          <text x="161" y="61" textAnchor="middle" fill="var(--sf-accent-text)" fontSize="9" fontWeight="800">
+            A: SPIKE · B: SLIME · C: PAD · D: CONE
+          </text>
+        </svg>
+      </div>
+    );
+  }
+
+  if (cardId === 'terrain') {
+    return (
+      <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
+        <svg
+          viewBox="0 0 320 112"
+          className="w-full h-auto aspect-[320/112] block"
+          preserveAspectRatio="xMidYMid meet"
+          role="img"
+          aria-label="Diagram of water basin hosting naval platforms and tall cover blocking direct line of sight"
+        >
+          <rect x="18" y="22" width="122" height="68" rx="10" fill="rgba(14,165,233,0.2)" stroke="var(--sf-secondary)" strokeWidth="1.5" />
+          <circle cx="79" cy="56" r="14" fill="var(--sf-diagram-card)" stroke="var(--sf-secondary)" strokeWidth="1.8" />
+          <text x="79" y="83" textAnchor="middle" fill="var(--sf-secondary-text)" fontSize="8.5" fontWeight="800">
+            WATER BASIN
+          </text>
+          <rect x="172" y="34" width="44" height="44" rx="6" fill="var(--sf-diagram-card)" stroke="var(--sf-border-strong)" strokeWidth="2" />
+          <polygon points="216,38 298,18 298,94 216,74" fill="rgba(0,0,0,0.24)" />
+          <text x="194" y="60" textAnchor="middle" fill="var(--sf-text-secondary)" fontSize="8.5" fontWeight="800">
+            COVER
+          </text>
+          <text x="262" y="59" textAnchor="middle" fill="var(--sf-text-muted)" fontSize="8.5" fontWeight="700">
+            BLIND CONE
+          </text>
+        </svg>
+      </div>
+    );
+  }
+
+  return null;
+}
+
 /**
- * Progressive Illustrated Field Manual (`v0.9.5-alpha`):
- * - Basics: 5 fully theme-aware tactical SVG diagrams (crisp in Daylight & all 5 themes)
- * - Turrets: Live Level-1 Canvas sprites + discovery-gated `[ CLASSIFIED — UNLOCK IN ARMORY ]` cards
- * - Enemies: Embedded Enemy & Boss Roster with `[ UNDISCOVERED THREAT ]` gating
+ * Dynamic, Data-Driven Field Manual (`v0.11.0-alpha`):
+ * - Basics: Generated directly from central feature/turret/barricade/theme/account configs (`manualData.ts`)
+ * - Turrets: Pulls live stats, upgrade tracks, Barricade branches, and `manual` metadata from `TOWER_DEFS` + `BARRICADE_BRANCHES`
+ *   with strict unlock-aware `[ CLASSIFIED ]` redaction and unlocked synergy quick-links
+ * - Synergies: Dedicated tab covering all 12 Combined-Arms Synergies, strictly gated until ALL required turrets are unlocked
+ * - Enemies: Discovery-gated Enemy & Boss Roster
+ * - Cross-Linked Navigation: Clickable turret, barricade branch, and synergy quick-links with a 48px+ Back button
  */
 export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
   unlockedTowers,
   seenEnemies,
   adminMode = false,
+  jumpTarget = null,
+  onConsumeJumpTarget,
+  onJumpToArmory,
 }) => {
   const [subTab, setSubTab] = useState<ManualSubTab>('guide');
-  const unlockedTowerSet = new Set<string>(unlockedTowers);
-  const unlockedTurretCount = TOWER_DEFS.filter((t) =>
-    unlockedTowerSet.has(t.id)
-  ).length;
+  const [backStack, setBackStack] = useState<ManualBackState[]>([]);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [highlightedBranchId, setHighlightedBranchId] =
+    useState<BarricadeBranchId | null>(null);
+
+  const unlockedTowerSet = useMemo(
+    () => new Set<string>(unlockedTowers),
+    [unlockedTowers]
+  );
+
+  const isTowerRevealed = useCallback(
+    (towerId: string) => adminMode || unlockedTowerSet.has(towerId),
+    [adminMode, unlockedTowerSet]
+  );
+
+  const unlockedTurretCount = useMemo(
+    () => TOWER_DEFS.filter((t) => isTowerRevealed(t.id)).length,
+    [isTowerRevealed]
+  );
+
+  const unlockedSynergyCount = useMemo(
+    () => getUnlockedSynergies(unlockedTowers, adminMode).length,
+    [unlockedTowers, adminMode]
+  );
+
+  const seenEnemyCount = useMemo(
+    () =>
+      adminMode
+        ? ENEMY_DEFS.length
+        : ENEMY_DEFS.filter((e) => seenEnemies.includes(e.id)).length,
+    [adminMode, seenEnemies]
+  );
+
+  const guideCards = useMemo(
+    () => buildDynamicManualGuideSections(unlockedTowers, adminMode),
+    [unlockedTowers, adminMode]
+  );
+
+  const scrollToManualElement = useCallback(
+    (tab: ManualSubTab, itemId?: string, branchId?: BarricadeBranchId) => {
+      if (!itemId && !branchId) return;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const domId = branchId
+            ? `manual-barricade-branch-${branchId}`
+            : `manual-item-${tab}-${itemId}`;
+          const el = document.getElementById(domId);
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+      });
+    },
+    []
+  );
+
+  const navigateToTarget = useCallback(
+    (target: ManualJumpTarget, pushBack = true) => {
+      const audio = getSharedAudio();
+      audio.unlockFromGesture();
+      audio.playMenuTab();
+      getSharedHaptics().uiTap();
+
+      if (pushBack) {
+        setBackStack((prev) => [
+          ...prev.slice(-11),
+          {
+            fromTab: subTab,
+            fromItemId: highlightedId ?? undefined,
+            fromBranchId: highlightedBranchId ?? undefined,
+            returnToArmory: Boolean(target.returnToArmory),
+          },
+        ]);
+      }
+
+      setSubTab(target.tab);
+      setHighlightedId(target.itemId ?? null);
+      setHighlightedBranchId(target.branchId ?? null);
+      scrollToManualElement(target.tab, target.itemId, target.branchId);
+    },
+    [highlightedBranchId, highlightedId, scrollToManualElement, subTab]
+  );
+
+  // Consume external jump targets (e.g. "Manual" button on an Armory turret card)
+  useEffect(() => {
+    if (!jumpTarget) return;
+    if (jumpTarget.returnToArmory) {
+      setBackStack([
+        {
+          fromTab: 'guide',
+          returnToArmory: true,
+        },
+      ]);
+    } else {
+      setBackStack((prev) => [
+        ...prev.slice(-11),
+        {
+          fromTab: subTab,
+          fromItemId: highlightedId ?? undefined,
+          fromBranchId: highlightedBranchId ?? undefined,
+        },
+      ]);
+    }
+    setSubTab(jumpTarget.tab);
+    setHighlightedId(jumpTarget.itemId ?? null);
+    setHighlightedBranchId(jumpTarget.branchId ?? null);
+    scrollToManualElement(
+      jumpTarget.tab,
+      jumpTarget.itemId,
+      jumpTarget.branchId
+    );
+    onConsumeJumpTarget?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTarget]);
+
+  const handleBack = () => {
+    const top = backStack[backStack.length - 1];
+    if (!top) return;
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuToggle(false);
+    getSharedHaptics().uiTap();
+
+    setBackStack((prev) => prev.slice(0, -1));
+    if (top.returnToArmory && onJumpToArmory) {
+      onJumpToArmory();
+      return;
+    }
+    setSubTab(top.fromTab);
+    setHighlightedId(top.fromItemId ?? null);
+    setHighlightedBranchId(top.fromBranchId ?? null);
+    scrollToManualElement(top.fromTab, top.fromItemId, top.fromBranchId);
+  };
+
+  const selectTabDirectly = (nextTab: ManualSubTab) => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuTab();
+    getSharedHaptics().uiTap();
+    setHighlightedId(null);
+    setHighlightedBranchId(null);
+    setSubTab(nextTab);
+  };
+
+  const topBackEntry =
+    backStack.length > 0 ? backStack[backStack.length - 1] : null;
+  const backButtonLabel = topBackEntry
+    ? topBackEntry.returnToArmory
+      ? 'Back to Armory'
+      : `Back to ${TAB_LABELS[topBackEntry.fromTab]}`
+    : null;
 
   return (
     <div data-testid="tutorial-manual-panel" className="w-full space-y-4">
-      {/* Sub-tab Switcher */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-3.5 sm:px-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="font-display text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight">
-              Field Manual
-            </h2>
-            {adminMode && (
-              <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-500/50 text-[var(--sf-admin-text)] font-mono-num text-[11px] font-extrabold uppercase tracking-wider">
-                ADMIN
-              </span>
-            )}
+      {/* Header & 4-Section Sub-Tab Switcher */}
+      <div className="flex flex-col gap-3 bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-3.5 sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="font-display text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight">
+                Field Manual
+              </h2>
+              {adminMode && (
+                <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-500/50 text-[var(--sf-admin-text)] font-mono-num text-[11px] font-extrabold uppercase tracking-wider">
+                  ADMIN
+                </span>
+              )}
+            </div>
+            <p className="text-[13px] text-[var(--sf-text-muted)] mt-0.5">
+              Live tactical guide, unlocked turret dossiers, combined-arms synergies, and identified threats.
+            </p>
           </div>
-          <p className="text-[13px] text-[var(--sf-text-muted)] mt-0.5">
-            Combat doctrine, unlocked turret dossiers, and identified hostile specimens.
-          </p>
+
+          {backButtonLabel && (
+            <button
+              type="button"
+              data-testid="manual-back-btn"
+              onClick={handleBack}
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] text-xs sm:text-[13px] font-bold transition-colors shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>{backButtonLabel}</span>
+            </button>
+          )}
         </div>
 
         <div
           role="tablist"
           aria-label="Manual Sections"
-          className="grid grid-cols-3 sm:flex items-center bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-xl p-1 shrink-0 gap-1"
+          className="grid grid-cols-2 sm:grid-cols-4 items-center bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-xl p-1 gap-1"
         >
           <button
             type="button"
             role="tab"
             aria-selected={subTab === 'guide'}
             data-testid="manual-subtab-guide"
-            onClick={() => {
-              const audio = getSharedAudio();
-              audio.unlockFromGesture();
-              audio.playMenuTab();
-              getSharedHaptics().uiTap();
-              setSubTab('guide');
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-colors min-h-[48px] ${
+            onClick={() => selectTabDirectly('guide')}
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-colors min-h-[48px] ${
               subTab === 'guide'
                 ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
                 : 'text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)]'
@@ -200,19 +482,14 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
             <Compass className="w-4 h-4 shrink-0" />
             <span>Basics</span>
           </button>
+
           <button
             type="button"
             role="tab"
             aria-selected={subTab === 'turrets'}
             data-testid="manual-subtab-turrets"
-            onClick={() => {
-              const audio = getSharedAudio();
-              audio.unlockFromGesture();
-              audio.playMenuTab();
-              getSharedHaptics().uiTap();
-              setSubTab('turrets');
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-colors min-h-[48px] ${
+            onClick={() => selectTabDirectly('turrets')}
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-colors min-h-[48px] ${
               subTab === 'turrets'
                 ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
                 : 'text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)]'
@@ -223,19 +500,32 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
               Turrets ({unlockedTurretCount}/{TOWER_DEFS.length})
             </span>
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'synergies'}
+            data-testid="manual-subtab-synergies"
+            onClick={() => selectTabDirectly('synergies')}
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-colors min-h-[48px] ${
+              subTab === 'synergies'
+                ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
+                : 'text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)]'
+            }`}
+          >
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span>
+              Synergies ({unlockedSynergyCount}/{COMBINED_ARMS_SYNERGIES.length})
+            </span>
+          </button>
+
           <button
             type="button"
             role="tab"
             aria-selected={subTab === 'roster'}
             data-testid="manual-subtab-roster"
-            onClick={() => {
-              const audio = getSharedAudio();
-              audio.unlockFromGesture();
-              audio.playMenuTab();
-              getSharedHaptics().uiTap();
-              setSubTab('roster');
-            }}
-            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-colors min-h-[48px] ${
+            onClick={() => selectTabDirectly('roster')}
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs sm:text-[13px] font-bold transition-colors min-h-[48px] ${
               subTab === 'roster'
                 ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
                 : 'text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)]'
@@ -243,596 +533,190 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
           >
             <ShieldAlert className="w-4 h-4 shrink-0" />
             <span>
-              Enemies ({seenEnemies.length}/{ENEMY_DEFS.length})
+              Enemies ({seenEnemyCount}/{ENEMY_DEFS.length})
             </span>
           </button>
         </div>
       </div>
 
-      {subTab === 'guide' ? (
+      {/* =====================================================================
+          1. BASICS TAB (Data-driven from central turret/barricade/feature defs)
+         ===================================================================== */}
+      {subTab === 'guide' && (
         <div
           data-testid="illustrated-tactical-guide"
           className="grid grid-cols-1 md:grid-cols-2 gap-3.5"
         >
-          {/* 1. Drag & Place + 2-Stage Aiming */}
-          <article
-            data-testid="tutorial-card-placement"
-            className="bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 flex flex-col gap-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
-                01 · Deployment
-              </span>
-              <span className="text-[11px] font-mono-num text-[var(--sf-text-muted)]">
-                Drop &amp; Lock
-              </span>
-            </div>
-
-            <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
-              <svg
-                viewBox="0 0 320 120"
-                className="w-full h-auto aspect-[320/120] block"
-                preserveAspectRatio="xMidYMid meet"
-                role="img"
-                aria-label="Diagram of dragging a turret from the tray onto a valid tactical pad and locking aim"
+          {guideCards.map((card) => {
+            const isWide = card.id === 'missions' || card.id === 'account';
+            const diagram = renderGuideDiagram(card.id);
+            return (
+              <article
+                key={card.id}
+                data-testid={`tutorial-card-${card.id}`}
+                className={`${
+                  isWide ? 'md:col-span-2' : ''
+                } bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 flex flex-col gap-3`}
               >
-                <defs>
-                  <pattern id="tutGrid1" width="20" height="20" patternUnits="userSpaceOnUse">
-                    <path
-                      d="M 20 0 L 0 0 0 20"
-                      fill="none"
-                      stroke="var(--sf-border)"
-                      strokeWidth="1"
-                    />
-                  </pattern>
-                </defs>
-                <rect width="320" height="120" fill="url(#tutGrid1)" />
-                {/* Tray card */}
-                <rect
-                  x="14"
-                  y="34"
-                  width="52"
-                  height="54"
-                  rx="7"
-                  fill="var(--sf-diagram-card)"
-                  stroke="var(--sf-secondary)"
-                  strokeWidth="1.5"
-                />
-                <circle cx="40" cy="56" r="10" fill="#f59e0b" stroke="var(--sf-text)" strokeWidth="1.4" />
-                <rect x="46" y="53" width="10" height="6" rx="1.5" fill="var(--sf-text-secondary)" />
-                <text x="40" y="79" textAnchor="middle" fill="var(--sf-text)" fontSize="9" fontWeight="700">
-                  $60
-                </text>
-                {/* Curved drag arc */}
-                <path
-                  d="M 72 58 Q 116 20 156 54"
-                  fill="none"
-                  stroke="var(--sf-secondary)"
-                  strokeWidth="2"
-                  strokeDasharray="5 4"
-                />
-                <polygon points="158,56 148,50 152,43" fill="var(--sf-secondary)" />
-                {/* Valid placement pad */}
-                <circle
-                  cx="174"
-                  cy="60"
-                  r="34"
-                  fill="var(--sf-success-soft)"
-                  stroke="var(--sf-success-border)"
-                  strokeWidth="1.5"
-                  strokeDasharray="4 3"
-                />
-                <circle cx="174" cy="60" r="12" fill="#f59e0b" stroke="var(--sf-success-text)" strokeWidth="2" />
-                <rect x="180" y="57" width="12" height="6" rx="1.5" fill="var(--sf-text)" />
-                {/* Confirm badge */}
-                <rect x="228" y="32" width="76" height="24" rx="6" fill="#059669" />
-                <text x="266" y="47" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="800">
-                  CONFIRM ✓
-                </text>
-                <rect
-                  x="228"
-                  y="64"
-                  width="76"
-                  height="22"
-                  rx="6"
-                  fill="var(--sf-diagram-card)"
-                  stroke="var(--sf-border-strong)"
-                  strokeWidth="1.2"
-                />
-                <text x="266" y="78" textAnchor="middle" fill="var(--sf-text-secondary)" fontSize="9" fontWeight="700">
-                  MULTI-PLACE
-                </text>
-              </svg>
-            </div>
-
-            <div>
-              <h3 className="font-display text-lg font-bold text-[var(--sf-text)] mb-1">
-                Drag, Lock &amp; 2-Stage Aim
-              </h3>
-              <p className="text-[13px] text-[var(--sf-text-secondary)] leading-relaxed">
-                Pull any turret out of the tray onto open terrain to enter{' '}
-                <strong className="text-[var(--sf-text)]">Drop &amp; Lock</strong>. Reposition freely, toggle{' '}
-                <strong className="text-[var(--sf-text)]">Multi-Place</strong> for rapid lines, then confirm. Railguns and Mortars add a quick Stage-2 aim lock for beam angles or target zones.
-              </p>
-            </div>
-          </article>
-
-          {/* 2. Hard Maze Barricading */}
-          <article
-            data-testid="tutorial-card-mazing"
-            className="bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 flex flex-col gap-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]">
-                02 · Path Control
-              </span>
-              <span className="text-[11px] font-mono-num text-[var(--sf-text-muted)]">
-                Dynamic Routing
-              </span>
-            </div>
-
-            <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
-              <svg
-                viewBox="0 0 320 120"
-                className="w-full h-auto aspect-[320/120] block"
-                preserveAspectRatio="xMidYMid meet"
-                role="img"
-                aria-label="Diagram showing a barricade blocking a short lane and rerouting zombies through a kill-box"
-              >
-                {/* Lanes */}
-                <path d="M 18 32 H 302" stroke="var(--sf-diagram-road)" strokeWidth="18" strokeLinecap="round" />
-                <path d="M 18 88 H 302" stroke="var(--sf-diagram-road)" strokeWidth="18" strokeLinecap="round" />
-                <path d="M 94 32 V 88 M 228 32 V 88" stroke="var(--sf-diagram-road)" strokeWidth="16" />
-                {/* Blocked direct route */}
-                <line
-                  x1="112"
-                  y1="32"
-                  x2="210"
-                  y2="32"
-                  stroke="var(--sf-danger-text)"
-                  strokeWidth="2"
-                  strokeDasharray="4 4"
-                  opacity="0.75"
-                />
-                {/* Barricade block */}
-                <rect x="148" y="21" width="26" height="22" rx="4" fill="#3a3319" stroke="#eab308" strokeWidth="2" />
-                <line x1="154" y1="23" x2="160" y2="41" stroke="#eab308" strokeWidth="2" />
-                <line x1="162" y1="23" x2="168" y2="41" stroke="#eab308" strokeWidth="2" />
-                {/* Rerouted killbox path */}
-                <path
-                  d="M 24 32 H 94 V 88 H 228 V 32 H 294"
-                  fill="none"
-                  stroke="var(--sf-secondary)"
-                  strokeWidth="3"
-                  strokeLinejoin="round"
-                />
-                <polygon points="298,32 288,26 288,38" fill="var(--sf-secondary)" />
-                {/* Killbox turret */}
-                <circle cx="161" cy="60" r="11" fill="#ea580c" stroke="var(--sf-surface)" strokeWidth="1.8" />
-                <circle
-                  cx="161"
-                  cy="60"
-                  r="24"
-                  fill="var(--sf-accent-soft)"
-                  stroke="var(--sf-accent)"
-                  strokeWidth="1.2"
-                  strokeDasharray="3 3"
-                />
-                {/* Spawn & Core tags */}
-                <text x="20" y="16" fill="var(--sf-danger-text)" fontSize="9" fontWeight="800">
-                  SPAWN
-                </text>
-                <text x="272" y="16" fill="var(--sf-success-text)" fontSize="9" fontWeight="800">
-                  CORE
-                </text>
-              </svg>
-            </div>
-
-            <div>
-              <h3 className="font-display text-lg font-bold text-[var(--sf-text)] mb-1">
-                Barrier Mazing &amp; Choke Points
-              </h3>
-              <p className="text-[13px] text-[var(--sf-text-secondary)] leading-relaxed">
-                Drop <strong className="text-[var(--sf-text)]">Barricades</strong> on yellow <code className="font-mono-num text-[var(--sf-accent-text)]">#</code> slots to seal direct shortcuts. Swarms split across lanes and adapt around kill-zones in real time—later sectors limit blocking freedom, so prepare overlapping multi-lane coverage.
-              </p>
-            </div>
-          </article>
-
-          {/* 3. Independent 4-Track Upgrades & Visual Evolutions */}
-          <article
-            data-testid="tutorial-card-upgrades"
-            className="bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 flex flex-col gap-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)]">
-                03 · Weapon Evolution
-              </span>
-              <span className="text-[11px] font-mono-num text-[var(--sf-text-muted)]">
-                4 Independent Tracks
-              </span>
-            </div>
-
-            <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
-              <svg
-                viewBox="0 0 320 120"
-                className="w-full h-auto aspect-[320/120] block"
-                preserveAspectRatio="xMidYMid meet"
-                role="img"
-                aria-label="Diagram showing a turret evolving across Damage, Fire Rate, Range, and Unique Perk upgrade tracks"
-              >
-                {/* Base turret */}
-                <circle
-                  cx="52"
-                  cy="60"
-                  r="24"
-                  fill="var(--sf-diagram-card)"
-                  stroke="var(--sf-border-strong)"
-                  strokeWidth="1.5"
-                />
-                <rect x="44" y="52" width="14" height="16" rx="3" fill="#f59e0b" />
-                <rect x="57" y="57" width="13" height="6" rx="1.5" fill="var(--sf-text-muted)" />
-                <text x="52" y="100" textAnchor="middle" fill="var(--sf-text-muted)" fontSize="9" fontWeight="700">
-                  MK I
-                </text>
-                {/* Evolution arrow */}
-                <path d="M 84 60 H 116" stroke="var(--sf-accent)" strokeWidth="2.4" />
-                <polygon points="122,60 112,54 112,66" fill="var(--sf-accent)" />
-                {/* Evolved quad turret */}
-                <circle
-                  cx="158"
-                  cy="60"
-                  r="27"
-                  fill="var(--sf-accent-soft)"
-                  stroke="var(--sf-accent)"
-                  strokeWidth="1.8"
-                />
-                <rect x="145" y="48" width="20" height="24" rx="4" fill="#d97706" stroke="#fde68a" strokeWidth="1.4" />
-                <rect x="164" y="49" width="16" height="4" rx="1" fill="var(--sf-text)" />
-                <rect x="164" y="55" width="18" height="4" rx="1" fill="var(--sf-text)" />
-                <rect x="164" y="61" width="18" height="4" rx="1" fill="var(--sf-text)" />
-                <rect x="164" y="67" width="16" height="4" rx="1" fill="var(--sf-text)" />
-                <text x="158" y="102" textAnchor="middle" fill="var(--sf-accent-text)" fontSize="9" fontWeight="800">
-                  EVOLVED
-                </text>
-                {/* Track bars */}
-                <g transform="translate(202, 22)">
-                  <text x="0" y="9" fill="var(--sf-danger-text)" fontSize="9" fontWeight="700">
-                    DMG
-                  </text>
-                  <rect x="30" y="2" width="76" height="8" rx="3" fill="var(--sf-diagram-track)" />
-                  <rect x="30" y="2" width="58" height="8" rx="3" fill="#ef4444" />
-                  <text x="0" y="31" fill="var(--sf-secondary-text)" fontSize="9" fontWeight="700">
-                    ROF
-                  </text>
-                  <rect x="30" y="24" width="76" height="8" rx="3" fill="var(--sf-diagram-track)" />
-                  <rect x="30" y="24" width="64" height="8" rx="3" fill="var(--sf-secondary)" />
-                  <text x="0" y="53" fill="var(--sf-success-text)" fontSize="9" fontWeight="700">
-                    RNG
-                  </text>
-                  <rect x="30" y="46" width="76" height="8" rx="3" fill="var(--sf-diagram-track)" />
-                  <rect x="30" y="46" width="44" height="8" rx="3" fill="#10b981" />
-                  <text x="0" y="75" fill="var(--sf-star-text)" fontSize="9" fontWeight="700">
-                    PERK
-                  </text>
-                  <rect x="30" y="68" width="76" height="8" rx="3" fill="var(--sf-diagram-track)" />
-                  <rect x="30" y="68" width="76" height="8" rx="3" fill="#f59e0b" />
-                </g>
-              </svg>
-            </div>
-
-            <div>
-              <h3 className="font-display text-lg font-bold text-[var(--sf-text)] mb-1">
-                2-Stage Upgrade Preview &amp; Evolutions
-              </h3>
-              <p className="text-[13px] text-[var(--sf-text-secondary)] leading-relaxed">
-                Tap any placed tower to open its 3-button radial wheel, then open the{' '}
-                <strong className="text-[var(--sf-text)]">Upgrade Sheet</strong>. Tap a track once to preview its next silhouette and ghost range ring; tap again to confirm and evolve the chassis.
-              </p>
-            </div>
-          </article>
-
-          {/* 4. Combined-Arms Synergies */}
-          <article
-            data-testid="tutorial-card-synergies"
-            className="bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 flex flex-col gap-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
-                04 · Combined Arms
-              </span>
-              <span className="text-[11px] font-mono-num text-[var(--sf-text-muted)]">
-                3 Status Combos
-              </span>
-            </div>
-
-            <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
-              <svg
-                viewBox="0 0 320 120"
-                className="w-full h-auto aspect-[320/120] block"
-                preserveAspectRatio="xMidYMid meet"
-                role="img"
-                aria-label="Diagram of the three Combined Arms Synergies: Thermal Detonation, Cryo Shatter, and Railgun Armor Shred"
-              >
-                {/* Combo 1: Thermal Detonation */}
-                <rect
-                  x="10"
-                  y="14"
-                  width="94"
-                  height="92"
-                  rx="8"
-                  fill="var(--sf-diagram-card)"
-                  stroke="#f97316"
-                  strokeWidth="1.4"
-                />
-                <circle cx="57" cy="46" r="18" fill="rgba(249,115,22,0.18)" stroke="#f97316" strokeWidth="1.6" strokeDasharray="3 2" />
-                <circle cx="57" cy="46" r="8" fill="#ea580c" />
-                <text x="57" y="80" textAnchor="middle" fill="var(--sf-accent-text)" fontSize="9" fontWeight="800">
-                  DETONATE
-                </text>
-                <text x="57" y="95" textAnchor="middle" fill="var(--sf-text-muted)" fontSize="8">
-                  Burn + Mortar
-                </text>
-
-                {/* Combo 2: Cryo Shatter */}
-                <rect
-                  x="113"
-                  y="14"
-                  width="94"
-                  height="92"
-                  rx="8"
-                  fill="var(--sf-diagram-card)"
-                  stroke="var(--sf-secondary)"
-                  strokeWidth="1.4"
-                />
-                <polygon points="160,30 171,46 160,62 149,46" fill="var(--sf-secondary)" stroke="var(--sf-surface)" strokeWidth="1.2" />
-                <line x1="160" y1="46" x2="184" y2="34" stroke="var(--sf-secondary)" strokeWidth="1.6" />
-                <line x1="160" y1="46" x2="184" y2="58" stroke="var(--sf-secondary)" strokeWidth="1.6" />
-                <line x1="160" y1="46" x2="136" y2="34" stroke="var(--sf-secondary)" strokeWidth="1.6" />
-                <text x="160" y="80" textAnchor="middle" fill="var(--sf-secondary-text)" fontSize="9" fontWeight="800">
-                  SHATTER
-                </text>
-                <text x="160" y="95" textAnchor="middle" fill="var(--sf-text-muted)" fontSize="8">
-                  Chill + Kinetic
-                </text>
-
-                {/* Combo 3: Armor Shred */}
-                <rect
-                  x="216"
-                  y="14"
-                  width="94"
-                  height="92"
-                  rx="8"
-                  fill="var(--sf-diagram-card)"
-                  stroke="#d97706"
-                  strokeWidth="1.4"
-                />
-                <line x1="224" y1="46" x2="302" y2="46" stroke="#6366f1" strokeWidth="4" />
-                <circle cx="263" cy="46" r="12" fill="none" stroke="#ea580c" strokeWidth="2" strokeDasharray="4 3" />
-                <text x="263" y="80" textAnchor="middle" fill="var(--sf-star-text)" fontSize="9" fontWeight="800">
-                  SHRED +20%
-                </text>
-                <text x="263" y="95" textAnchor="middle" fill="var(--sf-text-muted)" fontSize="8">
-                  Railgun Beam
-                </text>
-              </svg>
-            </div>
-
-            <div>
-              <h3 className="font-display text-lg font-bold text-[var(--sf-text)] mb-1">
-                Stack Elements to Multiply DPS
-              </h3>
-              <p className="text-[13px] text-[var(--sf-text-secondary)] leading-relaxed">
-                Pair <strong className="text-[var(--sf-accent-text)]">Pyro + Mortar/Railgun</strong> for fiery Thermal Detonations, finish <strong className="text-[var(--sf-secondary-text)]">Cryo-chilled</strong> swarms with Vulcan/Gunboats to trigger Cryo Shatter shrapnel, and pierce Bosses with <strong className="text-[var(--sf-star-text)]">Railguns</strong> to amplify all incoming damage by +20%.
-              </p>
-            </div>
-          </article>
-
-          {/* 5. Economy, Biomass & Defending the Core (Full Width on md+) */}
-          <article
-            data-testid="tutorial-card-core"
-            className="md:col-span-2 bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 flex flex-col sm:flex-row gap-4 items-center"
-          >
-            <div className="w-full sm:w-[270px] shrink-0 rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
-              <svg
-                viewBox="0 0 280 108"
-                className="w-full h-auto aspect-[280/108] block"
-                preserveAspectRatio="xMidYMid meet"
-                role="img"
-                aria-label="Diagram of Core Defense, Stars unlocking Armory towers, and Biomass upgrading the endless Skill Tree"
-              >
-                {/* Core Hexagon */}
-                <polygon points="48,20 74,35 74,65 48,80 22,65 22,35" fill="#047857" stroke="#34d399" strokeWidth="2.2" />
-                <text x="48" y="54" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="800">
-                  CORE
-                </text>
-                <text x="48" y="96" textAnchor="middle" fill="var(--sf-success-text)" fontSize="8" fontWeight="700">
-                  HOLD 100% HP
-                </text>
-                {/* Arrows */}
-                <path d="M 86 40 H 126" stroke="#f59e0b" strokeWidth="2" />
-                <polygon points="130,40 122,35 122,45" fill="#f59e0b" />
-                <path d="M 86 68 H 126" stroke="#10b981" strokeWidth="2" />
-                <polygon points="130,68 122,63 122,73" fill="#10b981" />
-                {/* Two currencies */}
-                <rect
-                  x="136"
-                  y="24"
-                  width="132"
-                  height="28"
-                  rx="6"
-                  fill="var(--sf-diagram-card)"
-                  stroke="#f59e0b"
-                  strokeWidth="1.4"
-                />
-                <text x="202" y="42" textAnchor="middle" fill="var(--sf-star-text)" fontSize="10" fontWeight="800">
-                  ★ STARS → ARMORY
-                </text>
-                <rect
-                  x="136"
-                  y="58"
-                  width="132"
-                  height="28"
-                  rx="6"
-                  fill="var(--sf-diagram-card)"
-                  stroke="#10b981"
-                  strokeWidth="1.4"
-                />
-                <text x="202" y="76" textAnchor="middle" fill="var(--sf-bio-text)" fontSize="10" fontWeight="800">
-                  DNA BIOMASS → SKILLS
-                </text>
-              </svg>
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)]">
-                  05 · Command Economy
-                </span>
-                <span className="text-[11px] font-mono-num text-[var(--sf-text-muted)]">
-                  Emergency Pause: Space / P
-                </span>
-              </div>
-              <h3 className="font-display text-lg font-bold text-[var(--sf-text)] mb-1">
-                Defend the Core, Bank Biomass &amp; Earn Stars
-              </h3>
-              <p className="text-[13px] text-[var(--sf-text-secondary)] leading-relaxed">
-                Call waves early while the cash bonus is high, or tap <strong className="text-[var(--sf-text)]">Emergency Pause (Space/P)</strong> to plan maze adjustments at <code className="font-mono-num">0x</code>. Every kill banks permanent <strong className="text-[var(--sf-bio-text)]">Biomass</strong> for the endless Skill Tree—even on defeat—while 5-star sector challenges award <strong className="text-[var(--sf-star-text)]">Stars</strong> to unlock new platforms in the Armory.
-              </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const audio = getSharedAudio();
-                    audio.unlockFromGesture();
-                    audio.playMenuTab();
-                    getSharedHaptics().uiTap();
-                    setSubTab('turrets');
-                  }}
-                  className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[var(--sf-accent-text)] hover:underline min-h-[48px]"
-                >
-                  <Crosshair className="w-4 h-4" />
-                  <span>Browse Turret Dossiers →</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const audio = getSharedAudio();
-                    audio.unlockFromGesture();
-                    audio.playMenuTab();
-                    getSharedHaptics().uiTap();
-                    setSubTab('roster');
-                  }}
-                  className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[var(--sf-secondary-text)] hover:underline min-h-[48px]"
-                >
-                  <BookOpen className="w-4 h-4" />
-                  <span>Inspect Enemy Roster →</span>
-                </button>
-              </div>
-            </div>
-          </article>
-
-          {/* 6. Mission Flow, Arena Sizes & Multi-Lane Barricade Limits (Full Width on md+) */}
-          <article
-            data-testid="tutorial-card-arenas"
-            className="md:col-span-2 bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 space-y-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]">
-                06 · Mission Flow &amp; Arenas
-              </span>
-              <span className="text-[11px] font-mono-num text-[var(--sf-text-muted)]">
-                Biome → Level → Mode
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[13px]">
-              <div className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] p-3 space-y-1">
-                <div className="font-display text-base font-bold text-[var(--sf-text)]">
-                  3-Stage Deployment
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
+                    {card.badge}
+                  </span>
+                  <span className="text-[11px] font-mono-num text-[var(--sf-text-muted)]">
+                    {card.tag}
+                  </span>
                 </div>
-                <p className="text-[var(--sf-text-secondary)] leading-relaxed">
-                  Pick a <strong className="text-[var(--sf-text)]">Biome</strong> pack (starting with{' '}
-                  <strong className="text-[var(--sf-text)]">Testing Grounds</strong>), choose a{' '}
-                  <strong className="text-[var(--sf-text)]">Sector</strong>, then select{' '}
-                  <strong className="text-[var(--sf-text)]">Normal</strong>,{' '}
-                  <strong className="text-[var(--sf-text)]">Hardcore</strong>, or{' '}
-                  <strong className="text-[var(--sf-text)]">Endless</strong> before deploying.
-                </p>
-              </div>
 
-              <div className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] p-3 space-y-1">
-                <div className="font-display text-base font-bold text-[var(--sf-text)]">
-                  Small · Medium · Large
-                </div>
-                <p className="text-[var(--sf-text-secondary)] leading-relaxed">
-                  Every sector card displays an arena size badge — compact{' '}
-                  <strong className="text-[var(--sf-text)]">Small</strong> close-quarters maps, balanced{' '}
-                  <strong className="text-[var(--sf-text)]">Medium</strong> layouts, and sprawling{' '}
-                  <strong className="text-[var(--sf-text)]">Large</strong> multi-front arenas.
-                </p>
-              </div>
+                {diagram}
 
-              <div className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] p-3 space-y-1">
-                <div className="font-display text-base font-bold text-[var(--sf-text)]">
-                  Multi-Lane Defense
+                <div className="space-y-2">
+                  <h3 className="font-display text-lg font-bold text-[var(--sf-text)] leading-snug">
+                    {card.title}
+                  </h3>
+                  <p className="text-[13px] text-[var(--sf-text-secondary)] leading-relaxed">
+                    {card.body}
+                  </p>
                 </div>
-                <p className="text-[var(--sf-text-secondary)] leading-relaxed">
-                  Later sectors limit how tightly you can block lanes with{' '}
-                  <strong className="text-[var(--sf-text)]">Barricades</strong>, so plan overlapping crossfire across multiple routes instead of relying on one choke point.
-                </p>
-              </div>
-            </div>
-          </article>
+
+                {card.highlights && card.highlights.length > 0 && (
+                  <div
+                    className={`grid grid-cols-1 ${
+                      isWide
+                        ? 'sm:grid-cols-2 lg:grid-cols-3'
+                        : 'sm:grid-cols-2'
+                    } gap-2 text-xs`}
+                  >
+                    {card.highlights.map((hl) => (
+                      <div
+                        key={hl.title}
+                        className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] p-2.5 space-y-0.5"
+                      >
+                        <div className="font-bold text-[var(--sf-text)]">
+                          {hl.title}
+                        </div>
+                        <p className="text-[var(--sf-text-secondary)] leading-relaxed">
+                          {hl.detail}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {card.quickLinks.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--sf-border)]">
+                    {card.quickLinks.map((ql) => (
+                      <button
+                        key={`${card.id}-${ql.label}`}
+                        type="button"
+                        onClick={() => navigateToTarget(ql.target)}
+                        className="inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-xs font-bold text-[var(--sf-accent-text)] transition-colors"
+                      >
+                        <span>{ql.label}</span>
+                        <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
-      ) : subTab === 'turrets' ? (
+      )}
+
+      {/* =====================================================================
+          2. TURRETS TAB (Live TOWER_DEFS + BARRICADE_BRANCHES + Unlocked Synergies)
+         ===================================================================== */}
+      {subTab === 'turrets' && (
         <div
           data-testid="manual-turrets-panel"
           className="grid grid-cols-1 md:grid-cols-2 gap-3.5"
         >
           {TOWER_DEFS.map((tower) => {
-            const unlocked = unlockedTowerSet.has(tower.id);
-            const dossier = TURRET_MANUAL_DOSSIERS[tower.id];
+            const unlocked = isTowerRevealed(tower.id);
             const t1 = tower.tiers[0];
+            const isHighlighted = highlightedId === tower.id;
 
             if (!unlocked) {
               return (
                 <article
                   key={tower.id}
+                  id={`manual-item-turrets-${tower.id}`}
                   data-testid={`manual-turret-${tower.id}`}
                   data-unlocked="false"
-                  className="bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 flex items-center gap-3.5 opacity-80"
+                  className="bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 flex flex-col justify-between gap-3"
                 >
-                  <div className="w-14 h-14 rounded-xl bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] flex items-center justify-center shrink-0">
-                    <TowerSpriteCanvas towerId={tower.id} tier={1} size={46} locked />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 text-[var(--sf-text-dim)] mb-1">
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span className="font-mono-num text-xs font-extrabold uppercase tracking-wider">
-                        [ CLASSIFIED — UNLOCK IN ARMORY ]
-                      </span>
+                  <div className="flex items-center gap-3.5">
+                    <div className="relative w-14 h-14 rounded-xl bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] flex items-center justify-center shrink-0 overflow-hidden">
+                      <TowerSpriteCanvas
+                        towerId={tower.id}
+                        tier={1}
+                        size={46}
+                        locked
+                        className="opacity-25 blur-[1.5px]"
+                      />
+                      <Lock className="w-4 h-4 text-[var(--sf-text-muted)] absolute" />
                     </div>
-                    <p className="text-xs text-[var(--sf-text-muted)] leading-relaxed">
-                      Unlock this platform in the Armory for{' '}
-                      <span className="inline-flex items-center gap-0.5 font-mono-num font-bold text-[var(--sf-star-text)]">
-                        <StarGlyph filled className="w-3 h-3 inline" />
-                        {tower.starUnlockCost}
-                      </span>{' '}
-                      to reveal full firing doctrine, placement tips, and synergy combos.
-                    </p>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 text-[var(--sf-text-muted)] mb-1">
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span className="font-mono-num text-xs font-extrabold uppercase tracking-wider">
+                          [ CLASSIFIED ]
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--sf-text-muted)] leading-relaxed">
+                        Unlock this classified platform in the Armory for{' '}
+                        <span className="inline-flex items-center gap-0.5 font-mono-num font-bold text-[var(--sf-star-text)]">
+                          <StarGlyph filled className="w-3 h-3 inline" />
+                          {tower.starUnlockCost}
+                        </span>{' '}
+                        to reveal weapon stats, tactics, and synergies.
+                      </p>
+                    </div>
                   </div>
+
+                  {onJumpToArmory && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const audio = getSharedAudio();
+                        audio.unlockFromGesture();
+                        audio.playMenuTab();
+                        getSharedHaptics().uiTap();
+                        onJumpToArmory();
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-xs font-bold text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)] transition-colors"
+                    >
+                      <Wrench className="w-3.5 h-3.5 shrink-0" />
+                      <span>Open Armory ({tower.starUnlockCost} Stars)</span>
+                    </button>
+                  )}
                 </article>
               );
             }
 
+            const allSynergies = getSynergiesForTower(tower.id);
+            const unlockedSynergies = getUnlockedSynergiesForTower(
+              tower.id,
+              unlockedTowers,
+              adminMode
+            );
+            const lockedSynergyCount =
+              allSynergies.length - unlockedSynergies.length;
+
             return (
               <article
                 key={tower.id}
+                id={`manual-item-turrets-${tower.id}`}
                 data-testid={`manual-turret-${tower.id}`}
                 data-unlocked="true"
-                className="bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-xl p-4 flex flex-col gap-3"
+                className={`bg-[var(--sf-surface)] rounded-xl p-4 flex flex-col gap-3 transition-shadow ${
+                  isHighlighted
+                    ? 'border-2 border-[var(--sf-accent)] shadow-lg'
+                    : 'border border-[var(--sf-border-strong)]'
+                }`}
               >
-                <div className="flex items-start justify-between gap-3">
+                {/* Header */}
+                <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-14 h-14 rounded-xl bg-[var(--sf-diagram-bg)] border border-[var(--sf-border-strong)] flex items-center justify-center shrink-0">
                       <TowerSpriteCanvas towerId={tower.id} tier={1} size={48} />
@@ -853,22 +737,107 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                           : tower.placementType === 'barricade'
                             ? '# SLOT'
                             : 'LAND'}{' '}
-                        {tower.archetype !== 'barricade'
-                          ? `· DMG ${t1.damage} · RNG ${t1.range >= 900 ? 'GLOBAL' : t1.range}`
-                          : '· Dynamic BFS Reroute'}
+                        {tower.archetype === 'barricade'
+                          ? `· 100% Invincible · ${BARRICADE_BRANCHES.length} Branches`
+                          : tower.archetype === 'radar'
+                            ? `· AURA ${t1.range}u · Support Relay`
+                            : `· DMG ${t1.damage} · RNG ${t1.range >= 900 ? 'GLOBAL' : t1.range} · ROF ${t1.fireRate.toFixed(1)}/s`}
                       </div>
                     </div>
                   </div>
+
+                  {onJumpToArmory && (
+                    <button
+                      type="button"
+                      data-testid={`manual-open-armory-${tower.id}`}
+                      onClick={() => {
+                        const audio = getSharedAudio();
+                        audio.unlockFromGesture();
+                        audio.playMenuTab();
+                        getSharedHaptics().uiTap();
+                        onJumpToArmory();
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-xs font-bold text-[var(--sf-secondary-text)] shrink-0 transition-colors"
+                    >
+                      <Wrench className="w-3.5 h-3.5 shrink-0" />
+                      <span>Armory</span>
+                    </button>
+                  )}
                 </div>
 
-                {dossier && (
+                {/* Live Central Description & Track / Branch Overview */}
+                <p className="text-xs text-[var(--sf-text-secondary)] leading-relaxed">
+                  {tower.description}
+                </p>
+
+                {tower.tracks && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
+                    <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
+                      {tower.tracks.damage.name}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
+                      {tower.tracks.fireRate.name}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
+                      {tower.tracks.coreStat.name}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-bold">
+                      ★ {tower.tracks.uniquePerk.name}
+                    </span>
+                  </div>
+                )}
+
+                {/* Barricade 4-Branch Specialization Tree (pulled directly from BARRICADE_BRANCHES) */}
+                {tower.id === 'barricade' && (
+                  <div
+                    data-testid="manual-barricade-branches"
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                  >
+                    {BARRICADE_BRANCHES.map((branch) => {
+                      const branchFocused = highlightedBranchId === branch.id;
+                      return (
+                        <div
+                          key={branch.id}
+                          id={`manual-barricade-branch-${branch.id}`}
+                          data-testid={`manual-barricade-branch-${branch.id}`}
+                          className={`rounded-lg p-2.5 text-xs space-y-1 transition-colors ${
+                            branchFocused
+                              ? 'bg-[var(--sf-accent-soft)] border-2 border-[var(--sf-accent)]'
+                              : 'bg-[var(--sf-surface-2)] border border-[var(--sf-border)]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-bold text-[var(--sf-text)]">
+                              Branch {branch.letter} · {branch.name}
+                            </span>
+                            <span className="font-mono-num text-[11px] font-bold text-[var(--sf-accent-text)]">
+                              ${branch.chooseCost}
+                            </span>
+                          </div>
+                          <div className="font-mono-num text-[10px] uppercase tracking-wider text-[var(--sf-secondary-text)]">
+                            {branch.shortRole} · {branch.baseTag}
+                          </div>
+                          <p className="text-[11px] text-[var(--sf-text-secondary)] leading-relaxed">
+                            {branch.description}
+                          </p>
+                          <div className="text-[10px] font-mono-num text-[var(--sf-text-muted)]">
+                            Upgrades: {branch.upgrades.map((u) => u.name).join(' → ')}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Central Dossier Metadata from TOWER_DEFS[i].manual */}
+                {tower.manual && (
                   <div className="space-y-2 text-xs leading-relaxed">
                     <div className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3 py-2">
                       <span className="font-mono-num text-[10px] font-extrabold uppercase tracking-wider text-[var(--sf-secondary-text)] block mb-0.5">
                         Placement Tip
                       </span>
                       <span className="text-[var(--sf-text-secondary)]">
-                        {dossier.placementTip}
+                        {tower.manual.placementTip}
                       </span>
                     </div>
 
@@ -878,7 +847,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                           Strength
                         </span>
                         <span className="text-[var(--sf-text)]">
-                          {dossier.strength}
+                          {tower.manual.strength}
                         </span>
                       </div>
                       <div className="rounded-lg bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] px-2.5 py-2">
@@ -886,28 +855,336 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                           Weakness
                         </span>
                         <span className="text-[var(--sf-text)]">
-                          {dossier.weakness}
+                          {tower.manual.weakness}
                         </span>
                       </div>
                     </div>
-
-                    <div className="rounded-lg bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] px-3 py-2">
-                      <span className="font-mono-num text-[10px] font-extrabold uppercase tracking-wider text-[var(--sf-accent-text)] block mb-0.5">
-                        Synergy Combo
-                      </span>
-                      <span className="text-[var(--sf-text)]">
-                        {dossier.synergyCombo}
-                      </span>
-                    </div>
                   </div>
                 )}
+
+                {/* Unlock-Aware Synergies Summary + Direct Quick-Links */}
+                <div
+                  data-testid={`manual-turret-synergies-${tower.id}`}
+                  className="rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-num text-[10px] font-extrabold uppercase tracking-wider text-[var(--sf-accent-text)]">
+                      Combined-Arms Synergies ({unlockedSynergies.length}/{allSynergies.length})
+                    </span>
+                    {lockedSynergyCount > 0 && (
+                      <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-bold text-[var(--sf-text-muted)]">
+                        <Lock className="w-3 h-3 shrink-0" />
+                        <span>
+                          +{lockedSynergyCount} Classified
+                        </span>
+                      </span>
+                    )}
+                  </div>
+
+                  {unlockedSynergies.length > 0 ? (
+                    <div className="space-y-2">
+                      {unlockedSynergies.map((syn) => {
+                        const partnerDefs = syn.requiredTowerIds
+                          .filter((id) => id !== tower.id)
+                          .map((id) => TOWER_BY_ID[id])
+                          .filter(Boolean);
+
+                        return (
+                          <div
+                            key={syn.id}
+                            className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] p-2.5 space-y-2"
+                          >
+                            <p className="text-xs text-[var(--sf-text-secondary)] leading-relaxed">
+                              Pairs with{' '}
+                              <strong className="text-[var(--sf-text)]">
+                                {partnerDefs.map((p) => p.name).join(' + ')}
+                              </strong>{' '}
+                              for{' '}
+                              <strong className="text-[var(--sf-accent-text)]">
+                                {syn.name}
+                              </strong>{' '}
+                              — {syn.shortSummary}
+                            </p>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-testid={`turret-${tower.id}-synergy-link-${syn.id}`}
+                                onClick={() =>
+                                  navigateToTarget({
+                                    tab: 'synergies',
+                                    itemId: syn.id,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-xl bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-xs font-bold text-[var(--sf-accent-text)] transition-colors"
+                              >
+                                {getSynergyGlyph(syn.id)}
+                                <span>{syn.name}</span>
+                                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                              </button>
+
+                              {partnerDefs.map((partner) => (
+                                <button
+                                  key={`${syn.id}-${partner.id}`}
+                                  type="button"
+                                  onClick={() =>
+                                    navigateToTarget({
+                                      tab: 'turrets',
+                                      itemId: partner.id,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-2.5 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-xs font-bold text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)] transition-colors"
+                                >
+                                  <TowerSpriteCanvas
+                                    towerId={partner.id}
+                                    tier={1}
+                                    size={22}
+                                  />
+                                  <span>{partner.name}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[var(--sf-text-muted)] leading-relaxed">
+                      All {allSynergies.length} synergies for {tower.name} are currently{' '}
+                      <strong className="font-mono-num uppercase text-[var(--sf-text-secondary)]">
+                        [ CLASSIFIED ]
+                      </strong>
+                      . Unlock partner platforms in the Armory to reveal them.
+                    </p>
+                  )}
+                </div>
               </article>
             );
           })}
         </div>
-      ) : (
+      )}
+
+      {/* =====================================================================
+          3. DEDICATED SYNERGIES TAB (All 12 Synergies, Strictly Unlock-Gated)
+         ===================================================================== */}
+      {subTab === 'synergies' && (
+        <div data-testid="manual-synergies-panel" className="space-y-3.5">
+          <div className="bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-lg font-bold text-[var(--sf-text)]">
+                Combined-Arms Synergies
+              </h3>
+              <p className="text-xs sm:text-[13px] text-[var(--sf-text-secondary)]">
+                Every turret has at least two synergies. A synergy declassifies automatically once you own every turret required to run it.
+              </p>
+            </div>
+            <span className="font-mono-num text-xs font-bold px-2.5 py-1 rounded-lg bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
+              {unlockedSynergyCount} / {COMBINED_ARMS_SYNERGIES.length} Declassified
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {COMBINED_ARMS_SYNERGIES.map((syn) => {
+              const unlocked = isSynergyUnlocked(
+                syn,
+                unlockedTowers,
+                adminMode
+              );
+              const missingCount = getMissingTowerCountForSynergy(
+                syn,
+                unlockedTowers,
+                adminMode
+              );
+              const isHighlighted = highlightedId === syn.id;
+
+              if (!unlocked) {
+                return (
+                  <article
+                    key={syn.id}
+                    id={`manual-item-synergies-${syn.id}`}
+                    data-testid={`manual-synergy-${syn.id}`}
+                    data-unlocked="false"
+                    className="bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-[var(--sf-text-muted)]">
+                          <Lock className="w-4 h-4 shrink-0" />
+                          <span className="font-mono-num text-xs font-extrabold uppercase tracking-wider">
+                            [ CLASSIFIED SYNERGY ]
+                          </span>
+                        </div>
+                        <span className="font-mono-num text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-dim)]">
+                          {syn.requiredTowerIds.length}-Turret Combo
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {syn.requiredTowerIds.map((_, idx) => (
+                          <span
+                            key={`${syn.id}-slot-${idx}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] font-mono-num text-[11px] font-bold text-[var(--sf-text-dim)]"
+                          >
+                            <Lock className="w-3 h-3 shrink-0" />
+                            <span>??? Platform</span>
+                          </span>
+                        ))}
+                      </div>
+
+                      <p className="text-xs text-[var(--sf-text-muted)] leading-relaxed">
+                        Unlock{' '}
+                        <strong className="font-mono-num text-[var(--sf-star-text)]">
+                          {missingCount} more required Armory{' '}
+                          {missingCount === 1 ? 'turret' : 'turrets'}
+                        </strong>{' '}
+                        to reveal this synergy’s tactical setup and damage combo.
+                      </p>
+                    </div>
+
+                    {onJumpToArmory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const audio = getSharedAudio();
+                          audio.unlockFromGesture();
+                          audio.playMenuTab();
+                          getSharedHaptics().uiTap();
+                          onJumpToArmory();
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-xs font-bold text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)] transition-colors"
+                      >
+                        <Wrench className="w-3.5 h-3.5 shrink-0" />
+                        <span>Unlock Turrets in Armory</span>
+                      </button>
+                    )}
+                  </article>
+                );
+              }
+
+              return (
+                <article
+                  key={syn.id}
+                  id={`manual-item-synergies-${syn.id}`}
+                  data-testid={`manual-synergy-${syn.id}`}
+                  data-unlocked="true"
+                  className={`bg-[var(--sf-surface)] rounded-xl p-4 flex flex-col gap-3 transition-shadow ${
+                    isHighlighted
+                      ? 'border-2 border-[var(--sf-accent)] shadow-lg'
+                      : 'border border-[var(--sf-border-strong)]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {getSynergyGlyph(syn.id)}
+                        <h4 className="font-display text-lg font-extrabold text-[var(--sf-text)] leading-tight">
+                          {syn.name}
+                        </h4>
+                      </div>
+                      <div className="font-mono-num text-xs text-[var(--sf-text-muted)]">
+                        {syn.formula}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className="font-mono-num text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border"
+                        style={{
+                          borderColor: syn.accentHex,
+                          color: syn.accentHex,
+                        }}
+                      >
+                        {syn.calloutTag}
+                      </span>
+                      <span className="font-mono-num text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
+                        {syn.mechanicKind === 'active_trigger'
+                          ? 'Active Trigger'
+                          : 'Tactical Combo'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Clickable Turret & Barricade Branch Quick-Links */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {syn.requiredTowerIds.map((reqId) => {
+                      const def = TOWER_BY_ID[reqId];
+                      if (!def) return null;
+                      return (
+                        <button
+                          key={`${syn.id}-${reqId}`}
+                          type="button"
+                          data-testid={`synergy-${syn.id}-turret-link-${reqId}`}
+                          onClick={() =>
+                            navigateToTarget({
+                              tab: 'turrets',
+                              itemId: reqId,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-xs font-bold text-[var(--sf-text)] transition-colors"
+                        >
+                          <TowerSpriteCanvas
+                            towerId={reqId}
+                            tier={1}
+                            size={24}
+                          />
+                          <span>{def.name}</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 text-[var(--sf-accent-text)] shrink-0" />
+                        </button>
+                      );
+                    })}
+
+                    {syn.barricadeBranchIds?.map((branchId) => {
+                      const branch = BARRICADE_BRANCH_BY_ID[branchId];
+                      if (!branch) return null;
+                      return (
+                        <button
+                          key={`${syn.id}-branch-${branchId}`}
+                          type="button"
+                          data-testid={`synergy-${syn.id}-branch-link-${branchId}`}
+                          onClick={() =>
+                            navigateToTarget({
+                              tab: 'turrets',
+                              itemId: 'barricade',
+                              branchId,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-xl bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-xs font-bold text-[var(--sf-accent-text)] transition-colors"
+                        >
+                          <span>
+                            Branch {branch.letter}: {branch.name}
+                          </span>
+                          <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <p className="text-xs sm:text-[13px] text-[var(--sf-text-secondary)] leading-relaxed">
+                    {syn.summary}
+                  </p>
+
+                  <div className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-3 py-2 text-xs leading-relaxed">
+                    <span className="font-mono-num text-[10px] font-extrabold uppercase tracking-wider text-[var(--sf-secondary-text)] block mb-0.5">
+                      Tactical Setup
+                    </span>
+                    <span className="text-[var(--sf-text)]">
+                      {syn.tacticalNote}
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          4. ENEMIES TAB (Discovery-Gated Hostile & Boss Roster)
+         ===================================================================== */}
+      {subTab === 'roster' && (
         <FieldManualModal
           seenEnemies={seenEnemies}
+          unlockedTowers={unlockedTowers}
           adminMode={adminMode}
           inMatch={false}
           embedded

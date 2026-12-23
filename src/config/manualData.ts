@@ -1,0 +1,157 @@
+import { AVATAR_DEFS } from './account';
+import { BARRICADE_BRANCHES } from './barricades';
+import { EFFECT_PACKS, ENEMY_SPRITE_PACKS, TURRET_SPRITE_PACKS } from './cosmetics';
+import { BIOME_PACKS, LEVEL_DEFS } from './levels';
+import { THEME_LIST } from './themes';
+import { TOWER_BY_ID } from './towers';
+import { BarricadeBranchId } from './types';
+
+export type ManualSubTab = 'guide' | 'turrets' | 'synergies' | 'roster';
+
+export interface ManualJumpTarget {
+  tab: ManualSubTab;
+  itemId?: string;
+  branchId?: BarricadeBranchId;
+  returnToArmory?: boolean;
+}
+
+export interface ManualQuickLink {
+  label: string;
+  target: ManualJumpTarget;
+}
+
+export interface ManualGuideCardMeta {
+  id: 'placement' | 'economy' | 'terrain' | 'barricades' | 'missions' | 'account';
+  badge: string;
+  tag: string;
+  title: string;
+  body: string;
+  highlights?: { title: string; detail: string }[];
+  quickLinks: ManualQuickLink[];
+}
+
+/**
+ * Dynamic, data-driven Basics guide builder (`v0.11.0-alpha`).
+ * Pulls counts, feature names, barricade branch details, themes, packs, and unlocked
+ * turret quick-links straight from central config files so the Manual never goes stale.
+ *
+ * Strictly unlock-aware: locked turret names never appear in quick-links or copy.
+ */
+export function buildDynamicManualGuideSections(
+  unlockedTowers: readonly string[],
+  adminMode = false
+): ManualGuideCardMeta[] {
+  const unlockedSet = new Set<string>(unlockedTowers);
+  const canLinkTower = (towerId: string) =>
+    Boolean(TOWER_BY_ID[towerId] && (adminMode || unlockedSet.has(towerId)));
+
+  const linkIfUnlocked = (towerId: string, label?: string): ManualQuickLink[] => {
+    if (!canLinkTower(towerId)) return [];
+    const def = TOWER_BY_ID[towerId];
+    return [
+      {
+        label: label ?? def.name,
+        target: { tab: 'turrets', itemId: towerId },
+      },
+    ];
+  };
+
+  const playableBiomes = BIOME_PACKS.filter((b) => b.playable).length;
+  const lightThemes = THEME_LIST.filter((t) => t.isLight).length;
+  const defaultAvatars = AVATAR_DEFS.filter((a) => a.unlockType === 'default').length;
+  const unlockableAvatars = AVATAR_DEFS.length - defaultAvatars;
+
+  const barricadeBranchLinks: ManualQuickLink[] = BARRICADE_BRANCHES.map((branch) => ({
+    label: `${branch.letter}: ${branch.name}`,
+    target: { tab: 'turrets', itemId: 'barricade', branchId: branch.id },
+  }));
+
+  return [
+    {
+      id: 'placement',
+      badge: '01 · Deployment',
+      tag: 'Drop & Lock',
+      title: 'Drag, Lock & 2-Stage Aim',
+      body: 'Drag any unlocked turret from the build tray onto a valid pad to lock its spot. Long-range beam and artillery platforms enter a second aiming stage before confirming placement. Toggle Multi-Place to stamp multiple copies fast.',
+      quickLinks: [
+        ...linkIfUnlocked('vulcan'),
+        ...linkIfUnlocked('railgun'),
+        ...linkIfUnlocked('mortar'),
+      ],
+    },
+    {
+      id: 'economy',
+      badge: '02 · Progression',
+      tag: 'Stars & Biomass',
+      title: '2-Currency Economy & Upgrades',
+      body: 'Earn Stars by clearing sector challenges to unlock new weapon platforms in the Armory. Harvest Biomass on every run (even defeats and generated maps) to invest in permanent global Skills and per-turret Biomass tracks with smooth Lv 10 soft-cap scaling.',
+      quickLinks: [
+        { label: 'View Synergies', target: { tab: 'synergies' } },
+        ...linkIfUnlocked('radar'),
+      ],
+    },
+    {
+      id: 'terrain',
+      badge: '03 · Terrain & LOS',
+      tag: 'Water & Cover',
+      title: 'Water Zones & Top-Down Cover',
+      body: 'Tall cover blocks direct line-of-sight and creates dark blind zones behind walls — while indirect artillery arcs right over them. Blue water canals host amphibious and naval platforms without consuming precious land build space.',
+      quickLinks: [
+        ...linkIfUnlocked('gunboat'),
+        ...linkIfUnlocked('mortar'),
+      ],
+    },
+    {
+      id: 'barricades',
+      badge: '04 · Barricades',
+      tag: `${BARRICADE_BRANCHES.length} Invincible Branches`,
+      title: 'Barricade Specialization Tree',
+      body: 'Barricades snap onto yellow # slots and stay 100% indestructible. Tap a placed barricade to specialize into one permanent branch, then upgrade through Lv 4:',
+      highlights: BARRICADE_BRANCHES.map((branch) => ({
+        title: `${branch.letter} · ${branch.name} (${branch.shortRole})`,
+        detail: `${branch.opensLane ? 'Opens lane' : 'Keeps lane sealed'} · $${branch.chooseCost} — ${branch.baseTag}.`,
+      })),
+      quickLinks: barricadeBranchLinks,
+    },
+    {
+      id: 'missions',
+      badge: '05 · Missions & Maps',
+      tag: `${LEVEL_DEFS.length} Sectors · Map Gen V2`,
+      title: 'Biome → Level → Mode & Map Generator V2',
+      body: `Deploy across ${LEVEL_DEFS.length} sectors inside ${playableBiomes} active biome (${BIOME_PACKS[0]?.name ?? 'Testing Grounds'}) with Small, Medium, and Large arenas. Later sectors tighten Barricade slot freedom to reward multi-lane crossfire.`,
+      highlights: [
+        {
+          title: '3-Stage Play Flow',
+          detail: 'Pick a Biome pack, choose a Sector (with 1–10 quick-jump pills & size badges), then select Normal, Hardcore, or Endless.',
+        },
+        {
+          title: 'Map Generator V2 & Seed Sharing',
+          detail: 'Build custom skirmish maps with 6 layout archetypes (Serpent, Split Fork, Pincer, Canal Crossing, Spiral Fortress, Open Arena), snapped 90°/45° paths, auto-fitted previews, and copy/paste SF2 share codes. Generated maps bank Biomass & Account XP.',
+        },
+      ],
+      quickLinks: [{ label: 'Synergies Guide', target: { tab: 'synergies' } }],
+    },
+    {
+      id: 'account',
+      badge: '06 · Account & Cosmetics',
+      tag: `${THEME_LIST.length} Themes · ${AVATAR_DEFS.length} Avatars`,
+      title: 'Account Profile, XP & Visual Packs',
+      body: 'Customize your look and identity outside active matches with zero gameplay stat bonuses. Themes and visual packs live inside the dedicated Cosmetics tab and cannot be switched mid-match.',
+      highlights: [
+        {
+          title: `${THEME_LIST.length} Colour Themes (${lightThemes} Light)`,
+          detail: '2 starter themes plus 1 unique colour theme unlocked by clearing each Sector (1–10).',
+        },
+        {
+          title: 'Visual Packs',
+          detail: `${TURRET_SPRITE_PACKS.length} Turret Sprite Packs, ${EFFECT_PACKS.length} Effect Packs (fire, burn, explosions, beams & muzzle flashes), and ${ENEMY_SPRITE_PACKS.length} Enemy Sprite Packs.`,
+        },
+        {
+          title: 'Account, XP & Local-First Sync',
+          detail: `Custom username + permanent #ID tag, ${defaultAvatars} default + ${unlockableAvatars} unlockable Gamer Pictures, 100% cosmetic XP bar & levels, and Local Profile Mode ready for Google & Apple / iCloud.`,
+        },
+      ],
+      quickLinks: [],
+    },
+  ];
+}

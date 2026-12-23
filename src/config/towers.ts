@@ -103,6 +103,14 @@ export const TOWER_DEFS: TowerDef[] = [
         ],
       },
     },
+    manual: {
+      placementTip:
+        "Pack tightly around inner lane bends where its compact r=16 footprint maximizes time-on-target.",
+      strength:
+        "High-cadence kinetic DPS that shreds fast Sprinters and finishes weakened packs cheaply.",
+      weakness:
+        "Reduced output against heavy armor until armor-piercing rounds or shred support are online.",
+    },
   },
   {
     id: 'pyro',
@@ -198,6 +206,14 @@ export const TOWER_DEFS: TowerDef[] = [
           },
         ],
       },
+    },
+    manual: {
+      placementTip:
+        "Anchor directly at lane mouths or sharp U-turns so every zombie walks into the flame cone.",
+      strength:
+        "Pierces unlimited packed targets in its cone and applies lingering Burn damage over time.",
+      weakness:
+        "Short reach requires forward positioning and clear line-of-sight past tall cover.",
     },
   },
   {
@@ -295,6 +311,14 @@ export const TOWER_DEFS: TowerDef[] = [
         ],
       },
     },
+    manual: {
+      placementTip:
+        "Deploy inside blue Water basins along river crossings to add firepower without using land space.",
+      strength:
+        "Strong mid-range twin naval cannons with solid armor pierce and upgradeable shockwave splash.",
+      weakness:
+        "Strictly restricted to Water tiles and blocked by tall cover between shore and road.",
+    },
   },
   {
     id: 'barricade',
@@ -317,6 +341,14 @@ export const TOWER_DEFS: TowerDef[] = [
       { damage: 0, range: 0, fireRate: 0, upgradeCost: 0 },
       { damage: 0, range: 0, fireRate: 0, upgradeCost: 0 },
     ],
+    manual: {
+      placementTip:
+        "Snap onto yellow # Barricade Slots, then tap it to pick 1 of 4 invincible branches: Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon.",
+      strength:
+        "100% indestructible! Hazard strips coat full lanes, Platform hosts boosted turrets, and Spotlight marks priority targets.",
+      weakness:
+        "Cannot seal 100% of routes — later sectors limit slots, so combine specializations with multi-lane coverage.",
+    },
   },
   {
     id: 'cryo',
@@ -416,6 +448,14 @@ export const TOWER_DEFS: TowerDef[] = [
         ],
       },
     },
+    manual: {
+      placementTip:
+        "Center near lane junctions so each radial pulse chills multiple intersecting routes at once.",
+      strength:
+        "Heavy AoE slow clumps runners and brutes tightly together, multiplying every area weapon nearby.",
+      weakness:
+        "Modest direct pulse damage — needs kinetic or explosive follow-up to secure kills.",
+    },
   },
   {
     id: 'railgun',
@@ -512,6 +552,14 @@ export const TOWER_DEFS: TowerDef[] = [
           },
         ],
       },
+    },
+    manual: {
+      placementTip:
+        "Lock its firing cone straight down the longest unobstructed road lane for maximum multi-target pierce.",
+      strength:
+        "Massive single-line armor pierce that cleaves Armored Brutes, Shielders, and Bosses.",
+      weakness:
+        "Slow capacitor reload and locked cone angle require deliberate Stage-2 aiming with clear LOS.",
     },
   },
   {
@@ -614,6 +662,14 @@ export const TOWER_DEFS: TowerDef[] = [
         ],
       },
     },
+    manual: {
+      placementTip:
+        "Tuck safely behind tall cover outside the 72u minimum range and lock aim onto key choke intersections.",
+      strength:
+        "Global map reach that arcs cleanly over tall cover with concussion stun and shrinking scatter.",
+      weakness:
+        "Slow shell travel time struggles against lone sprinters unless slowed or funneled first.",
+    },
   },
   {
     id: 'tesla',
@@ -709,6 +765,14 @@ export const TOWER_DEFS: TowerDef[] = [
           },
         ],
       },
+    },
+    manual: {
+      placementTip:
+        "Place beside dense bends or choke hazards so lightning jumps cleanly across tightly packed swarms.",
+      strength:
+        "High-voltage arcs bounce instantly between clustered enemies with zero travel time and late-tier stun.",
+      weakness:
+        "Loses efficiency against lone isolated targets without nearby enemies to chain into.",
     },
   },
   {
@@ -809,6 +873,14 @@ export const TOWER_DEFS: TowerDef[] = [
         ],
       },
     },
+    manual: {
+      placementTip:
+        "Cover heavy-armor lanes to melt Brutes, Riot Shielders, and Bosses with corrosive splash.",
+      strength:
+        "Armor-melting splash applies ongoing corrosive damage, Armor Shred, and bonus damage vulnerability.",
+      weakness:
+        "Moderate projectile speed — performs best against slowed groups and chunky fronts.",
+    },
   },
   {
     id: 'radar',
@@ -882,6 +954,14 @@ export const TOWER_DEFS: TowerDef[] = [
           },
         ],
       },
+    },
+    manual: {
+      placementTip:
+        "Centralize inside your main turret cluster so its aura links to as many damage dealers as possible.",
+      strength:
+        "Amplifies range, fire rate, and (with upgrades) damage and armor pierce of every nearby turret.",
+      weakness:
+        "Deals zero damage on its own — only worth building when surrounded by active combat turrets.",
     },
   },
   {
@@ -978,6 +1058,14 @@ export const TOWER_DEFS: TowerDef[] = [
           },
         ],
       },
+    },
+    manual: {
+      placementTip:
+        "Set priority to Armored or Strongest and give it long sightlines on boss and Brute lanes.",
+      strength:
+        "Single-target rapid-fire ramp-up shreds tough enemies and bosses faster the longer it stays locked on.",
+      weakness:
+        "Resets its damage ramp when switching targets — pair with swarm-clearing weapons for trash waves.",
     },
   },
 ];

@@ -1065,8 +1065,8 @@ export default function App() {
             onUpdateDrag={(x, y) => engineRef.current?.updateTrayDrag(x, y)}
             onEndDrag={(x, y) => engineRef.current?.endTrayDrag(x, y)}
             onQuickSelect={(id) => engineRef.current?.startPendingPlacement(id)}
-            onLockedTap={(name, stars) =>
-              showToast(`${name} is locked — unlock in Armory for ${stars}★`, 'info')
+            onLockedTap={(_name, stars) =>
+              showToast(`Classified turret — unlock in Armory for ${stars}★`, 'info')
             }
           />
         )}
@@ -1297,6 +1297,7 @@ export default function App() {
       {activeOverlay === 'manual' && (
         <FieldManualModal
           seenEnemies={effectiveSave.seenEnemies}
+          unlockedTowers={effectiveSave.unlockedTowers}
           adminMode={adminMode}
           inMatch={showGameplayHud}
           onClose={() => {

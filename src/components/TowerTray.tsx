@@ -175,14 +175,14 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
                   e,
                   tower.id,
                   unlocked,
-                  tower.name,
+                  unlocked ? tower.name : 'Classified turret',
                   tower.starUnlockCost
                 )
               }
               aria-label={
                 unlocked
                   ? `Place ${tower.name} ($${cost}${tower.placementType === 'water' ? ', Water only' : tower.placementType === 'barricade' ? ', Barricade slot' : ''})`
-                  : `${tower.name} locked (${tower.starUnlockCost} Stars in Armory)`
+                  : `Classified turret locked (${tower.starUnlockCost} Stars in Armory)`
               }
               className={`relative flex flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 w-[68px] [@media(min-aspect-ratio:115/100)]:w-full min-h-[64px] transition-colors shrink-0 touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y ${
                 !unlocked
@@ -222,10 +222,10 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
                 tier={1}
                 size={30}
                 locked={!unlocked}
-                className="mb-0.5"
+                className={`mb-0.5 ${!unlocked ? 'opacity-25 blur-[1px]' : ''}`}
               />
               <span className="text-[10px] font-semibold text-[var(--sf-text)] leading-tight truncate max-w-full">
-                {tower.name}
+                {unlocked ? tower.name : 'CLASSIFIED'}
               </span>
               <span
                 className={`font-mono-num text-[11px] font-bold leading-tight ${

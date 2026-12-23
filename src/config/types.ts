@@ -148,6 +148,12 @@ export interface TowerTierStats {
   projectileSpeed?: number;
 }
 
+export interface TowerManualMeta {
+  placementTip: string;
+  strength: string;
+  weakness: string;
+}
+
 export interface TowerDef {
   id: string;
   name: string;
@@ -175,6 +181,8 @@ export interface TowerDef {
   tiers: [TowerTierStats, TowerTierStats, TowerTierStats];
   /** Independent 4-track upgrade definitions (A/B/C 5-tier stat tracks + D 3-tier Unique Perk). */
   tracks?: TowerTracksConfig;
+  /** Central data-driven Field Manual dossier (never reveals locked partner turrets). */
+  manual?: TowerManualMeta;
 }
 
 export type UpgradeBranch = 'firepower' | 'tactics' | 'logistics' | 'economy' | 'defense';

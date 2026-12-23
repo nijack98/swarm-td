@@ -148,6 +148,7 @@ import {
   THERMAL_BLAST_RADIUS,
   canTriggerCryoShatter,
   canTriggerThermalDetonation,
+  computeConductiveSurgeDamage,
   computeCryoShatterDamage,
   computeThermalDetonationDamage,
   countTowerUpgradeTierSum,
@@ -4026,7 +4027,11 @@ export class SwarmEngine {
               );
             }
 
-            this.applyDamageToEnemy(curIdx, chainDmg, effPierce, st, {
+            const surgeDmg = computeConductiveSurgeDamage(
+              chainDmg,
+              this.enemies.slowTimer[curIdx]
+            );
+            this.applyDamageToEnemy(curIdx, surgeDmg, effPierce, st, {
               isAoE: j > 0,
               sourceArchetype: 'tesla',
               synergyDepth: 0,
