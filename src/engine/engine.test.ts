@@ -23,10 +23,22 @@ import {
   getWaveDefForRun,
 } from '../config/levels';
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
-import { GeneratorBlockingPreset, MapObstacleDef, MapSize } from '../config/types';
 import {
+  ConcreteGeneratorArchetype,
+  GeneratorBlockingPreset,
+  GeneratorCoverDensity,
+  GeneratorSpawnCount,
+  GeneratorTwistiness,
+  GeneratorWaterStyle,
+  MapObstacleDef,
+  MapSize,
+} from '../config/types';
+import {
+  encodeMapSeedCode,
   formatMapSeed,
+  generateMapFromSeedCode,
   generateProceduralMap,
+  parseMapSeedCode,
   renderGeneratedMapPreview,
   validateGeneratedLevel,
 } from './mapGenerator';
@@ -3635,55 +3647,165 @@ test('Map Overhaul: Natural Difficulty Curve (High -> Mixed -> Low Blocking Free
   }
 });
 
-test('Procedural Map Generator: 36 combos x 3 seeds valid, deterministic, camera-framed, theme-rendered, biomass-only progression', () => {
+test('Procedural Map Generator V2: 6 archetypes, 120+ fuzz matrix, SF2 seed sharing, real layout variation, symmetry, camera fit, 5 themes, biomass-only progression', () => {
   const sizes: MapSize[] = ['small', 'medium', 'large'];
   const presets: GeneratorBlockingPreset[] = ['open', 'mixed', 'locked'];
-  const seeds = [101, 4242, 98765];
+  const archetypes: ConcreteGeneratorArchetype[] = [
+    'serpent',
+    'split_fork',
+    'pincer',
+    'canal_crossing',
+    'spiral_fortress',
+    'open_arena',
+  ];
+  const twistOptions: GeneratorTwistiness[] = ['short', 'balanced', 'winding'];
+  const waterOptions: GeneratorWaterStyle[] = ['none', 'river_bridges', 'canals', 'random'];
+  const coverOptions: GeneratorCoverDensity[] = ['none', 'light', 'heavy'];
+  const spawnOptions: GeneratorSpawnCount[] = ['random', 1, 2, 3, 4];
 
-  // 1. Fuzz all 36 combinations x 3 seeds = 108 generated maps
-  for (const size of sizes) {
-    for (const blockingFreedom of presets) {
-      for (const includeWater of [false, true]) {
-        for (const includeCover of [false, true]) {
-          for (const seed of seeds) {
-            const opts = { size, blockingFreedom, includeWater, includeCover, seed };
-            const lvl = generateProceduralMap(opts);
-            assert.equal(lvl.isGenerated, true);
-            assert.equal(lvl.mapSize, size);
-            assert.equal(lvl.generatorSeed, seed);
-            assert.ok(formatMapSeed(seed).startsWith('#'));
+  // 1. Primary matrix: all 6 archetypes x 3 sizes x 3 blocking presets = 54 maps
+  let testedCount = 0;
+  for (let ai = 0; ai < archetypes.length; ai++) {
+    for (let si = 0; si < sizes.length; si++) {
+      for (let pi = 0; pi < presets.length; pi++) {
+        const opts = {
+          size: sizes[si],
+          archetype: archetypes[ai],
+          blockingFreedom: presets[pi],
+          spawnCount: spawnOptions[(ai + si + pi) % spawnOptions.length],
+          twistiness: twistOptions[(ai + pi) % twistOptions.length],
+          waterStyle: waterOptions[(ai + si) % waterOptions.length],
+          coverDensity: coverOptions[(si + pi) % coverOptions.length],
+          symmetry: (ai + si + pi) % 2 === 1,
+          seed: 1000 + ai * 97 + si * 31 + pi * 17,
+        };
+        const lvl = generateProceduralMap(opts);
+        assert.equal(lvl.isGenerated, true);
+        assert.equal(lvl.mapSize, opts.size);
+        assert.ok(lvl.generatorSeedCode && lvl.generatorSeedCode.startsWith('SF2-'));
+        assert.ok(lvl.generatorArchetypeLabel && lvl.generatorArchetypeLabel.length > 0);
+        assert.ok(formatMapSeed(opts.seed).startsWith('#'));
 
-            const res = validateGeneratedLevel(lvl, opts);
-            assert.equal(
-              res.valid,
-              true,
-              `Generated map invalid for ${JSON.stringify(opts)}: ${res.errors.join('; ')}`
-            );
-          }
-        }
+        const res = validateGeneratedLevel(lvl, opts);
+        assert.equal(
+          res.valid,
+          true,
+          `Archetype matrix invalid for ${JSON.stringify(opts)}: ${res.errors.join('; ')}`
+        );
+        testedCount++;
       }
     }
   }
 
-  // 2. Determinism: same seed produces identical structure; different seeds differ
-  const detOpts = {
-    size: 'medium' as MapSize,
-    blockingFreedom: 'mixed' as GeneratorBlockingPreset,
-    includeWater: true,
-    includeCover: true,
-    seed: 7777,
-  };
-  const a = generateProceduralMap(detOpts);
-  const b = generateProceduralMap(detOpts);
-  const c = generateProceduralMap({ ...detOpts, seed: 8888 });
-  assert.deepEqual(a.nodes, b.nodes);
-  assert.deepEqual(a.edges, b.edges);
-  assert.deepEqual(a.barricadeSlots, b.barricadeSlots);
-  assert.deepEqual(a.waterZones, b.waterZones);
-  assert.deepEqual(a.mapObstacles, b.mapObstacles);
-  assert.notEqual(JSON.stringify(a.nodes) + JSON.stringify(a.waterZones), JSON.stringify(c.nodes) + JSON.stringify(c.waterZones));
+  // 2. Secondary fuzz: 72 additional randomized/explicit combos covering every spawnCount, water, cover, twist, and symmetry
+  for (let i = 0; i < 72; i++) {
+    const opts = {
+      size: sizes[i % sizes.length],
+      archetype: (i % 7 === 0 ? 'random' : archetypes[i % archetypes.length]) as ConcreteGeneratorArchetype | 'random',
+      blockingFreedom: presets[(i * 3) % presets.length],
+      spawnCount: spawnOptions[(i * 2) % spawnOptions.length],
+      twistiness: twistOptions[(i + 1) % twistOptions.length],
+      waterStyle: waterOptions[(i * 5) % waterOptions.length],
+      coverDensity: coverOptions[(i * 2 + 1) % coverOptions.length],
+      symmetry: i % 3 === 0,
+      seed: 0x10203 + i * 4099,
+    };
+    const lvl = generateProceduralMap(opts);
+    const res = validateGeneratedLevel(lvl, opts);
+    assert.equal(
+      res.valid,
+      true,
+      `Fuzz #${i} invalid for ${JSON.stringify(opts)}: ${res.errors.join('; ')}`
+    );
+    testedCount++;
+  }
+  assert.ok(testedCount >= 120, `Expected >= 120 fuzz maps, ran ${testedCount}`);
 
-  // 3. Camera framing for Small/Medium/Large on mobile portrait, mobile landscape, and desktop
+  // 3. Self-contained SF2 seed code round-trip & free-form custom seed hashing
+  const shareOpts = {
+    size: 'large' as MapSize,
+    archetype: 'canal_crossing' as ConcreteGeneratorArchetype,
+    spawnCount: 3 as GeneratorSpawnCount,
+    twistiness: 'winding' as GeneratorTwistiness,
+    blockingFreedom: 'mixed' as GeneratorBlockingPreset,
+    waterStyle: 'river_bridges' as GeneratorWaterStyle,
+    coverDensity: 'heavy' as GeneratorCoverDensity,
+    symmetry: true,
+    seed: 0x2b7e15,
+  };
+  const code = encodeMapSeedCode(shareOpts, shareOpts.seed);
+  const parsed = parseMapSeedCode(code.toLowerCase());
+  assert.ok(parsed && parsed.kind === 'full');
+  assert.equal(parsed.seed, shareOpts.seed);
+  assert.deepEqual(parsed.options, {
+    size: 'large',
+    archetype: 'canal_crossing',
+    spawnCount: 3,
+    twistiness: 'winding',
+    blockingFreedom: 'mixed',
+    waterStyle: 'river_bridges',
+    coverDensity: 'heavy',
+    symmetry: true,
+  });
+  const fromDirect = generateProceduralMap(shareOpts);
+  const fromCode = generateMapFromSeedCode(code);
+  assert.deepEqual(fromDirect.nodes, fromCode.nodes);
+  assert.deepEqual(fromDirect.edges, fromCode.edges);
+  assert.deepEqual(fromDirect.barricadeSlots, fromCode.barricadeSlots);
+  assert.deepEqual(fromDirect.waterZones, fromCode.waterZones);
+  assert.deepEqual(fromDirect.mapObstacles, fromCode.mapObstacles);
+  assert.equal(fromDirect.generatorSeedCode, fromCode.generatorSeedCode);
+
+  const free1 = parseMapSeedCode('NIGHT_RAID');
+  const free2 = parseMapSeedCode(' night_raid ');
+  assert.ok(free1 && free1.kind === 'seed_only');
+  assert.ok(free2 && free2.kind === 'seed_only');
+  assert.equal(free1.seed, free2.seed);
+  assert.equal(parseMapSeedCode('   '), null);
+
+  // 4. True layout variation across archetypes and across seeds
+  const archSignatures = new Set<string>();
+  for (const arch of archetypes) {
+    const lvl = generateProceduralMap({
+      size: 'medium',
+      archetype: arch,
+      blockingFreedom: 'mixed',
+      waterStyle: 'canals',
+      coverDensity: 'light',
+      seed: 0xabc123,
+    });
+    archSignatures.add(
+      JSON.stringify({
+        nodes: lvl.nodes.map((n) => [Math.round(n.x / 20), Math.round(n.y / 20), n.kind]),
+        edges: lvl.edges.length,
+      })
+    );
+  }
+  assert.equal(archSignatures.size, 6, 'All 6 archetypes must yield 6 distinct layouts');
+
+  const varA = generateProceduralMap({
+    size: 'medium',
+    archetype: 'serpent',
+    spawnCount: 2,
+    twistiness: 'winding',
+    blockingFreedom: 'mixed',
+    waterStyle: 'none',
+    coverDensity: 'none',
+    seed: 11111,
+  });
+  const varB = generateProceduralMap({
+    size: 'medium',
+    archetype: 'serpent',
+    spawnCount: 2,
+    twistiness: 'winding',
+    blockingFreedom: 'mixed',
+    waterStyle: 'none',
+    coverDensity: 'none',
+    seed: 99999,
+  });
+  assert.notDeepEqual(varA.nodes, varB.nodes, 'Different seeds must produce visibly different routes');
+
+  // 5. Camera framing for Small/Medium/Large on mobile portrait, mobile landscape, and desktop
   const viewports = [
     { w: 375, h: 540 },
     { w: 390, h: 640 },
@@ -3693,9 +3815,10 @@ test('Procedural Map Generator: 36 combos x 3 seeds valid, deterministic, camera
   for (const size of sizes) {
     const lvl = generateProceduralMap({
       size,
+      archetype: 'spiral_fortress',
       blockingFreedom: 'open',
-      includeWater: true,
-      includeCover: true,
+      waterStyle: 'canals',
+      coverDensity: 'light',
       seed: 2026,
     });
     for (const vp of viewports) {
@@ -3711,42 +3834,41 @@ test('Procedural Map Generator: 36 combos x 3 seeds valid, deterministic, camera
     }
   }
 
-  // 4. Render preview & static terrain across all 5 themes (including Daylight)
+  // 6. Render preview & static terrain across all 5 themes (including Daylight)
   let previewCalls = 0;
   const mockCtx = new Proxy(
     {},
     {
       get(_target, prop) {
-        if (typeof prop === 'string') {
-          if (
-            [
-              'save',
-              'restore',
-              'clearRect',
-              'strokeRect',
-              'fillRect',
-              'beginPath',
-              'closePath',
-              'moveTo',
-              'lineTo',
-              'quadraticCurveTo',
-              'arc',
-              'ellipse',
-              'rect',
-              'fill',
-              'stroke',
-              'clip',
-              'translate',
-              'scale',
-              'rotate',
-              'setLineDash',
-              'fillText',
-            ].includes(prop)
-          ) {
-            return () => {
-              previewCalls++;
-            };
-          }
+        if (
+          typeof prop === 'string' &&
+          [
+            'save',
+            'restore',
+            'clearRect',
+            'strokeRect',
+            'fillRect',
+            'beginPath',
+            'closePath',
+            'moveTo',
+            'lineTo',
+            'quadraticCurveTo',
+            'arc',
+            'ellipse',
+            'rect',
+            'fill',
+            'stroke',
+            'clip',
+            'translate',
+            'scale',
+            'rotate',
+            'setLineDash',
+            'fillText',
+          ].includes(prop)
+        ) {
+          return () => {
+            previewCalls++;
+          };
         }
         return undefined;
       },
@@ -3758,9 +3880,10 @@ test('Procedural Map Generator: 36 combos x 3 seeds valid, deterministic, camera
 
   const sampleMap = generateProceduralMap({
     size: 'medium',
+    archetype: 'canal_crossing',
     blockingFreedom: 'mixed',
-    includeWater: true,
-    includeCover: true,
+    waterStyle: 'river_bridges',
+    coverDensity: 'heavy',
     seed: 1337,
   });
   for (const theme of THEME_LIST) {
@@ -3769,7 +3892,7 @@ test('Procedural Map Generator: 36 combos x 3 seeds valid, deterministic, camera
     assert.ok(previewCalls > before, `Preview should issue draw calls for theme ${theme.id}`);
   }
 
-  // 5. Progression: generated map banks biomass ONLY (no stars, high scores, or theme unlocks)
+  // 7. Progression: generated map banks biomass ONLY (no stars, high scores, or theme unlocks)
   const baseSave = createDefaultSave();
   const prevStars = JSON.stringify(baseSave.levelStars);
   const prevScores = JSON.stringify(baseSave.highScores);

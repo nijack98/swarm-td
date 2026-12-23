@@ -75,7 +75,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         {hud.levelName}
         {hud.isGeneratedMap && hud.mapSizeLabel && hud.blockingPresetLabel
           ? ` · ${hud.mapSizeLabel} · ${hud.blockingPresetLabel} Blocking`
-          : ''}{' '}
+          : ''}
+        {hud.isGeneratedMap && hud.generatorSeedCode ? ` · ${hud.generatorSeedCode}` : ''}{' '}
         · {formatModeLabel(hud.mode)} ·{' '}
         {hud.mode === 'endless'
           ? `Wave ${hud.wave} · Endless`
@@ -477,8 +478,14 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
                 Generated Skirmish · Biomass Banked
               </div>
               <div className="text-[var(--sf-text-secondary)]">
+                {levelDef.generatorArchetypeLabel ? `${levelDef.generatorArchetypeLabel} · ` : ''}
                 {levelDef.mapSizeLabel} · {levelDef.blockingPresetLabel} Blocking · Campaign stars unchanged
               </div>
+              {levelDef.generatorSeedCode && (
+                <div className="font-mono-num text-[11px] font-bold text-[var(--sf-text)] mt-0.5">
+                  Seed: {levelDef.generatorSeedCode}
+                </div>
+              )}
             </div>
           </div>
         ) : (

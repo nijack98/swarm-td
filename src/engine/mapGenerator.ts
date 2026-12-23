@@ -4,14 +4,21 @@ import type {
   BarricadeSlotDef,
   BlockingFreedom,
   BlockingPresetLabel,
+  ConcreteGeneratorArchetype,
   EnemyArchetype,
+  GeneratorArchetype,
   GeneratorBlockingPreset,
+  GeneratorCoverDensity,
+  GeneratorSpawnCount,
+  GeneratorTwistiness,
+  GeneratorWaterStyle,
   LaneEdge,
   LaneNode,
   LevelDef,
   MapObstacleDef,
   MapSize,
   MapSizeLabel,
+  RectShape,
   TerrainShape,
   WaterZoneDef,
 } from '../config/types';
@@ -38,10 +45,28 @@ import {
 
 export interface MapGeneratorOptions {
   size: MapSize;
+  archetype?: GeneratorArchetype;
+  spawnCount?: GeneratorSpawnCount;
+  twistiness?: GeneratorTwistiness;
   blockingFreedom: GeneratorBlockingPreset;
-  includeWater: boolean;
-  includeCover: boolean;
+  waterStyle?: GeneratorWaterStyle;
+  coverDensity?: GeneratorCoverDensity;
+  symmetry?: boolean;
   seed?: number;
+  /** Legacy v1 boolean fallbacks when waterStyle/coverDensity omitted. */
+  includeWater?: boolean;
+  includeCover?: boolean;
+}
+
+export interface NormalizedMapGeneratorOptions {
+  size: MapSize;
+  archetype: GeneratorArchetype;
+  spawnCount: GeneratorSpawnCount;
+  twistiness: GeneratorTwistiness;
+  blockingFreedom: GeneratorBlockingPreset;
+  waterStyle: GeneratorWaterStyle;
+  coverDensity: GeneratorCoverDensity;
+  symmetry: boolean;
 }
 
 export interface MapValidationResult {
@@ -49,16 +74,49 @@ export interface MapValidationResult {
   errors: string[];
 }
 
-type LayoutArchetype =
-  | 'corridor_braid'
-  | 'diamond_plaza'
-  | 'switchback_channels'
-  | 'central_bastion';
+export type ParsedSeedCode =
+  | { kind: 'full'; options: NormalizedMapGeneratorOptions; seed: number; code: string }
+  | { kind: 'seed_only'; seed: number };
+
+export const DEFAULT_GENERATOR_OPTIONS: NormalizedMapGeneratorOptions = {
+  size: 'medium',
+  archetype: 'random',
+  spawnCount: 'random',
+  twistiness: 'balanced',
+  blockingFreedom: 'mixed',
+  waterStyle: 'random',
+  coverDensity: 'light',
+  symmetry: false,
+};
+
+export const GENERATOR_ARCHETYPE_LABELS: Record<ConcreteGeneratorArchetype, string> = {
+  serpent: 'Serpent / Switchback',
+  split_fork: 'Split Fork / Diamond',
+  pincer: 'Multi-Spawn Pincer',
+  canal_crossing: 'Canal / Bridge Crossing',
+  spiral_fortress: 'Spiral / Fortress',
+  open_arena: 'Open Arena / Blitz',
+};
+
+const ALL_ARCHETYPES: ConcreteGeneratorArchetype[] = [
+  'serpent',
+  'split_fork',
+  'pincer',
+  'canal_crossing',
+  'spiral_fortress',
+  'open_arena',
+];
+
+type FlowOrientation = 'w2e' | 'e2w' | 'n2s' | 's2n';
 
 interface SizeSpec {
   width: number;
   height: number;
   label: MapSizeLabel;
+  cols: number;
+  rows: number;
+  marginX: number;
+  marginY: number;
 }
 
 interface PresetSpec {
@@ -83,9 +141,9 @@ interface PresetSpec {
 }
 
 const SIZE_SPECS: Record<MapSize, SizeSpec> = {
-  small: { width: 840, height: 540, label: 'Small' },
-  medium: { width: 1040, height: 640, label: 'Medium' },
-  large: { width: 1360, height: 840, label: 'Large' },
+  small: { width: 840, height: 540, label: 'Small', cols: 9, rows: 6, marginX: 68, marginY: 58 },
+  medium: { width: 1040, height: 640, label: 'Medium', cols: 11, rows: 7, marginX: 68, marginY: 58 },
+  large: { width: 1360, height: 840, label: 'Large', cols: 13, rows: 9, marginX: 72, marginY: 60 },
 };
 
 const PRESET_SPECS: Record<GeneratorBlockingPreset, PresetSpec> = {
@@ -150,29 +208,35 @@ const PRESET_SPECS: Record<GeneratorBlockingPreset, PresetSpec> = {
 };
 
 const NAME_PREFIXES = [
+  'Serpent',
   'Braid',
-  'Sector',
   'Bastion',
-  'Grid',
-  'Vault',
+  'Vector',
+  'Delta',
   'Relay',
   'Foundry',
   'Conduit',
-  'Switchback',
-  'Outpost',
+  'Cross',
+  'Citadel',
+  'Breaker',
+  'Vortex',
+  'Spire',
+  'Trench',
 ];
 
 const NAME_SUFFIXES = [
   'Alpha',
-  'Vector',
-  'Delta',
-  'Sigma',
-  'Cross',
-  'Kilo',
+  'Zero',
   'Prime',
+  'Kilo',
+  'Sigma',
   'Nova',
-  'Trench',
-  'Spire',
+  'Vault',
+  'Forge',
+  'Reach',
+  'Nexus',
+  'Line',
+  'Gate',
 ];
 
 const WAVE_NAME_SETS: Record<GeneratorBlockingPreset, string[]> = {
@@ -210,26 +274,211 @@ const WAVE_NAME_SETS: Record<GeneratorBlockingPreset, string[]> = {
 
 const GUNBOAT_RADIUS = 22;
 const VULCAN_RADIUS = 16;
+const MAX_SEED_24 = 0xffffff;
+
+// ---------------------------------------------------------------------------
+// Self-contained seed codes: SF2-<8-CHAR-CONFIG>-<6-HEX-SEED>
+// ---------------------------------------------------------------------------
+
+const SIZE_TO_CHAR: Record<MapSize, string> = { small: 'S', medium: 'M', large: 'L' };
+const CHAR_TO_SIZE: Record<string, MapSize> = { S: 'small', M: 'medium', L: 'large' };
+
+const ARCH_TO_CHAR: Record<GeneratorArchetype, string> = {
+  random: 'R',
+  serpent: 'S',
+  split_fork: 'F',
+  pincer: 'P',
+  canal_crossing: 'C',
+  spiral_fortress: 'O',
+  open_arena: 'A',
+};
+const CHAR_TO_ARCH: Record<string, GeneratorArchetype> = {
+  R: 'random',
+  S: 'serpent',
+  F: 'split_fork',
+  P: 'pincer',
+  C: 'canal_crossing',
+  O: 'spiral_fortress',
+  A: 'open_arena',
+};
+
+const SPAWN_TO_CHAR: Record<string, string> = {
+  random: 'R',
+  '1': '1',
+  '2': '2',
+  '3': '3',
+  '4': '4',
+};
+const CHAR_TO_SPAWN: Record<string, GeneratorSpawnCount> = {
+  R: 'random',
+  '1': 1,
+  '2': 2,
+  '3': 3,
+  '4': 4,
+};
+
+const TWIST_TO_CHAR: Record<GeneratorTwistiness, string> = {
+  short: 'S',
+  balanced: 'B',
+  winding: 'W',
+};
+const CHAR_TO_TWIST: Record<string, GeneratorTwistiness> = {
+  S: 'short',
+  B: 'balanced',
+  W: 'winding',
+};
+
+const BLOCK_TO_CHAR: Record<GeneratorBlockingPreset, string> = {
+  open: 'O',
+  mixed: 'M',
+  locked: 'L',
+};
+const CHAR_TO_BLOCK: Record<string, GeneratorBlockingPreset> = {
+  O: 'open',
+  M: 'mixed',
+  L: 'locked',
+};
+
+const WATER_TO_CHAR: Record<GeneratorWaterStyle, string> = {
+  none: 'N',
+  river_bridges: 'B',
+  canals: 'C',
+  random: 'R',
+};
+const CHAR_TO_WATER: Record<string, GeneratorWaterStyle> = {
+  N: 'none',
+  B: 'river_bridges',
+  C: 'canals',
+  R: 'random',
+};
+
+const COVER_TO_CHAR: Record<GeneratorCoverDensity, string> = {
+  none: 'N',
+  light: 'L',
+  heavy: 'H',
+};
+const CHAR_TO_COVER: Record<string, GeneratorCoverDensity> = {
+  N: 'none',
+  L: 'light',
+  H: 'heavy',
+};
 
 export function createRandomMapSeed(): number {
-  return (
-    (((Math.floor(Math.random() * 0x7fffffff) ^ (Date.now() & 0x7fffffff)) >>> 0) % 0x7fffffff) ||
-    1337
-  );
+  const mixed = ((Math.floor(Math.random() * MAX_SEED_24) ^ (Date.now() & MAX_SEED_24)) >>> 0) % MAX_SEED_24;
+  return mixed > 0 ? mixed : 0x5f3759;
 }
 
 export function formatMapSeed(seed: number): string {
-  const masked = (Math.abs(Math.floor(seed)) & 0xffff).toString(16).toUpperCase().padStart(4, '0');
+  const masked = normalizeSeed24(seed).toString(16).toUpperCase().padStart(6, '0');
   return `#${masked}`;
 }
 
-function normalizeSeed(seed?: number): number {
+function normalizeSeed24(seed?: number): number {
   if (typeof seed === 'number' && Number.isFinite(seed)) {
-    const s = Math.abs(Math.floor(seed)) % 0x7fffffff;
+    const s = Math.abs(Math.floor(seed)) & MAX_SEED_24;
     return s > 0 ? s : 1;
   }
   return createRandomMapSeed();
 }
+
+function hashSeedString(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  const masked = h & MAX_SEED_24;
+  return masked > 0 ? masked : 1;
+}
+
+export function normalizeGeneratorOptions(
+  options: MapGeneratorOptions
+): NormalizedMapGeneratorOptions {
+  const waterStyle: GeneratorWaterStyle =
+    options.waterStyle ??
+    (options.includeWater === false
+      ? 'none'
+      : options.includeWater === true
+      ? 'canals'
+      : DEFAULT_GENERATOR_OPTIONS.waterStyle);
+  const coverDensity: GeneratorCoverDensity =
+    options.coverDensity ??
+    (options.includeCover === false
+      ? 'none'
+      : options.includeCover === true
+      ? 'light'
+      : DEFAULT_GENERATOR_OPTIONS.coverDensity);
+
+  return {
+    size: options.size,
+    archetype: options.archetype ?? DEFAULT_GENERATOR_OPTIONS.archetype,
+    spawnCount: options.spawnCount ?? DEFAULT_GENERATOR_OPTIONS.spawnCount,
+    twistiness: options.twistiness ?? DEFAULT_GENERATOR_OPTIONS.twistiness,
+    blockingFreedom: options.blockingFreedom,
+    waterStyle,
+    coverDensity,
+    symmetry: Boolean(options.symmetry),
+  };
+}
+
+export function encodeMapSeedCode(options: MapGeneratorOptions, seed?: number): string {
+  const norm = normalizeGeneratorOptions(options);
+  const s = normalizeSeed24(seed ?? options.seed);
+  const cfg =
+    SIZE_TO_CHAR[norm.size] +
+    ARCH_TO_CHAR[norm.archetype] +
+    SPAWN_TO_CHAR[String(norm.spawnCount)] +
+    TWIST_TO_CHAR[norm.twistiness] +
+    BLOCK_TO_CHAR[norm.blockingFreedom] +
+    WATER_TO_CHAR[norm.waterStyle] +
+    COVER_TO_CHAR[norm.coverDensity] +
+    (norm.symmetry ? '1' : '0');
+  const hex = s.toString(16).toUpperCase().padStart(6, '0');
+  return `SF2-${cfg}-${hex}`;
+}
+
+export function parseMapSeedCode(raw: string): ParsedSeedCode | null {
+  const cleaned = raw.trim().toUpperCase().replace(/\s+/g, '');
+  if (!cleaned) return null;
+
+  const match = /^SF2-([SML][RSFPCOA][R1-4][SBW][OML][NBCR][NLH][01])-([0-9A-F]{1,6})$/.exec(cleaned);
+  if (match) {
+    const cfg = match[1];
+    const seedNum = parseInt(match[2], 16) & MAX_SEED_24;
+    const seed = seedNum > 0 ? seedNum : 1;
+    const options: NormalizedMapGeneratorOptions = {
+      size: CHAR_TO_SIZE[cfg[0]],
+      archetype: CHAR_TO_ARCH[cfg[1]],
+      spawnCount: CHAR_TO_SPAWN[cfg[2]],
+      twistiness: CHAR_TO_TWIST[cfg[3]],
+      blockingFreedom: CHAR_TO_BLOCK[cfg[4]],
+      waterStyle: CHAR_TO_WATER[cfg[5]],
+      coverDensity: CHAR_TO_COVER[cfg[6]],
+      symmetry: cfg[7] === '1',
+    };
+    return { kind: 'full', options, seed, code: encodeMapSeedCode(options, seed) };
+  }
+
+  return { kind: 'seed_only', seed: hashSeedString(cleaned) };
+}
+
+export function generateMapFromSeedCode(
+  code: string,
+  fallbackOptions: MapGeneratorOptions = DEFAULT_GENERATOR_OPTIONS
+): LevelDef {
+  const parsed = parseMapSeedCode(code);
+  if (!parsed) {
+    return generateProceduralMap(fallbackOptions);
+  }
+  if (parsed.kind === 'full') {
+    return generateProceduralMap({ ...parsed.options, seed: parsed.seed });
+  }
+  return generateProceduralMap({ ...fallbackOptions, seed: parsed.seed });
+}
+
+// ---------------------------------------------------------------------------
+// Math & geometry helpers
+// ---------------------------------------------------------------------------
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -237,6 +486,19 @@ function clamp(v: number, lo: number, hi: number): number {
 
 function round1(v: number): number {
   return Math.round(v * 10) / 10;
+}
+
+function randInt(rng: () => number, minInclusive: number, maxInclusive: number): number {
+  if (maxInclusive <= minInclusive) return minInclusive;
+  return minInclusive + Math.floor(rng() * (maxInclusive - minInclusive + 1));
+}
+
+function shuffleInPlace<T>(arr: T[], rng: () => number): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
 }
 
 function orientation(
@@ -250,7 +512,6 @@ function orientation(
   return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 }
 
-/** True if two open segments properly cross in their interiors. */
 function segmentsProperlyCross(
   ax: number,
   ay: number,
@@ -272,346 +533,1278 @@ function segmentsProperlyCross(
   );
 }
 
-interface TopologyBuild {
-  archetype: LayoutArchetype;
-  nodes: LaneNode[];
-  edges: LaneEdge[];
-  laneCount: number;
-  slotCandidateEdgeIds: string[];
-  fullCutEdgeIds: string[];
-  baseEntryEdgeIds: string[];
+// ---------------------------------------------------------------------------
+// Planar Tactical Grid Builder (4-neighbor cardinal edges => zero crossings!)
+// ---------------------------------------------------------------------------
+
+interface Cell {
+  c: number;
+  r: number;
 }
 
-function buildCorridorBraid(
-  width: number,
-  height: number,
-  size: MapSize,
-  rng: () => number
-): TopologyBuild {
-  const lanes =
-    size === 'small' ? (rng() < 0.45 ? 2 : 3) : size === 'medium' ? 3 : rng() < 0.5 ? 3 : 4;
-  const padX = Math.round(width * 0.085);
-  const padY = Math.round(height * 0.17);
-  const cols = size === 'small' ? 3 : 4;
-  const xStart = padX;
-  const xBase = width - padX;
-  const spanX = xBase - xStart;
+class TacticalGrid {
+  readonly cols: number;
+  readonly rows: number;
+  readonly width: number;
+  readonly height: number;
+  readonly marginX: number;
+  readonly marginY: number;
+  readonly dx: number;
+  readonly dy: number;
+  readonly edgeSet = new Set<string>();
+  readonly edgesList: [string, string][] = [];
+  readonly spawnKeys = new Set<string>();
+  readonly pinnedKeys = new Set<string>();
+  readonly noJitterKeys = new Set<string>();
+  baseKey: string | null = null;
+  readonly flow: FlowOrientation;
+  readonly mirrorVertical: boolean;
 
-  const colXs: number[] = [];
-  for (let c = 1; c < cols; c++) {
-    const jitter = (rng() - 0.5) * Math.min(24, spanX * 0.035);
-    colXs.push(round1(xStart + (spanX * c) / cols + jitter));
+  constructor(spec: SizeSpec, flow: FlowOrientation, mirrorVertical: boolean) {
+    this.cols = spec.cols;
+    this.rows = spec.rows;
+    this.width = spec.width;
+    this.height = spec.height;
+    this.marginX = spec.marginX;
+    this.marginY = spec.marginY;
+    this.dx = (spec.width - spec.marginX * 2) / (spec.cols - 1);
+    this.dy = (spec.height - spec.marginY * 2) / (spec.rows - 1);
+    this.flow = flow;
+    this.mirrorVertical = mirrorVertical;
   }
 
-  const laneYs: number[] = [];
-  const usableH = height - padY * 2;
-  for (let l = 0; l < lanes; l++) {
-    laneYs.push(round1(padY + (usableH * l) / (lanes - 1)));
+  /** Logical dimensions along/across flow orientation. */
+  get uMax(): number {
+    return this.flow === 'w2e' || this.flow === 'e2w' ? this.cols - 1 : this.rows - 1;
   }
 
-  const nodes: LaneNode[] = [];
-  const edges: LaneEdge[] = [];
-  const grid: string[][] = [];
-  let edgeIdx = 0;
-  const addEdge = (from: string, to: string): string => {
-    const id = `e_${edgeIdx++}`;
-    edges.push({ id, from, to });
-    return id;
-  };
-
-  for (let l = 0; l < lanes; l++) {
-    const row: string[] = [];
-    const spawnId = `s_${l}`;
-    const sy = round1(clamp(laneYs[l] + (rng() - 0.5) * 16, 64, height - 64));
-    nodes.push({ id: spawnId, x: xStart, y: sy, kind: 'spawn' });
-    row.push(spawnId);
-
-    for (let c = 0; c < colXs.length; c++) {
-      const id = `j_${l}_${c}`;
-      const jy = round1(clamp(laneYs[l] + (rng() - 0.5) * 22, 62, height - 62));
-      nodes.push({ id, x: colXs[c], y: jy, kind: 'junction' });
-      row.push(id);
-    }
-    grid.push(row);
+  get vMax(): number {
+    return this.flow === 'w2e' || this.flow === 'e2w' ? this.rows - 1 : this.cols - 1;
   }
 
-  const baseId = 'base';
-  nodes.push({
-    id: baseId,
-    x: xBase,
-    y: round1(clamp(height * 0.5 + (rng() - 0.5) * 22, 90, height - 90)),
-    kind: 'base',
-  });
-
-  const lastColEdges: string[] = [];
-  const midColEdges: string[] = [];
-  for (let l = 0; l < lanes; l++) {
-    for (let c = 0; c < grid[l].length - 1; c++) {
-      const eid = addEdge(grid[l][c], grid[l][c + 1]);
-      if (c === grid[l].length - 2) midColEdges.push(eid);
-    }
-    lastColEdges.push(addEdge(grid[l][grid[l].length - 1], baseId));
-  }
-
-  // Non-crossing vertical cross-links between adjacent lanes (ensures single slots never soft-lock)
-  for (let l = 0; l < lanes - 1; l++) {
-    addEdge(grid[l][1], grid[l + 1][1]);
-    if (grid[l].length >= 4 && (l % 2 === 0 || rng() < 0.75)) {
-      addEdge(grid[l][2], grid[l + 1][2]);
+  toPhysical(u: number, v: number): Cell {
+    const cu = clamp(Math.round(u), 0, this.uMax);
+    const cv = clamp(Math.round(v), 0, this.vMax);
+    const mv = this.mirrorVertical ? this.vMax - cv : cv;
+    switch (this.flow) {
+      case 'w2e':
+        return { c: cu, r: mv };
+      case 'e2w':
+        return { c: this.cols - 1 - cu, r: mv };
+      case 'n2s':
+        return { c: mv, r: cu };
+      case 's2n':
+        return { c: mv, r: this.rows - 1 - cu };
     }
   }
 
-  return {
-    archetype: 'corridor_braid',
-    nodes,
-    edges,
-    laneCount: lanes,
-    slotCandidateEdgeIds: [...lastColEdges, ...midColEdges],
-    fullCutEdgeIds: lastColEdges,
-    baseEntryEdgeIds: lastColEdges,
-  };
-}
+  key(c: number, r: number): string {
+    return `${c},${r}`;
+  }
 
-function buildDiamondPlaza(
-  width: number,
-  height: number,
-  size: MapSize,
-  rng: () => number
-): TopologyBuild {
-  const padX = Math.round(width * 0.085);
-  const cy = height * 0.5;
-  const dyOuter = Math.round(height * 0.31);
-  const dyDiamond = Math.round(height * (size === 'small' ? 0.18 : 0.2));
-  const dxDiamond = Math.round(width * 0.13);
-  const hubX = round1(width * 0.49 + (rng() - 0.5) * 24);
-  const jitter = (amp: number) => (rng() - 0.5) * amp;
+  parseKey(k: string): Cell {
+    const [cs, rs] = k.split(',');
+    return { c: Number(cs), r: Number(rs) };
+  }
 
-  const nodes: LaneNode[] = [
-    { id: 's_n', x: padX, y: round1(cy - dyOuter + jitter(14)), kind: 'spawn' },
-    { id: 's_m', x: padX, y: round1(cy + jitter(14)), kind: 'spawn' },
-    { id: 's_s', x: padX, y: round1(cy + dyOuter + jitter(14)), kind: 'spawn' },
-    { id: 'bn_w', x: round1(width * 0.25), y: round1(cy - dyOuter * 0.92), kind: 'junction' },
-    { id: 'bs_w', x: round1(width * 0.25), y: round1(cy + dyOuter * 0.92), kind: 'junction' },
-    { id: 'p_w', x: round1(hubX - dxDiamond), y: round1(cy + jitter(12)), kind: 'junction' },
-    { id: 'p_n', x: hubX, y: round1(cy - dyDiamond), kind: 'junction' },
-    { id: 'p_s', x: hubX, y: round1(cy + dyDiamond), kind: 'junction' },
-    { id: 'p_e', x: round1(hubX + dxDiamond), y: round1(cy + jitter(12)), kind: 'junction' },
-    { id: 'bn_e', x: round1(width * 0.74), y: round1(cy - dyOuter * 0.88), kind: 'junction' },
-    { id: 'bs_e', x: round1(width * 0.74), y: round1(cy + dyOuter * 0.88), kind: 'junction' },
-    { id: 'base', x: width - padX, y: round1(cy), kind: 'base' },
-  ];
+  keyUV(u: number, v: number): string {
+    const p = this.toPhysical(u, v);
+    return this.key(p.c, p.r);
+  }
 
-  const edges: LaneEdge[] = [
-    { id: 'e_sn_bnw', from: 's_n', to: 'bn_w' },
-    { id: 'e_sn_pw', from: 'bn_w', to: 'p_w' },
-    { id: 'e_bn_bypass', from: 'bn_w', to: 'bn_e' },
-    { id: 'e_bne_base', from: 'bn_e', to: 'base' },
-
-    { id: 'e_sm_pw', from: 's_m', to: 'p_w' },
-    { id: 'e_pw_pn', from: 'p_w', to: 'p_n' },
-    { id: 'e_pw_ps', from: 'p_w', to: 'p_s' },
-    { id: 'e_pn_bne', from: 'p_n', to: 'bn_e' },
-    { id: 'e_ps_bse', from: 'p_s', to: 'bs_e' },
-    { id: 'e_pn_pe', from: 'p_n', to: 'p_e' },
-    { id: 'e_ps_pe', from: 'p_s', to: 'p_e' },
-    { id: 'e_pe_base', from: 'p_e', to: 'base' },
-
-    { id: 'e_ss_bsw', from: 's_s', to: 'bs_w' },
-    { id: 'e_ss_pw', from: 'bs_w', to: 'p_w' },
-    { id: 'e_bs_bypass', from: 'bs_w', to: 'bs_e' },
-    { id: 'e_bse_base', from: 'bs_e', to: 'base' },
-  ];
-
-  return {
-    archetype: 'diamond_plaza',
-    nodes,
-    edges,
-    laneCount: 3,
-    slotCandidateEdgeIds: ['e_bne_base', 'e_pe_base', 'e_bse_base', 'e_bn_bypass', 'e_bs_bypass'],
-    fullCutEdgeIds: ['e_bne_base', 'e_pe_base', 'e_bse_base'],
-    baseEntryEdgeIds: ['e_bne_base', 'e_pe_base', 'e_bse_base'],
-  };
-}
-
-function buildSwitchbackChannels(
-  width: number,
-  height: number,
-  size: MapSize,
-  rng: () => number
-): TopologyBuild {
-  const padX = Math.round(width * 0.085);
-  const topY = Math.round(height * 0.17);
-  const upperMidY = Math.round(height * 0.37);
-  const lowerMidY = Math.round(height * 0.63);
-  const botY = Math.round(height * 0.83);
-  const cy = round1(height * 0.5);
-  const j = (amp: number) => (rng() - 0.5) * amp;
-
-  const x1 = round1(width * 0.24 + j(14));
-  const x2 = round1(width * 0.44 + j(16));
-  const x3 = round1(width * 0.65 + j(16));
-  const x4 = round1(width * 0.8 + j(12));
-
-  const nodes: LaneNode[] = [
-    { id: 's_n', x: padX, y: round1(topY + j(10)), kind: 'spawn' },
-    { id: 's_s', x: padX, y: round1(botY + j(10)), kind: 'spawn' },
-    { id: 'n1', x: x1, y: topY, kind: 'junction' },
-    { id: 'n2', x: x1, y: upperMidY, kind: 'junction' },
-    { id: 'n3', x: x2, y: upperMidY, kind: 'junction' },
-    { id: 'n4', x: x2, y: topY, kind: 'junction' },
-    { id: 'n5', x: x3, y: topY, kind: 'junction' },
-    { id: 'n6', x: x4, y: upperMidY, kind: 'junction' },
-
-    { id: 's1', x: x1, y: botY, kind: 'junction' },
-    { id: 's2', x: x1, y: lowerMidY, kind: 'junction' },
-    { id: 's3', x: x2, y: lowerMidY, kind: 'junction' },
-    { id: 's4', x: x2, y: botY, kind: 'junction' },
-    { id: 's5', x: x3, y: botY, kind: 'junction' },
-    { id: 's6', x: x4, y: lowerMidY, kind: 'junction' },
-
-    { id: 'base', x: width - padX, y: cy, kind: 'base' },
-  ];
-
-  const edges: LaneEdge[] = [
-    { id: 'e_sn_n1', from: 's_n', to: 'n1' },
-    { id: 'e_n1_n2', from: 'n1', to: 'n2' },
-    { id: 'e_n2_n3', from: 'n2', to: 'n3' },
-    { id: 'e_n3_n4', from: 'n3', to: 'n4' },
-    { id: 'e_n4_n5', from: 'n4', to: 'n5' },
-    { id: 'e_n5_n6', from: 'n5', to: 'n6' },
-    { id: 'e_n6_base', from: 'n6', to: 'base' },
-
-    { id: 'e_ss_s1', from: 's_s', to: 's1' },
-    { id: 'e_s1_s2', from: 's1', to: 's2' },
-    { id: 'e_s2_s3', from: 's2', to: 's3' },
-    { id: 'e_s3_s4', from: 's3', to: 's4' },
-    { id: 'e_s4_s5', from: 's4', to: 's5' },
-    { id: 'e_s5_s6', from: 's5', to: 's6' },
-    { id: 'e_s6_base', from: 's6', to: 'base' },
-
-    { id: 'e_x_1', from: 'n2', to: 's2' },
-    { id: 'e_x_2', from: 'n3', to: 's3' },
-    { id: 'e_x_3', from: 'n6', to: 's6' },
-  ];
-
-  if (size !== 'small') {
-    nodes.push({ id: 'm1', x: x3, y: cy, kind: 'junction' });
-    edges.push(
-      { id: 'e_n3_m1', from: 'n3', to: 'm1' },
-      { id: 'e_s3_m1', from: 's3', to: 'm1' },
-      { id: 'e_m1_base', from: 'm1', to: 'base' }
-    );
+  worldCenter(c: number, r: number): { x: number; y: number } {
     return {
-      archetype: 'switchback_channels',
-      nodes,
-      edges,
-      laneCount: 3,
-      slotCandidateEdgeIds: ['e_n6_base', 'e_m1_base', 'e_s6_base', 'e_n4_n5', 'e_s4_s5'],
-      fullCutEdgeIds: ['e_n6_base', 'e_m1_base', 'e_s6_base'],
-      baseEntryEdgeIds: ['e_n6_base', 'e_m1_base', 'e_s6_base'],
+      x: this.marginX + c * this.dx,
+      y: this.marginY + r * this.dy,
     };
   }
 
-  return {
-    archetype: 'switchback_channels',
-    nodes,
-    edges,
-    laneCount: 2,
-    slotCandidateEdgeIds: ['e_n6_base', 'e_s6_base', 'e_n2_n3', 'e_s2_s3'],
-    fullCutEdgeIds: ['e_n6_base', 'e_s6_base'],
-    baseEntryEdgeIds: ['e_n6_base', 'e_s6_base'],
-  };
-}
+  worldCenterUV(u: number, v: number): { x: number; y: number } {
+    const p = this.toPhysical(u, v);
+    return this.worldCenter(p.c, p.r);
+  }
 
-function buildCentralBastion(width: number, height: number, rng: () => number): TopologyBuild {
-  const cx = round1(width * 0.5 + (rng() - 0.5) * 16);
-  const cy = round1(height * 0.5 + (rng() - 0.5) * 12);
-  const padX = Math.round(width * 0.08);
-  const padY = Math.round(height * 0.12);
-  const ringX = Math.round(width * 0.25);
-  const ringY = Math.round(height * 0.27);
-  const gateX = Math.round(width * 0.16);
-  const gateY = Math.round(height * 0.19);
+  inBounds(c: number, r: number): boolean {
+    return c >= 0 && c < this.cols && r >= 0 && r < this.rows;
+  }
 
-  const nodes: LaneNode[] = [
-    { id: 's_nw', x: padX, y: padY, kind: 'spawn' },
-    { id: 's_ne', x: width - padX, y: padY, kind: 'spawn' },
-    { id: 's_sw', x: padX, y: height - padY, kind: 'spawn' },
-    { id: 's_se', x: width - padX, y: height - padY, kind: 'spawn' },
-
-    { id: 'r_nw', x: cx - ringX, y: cy - ringY, kind: 'junction' },
-    { id: 'r_ne', x: cx + ringX, y: cy - ringY, kind: 'junction' },
-    { id: 'r_sw', x: cx - ringX, y: cy + ringY, kind: 'junction' },
-    { id: 'r_se', x: cx + ringX, y: cy + ringY, kind: 'junction' },
-
-    { id: 'g_n', x: cx, y: cy - gateY, kind: 'junction' },
-    { id: 'g_s', x: cx, y: cy + gateY, kind: 'junction' },
-    { id: 'g_w', x: cx - gateX, y: cy, kind: 'junction' },
-    { id: 'g_e', x: cx + gateX, y: cy, kind: 'junction' },
-
-    { id: 'base', x: cx, y: cy, kind: 'base' },
-  ];
-
-  const edges: LaneEdge[] = [
-    { id: 'e_snw_rnw', from: 's_nw', to: 'r_nw' },
-    { id: 'e_sne_rne', from: 's_ne', to: 'r_ne' },
-    { id: 'e_ssw_rsw', from: 's_sw', to: 'r_sw' },
-    { id: 'e_sse_rse', from: 's_se', to: 'r_se' },
-
-    { id: 'e_r_n_l', from: 'r_nw', to: 'g_n' },
-    { id: 'e_r_n_r', from: 'g_n', to: 'r_ne' },
-    { id: 'e_r_s_l', from: 'r_sw', to: 'g_s' },
-    { id: 'e_r_s_r', from: 'g_s', to: 'r_se' },
-    { id: 'e_r_w_t', from: 'r_nw', to: 'g_w' },
-    { id: 'e_r_w_b', from: 'g_w', to: 'r_sw' },
-    { id: 'e_r_e_t', from: 'r_ne', to: 'g_e' },
-    { id: 'e_r_e_b', from: 'g_e', to: 'r_se' },
-
-    { id: 'e_gn_base', from: 'g_n', to: 'base' },
-    { id: 'e_gs_base', from: 'g_s', to: 'base' },
-    { id: 'e_gw_base', from: 'g_w', to: 'base' },
-    { id: 'e_ge_base', from: 'g_e', to: 'base' },
-  ];
-
-  return {
-    archetype: 'central_bastion',
-    nodes,
-    edges,
-    laneCount: 4,
-    slotCandidateEdgeIds: ['e_gn_base', 'e_gs_base', 'e_gw_base', 'e_ge_base'],
-    fullCutEdgeIds: ['e_gn_base', 'e_gs_base', 'e_gw_base', 'e_ge_base'],
-    baseEntryEdgeIds: ['e_gn_base', 'e_gs_base', 'e_gw_base', 'e_ge_base'],
-  };
-}
-
-function buildTopology(
-  width: number,
-  height: number,
-  size: MapSize,
-  rng: () => number,
-  forcedArchetype?: LayoutArchetype
-): TopologyBuild {
-  const pool: LayoutArchetype[] =
-    size === 'small'
-      ? ['corridor_braid', 'diamond_plaza', 'switchback_channels']
-      : ['corridor_braid', 'diamond_plaza', 'switchback_channels', 'central_bastion'];
-  const pick = forcedArchetype ?? pool[Math.floor(rng() * pool.length)];
-  const topo =
-    pick === 'corridor_braid'
-      ? buildCorridorBraid(width, height, size, rng)
-      : pick === 'diamond_plaza'
-      ? buildDiamondPlaza(width, height, size, rng)
-      : pick === 'switchback_channels'
-      ? buildSwitchbackChannels(width, height, size, rng)
-      : buildCentralBastion(width, height, rng);
-
-  if (rng() < 0.5) {
-    for (const n of topo.nodes) {
-      n.y = round1(height - n.y);
+  addCellEdge(a: Cell, b: Cell): void {
+    if (!this.inBounds(a.c, a.r) || !this.inBounds(b.c, b.r)) return;
+    if (a.c === b.c && a.r === b.r) return;
+    const dist = Math.abs(a.c - b.c) + Math.abs(a.r - b.r);
+    if (dist === 1) {
+      this.addRawEdge(this.key(a.c, a.r), this.key(b.c, b.r));
+      return;
+    }
+    // Step cardinally (Manhattan) to guarantee zero crossings
+    let cc = a.c;
+    let rr = a.r;
+    while (cc !== b.c) {
+      const nc = cc + Math.sign(b.c - cc);
+      this.addRawEdge(this.key(cc, rr), this.key(nc, rr));
+      cc = nc;
+    }
+    while (rr !== b.r) {
+      const nr = rr + Math.sign(b.r - rr);
+      this.addRawEdge(this.key(cc, rr), this.key(cc, nr));
+      rr = nr;
     }
   }
-  return topo;
+
+  addRawEdge(ka: string, kb: string): void {
+    if (ka === kb) return;
+    const id = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+    if (this.edgeSet.has(id)) return;
+    this.edgeSet.add(id);
+    this.edgesList.push(ka < kb ? [ka, kb] : [kb, ka]);
+  }
+
+  carvePathUV(points: [number, number][], horizFirst = true): void {
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = this.toPhysical(points[i][0], points[i][1]);
+      const b = this.toPhysical(points[i + 1][0], points[i + 1][1]);
+      if (horizFirst) {
+        this.addCellEdge(a, { c: b.c, r: a.r });
+        this.addCellEdge({ c: b.c, r: a.r }, b);
+      } else {
+        this.addCellEdge(a, { c: a.c, r: b.r });
+        this.addCellEdge({ c: a.c, r: b.r }, b);
+      }
+    }
+  }
+
+  carvePathPhysical(points: Cell[], horizFirst = true): void {
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      if (horizFirst) {
+        this.addCellEdge(a, { c: b.c, r: a.r });
+        this.addCellEdge({ c: b.c, r: a.r }, b);
+      } else {
+        this.addCellEdge(a, { c: a.c, r: b.r });
+        this.addCellEdge({ c: a.c, r: b.r }, b);
+      }
+    }
+  }
+
+  markSpawnUV(u: number, v: number): string {
+    const k = this.keyUV(u, v);
+    this.spawnKeys.add(k);
+    this.pinnedKeys.add(k);
+    return k;
+  }
+
+  markSpawnPhysical(c: number, r: number): string {
+    const k = this.key(clamp(c, 0, this.cols - 1), clamp(r, 0, this.rows - 1));
+    this.spawnKeys.add(k);
+    this.pinnedKeys.add(k);
+    return k;
+  }
+
+  markBaseUV(u: number, v: number): string {
+    const k = this.keyUV(u, v);
+    this.baseKey = k;
+    this.pinnedKeys.add(k);
+    return k;
+  }
+
+  markBasePhysical(c: number, r: number): string {
+    const k = this.key(clamp(c, 0, this.cols - 1), clamp(r, 0, this.rows - 1));
+    this.baseKey = k;
+    this.pinnedKeys.add(k);
+    return k;
+  }
+
+  usedCells(): Set<string> {
+    const used = new Set<string>();
+    for (const [a, b] of this.edgesList) {
+      used.add(a);
+      used.add(b);
+    }
+    if (this.baseKey) used.add(this.baseKey);
+    for (const s of this.spawnKeys) used.add(s);
+    return used;
+  }
+
+  /**
+   * Randomized occupancy-penalized Dijkstra on the physical grid.
+   * Great for organic pincer arms that wind around existing paths without crossing.
+   */
+  carveWeightedPath(
+    start: Cell,
+    goal: Cell,
+    occupancy: Map<string, number>,
+    rng: () => number,
+    options?: { forbidden?: Set<string>; reusePenalty?: number; turnNoise?: number }
+  ): Cell[] | null {
+    const forbidden = options?.forbidden;
+    const reusePenalty = options?.reusePenalty ?? 4.5;
+    const turnNoise = options?.turnNoise ?? 1.8;
+
+    const startKey = this.key(start.c, start.r);
+    const goalKey = this.key(goal.c, goal.r);
+    const dist = new Map<string, number>();
+    const prev = new Map<string, string>();
+    const visited = new Set<string>();
+    dist.set(startKey, 0);
+
+    const open: { k: string; d: number }[] = [{ k: startKey, d: 0 }];
+    const dirs: [number, number][] = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+
+    while (open.length > 0) {
+      let bestIdx = 0;
+      for (let i = 1; i < open.length; i++) {
+        if (open[i].d < open[bestIdx].d) bestIdx = i;
+      }
+      const cur = open.splice(bestIdx, 1)[0];
+      if (visited.has(cur.k)) continue;
+      visited.add(cur.k);
+      if (cur.k === goalKey) break;
+
+      const cc = this.parseKey(cur.k);
+      for (const [dc, dr] of dirs) {
+        const nc = cc.c + dc;
+        const nr = cc.r + dr;
+        if (!this.inBounds(nc, nr)) continue;
+        const nk = this.key(nc, nr);
+        if (visited.has(nk)) continue;
+        if (forbidden?.has(nk) && nk !== startKey && nk !== goalKey) continue;
+
+        const occ = occupancy.get(nk) ?? 0;
+        const stepCost = 1 + occ * reusePenalty + rng() * turnNoise;
+        const nd = cur.d + stepCost;
+        if (nd < (dist.get(nk) ?? Infinity)) {
+          dist.set(nk, nd);
+          prev.set(nk, cur.k);
+          open.push({ k: nk, d: nd });
+        }
+      }
+    }
+
+    if (!prev.has(goalKey) && startKey !== goalKey) return null;
+    const rev: string[] = [goalKey];
+    let walk = goalKey;
+    while (walk !== startKey) {
+      const p = prev.get(walk);
+      if (!p) break;
+      rev.push(p);
+      walk = p;
+    }
+    rev.reverse();
+    const cells = rev.map((k) => this.parseKey(k));
+    for (let i = 0; i < cells.length - 1; i++) {
+      this.addCellEdge(cells[i], cells[i + 1]);
+    }
+    for (const c of cells) {
+      const ck = this.key(c.c, c.r);
+      occupancy.set(ck, (occupancy.get(ck) ?? 0) + 1);
+    }
+    return cells;
+  }
+
+  /**
+   * Exports nodes and edges with optional organic jitter (mirrored cleanly when symmetry is ON)
+   * and optional collinear degree-2 node compression to reduce unnecessary micro-segments.
+   */
+  exportGraph(
+    symmetry: boolean,
+    rng: () => number,
+    jitterAmplitude: number
+  ): { nodes: LaneNode[]; edges: LaneEdge[]; laneCount: number } {
+    const used = this.usedCells();
+    const coords = new Map<string, { x: number; y: number }>();
+    const isHorizFlow = this.flow === 'w2e' || this.flow === 'e2w';
+
+    // Generate jitter deterministically; mirror across the orthogonal axis when symmetry is ON
+    const rawOffsets = new Map<string, { dx: number; dy: number }>();
+    const getOffset = (c: number, r: number): { dx: number; dy: number } => {
+      const k = this.key(c, r);
+      if (this.noJitterKeys.has(k) || jitterAmplitude <= 0) return { dx: 0, dy: 0 };
+      if (symmetry) {
+        if (isHorizFlow) {
+          const mr = Math.min(r, this.rows - 1 - r);
+          const mk = this.key(c, mr);
+          let off = rawOffsets.get(mk);
+          if (!off) {
+            off = {
+              dx: (rng() - 0.5) * 2 * jitterAmplitude * 0.7,
+              dy: r === this.rows - 1 - r ? 0 : (rng() - 0.5) * 2 * jitterAmplitude * 0.7,
+            };
+            rawOffsets.set(mk, off);
+          }
+          return r === mr ? off : { dx: off.dx, dy: -off.dy };
+        } else {
+          const mc = Math.min(c, this.cols - 1 - c);
+          const mk = this.key(mc, r);
+          let off = rawOffsets.get(mk);
+          if (!off) {
+            off = {
+              dx: c === this.cols - 1 - c ? 0 : (rng() - 0.5) * 2 * jitterAmplitude * 0.7,
+              dy: (rng() - 0.5) * 2 * jitterAmplitude * 0.7,
+            };
+            rawOffsets.set(mk, off);
+          }
+          return c === mc ? off : { dx: -off.dx, dy: off.dy };
+        }
+      }
+      const off = {
+        dx: (rng() - 0.5) * 2 * jitterAmplitude,
+        dy: (rng() - 0.5) * 2 * jitterAmplitude,
+      };
+      rawOffsets.set(k, off);
+      return off;
+    };
+
+    for (const k of used) {
+      const cell = this.parseKey(k);
+      const base = this.worldCenter(cell.c, cell.r);
+      const off = getOffset(cell.c, cell.r);
+      coords.set(k, {
+        x: round1(clamp(base.x + off.dx, 44, this.width - 44)),
+        y: round1(clamp(base.y + off.dy, 44, this.height - 44)),
+      });
+    }
+
+    // Build adjacency to perform safe straight-segment compression
+    const adj = new Map<string, Set<string>>();
+    const ensure = (k: string) => {
+      if (!adj.has(k)) adj.set(k, new Set());
+      return adj.get(k)!;
+    };
+    for (const [a, b] of this.edgesList) {
+      ensure(a).add(b);
+      ensure(b).add(a);
+    }
+
+    // Keep track of original grid alignment for collinearity check (never creates bends/crossings)
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const k of Array.from(adj.keys())) {
+        if (this.pinnedKeys.has(k) || this.spawnKeys.has(k) || k === this.baseKey) continue;
+        if (this.noJitterKeys.has(k)) continue;
+        const nbrs = adj.get(k);
+        if (!nbrs || nbrs.size !== 2) continue;
+        const [aKey, bKey] = Array.from(nbrs);
+        const ca = this.parseKey(aKey);
+        const ck = this.parseKey(k);
+        const cb = this.parseKey(bKey);
+        const sameRow = ca.r === ck.r && ck.r === cb.r;
+        const sameCol = ca.c === ck.c && ck.c === cb.c;
+        if (!sameRow && !sameCol) continue;
+
+        const pa = coords.get(aKey)!;
+        const pb = coords.get(bKey)!;
+        const mergedLen = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+        if (mergedLen > 270) continue; // Keep periodic waypoints for barricade slot variety
+        if (adj.get(aKey)?.has(bKey)) continue;
+
+        // Snap out interior jitter cleanly by removing k and linking a <-> b
+        adj.get(aKey)!.delete(k);
+        adj.get(bKey)!.delete(k);
+        adj.get(aKey)!.add(bKey);
+        adj.get(bKey)!.add(aKey);
+        adj.delete(k);
+        changed = true;
+        break;
+      }
+    }
+
+    const idMap = new Map<string, string>();
+    const nodes: LaneNode[] = [];
+    let jIdx = 0;
+    let sIdx = 0;
+    for (const k of Array.from(adj.keys())) {
+      const pt = coords.get(k)!;
+      if (k === this.baseKey) {
+        idMap.set(k, 'base');
+        nodes.push({ id: 'base', x: pt.x, y: pt.y, kind: 'base' });
+      } else if (this.spawnKeys.has(k)) {
+        const id = `s_${sIdx++}`;
+        idMap.set(k, id);
+        nodes.push({ id, x: pt.x, y: pt.y, kind: 'spawn' });
+      } else {
+        const id = `j_${jIdx++}`;
+        idMap.set(k, id);
+        nodes.push({ id, x: pt.x, y: pt.y, kind: 'junction' });
+      }
+    }
+
+    const emittedEdges = new Set<string>();
+    const edges: LaneEdge[] = [];
+    let eIdx = 0;
+    for (const [ak, nbrs] of adj.entries()) {
+      for (const bk of nbrs) {
+        const pair = ak < bk ? `${ak}|${bk}` : `${bk}|${ak}`;
+        if (emittedEdges.has(pair)) continue;
+        emittedEdges.add(pair);
+        edges.push({
+          id: `e_${eIdx++}`,
+          from: idMap.get(ak)!,
+          to: idMap.get(bk)!,
+        });
+      }
+    }
+
+    const baseId = 'base';
+    const baseDegree = edges.filter((e) => e.from === baseId || e.to === baseId).length;
+    const laneCount = Math.max(this.spawnKeys.size, Math.min(4, baseDegree));
+
+    return { nodes, edges, laneCount };
+  }
 }
+
+// ---------------------------------------------------------------------------
+// 6 Distinct Procedural Archetype Algorithms
+// ---------------------------------------------------------------------------
+
+interface ArchetypeBuildResult {
+  archetype: ConcreteGeneratorArchetype;
+  nodes: LaneNode[];
+  edges: LaneEdge[];
+  laneCount: number;
+  preferredWaterRects: RectShape[];
+  extraTallCover: number;
+  flow: FlowOrientation;
+}
+
+function resolveSpawnCount(
+  requested: GeneratorSpawnCount,
+  archetype: ConcreteGeneratorArchetype,
+  size: MapSize,
+  rng: () => number
+): number {
+  if (requested !== 'random') return requested;
+  switch (archetype) {
+    case 'serpent':
+      return size === 'small' ? randInt(rng, 1, 2) : randInt(rng, 1, 3);
+    case 'split_fork':
+      return size === 'small' ? randInt(rng, 1, 2) : randInt(rng, 1, 3);
+    case 'pincer':
+      return size === 'small' ? randInt(rng, 2, 3) : randInt(rng, 2, 4);
+    case 'canal_crossing':
+      return size === 'small' ? randInt(rng, 2, 3) : randInt(rng, 2, 4);
+    case 'spiral_fortress':
+      return size === 'small' ? randInt(rng, 2, 3) : randInt(rng, 2, 4);
+    case 'open_arena':
+      return size === 'small' ? randInt(rng, 2, 3) : randInt(rng, 3, 4);
+  }
+}
+
+function pickDistinctPositions(count: number, maxCoord: number, symmetry: boolean, rng: () => number): number[] {
+  const target = clamp(count, 1, Math.min(4, maxCoord + 1));
+  if (target === 1) {
+    if (symmetry) return [Math.floor(maxCoord / 2)];
+    return [randInt(rng, 1, Math.max(1, maxCoord - 1))];
+  }
+  if (symmetry) {
+    const mid = maxCoord / 2;
+    if (target === 2) {
+      const spread = randInt(rng, 1, Math.max(1, Math.floor(mid)));
+      const a = clamp(Math.round(mid - spread), 0, maxCoord);
+      const b = maxCoord - a;
+      return a === b ? [0, maxCoord] : [a, b];
+    }
+    if (target === 3) {
+      return [0, Math.round(mid), maxCoord];
+    }
+    // 4 symmetric
+    const inner = clamp(Math.round(mid) - 1, 1, Math.max(1, maxCoord - 1));
+    const mirrorInner = maxCoord - inner;
+    const set = new Set([0, inner, mirrorInner, maxCoord]);
+    let fill = 1;
+    while (set.size < 4 && fill < maxCoord) {
+      set.add(fill);
+      fill++;
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }
+
+  // Asymmetric: pick spread-out indices with randomness
+  const out: number[] = [];
+  for (let i = 0; i < target; i++) {
+    const ideal = (i * maxCoord) / (target - 1);
+    const jitter = randInt(rng, -1, 1);
+    let cand = clamp(Math.round(ideal + jitter), 0, maxCoord);
+    while (out.includes(cand)) {
+      cand = (cand + 1) % (maxCoord + 1);
+    }
+    out.push(cand);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/**
+ * 1. Serpent / Switchback — sweeping S-curves with randomized bend counts, sweep depth,
+ * and feeder/parallel lanes + twin base gates.
+ */
+function buildSerpent(
+  spec: SizeSpec,
+  spawnCount: number,
+  twistiness: GeneratorTwistiness,
+  symmetry: boolean,
+  rng: () => number
+): ArchetypeBuildResult {
+  const flows: FlowOrientation[] = ['w2e', 'e2w', 'n2s', 's2n'];
+  const flow = flows[randInt(rng, 0, flows.length - 1)];
+  const mirrorV = rng() < 0.5;
+  const grid = new TacticalGrid(spec, flow, mirrorV);
+  const U = grid.uMax;
+  const V = grid.vMax;
+
+  // Choose bend stations across U based on twistiness
+  const bendTarget =
+    twistiness === 'short'
+      ? 2
+      : twistiness === 'balanced'
+      ? randInt(rng, 3, 4)
+      : Math.min(Math.max(4, Math.floor((U - 2) / 1.5)), randInt(rng, 5, 6));
+
+  const bendUs: number[] = [];
+  if (U >= 4) {
+    const step = (U - 2) / Math.max(1, bendTarget);
+    for (let i = 0; i < bendTarget; i++) {
+      let u = Math.round(1 + i * step + (i > 0 && rng() < 0.4 ? (rng() < 0.5 ? -0 : 0) : 0));
+      u = clamp(u, 1, U - 2);
+      if (bendUs.length === 0 || u > bendUs[bendUs.length - 1]) {
+        bendUs.push(u);
+      }
+    }
+    // Guarantee at least 2 distinct vertical/horizontal folds
+    if (bendUs.length < 2) {
+      bendUs.splice(0, bendUs.length, 1, Math.max(2, U - 2));
+    }
+  }
+
+  const midV = Math.floor(V / 2);
+  const highV = randInt(rng, 0, 1);
+  const lowV = V - randInt(rng, 0, 1);
+
+  if (symmetry) {
+    // Symmetric twin opposing S-curves converging on twin base flanks
+    const topPts: [number, number][] = [];
+    const botPts: [number, number][] = [];
+    let flip = false;
+    for (let i = 0; i < bendUs.length; i++) {
+      const u = bendUs[i];
+      const vTop = flip ? midV - 1 : highV;
+      const vBot = V - vTop;
+      topPts.push([u, clamp(vTop, 0, midV)]);
+      botPts.push([u, clamp(vBot, midV, V)]);
+      flip = !flip;
+    }
+
+    const startTop: [number, number] = [0, clamp(highV, 0, midV - 1)];
+    const startBot: [number, number] = [0, V - startTop[1]];
+    const fullTop: [number, number][] = [startTop, ...topPts, [U - 1, clamp(1, 0, midV - 1)], [U, midV]];
+    const fullBot: [number, number][] = [startBot, ...botPts, [U - 1, V - clamp(1, 0, midV - 1)], [U, midV]];
+
+    grid.carvePathUV(fullTop, true);
+    grid.carvePathUV(fullBot, true);
+
+    // Cross-links between mirrored bends for dynamic rerouting
+    for (let i = 0; i < bendUs.length; i += 2) {
+      const u = bendUs[i];
+      grid.carvePathUV([
+        [u, topPts[i][1]],
+        [u, botPts[i][1]],
+      ], false);
+    }
+
+    // Extra bypass gates into base
+    grid.carvePathUV([[U - 1, midV], [U, midV]], true);
+    grid.carvePathUV([[U - 1, topPts[topPts.length - 1][1]], [U - 1, botPts[botPts.length - 1][1]]], false);
+
+    grid.markBaseUV(U, midV);
+    const spVs = pickDistinctPositions(spawnCount, V, true, rng);
+    for (const sv of spVs) {
+      grid.markSpawnUV(0, sv);
+      const nearest = sv <= midV ? startTop : startBot;
+      grid.carvePathUV([[0, sv], nearest], false);
+    }
+  } else {
+    // Sweeping single-backbone serpent + flanking secondary lane & cross-links
+    const spine: [number, number][] = [];
+    let goHigh = rng() < 0.5;
+    const startV = goHigh ? highV : lowV;
+    spine.push([0, startV]);
+    for (let i = 0; i < bendUs.length; i++) {
+      const u = bendUs[i];
+      const nextV = goHigh ? lowV : highV;
+      spine.push([u, goHigh ? highV : lowV]);
+      spine.push([u, nextV]);
+      goHigh = !goHigh;
+    }
+
+    const baseV = clamp(midV + randInt(rng, -1, 1), 1, V - 1);
+    const lastU = bendUs[bendUs.length - 1];
+    spine.push([U - 1, spine[spine.length - 1][1]]);
+    spine.push([U - 1, baseV]);
+    spine.push([U, baseV]);
+    grid.carvePathUV(spine, true);
+
+    // Secondary counter-loop / bypass so barricade slots have tactical detour freedom
+    const altV = baseV <= midV ? lowV : highV;
+    grid.carvePathUV([
+      [0, altV],
+      [lastU, altV],
+      [U - 1, altV],
+      [U - 1, baseV],
+    ], true);
+    // Mid-arena vertical connectors across switchbacks
+    if (bendUs.length >= 2) {
+      grid.carvePathUV([
+        [bendUs[0], highV],
+        [bendUs[0], lowV],
+      ], false);
+      grid.carvePathUV([
+        [bendUs[bendUs.length - 1], highV],
+        [bendUs[bendUs.length - 1], lowV],
+      ], false);
+    }
+
+    // Extra distinct gate entering base from opposite flank
+    const gateV = baseV <= midV ? Math.min(V, baseV + 1) : Math.max(0, baseV - 1);
+    grid.carvePathUV([
+      [U - 1, gateV],
+      [U, gateV],
+      [U, baseV],
+    ], true);
+    if (baseV > 0 && baseV < V) {
+      const topGateV = baseV - 1;
+      grid.carvePathUV([
+        [U - 1, topGateV],
+        [U, topGateV],
+        [U, baseV],
+      ], true);
+    }
+
+    grid.markBaseUV(U, baseV);
+    const spVs = pickDistinctPositions(spawnCount, V, false, rng);
+    for (const sv of spVs) {
+      grid.markSpawnUV(0, sv);
+      const joinU = sv === startV || sv === altV ? 0 : Math.min(bendUs[0], 1);
+      grid.carvePathUV([[0, sv], [joinU, sv]], true);
+      if (joinU > 0) {
+        grid.carvePathUV([[joinU, sv], [joinU, highV]], false);
+      }
+    }
+  }
+
+  const out = grid.exportGraph(symmetry, rng, 10);
+  return {
+    archetype: 'serpent',
+    ...out,
+    preferredWaterRects: [],
+    extraTallCover: 0,
+    flow,
+  };
+}
+
+/**
+ * 2. Split Fork / Diamond — 1 or 2 chained diamond split/rejoin stages with outer wings
+ * and randomized hub positions.
+ */
+function buildSplitFork(
+  spec: SizeSpec,
+  spawnCount: number,
+  twistiness: GeneratorTwistiness,
+  symmetry: boolean,
+  rng: () => number
+): ArchetypeBuildResult {
+  const flows: FlowOrientation[] = ['w2e', 'e2w', 'n2s', 's2n'];
+  const flow = flows[randInt(rng, 0, flows.length - 1)];
+  const mirrorV = rng() < 0.5;
+  const grid = new TacticalGrid(spec, flow, mirrorV);
+  const U = grid.uMax;
+  const V = grid.vMax;
+  const midV = Math.floor(V / 2);
+
+  const stages = twistiness === 'short' ? 1 : twistiness === 'winding' && U >= 8 ? 2 : rng() < 0.45 && U >= 8 ? 2 : 1;
+  const baseV = symmetry ? midV : clamp(midV + randInt(rng, -1, 1), 1, V - 1);
+  grid.markBaseUV(U, baseV);
+
+  const addDiamond = (uStart: number, uEnd: number, centerV: number, halfSpan: number) => {
+    const uMid = Math.round((uStart + uEnd) * 0.5);
+    const vTop = clamp(centerV - halfSpan, 0, centerV - 1);
+    const vBot = clamp(centerV + halfSpan, centerV + 1, V);
+    grid.carvePathUV([[uStart, centerV], [uStart, vTop], [uMid, vTop], [uEnd, vTop], [uEnd, centerV]], true);
+    grid.carvePathUV([[uStart, centerV], [uStart, vBot], [uMid, vBot], [uEnd, vBot], [uEnd, centerV]], true);
+    // Optional center spine for extra fork choices
+    if (halfSpan >= 2 || rng() < 0.5) {
+      grid.carvePathUV([[uStart, centerV], [uEnd, centerV]], true);
+    }
+    return { uMid, vTop, vBot };
+  };
+
+  if (stages === 1) {
+    const u1 = clamp(randInt(rng, 1, 2), 1, Math.floor(U * 0.35));
+    const u2 = clamp(U - randInt(rng, 1, 2), u1 + 3, U - 1);
+    const span = clamp(Math.floor(V / 2), 2, Math.floor(V / 2));
+    const d = addDiamond(u1, u2, midV, span);
+
+    // Outer wing bypasses on wider maps
+    if (twistiness !== 'short' && V >= 6) {
+      grid.carvePathUV([[0, d.vTop], [u1, d.vTop]], true);
+      grid.carvePathUV([[0, d.vBot], [u1, d.vBot]], true);
+    }
+    // Feed diamond into base from multiple gates
+    grid.carvePathUV([[u2, d.vTop], [U, d.vTop], [U, baseV]], true);
+    grid.carvePathUV([[u2, d.vBot], [U, d.vBot], [U, baseV]], true);
+    grid.carvePathUV([[u2, midV], [U, baseV]], true);
+
+    const spVs = pickDistinctPositions(spawnCount, V, symmetry, rng);
+    for (const sv of spVs) {
+      grid.markSpawnUV(0, sv);
+      grid.carvePathUV([[0, sv], [u1, sv]], true);
+      if (sv < d.vTop || sv > d.vBot) {
+        grid.carvePathUV([[u1, sv], [u1, midV]], false);
+      } else if (sv !== midV && sv !== d.vTop && sv !== d.vBot) {
+        grid.carvePathUV([[u1, sv], [u1, sv < midV ? d.vTop : d.vBot]], false);
+      }
+    }
+  } else {
+    const splitU = Math.round(U * 0.48) + (symmetry ? 0 : randInt(rng, -1, 1));
+    const uMidSplit = clamp(splitU, 4, U - 4);
+    const d1 = addDiamond(1, uMidSplit, midV, clamp(randInt(rng, 2, Math.floor(V / 2)), 2, Math.floor(V / 2)));
+    const d2 = addDiamond(uMidSplit, U - 1, midV, clamp(randInt(rng, 2, Math.floor(V / 2)), 2, Math.floor(V / 2)));
+
+    // Cross-bridge connecting outer wings directly
+    grid.carvePathUV([[d1.uMid, d1.vTop], [d2.uMid, d2.vTop]], true);
+    grid.carvePathUV([[d1.uMid, d1.vBot], [d2.uMid, d2.vBot]], true);
+
+    // Multi-gate base entry
+    grid.carvePathUV([[U - 1, d2.vTop], [U, d2.vTop], [U, baseV]], true);
+    grid.carvePathUV([[U - 1, d2.vBot], [U, d2.vBot], [U, baseV]], true);
+    grid.carvePathUV([[U - 1, midV], [U, baseV]], true);
+
+    const spVs = pickDistinctPositions(spawnCount, V, symmetry, rng);
+    for (const sv of spVs) {
+      grid.markSpawnUV(0, sv);
+      grid.carvePathUV([[0, sv], [1, sv], [1, midV]], true);
+    }
+  }
+
+  const out = grid.exportGraph(symmetry, rng, 11);
+  return {
+    archetype: 'split_fork',
+    ...out,
+    preferredWaterRects: [],
+    extraTallCover: 0,
+    flow,
+  };
+}
+
+/**
+ * 3. Multi-Spawn Pincer — base at center or random edge, spawns spread around opposite edges/corners,
+ * carved with occupancy-penalized randomized Dijkstra so arms genuinely wrap & vary per seed.
+ */
+function buildPincer(
+  spec: SizeSpec,
+  spawnCount: number,
+  twistiness: GeneratorTwistiness,
+  symmetry: boolean,
+  rng: () => number
+): ArchetypeBuildResult {
+  const flows: FlowOrientation[] = ['w2e', 'e2w', 'n2s', 's2n'];
+  const flow = flows[randInt(rng, 0, flows.length - 1)];
+  const grid = new TacticalGrid(spec, flow, false);
+  const C = grid.cols - 1;
+  const R = grid.rows - 1;
+  const midC = Math.floor(C / 2);
+  const midR = Math.floor(R / 2);
+
+  // Place base either centrally (70%) or on a random edge (30%, never when symmetry forces center)
+  const centerBase = symmetry || rng() < 0.72;
+  let baseCell: Cell;
+  if (centerBase) {
+    baseCell = symmetry
+      ? { c: midC, r: midR }
+      : {
+          c: clamp(midC + randInt(rng, -1, 1), 2, C - 2),
+          r: clamp(midR + randInt(rng, -1, 1), 2, R - 2),
+        };
+  } else {
+    const edge = randInt(rng, 0, 3);
+    if (edge === 0) baseCell = { c: C, r: clamp(midR + randInt(rng, -1, 1), 1, R - 1) };
+    else if (edge === 1) baseCell = { c: 0, r: clamp(midR + randInt(rng, -1, 1), 1, R - 1) };
+    else if (edge === 2) baseCell = { c: clamp(midC + randInt(rng, -2, 2), 2, C - 2), r: R };
+    else baseCell = { c: clamp(midC + randInt(rng, -2, 2), 2, C - 2), r: 0 };
+  }
+  grid.markBasePhysical(baseCell.c, baseCell.r);
+
+  // Pick spawn coordinates around perimeter far from base
+  const candidates: Cell[] = [];
+  if (centerBase) {
+    candidates.push(
+      { c: 0, r: 0 },
+      { c: C, r: 0 },
+      { c: 0, r: R },
+      { c: C, r: R },
+      { c: midC, r: 0 },
+      { c: midC, r: R },
+      { c: 0, r: midR },
+      { c: C, r: midR }
+    );
+  } else {
+    for (let r = 0; r <= R; r += Math.max(1, Math.floor(R / 2))) {
+      for (let c = 0; c <= C; c += Math.max(1, Math.floor(C / 2))) {
+        if (Math.abs(c - baseCell.c) + Math.abs(r - baseCell.r) >= 4) {
+          candidates.push({ c, r });
+        }
+      }
+    }
+  }
+
+  let spawns: Cell[] = [];
+  if (symmetry && centerBase) {
+    if (spawnCount === 1) spawns = [{ c: 0, r: midR }];
+    else if (spawnCount === 2) spawns = rng() < 0.5 ? [{ c: 0, r: midR }, { c: C, r: midR }] : [{ c: midC, r: 0 }, { c: midC, r: R }];
+    else if (spawnCount === 3) spawns = [{ c: 0, r: 0 }, { c: 0, r: R }, { c: C, r: midR }];
+    else spawns = [{ c: 0, r: 0 }, { c: C, r: 0 }, { c: 0, r: R }, { c: C, r: R }];
+  } else {
+    const cornerPool = shuffleInPlace(candidates.slice(0, Math.min(4, candidates.length)), rng);
+    const extraPool = shuffleInPlace(candidates.slice(Math.min(4, candidates.length)), rng);
+    spawns = [...cornerPool, ...extraPool].slice(0, spawnCount);
+  }
+
+  const occupancy = new Map<string, number>();
+  const reusePenalty = twistiness === 'short' ? 1.5 : twistiness === 'balanced' ? 5.0 : 8.5;
+  const turnNoise = twistiness === 'short' ? 0.5 : twistiness === 'balanced' ? 2.2 : 4.2;
+
+  // Inner tactical collar around base so enemies always have >=3 distinct entries & rerouting
+  const collarOffsets: [number, number][] = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ];
+  const gates: Cell[] = [];
+  for (const [dc, dr] of collarOffsets) {
+    const g = { c: baseCell.c + dc, r: baseCell.r + dr };
+    if (grid.inBounds(g.c, g.r)) {
+      gates.push(g);
+      grid.addCellEdge(g, baseCell);
+    }
+  }
+
+  // Connect adjacent gate ring corners so flanking arms can divert between gates
+  const corners = [
+    { c: baseCell.c - 1, r: baseCell.r - 1 },
+    { c: baseCell.c + 1, r: baseCell.r - 1 },
+    { c: baseCell.c - 1, r: baseCell.r + 1 },
+    { c: baseCell.c + 1, r: baseCell.r + 1 },
+  ].filter((pt) => grid.inBounds(pt.c, pt.r));
+  for (const corner of corners) {
+    for (const g of gates) {
+      if (Math.abs(corner.c - g.c) + Math.abs(corner.r - g.r) === 1) {
+        grid.addCellEdge(corner, g);
+      }
+    }
+  }
+
+  if (spawnCount === 1) {
+    const sp = spawns[0];
+    grid.markSpawnPhysical(sp.c, sp.r);
+    // Split 1 spawn into two dramatic opposing pincer arms
+    const gA = gates[0];
+    const gB = gates[gates.length - 1];
+    grid.carveWeightedPath(sp, gA, occupancy, rng, { reusePenalty, turnNoise });
+    const blockMid = new Set<string>([grid.key(baseCell.c, baseCell.r)]);
+    grid.carveWeightedPath(sp, gB, occupancy, rng, { forbidden: blockMid, reusePenalty: reusePenalty + 4, turnNoise });
+    if (symmetry) {
+      // Mirror across vertical axis for clean twin pincers
+      grid.carvePathPhysical([
+        { c: sp.c, r: sp.r },
+        { c: sp.c, r: 0 },
+        { c: baseCell.c, r: 0 },
+        { c: baseCell.c, r: baseCell.r - 1 },
+      ], false);
+      grid.carvePathPhysical([
+        { c: sp.c, r: sp.r },
+        { c: sp.c, r: R },
+        { c: baseCell.c, r: R },
+        { c: baseCell.c, r: baseCell.r + 1 },
+      ], false);
+    }
+  } else {
+    const baseSet = new Set<string>([grid.key(baseCell.c, baseCell.r)]);
+    for (let i = 0; i < spawns.length; i++) {
+      const sp = spawns[i];
+      grid.markSpawnPhysical(sp.c, sp.r);
+      // Aim each spawn at the nearest distinct gate
+      const sortedGates = [...gates].sort(
+        (a, b) =>
+          Math.abs(a.c - sp.c) + Math.abs(a.r - sp.r) - (Math.abs(b.c - sp.c) + Math.abs(b.r - sp.r))
+      );
+      const targetGate = sortedGates[i % sortedGates.length];
+
+      if (symmetry && centerBase && i < 2 && spawns.length === 2) {
+        // Clean symmetric paths
+        grid.carvePathPhysical([sp, targetGate], true);
+      } else {
+        grid.carveWeightedPath(sp, targetGate, occupancy, rng, {
+          forbidden: baseSet,
+          reusePenalty,
+          turnNoise,
+        });
+      }
+    }
+  }
+
+  const out = grid.exportGraph(symmetry, rng, symmetry ? 8 : 12);
+  return {
+    archetype: 'pincer',
+    ...out,
+    preferredWaterRects: [],
+    extraTallCover: 0,
+    flow,
+  };
+}
+
+/**
+ * 4. Canal / Bridge Crossing — a full-span water divide separates spawns from the base,
+ * crossed strictly via 2–3 narrow, well-spaced bridges leaving wide Gunboat basins between them.
+ */
+function buildCanalCrossing(
+  spec: SizeSpec,
+  spawnCount: number,
+  twistiness: GeneratorTwistiness,
+  symmetry: boolean,
+  rng: () => number
+): ArchetypeBuildResult {
+  const flows: FlowOrientation[] = ['w2e', 'e2w', 'n2s', 's2n'];
+  const flow = flows[randInt(rng, 0, flows.length - 1)];
+  const mirrorV = rng() < 0.5;
+  const grid = new TacticalGrid(spec, flow, mirrorV);
+  const U = grid.uMax;
+  const V = grid.vMax;
+  const midV = Math.floor(V / 2);
+
+  // Pick the divide column/row near middle (never hugging spawn or base banks)
+  const uDivide = symmetry
+    ? Math.floor(U / 2)
+    : clamp(Math.floor(U / 2) + randInt(rng, -1, 1), 3, U - 3);
+  const uWest = uDivide - 1;
+  const uEast = uDivide + 1;
+
+  // Pick 2 (Small) or 2–3 (Medium/Large) bridge positions spaced >= 2 cells apart so wide water sits between
+  let bridgeVs: number[] = [];
+  if (spec.rows <= 6 || (rng() < 0.45 && spec.rows <= 7)) {
+    const bTop = clamp(randInt(rng, 0, 1), 0, Math.max(0, midV - 1));
+    const bBot = symmetry ? V - bTop : clamp(V - randInt(rng, 0, 1), Math.min(V, midV + 1), V);
+    bridgeVs = bBot - bTop >= 2 ? [bTop, bBot] : [0, V];
+  } else {
+    const bTop = clamp(randInt(rng, 0, 1), 0, 1);
+    const bBot = symmetry ? V - bTop : clamp(V - randInt(rng, 0, 1), V - 1, V);
+    bridgeVs = [bTop, midV, bBot].filter((v, idx, arr) => arr.indexOf(v) === idx);
+  }
+  bridgeVs.sort((a, b) => a - b);
+
+  // Carve straight bridges across the divide & pin/lock jitter on bridge & bank endpoints
+  for (const bv of bridgeVs) {
+    grid.carvePathUV([
+      [uWest, bv],
+      [uDivide, bv],
+      [uEast, bv],
+    ], true);
+    for (const u of [uWest, uDivide, uEast]) {
+      const k = grid.keyUV(u, bv);
+      grid.pinnedKeys.add(k);
+      grid.noJitterKeys.add(k);
+    }
+  }
+
+  // Bank collectors so enemies can divert between bridges if a gate is barricaded
+  const vMinBridge = bridgeVs[0];
+  const vMaxBridge = bridgeVs[bridgeVs.length - 1];
+  grid.carvePathUV([[uWest, vMinBridge], [uWest, vMaxBridge]], false);
+  grid.carvePathUV([[uEast, vMinBridge], [uEast, vMaxBridge]], false);
+
+  // Approach bank (spawn -> west bridge bank)
+  const spVs = pickDistinctPositions(spawnCount, V, symmetry, rng);
+  for (const sv of spVs) {
+    grid.markSpawnUV(0, sv);
+    if (twistiness === 'winding' && uWest >= 2) {
+      const kinkU = Math.max(1, uWest - 1);
+      const kinkV = sv <= midV ? Math.min(V, sv + 1) : Math.max(0, sv - 1);
+      grid.carvePathUV([[0, sv], [kinkU, sv], [kinkU, kinkV], [uWest, kinkV]], true);
+      if (kinkV < vMinBridge) grid.carvePathUV([[uWest, kinkV], [uWest, vMinBridge]], false);
+      if (kinkV > vMaxBridge) grid.carvePathUV([[uWest, kinkV], [uWest, vMaxBridge]], false);
+    } else if (twistiness === 'balanced' && uWest >= 2) {
+      const stepU = Math.max(1, Math.floor(uWest * 0.5));
+      grid.carvePathUV([[0, sv], [stepU, sv], [uWest, sv]], true);
+      if (sv < vMinBridge) grid.carvePathUV([[uWest, sv], [uWest, vMinBridge]], false);
+      if (sv > vMaxBridge) grid.carvePathUV([[uWest, sv], [uWest, vMaxBridge]], false);
+    } else {
+      grid.carvePathUV([[0, sv], [uWest, sv]], true);
+      if (sv < vMinBridge) grid.carvePathUV([[uWest, sv], [uWest, vMinBridge]], false);
+      if (sv > vMaxBridge) grid.carvePathUV([[uWest, sv], [uWest, vMaxBridge]], false);
+    }
+  }
+
+  // Far bank (east bridge bank -> base) with multiple base gates
+  const baseV = symmetry ? midV : clamp(midV + randInt(rng, -1, 1), 1, V - 1);
+  grid.markBaseUV(U, baseV);
+  for (const bv of bridgeVs) {
+    grid.carvePathUV([[uEast, bv], [U, bv], [U, baseV]], true);
+  }
+  grid.carvePathUV([[uEast, baseV], [U, baseV]], true);
+
+  // Build spanning preferred water rect along the divide axis (centered on uDivide)
+  const isHoriz = flow === 'w2e' || flow === 'e2w';
+  const divWorld = grid.worldCenterUV(uDivide, midV);
+  const preferredWaterRects: RectShape[] = [];
+  if (isHoriz) {
+    const rw = Math.round(clamp(grid.dx * 1.15, 86, 118));
+    preferredWaterRects.push({
+      kind: 'rect',
+      x: round1(clamp(divWorld.x - rw * 0.5, 16, spec.width - rw - 16)),
+      y: 12,
+      width: rw,
+      height: spec.height - 24,
+    });
+  } else {
+    const rh = Math.round(clamp(grid.dy * 1.12, 82, 112));
+    preferredWaterRects.push({
+      kind: 'rect',
+      x: 12,
+      y: round1(clamp(divWorld.y - rh * 0.5, 16, spec.height - rh - 16)),
+      width: spec.width - 24,
+      height: rh,
+    });
+  }
+
+  const out = grid.exportGraph(symmetry, rng, 8);
+  return {
+    archetype: 'canal_crossing',
+    ...out,
+    preferredWaterRects,
+    extraTallCover: 0,
+    flow,
+  };
+}
+
+/**
+ * 5. Spiral / Fortress — concentric outer perimeter loop weaving CW/CCW around an inner courtyard
+ * and breaching 3–4 fortress gates around the core.
+ */
+function buildSpiralFortress(
+  spec: SizeSpec,
+  spawnCount: number,
+  twistiness: GeneratorTwistiness,
+  symmetry: boolean,
+  rng: () => number
+): ArchetypeBuildResult {
+  const flows: FlowOrientation[] = ['w2e', 'e2w', 'n2s', 's2n'];
+  const flow = flows[randInt(rng, 0, flows.length - 1)];
+  const grid = new TacticalGrid(spec, flow, false);
+  const C = grid.cols - 1;
+  const R = grid.rows - 1;
+  const midC = Math.floor(C / 2);
+  const midR = Math.floor(R / 2);
+  const cw = rng() < 0.5;
+
+  const baseC = symmetry || spec.cols <= 9 ? midC : clamp(midC + randInt(rng, -1, 1), 3, C - 3);
+  const baseR = symmetry || spec.rows <= 6 ? midR : clamp(midR + randInt(rng, -1, 1), 2, R - 2);
+  grid.markBasePhysical(baseC, baseR);
+
+  // Outer perimeter ring
+  grid.carvePathPhysical(
+    [
+      { c: 0, r: 0 },
+      { c: C, r: 0 },
+      { c: C, r: R },
+      { c: 0, r: R },
+      { c: 0, r: 0 },
+    ],
+    true
+  );
+
+  // Inner fortress ring around base (offset by 1-2 cells)
+  const inL = Math.max(1, baseC - 2);
+  const inR = Math.min(C - 1, baseC + 2);
+  const inT = Math.max(1, baseR - 1);
+  const inB = Math.min(R - 1, baseR + 1);
+
+  if (twistiness === 'short') {
+    // Direct outer-to-inner fortress gates
+    grid.carvePathPhysical([{ c: 0, r: baseR }, { c: baseC, r: baseR }], true);
+    grid.carvePathPhysical([{ c: C, r: baseR }, { c: baseC, r: baseR }], true);
+    grid.carvePathPhysical([{ c: baseC, r: 0 }, { c: baseC, r: baseR }], false);
+    grid.carvePathPhysical([{ c: baseC, r: R }, { c: baseC, r: baseR }], false);
+  } else {
+    // Inner citadel ring
+    grid.carvePathPhysical(
+      [
+        { c: inL, r: inT },
+        { c: inR, r: inT },
+        { c: inR, r: inB },
+        { c: inL, r: inB },
+        { c: inL, r: inT },
+      ],
+      true
+    );
+
+    // Spiral spoke connectors linking outer perimeter to inner ring (rotated by CW/CCW)
+    if (cw) {
+      grid.carvePathPhysical([{ c: inL, r: 0 }, { c: inL, r: inT }], false);
+      grid.carvePathPhysical([{ c: C, r: inT }, { c: inR, r: inT }], true);
+      grid.carvePathPhysical([{ c: inR, r: R }, { c: inR, r: inB }], false);
+      if (twistiness === 'balanced') {
+        grid.carvePathPhysical([{ c: 0, r: inB }, { c: inL, r: inB }], true);
+      }
+    } else {
+      grid.carvePathPhysical([{ c: inR, r: 0 }, { c: inR, r: inT }], false);
+      grid.carvePathPhysical([{ c: 0, r: inT }, { c: inL, r: inT }], true);
+      grid.carvePathPhysical([{ c: inL, r: R }, { c: inL, r: inB }], false);
+      if (twistiness === 'balanced') {
+        grid.carvePathPhysical([{ c: C, r: inB }, { c: inR, r: inB }], true);
+      }
+    }
+
+    // 4 inner gates breaching base core
+    grid.carvePathPhysical([{ c: inL, r: baseR }, { c: baseC, r: baseR }], true);
+    grid.carvePathPhysical([{ c: inR, r: baseR }, { c: baseC, r: baseR }], true);
+    grid.carvePathPhysical([{ c: baseC, r: inT }, { c: baseC, r: baseR }], false);
+    grid.carvePathPhysical([{ c: baseC, r: inB }, { c: baseC, r: baseR }], false);
+  }
+
+  // Place spawns on outer corners / edges
+  const spawnPool: Cell[] = symmetry
+    ? spawnCount === 1
+      ? [{ c: 0, r: baseR }]
+      : spawnCount === 2
+      ? [{ c: 0, r: 0 }, { c: C, r: R }]
+      : spawnCount === 3
+      ? [{ c: 0, r: 0 }, { c: 0, r: R }, { c: C, r: baseR }]
+      : [{ c: 0, r: 0 }, { c: C, r: 0 }, { c: 0, r: R }, { c: C, r: R }]
+    : shuffleInPlace(
+        [
+          { c: 0, r: 0 },
+          { c: C, r: 0 },
+          { c: 0, r: R },
+          { c: C, r: R },
+          { c: midC, r: 0 },
+          { c: midC, r: R },
+        ],
+        rng
+      ).slice(0, spawnCount);
+
+  for (const sp of spawnPool) {
+    grid.markSpawnPhysical(sp.c, sp.r);
+  }
+
+  const out = grid.exportGraph(symmetry, rng, 6);
+  return {
+    archetype: 'spiral_fortress',
+    ...out,
+    preferredWaterRects: [],
+    extraTallCover: 0,
+    flow,
+  };
+}
+
+/**
+ * 6. Open Arena / Blitz — aggressive multi-lane blitz corridors with cross-links
+ * and bonus tall LOS bunker cover between lanes.
+ */
+function buildOpenArena(
+  spec: SizeSpec,
+  spawnCount: number,
+  twistiness: GeneratorTwistiness,
+  symmetry: boolean,
+  rng: () => number
+): ArchetypeBuildResult {
+  const flows: FlowOrientation[] = ['w2e', 'e2w', 'n2s', 's2n'];
+  const flow = flows[randInt(rng, 0, flows.length - 1)];
+  const mirrorV = rng() < 0.5;
+  const grid = new TacticalGrid(spec, flow, mirrorV);
+  const U = grid.uMax;
+  const V = grid.vMax;
+  const midV = Math.floor(V / 2);
+
+  const laneCount = Math.max(2, Math.min(4, Math.max(spawnCount, spec.rows >= 7 ? 3 : 2)));
+  const laneVs = pickDistinctPositions(laneCount, V, true, rng);
+  const baseV = symmetry ? midV : clamp(midV + randInt(rng, -1, 1), 1, V - 1);
+  grid.markBaseUV(U, baseV);
+
+  for (let i = 0; i < laneVs.length; i++) {
+    const v = laneVs[i];
+    if (twistiness === 'short') {
+      grid.carvePathUV([[0, v], [U - 1, v], [U, v], [U, baseV]], true);
+    } else if (twistiness === 'balanced') {
+      const kU = clamp(Math.floor(U * 0.45) + (symmetry ? 0 : randInt(rng, -1, 1)), 2, U - 2);
+      const offsetV = v <= midV ? Math.min(midV, v + (rng() < 0.5 ? 1 : 0)) : Math.max(midV, v - (rng() < 0.5 ? 1 : 0));
+      grid.carvePathUV([[0, v], [kU, v], [kU, offsetV], [U - 1, offsetV], [U - 1, v], [U, v], [U, baseV]], true);
+    } else {
+      const u1 = clamp(2, 1, U - 3);
+      const u2 = clamp(U - 2, u1 + 1, U - 1);
+      const bump = v === midV ? (i % 2 === 0 ? 1 : -1) : v < midV ? 1 : -1;
+      const mv = clamp(v + bump, 0, V);
+      grid.carvePathUV([[0, v], [u1, v], [u1, mv], [u2, mv], [u2, v], [U, v], [U, baseV]], true);
+    }
+  }
+
+  // Aggressive open-arena cross-links across the middle so swarms split constantly
+  const linkCols = twistiness === 'short' ? [Math.floor(U / 2)] : [Math.floor(U / 3), Math.floor((U * 2) / 3)];
+  for (const lu of linkCols) {
+    grid.carvePathUV([[lu, laneVs[0]], [lu, laneVs[laneVs.length - 1]]], false);
+  }
+  grid.carvePathUV([[U - 1, laneVs[0]], [U - 1, laneVs[laneVs.length - 1]]], false);
+
+  const spVs = pickDistinctPositions(spawnCount, V, symmetry, rng);
+  for (const sv of spVs) {
+    grid.markSpawnUV(0, sv);
+    grid.carvePathUV([[0, sv], [1, sv]], true);
+    if (!laneVs.includes(sv)) {
+      const nearest = [...laneVs].sort((a, b) => Math.abs(a - sv) - Math.abs(b - sv))[0];
+      grid.carvePathUV([[1, sv], [1, nearest]], false);
+    }
+  }
+
+  const out = grid.exportGraph(symmetry, rng, 11);
+  return {
+    archetype: 'open_arena',
+    ...out,
+    preferredWaterRects: [],
+    extraTallCover: 2,
+    flow,
+  };
+}
+
+function buildArchetypeTopology(
+  archetype: ConcreteGeneratorArchetype,
+  spec: SizeSpec,
+  spawnCount: number,
+  twistiness: GeneratorTwistiness,
+  symmetry: boolean,
+  rng: () => number
+): ArchetypeBuildResult {
+  switch (archetype) {
+    case 'serpent':
+      return buildSerpent(spec, spawnCount, twistiness, symmetry, rng);
+    case 'split_fork':
+      return buildSplitFork(spec, spawnCount, twistiness, symmetry, rng);
+    case 'pincer':
+      return buildPincer(spec, spawnCount, twistiness, symmetry, rng);
+    case 'canal_crossing':
+      return buildCanalCrossing(spec, spawnCount, twistiness, symmetry, rng);
+    case 'spiral_fortress':
+      return buildSpiralFortress(spec, spawnCount, twistiness, symmetry, rng);
+    case 'open_arena':
+      return buildOpenArena(spec, spawnCount, twistiness, symmetry, rng);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Barricade slot assignment (works across any planar graph topology)
+// ---------------------------------------------------------------------------
 
 function makeSlotForEdge(
   id: string,
@@ -632,96 +1825,117 @@ function makeSlotForEdge(
   };
 }
 
-function countOpenBaseEntries(
-  graph: CompiledGraph,
-  baseEntryEdgeIds: string[],
-  blockedEdges: Set<string>
-): number {
+function countOpenBaseEntries(graph: CompiledGraph, blockedEdges: Set<string>): number {
   const baseSet = new Set(graph.baseNodeIndices);
   let open = 0;
-  const seen = new Set<string>();
-  const candidates =
-    baseEntryEdgeIds.length > 0
-      ? baseEntryEdgeIds
-      : graph.edges
-          .filter((e) => baseSet.has(e.toIdx) || baseSet.has(e.fromIdx))
-          .map((e) => e.id);
-  for (const eid of candidates) {
-    if (seen.has(eid)) continue;
-    seen.add(eid);
-    if (!blockedEdges.has(eid)) open++;
+  for (const e of graph.edges) {
+    if (baseSet.has(e.toIdx) || baseSet.has(e.fromIdx)) {
+      if (!blockedEdges.has(e.id)) open++;
+    }
   }
   return open;
 }
 
 function assignBarricadeSlots(
-  topo: TopologyBuild,
+  levelShell: LevelDef,
   preset: GeneratorBlockingPreset,
-  rng: () => number,
-  levelShell: LevelDef
+  rng: () => number
 ): BarricadeSlotDef[] {
-  const nodeMap = new Map(topo.nodes.map((n) => [n.id, n]));
+  const nodeMap = new Map(levelShell.nodes.map((n) => [n.id, n]));
   const graph = compileLevelGraph(levelShell);
+  const baseSet = new Set(graph.baseNodeIndices);
 
-  const buildFromEdgeIds = (ids: string[]): BarricadeSlotDef[] => {
+  const nonCutBaseEdges: string[] = [];
+  const nonCutOtherEdges: string[] = [];
+  for (const e of graph.edges) {
+    const check = validateBarricadePlacement(graph, new Set(), [e.id]);
+    if (!check.valid) continue;
+    if (baseSet.has(e.fromIdx) || baseSet.has(e.toIdx)) {
+      nonCutBaseEdges.push(e.id);
+    } else {
+      nonCutOtherEdges.push(e.id);
+    }
+  }
+
+  shuffleInPlace(nonCutBaseEdges, rng);
+  shuffleInPlace(nonCutOtherEdges, rng);
+
+  const toSlots = (ids: string[]): BarricadeSlotDef[] => {
     const out: BarricadeSlotDef[] = [];
     const seen = new Set<string>();
     for (const eid of ids) {
       if (seen.has(eid)) continue;
       seen.add(eid);
-      const slot = makeSlotForEdge(`slot_${out.length}`, eid, topo.edges, nodeMap);
-      if (slot) out.push(slot);
+      const s = makeSlotForEdge(`slot_${out.length}`, eid, levelShell.edges, nodeMap);
+      if (s) out.push(s);
     }
     return out;
   };
 
   if (preset === 'open') {
-    return buildFromEdgeIds(topo.fullCutEdgeIds.slice(0, 4));
-  }
+    // Use base entries first (forms a guaranteed cut around base on most archetypes)
+    const allBaseEntries = graph.edges
+      .filter((e) => baseSet.has(e.fromIdx) || baseSet.has(e.toIdx))
+      .map((e) => e.id);
+    const nonCutAllBase = allBaseEntries.filter((id) => nonCutBaseEdges.includes(id));
 
-  const baseEntries = [...topo.baseEntryEdgeIds];
-  const extras = topo.slotCandidateEdgeIds.filter((id) => !baseEntries.includes(id));
-  for (let i = baseEntries.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [baseEntries[i], baseEntries[j]] = [baseEntries[j], baseEntries[i]];
+    if (
+      nonCutAllBase.length >= 2 &&
+      nonCutAllBase.length <= 4 &&
+      !validateBarricadePlacement(graph, new Set(), nonCutAllBase).valid
+    ) {
+      return toSlots(nonCutAllBase);
+    }
+
+    // Greedily pick up to 4 non-cut edges prioritizing base entries until all-blocked fails BFS
+    const chosen: string[] = [];
+    for (const eid of [...nonCutAllBase, ...nonCutOtherEdges]) {
+      if (chosen.length >= 4) break;
+      chosen.push(eid);
+      if (
+        chosen.length >= 2 &&
+        !validateBarricadePlacement(graph, new Set(), chosen).valid
+      ) {
+        return toSlots(chosen);
+      }
+    }
+    return toSlots(nonCutAllBase.slice(0, 4));
   }
-  const ordered = [...baseEntries, ...extras];
 
   if (preset === 'mixed') {
-    // 2–3 slots; filling ALL slots simultaneously must leave all spawns connected
-    const targetCount = Math.min(3, Math.max(2, baseEntries.length));
+    const ordered = [...nonCutBaseEdges, ...nonCutOtherEdges];
+    const target = Math.min(3, Math.max(2, ordered.length >= 3 ? (rng() < 0.55 ? 3 : 2) : 2));
     const chosen: string[] = [];
     for (const eid of ordered) {
-      if (chosen.length >= targetCount) break;
-      const candidate = [...chosen, eid];
-      if (validateBarricadePlacement(graph, new Set(), candidate).valid) {
+      if (chosen.length >= target) break;
+      const cand = [...chosen, eid];
+      if (validateBarricadePlacement(graph, new Set(), cand).valid) {
         chosen.push(eid);
       }
     }
-    return buildFromEdgeIds(chosen);
+    return toSlots(chosen);
   }
 
-  // locked: 1–2 slots; filling ALL slots keeps all spawns connected AND >=2 open base entries
-  const desired = baseEntries.length >= 4 ? 2 : baseEntries.length >= 3 ? (rng() < 0.45 ? 2 : 1) : 1;
-  const maxAllowed = Math.min(2, desired);
+  // locked: 1–2 slots, prioritize non-base-entry edges first so >=2 open base entries stay wide open
+  const ordered = [...nonCutOtherEdges, ...nonCutBaseEdges];
+  const target = ordered.length >= 2 && rng() < 0.6 ? 2 : 1;
   const chosen: string[] = [];
   for (const eid of ordered) {
-    if (chosen.length >= maxAllowed) break;
-    const candidate = [...chosen, eid];
-    if (!validateBarricadePlacement(graph, new Set(), candidate).valid) continue;
-    if (countOpenBaseEntries(graph, topo.baseEntryEdgeIds, new Set(candidate)) >= 2) {
+    if (chosen.length >= target) break;
+    const cand = [...chosen, eid];
+    if (!validateBarricadePlacement(graph, new Set(), cand).valid) continue;
+    if (countOpenBaseEntries(graph, new Set(cand)) >= 2) {
       chosen.push(eid);
     }
   }
-  return buildFromEdgeIds(chosen);
+  return toSlots(chosen);
 }
 
-function shapeWithinBounds(
-  shape: TerrainShape,
-  width: number,
-  height: number,
-  margin: number
-): boolean {
+// ---------------------------------------------------------------------------
+// Water Styles & Cover Density
+// ---------------------------------------------------------------------------
+
+function shapeWithinBounds(shape: TerrainShape, width: number, height: number, margin: number): boolean {
   if (shape.kind === 'rect') {
     return (
       shape.x >= margin &&
@@ -774,14 +1988,8 @@ function shapesTooClose(a: TerrainShape, b: TerrainShape, minGap: number): boole
   return d < approxR(a) + approxR(b) * 0.65 + minGap;
 }
 
-function shapeIntersectsRoadsOrPads(
-  shape: TerrainShape,
-  level: LevelDef,
-  roadPadding: number
-): boolean {
+function shapeIntersectsRoadsOrPads(shape: TerrainShape, level: LevelDef, roadPadding: number): boolean {
   const nodeMap = new Map(level.nodes.map((n) => [n.id, n]));
-  const samplePts: { x: number; y: number }[] = [];
-
   for (const e of level.edges) {
     const a = nodeMap.get(e.from);
     const b = nodeMap.get(e.to);
@@ -790,16 +1998,13 @@ function shapeIntersectsRoadsOrPads(
     const steps = Math.max(2, Math.ceil(len / 10));
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      samplePts.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      const px = a.x + (b.x - a.x) * t;
+      const py = a.y + (b.y - a.y) * t;
+      if (circleIntersectsShape(px, py, PATH_HALF_WIDTH + roadPadding, shape)) {
+        return true;
+      }
     }
   }
-
-  for (const pt of samplePts) {
-    if (circleIntersectsShape(pt.x, pt.y, PATH_HALF_WIDTH + roadPadding, shape)) {
-      return true;
-    }
-  }
-
   for (const n of level.nodes) {
     if (n.kind === 'junction') continue;
     const padR = n.kind === 'base' ? BASE_NODE_RADIUS : SPAWN_NODE_RADIUS;
@@ -807,7 +2012,6 @@ function shapeIntersectsRoadsOrPads(
       return true;
     }
   }
-
   return false;
 }
 
@@ -852,36 +2056,48 @@ function hasValidGunboatSpotInZone(zone: WaterZoneDef, level: LevelDef): boolean
   return validateTowerPlacement(center.x, center.y, GUNBOAT_RADIUS, 'water', probeLevel, []).valid;
 }
 
-function generateWaterZones(level: LevelDef, rng: () => number): WaterZoneDef[] {
+function generateCanals(level: LevelDef, symmetry: boolean, rng: () => number): WaterZoneDef[] {
   const { mapWidth: W, mapHeight: H } = level;
   const targetCount = level.mapSize === 'small' ? 2 : level.mapSize === 'medium' ? 3 : 4;
   const zones: WaterZoneDef[] = [];
 
-  for (let attempt = 0; attempt < 95 && zones.length < targetCount; attempt++) {
-    const isCanal = rng() < 0.45;
-    const width = round1(isCanal ? 92 + rng() * 64 : 64 + rng() * 34);
+  for (let attempt = 0; attempt < 110 && zones.length < targetCount; attempt++) {
+    const isCanal = rng() < 0.5;
+    const width = round1(isCanal ? 92 + rng() * 68 : 64 + rng() * 36);
     const height = round1(isCanal ? 56 + rng() * 20 : 60 + rng() * 28);
     const x = round1(20 + rng() * Math.max(10, W - width - 40));
     const y = round1(18 + rng() * Math.max(10, H - height - 36));
     const shape: TerrainShape = { kind: 'rect', x, y, width, height };
 
     if (zones.some((z) => shapesTooClose(z.shape, shape, 20))) continue;
-    const candidate: WaterZoneDef = { id: `gen_w_${zones.length}`, label: 'CANAL', shape };
-    if (!hasValidGunboatSpotInZone(candidate, level)) continue;
-    zones.push(candidate);
+    const cand: WaterZoneDef = { id: `gen_w_${zones.length}`, label: 'CANAL', shape };
+    if (!hasValidGunboatSpotInZone(cand, level)) continue;
+    zones.push(cand);
+
+    if (symmetry && zones.length < targetCount) {
+      const mx = round1(clamp(x, 20, W - width - 20));
+      const my = round1(clamp(H - y - height, 18, H - height - 18));
+      const mShape: TerrainShape = { kind: 'rect', x: mx, y: my, width, height };
+      if (!zones.some((z) => shapesTooClose(z.shape, mShape, 18))) {
+        const mCand: WaterZoneDef = { id: `gen_w_${zones.length}`, label: 'CANAL', shape: mShape };
+        if (hasValidGunboatSpotInZone(mCand, level)) {
+          zones.push(mCand);
+        }
+      }
+    }
   }
 
-  // Deterministic fallback grid sweep for at least 2 valid Gunboat basins
+  // Deterministic grid sweep fallback
   if (zones.length < 2) {
-    const probeW = 60;
-    const probeH = 54;
-    for (let gx = 16; gx <= W - probeW - 16 && zones.length < 2; gx += 26) {
-      for (let gy = 16; gy <= H - probeH - 16 && zones.length < 2; gy += 26) {
-        const shape: TerrainShape = { kind: 'rect', x: gx, y: gy, width: probeW, height: probeH };
+    const pw = 60;
+    const ph = 54;
+    for (let gx = 16; gx <= W - pw - 16 && zones.length < 2; gx += 26) {
+      for (let gy = 16; gy <= H - ph - 16 && zones.length < 2; gy += 26) {
+        const shape: TerrainShape = { kind: 'rect', x: gx, y: gy, width: pw, height: ph };
         if (zones.some((z) => shapesTooClose(z.shape, shape, 16))) continue;
-        const candidate: WaterZoneDef = { id: `gen_w_${zones.length}`, label: 'BASIN', shape };
-        if (hasValidGunboatSpotInZone(candidate, level)) {
-          zones.push(candidate);
+        const cand: WaterZoneDef = { id: `gen_w_${zones.length}`, label: 'BASIN', shape };
+        if (hasValidGunboatSpotInZone(cand, level)) {
+          zones.push(cand);
         }
       }
     }
@@ -891,13 +2107,13 @@ function generateWaterZones(level: LevelDef, rng: () => number): WaterZoneDef[] 
     const radius = GUNBOAT_RADIUS + 5;
     for (let gx = radius + 6; gx <= W - radius - 6 && zones.length === 0; gx += 18) {
       for (let gy = radius + 6; gy <= H - radius - 6 && zones.length === 0; gy += 18) {
-        const candidate: WaterZoneDef = {
+        const cand: WaterZoneDef = {
           id: 'gen_w_0',
           label: 'BASIN',
           shape: { kind: 'circle', x: gx, y: gy, radius },
         };
-        if (hasValidGunboatSpotInZone(candidate, level)) {
-          zones.push(candidate);
+        if (hasValidGunboatSpotInZone(cand, level)) {
+          zones.push(cand);
         }
       }
     }
@@ -906,10 +2122,73 @@ function generateWaterZones(level: LevelDef, rng: () => number): WaterZoneDef[] 
   return zones;
 }
 
-function generateCoverObstacles(level: LevelDef, rng: () => number): MapObstacleDef[] {
+function generateRiverAndBridges(
+  level: LevelDef,
+  preferredRects: RectShape[],
+  symmetry: boolean,
+  rng: () => number
+): WaterZoneDef[] {
   const { mapWidth: W, mapHeight: H } = level;
-  const targetTall = level.mapSize === 'small' ? 2 : level.mapSize === 'medium' ? 3 : 5;
-  const targetLow = level.mapSize === 'small' ? 2 : level.mapSize === 'medium' ? 3 : 4;
+  const zones: WaterZoneDef[] = [];
+
+  // 1. Honor archetype-aligned spanning river rects first
+  for (const r of preferredRects) {
+    const cand: WaterZoneDef = { id: `gen_r_${zones.length}`, label: 'RIVER', shape: r };
+    if (shapeWithinBounds(r, W, H, 4) && hasValidGunboatSpotInZone(cand, level)) {
+      zones.push(cand);
+    }
+  }
+  if (zones.length > 0) return zones;
+
+  // 2. Scan candidate vertical or horizontal full-span river strips crossing the arena
+  const maxRivers = level.mapSize === 'large' && rng() < 0.45 ? 2 : 1;
+  const verticalFirst = rng() < 0.5;
+  const tryOrient = (vertical: boolean) => {
+    const positions = vertical
+      ? [0.5, 0.38, 0.62, 0.3, 0.7].map((f) => Math.round(W * f))
+      : [0.5, 0.38, 0.62, 0.3, 0.7].map((f) => Math.round(H * f));
+    for (const pos of positions) {
+      if (zones.length >= maxRivers) break;
+      const thick = randInt(rng, 82, 108);
+      const shape: RectShape = vertical
+        ? { kind: 'rect', x: round1(clamp(pos - thick * 0.5, 24, W - thick - 24)), y: 12, width: thick, height: H - 24 }
+        : { kind: 'rect', x: 12, y: round1(clamp(pos - thick * 0.5, 24, H - thick - 24)), width: W - 24, height: thick };
+      if (zones.some((z) => shapesTooClose(z.shape, shape, 80))) continue;
+      const cand: WaterZoneDef = { id: `gen_r_${zones.length}`, label: 'RIVER', shape };
+      if (hasValidGunboatSpotInZone(cand, level)) {
+        zones.push(cand);
+      }
+    }
+  };
+  tryOrient(verticalFirst);
+  if (zones.length === 0) tryOrient(!verticalFirst);
+  if (zones.length > 0) return zones;
+
+  // 3. Fallback to verified canals if geometry left no full-span Gunboat pocket
+  return generateCanals(level, symmetry, rng);
+}
+
+function generateCoverObstacles(
+  level: LevelDef,
+  density: GeneratorCoverDensity,
+  extraTallCover: number,
+  symmetry: boolean,
+  rng: () => number
+): MapObstacleDef[] {
+  if (density === 'none') return [];
+  const { mapWidth: W, mapHeight: H } = level;
+
+  const baseTall =
+    density === 'light'
+      ? level.mapSize === 'small' ? 2 : level.mapSize === 'medium' ? 3 : 4
+      : level.mapSize === 'small' ? 3 : level.mapSize === 'medium' ? 5 : 7;
+  const baseLow =
+    density === 'light'
+      ? level.mapSize === 'small' ? 1 : level.mapSize === 'medium' ? 2 : 3
+      : level.mapSize === 'small' ? 2 : level.mapSize === 'medium' ? 3 : 5;
+
+  const targetTall = baseTall + (density === 'heavy' ? extraTallCover : Math.min(1, extraTallCover));
+  const targetLow = baseLow;
   const obstacles: MapObstacleDef[] = [];
 
   const tryPlace = (kind: 'tall' | 'low', maxAttempts: number): boolean => {
@@ -917,13 +2196,13 @@ function generateCoverObstacles(level: LevelDef, rng: () => number): MapObstacle
       const useCircle = kind === 'low' ? rng() < 0.55 : rng() < 0.35;
       let shape: MapObstacleDef['shape'];
       if (useCircle) {
-        const radius = round1(kind === 'tall' ? 16 + rng() * 10 : 12 + rng() * 8);
+        const radius = round1(kind === 'tall' ? 15 + rng() * 9 : 11 + rng() * 7);
         const x = round1(16 + radius + rng() * Math.max(10, W - (16 + radius) * 2));
         const y = round1(16 + radius + rng() * Math.max(10, H - (16 + radius) * 2));
         shape = { kind: 'circle', x, y, radius };
       } else {
-        const width = round1(kind === 'tall' ? 30 + rng() * 22 : 24 + rng() * 18);
-        const height = round1(kind === 'tall' ? 24 + rng() * 18 : 18 + rng() * 14);
+        const width = round1(kind === 'tall' ? 28 + rng() * 20 : 22 + rng() * 18);
+        const height = round1(kind === 'tall' ? 22 + rng() * 18 : 16 + rng() * 14);
         const x = round1(16 + rng() * Math.max(10, W - width - 32));
         const y = round1(16 + rng() * Math.max(10, H - height - 32));
         shape = { kind: 'rect', x, y, width, height };
@@ -931,7 +2210,7 @@ function generateCoverObstacles(level: LevelDef, rng: () => number): MapObstacle
 
       if (shapeIntersectsRoadsOrPads(shape, level, 5)) continue;
       if (level.waterZones.some((z) => shapesTooClose(z.shape, shape, 8))) continue;
-      if (obstacles.some((o) => shapesTooClose(o.shape, shape, 14))) continue;
+      if (obstacles.some((o) => shapesTooClose(o.shape, shape, 12))) continue;
 
       obstacles.push({
         id: `gen_obs_${obstacles.length}`,
@@ -941,16 +2220,39 @@ function generateCoverObstacles(level: LevelDef, rng: () => number): MapObstacle
         blocksLOS: kind === 'tall',
         shape,
       });
+
+      if (symmetry) {
+        const mShape: MapObstacleDef['shape'] =
+          shape.kind === 'circle'
+            ? { kind: 'circle', x: shape.x, y: round1(H - shape.y), radius: shape.radius }
+            : { kind: 'rect', x: shape.x, y: round1(H - shape.y - shape.height), width: shape.width, height: shape.height };
+        if (
+          shapeWithinBounds(mShape, W, H, 12) &&
+          !shapeIntersectsRoadsOrPads(mShape, level, 5) &&
+          !level.waterZones.some((z) => shapesTooClose(z.shape, mShape, 8)) &&
+          !obstacles.some((o) => shapesTooClose(o.shape, mShape, 12))
+        ) {
+          obstacles.push({
+            id: `gen_obs_${obstacles.length}`,
+            kind,
+            label: kind === 'tall' ? 'BUNKER' : 'COVER',
+            blocksPlacement: true,
+            blocksLOS: kind === 'tall',
+            shape: mShape,
+          });
+        }
+      }
       return true;
     }
     return false;
   };
 
-  for (let i = 0; i < targetTall; i++) tryPlace('tall', 45);
-  for (let i = 0; i < targetLow; i++) tryPlace('low', 40);
+  for (let i = 0; i < targetTall && obstacles.length < targetTall + targetLow; i++) tryPlace('tall', 50);
+  for (let i = 0; i < targetLow && obstacles.length < targetTall + targetLow; i++) tryPlace('low', 45);
 
+  // Fallback ensures at least 1 obstacle when coverDensity !== 'none'
   if (obstacles.length === 0) {
-    const radius = 13;
+    const radius = 12;
     for (let x = 20 + radius; x <= W - 20 - radius && obstacles.length === 0; x += 26) {
       for (let y = 20 + radius; y <= H - 20 - radius && obstacles.length === 0; y += 26) {
         const shape: MapObstacleDef['shape'] = { kind: 'circle', x, y, radius };
@@ -971,9 +2273,16 @@ function generateCoverObstacles(level: LevelDef, rng: () => number): MapObstacle
   return obstacles;
 }
 
+// ---------------------------------------------------------------------------
+// Strict Reachability & Quality Validator
+// ---------------------------------------------------------------------------
+
 export function validateGeneratedLevel(
   level: LevelDef,
-  options?: Pick<MapGeneratorOptions, 'blockingFreedom' | 'includeWater' | 'includeCover'>
+  options?: Pick<
+    MapGeneratorOptions,
+    'blockingFreedom' | 'waterStyle' | 'coverDensity' | 'spawnCount' | 'includeWater' | 'includeCover'
+  >
 ): MapValidationResult {
   const errors: string[] = [];
   const W = level.mapWidth;
@@ -1025,14 +2334,23 @@ export function validateGeneratedLevel(
     }
   }
 
-  // 3. Connectivity & finite acyclic routing from every spawn to base
+  // 3. Explicit spawn count check (when caller requested 1..4)
+  const spawnCountActual = level.nodes.filter((n) => n.kind === 'spawn').length;
+  if (typeof options?.spawnCount === 'number' && spawnCountActual !== options.spawnCount) {
+    errors.push(`Expected ${options.spawnCount} spawns, got ${spawnCountActual}`);
+  }
+  if (spawnCountActual < 1) {
+    errors.push('Map must have at least 1 spawn node');
+  }
+
+  // 4. Connectivity & finite acyclic routing from every spawn to base
   const graph = compileLevelGraph(level);
   const baseSet = new Set(graph.baseNodeIndices);
   const route = computeRouteTable(graph, new Set());
   if (!route.allSpawnsConnected) {
     errors.push('Not all spawns connected to base');
   } else {
-    const maxSteps = Math.max(20, graph.nodes.length * 3);
+    const maxSteps = Math.max(24, graph.nodes.length * 3);
     for (const sIdx of graph.spawnNodeIndices) {
       let cur = sIdx;
       let steps = 0;
@@ -1057,7 +2375,7 @@ export function validateGeneratedLevel(
     }
   }
 
-  // 4. Barricade slot invariants
+  // 5. Barricade slot invariants
   for (const slot of level.barricadeSlots) {
     const singleCheck = validateBarricadePlacement(graph, new Set(), slot.blocksEdges);
     if (!singleCheck.valid) {
@@ -1099,44 +2417,56 @@ export function validateGeneratedLevel(
     if (!allBlockedCheck.valid) {
       errors.push('Locked preset must keep all spawns connected with all slots blocked');
     }
-    const openBaseEntries = countOpenBaseEntries(graph, [], allSlotEdges);
+    const openBaseEntries = countOpenBaseEntries(graph, allSlotEdges);
     if (openBaseEntries < 2) {
       errors.push(`Locked preset must keep >=2 open base entries (got ${openBaseEntries})`);
     }
   }
 
-  // 5. Water rules
-  if (options?.includeWater === true) {
+  // 6. Water rules
+  const expectWater =
+    options?.waterStyle === 'none'
+      ? false
+      : options?.waterStyle === 'river_bridges' || options?.waterStyle === 'canals'
+      ? true
+      : options?.includeWater;
+
+  if (expectWater === true) {
     if (level.waterZones.length < 1) {
       errors.push('Water requested but no water zones generated');
     }
-    for (const z of level.waterZones) {
-      if (!hasValidGunboatSpotInZone(z, level)) {
-        errors.push(`Water zone ${z.id} has no valid Gunboat placement pad`);
-      }
-    }
-  } else if (options?.includeWater === false && level.waterZones.length > 0) {
+  } else if (expectWater === false && level.waterZones.length > 0) {
     errors.push('Water disabled but water zones present');
   }
-
-  // 6. Cover obstacle rules
-  if (options?.includeCover === true) {
-    if (level.mapObstacles.length < 1) {
-      errors.push('Cover requested but no obstacles generated');
+  for (const z of level.waterZones) {
+    if (!hasValidGunboatSpotInZone(z, level)) {
+      errors.push(`Water zone ${z.id} has no valid Gunboat placement pad`);
     }
-    for (const obs of level.mapObstacles) {
-      if (shapeIntersectsRoadsOrPads(obs.shape, level, 3)) {
-        errors.push(`Obstacle ${obs.id} overlaps road or spawn/base pad`);
-      }
-      if (level.waterZones.some((z) => shapesTooClose(z.shape, obs.shape, 2))) {
-        errors.push(`Obstacle ${obs.id} overlaps water zone`);
-      }
-    }
-  } else if (options?.includeCover === false && level.mapObstacles.length > 0) {
-    errors.push('Cover disabled but obstacles present');
   }
 
-  // 7. Buildable land spots for Vulcan turrets (r=16) on a 48u grid
+  // 7. Cover obstacle rules
+  const expectCover =
+    options?.coverDensity === 'none'
+      ? false
+      : options?.coverDensity === 'light' || options?.coverDensity === 'heavy'
+      ? true
+      : options?.includeCover;
+
+  if (expectCover === true && level.mapObstacles.length < 1) {
+    errors.push('Cover requested but no obstacles generated');
+  } else if (expectCover === false && level.mapObstacles.length > 0) {
+    errors.push('Cover disabled but obstacles present');
+  }
+  for (const obs of level.mapObstacles) {
+    if (shapeIntersectsRoadsOrPads(obs.shape, level, 3)) {
+      errors.push(`Obstacle ${obs.id} overlaps road or spawn/base pad`);
+    }
+    if (level.waterZones.some((z) => shapesTooClose(z.shape, obs.shape, 2))) {
+      errors.push(`Obstacle ${obs.id} overlaps water zone`);
+    }
+  }
+
+  // 8. Buildable land spots for Vulcan turrets (r=16) on a 48u grid
   let buildableSpots = 0;
   for (let x = 24; x <= W - 24; x += 48) {
     for (let y = 24; y <= H - 24; y += 48) {
@@ -1152,44 +2482,82 @@ export function validateGeneratedLevel(
   return { valid: errors.length === 0, errors };
 }
 
-function buildLevelFromSeed(
-  options: MapGeneratorOptions,
-  effectiveSeed: number,
-  forcedArchetype?: LayoutArchetype
-): LevelDef {
-  const sizeSpec = SIZE_SPECS[options.size];
-  const presetSpec = PRESET_SPECS[options.blockingFreedom];
-  const rng = createDeterministicRng(effectiveSeed);
-  const topo = buildTopology(sizeSpec.width, sizeSpec.height, options.size, rng, forcedArchetype);
+// ---------------------------------------------------------------------------
+// Main Generation Entry Point
+// ---------------------------------------------------------------------------
 
-  const hex = (Math.abs(effectiveSeed) & 0xffff).toString(16).toUpperCase().padStart(4, '0');
-  const prefix = NAME_PREFIXES[Math.floor(rng() * NAME_PREFIXES.length)];
-  const suffix = NAME_SUFFIXES[Math.floor(rng() * NAME_SUFFIXES.length)];
+function buildLevelFromSeed(
+  norm: NormalizedMapGeneratorOptions,
+  effectiveSeed: number,
+  displaySeed: number,
+  forcedArchetype?: ConcreteGeneratorArchetype
+): LevelDef {
+  const spec = SIZE_SPECS[norm.size];
+  const presetSpec = PRESET_SPECS[norm.blockingFreedom];
+  const rng = createDeterministicRng(effectiveSeed);
+
+  const resolvedArchetype: ConcreteGeneratorArchetype =
+    forcedArchetype ??
+    (norm.archetype === 'random'
+      ? ALL_ARCHETYPES[randInt(rng, 0, ALL_ARCHETYPES.length - 1)]
+      : norm.archetype);
+
+  const resolvedSpawnCount = resolveSpawnCount(norm.spawnCount, resolvedArchetype, norm.size, rng);
+  const topo = buildArchetypeTopology(
+    resolvedArchetype,
+    spec,
+    resolvedSpawnCount,
+    norm.twistiness,
+    norm.symmetry,
+    rng
+  );
+
+  // Resolve water style deterministically
+  let effectiveWaterStyle: 'none' | 'river_bridges' | 'canals';
+  if (norm.waterStyle === 'random') {
+    const roll = rng();
+    if (resolvedArchetype === 'canal_crossing') {
+      effectiveWaterStyle = roll < 0.78 ? 'river_bridges' : 'canals';
+    } else {
+      effectiveWaterStyle = roll < 0.45 ? 'river_bridges' : roll < 0.88 ? 'canals' : 'none';
+    }
+  } else {
+    effectiveWaterStyle = norm.waterStyle;
+  }
+
+  const seedCode = encodeMapSeedCode(norm, displaySeed);
+  const hex = displaySeed.toString(16).toUpperCase().padStart(6, '0');
+  const prefix = NAME_PREFIXES[randInt(rng, 0, NAME_PREFIXES.length - 1)];
+  const suffix = NAME_SUFFIXES[randInt(rng, 0, NAME_SUFFIXES.length - 1)];
   const waves = buildTacticalSectorWaves({
     tier: presetSpec.waveTier,
     finalBoss: presetSpec.finalBoss,
     secondaryBoss: presetSpec.secondaryBoss,
     waveCount: presetSpec.waveCount,
-    waveNames: WAVE_NAME_SETS[options.blockingFreedom],
+    waveNames: WAVE_NAME_SETS[norm.blockingFreedom],
   });
 
+  const archLabel = GENERATOR_ARCHETYPE_LABELS[resolvedArchetype];
+
   const level: LevelDef = {
-    id: `gen_${hex}_${options.size[0]}${options.blockingFreedom[0]}${options.includeWater ? 'w' : ''}${options.includeCover ? 'c' : ''}`,
+    id: `gen_${hex}_${norm.size[0]}${norm.blockingFreedom[0]}`,
     index: presetSpec.index,
     name: `${prefix} ${suffix}`,
-    subtitle: `${sizeSpec.label} · ${presetSpec.presetLabel} Blocking · ${topo.laneCount} Lanes`,
+    subtitle: `${archLabel} · ${spec.label} · ${presetSpec.presetLabel} Blocking · ${topo.laneCount} Lanes`,
     plannedTheme: 'Testing Grounds Procedural',
-    mapSize: options.size,
-    mapSizeLabel: sizeSpec.label,
-    mapWidth: sizeSpec.width,
-    mapHeight: sizeSpec.height,
+    mapSize: norm.size,
+    mapSizeLabel: spec.label,
+    mapWidth: spec.width,
+    mapHeight: spec.height,
     blockingFreedom: presetSpec.blockingFreedom,
     blockingFreedomLabel: presetSpec.freedomLabel,
     isGenerated: true,
-    generatorSeed: effectiveSeed,
+    generatorSeed: displaySeed,
+    generatorSeedCode: seedCode,
+    generatorArchetypeLabel: archLabel,
     blockingPresetLabel: presetSpec.presetLabel,
     laneCount: topo.laneCount,
-    difficultyLabel: `${sizeSpec.label} · ${presetSpec.presetLabel}`,
+    difficultyLabel: `${spec.label} · ${presetSpec.presetLabel}`,
     startingCash: presetSpec.startingCash,
     enemyHpMultiplier: presetSpec.enemyHpMultiplier,
     enemySpeedMultiplier: presetSpec.enemySpeedMultiplier,
@@ -1215,32 +2583,59 @@ function buildLevelFromSeed(
     },
   };
 
-  level.barricadeSlots = assignBarricadeSlots(topo, options.blockingFreedom, rng, level);
-  if (options.includeWater) {
-    level.waterZones = generateWaterZones(level, rng);
+  level.barricadeSlots = assignBarricadeSlots(level, norm.blockingFreedom, rng);
+
+  if (effectiveWaterStyle === 'river_bridges') {
+    level.waterZones = generateRiverAndBridges(level, topo.preferredWaterRects, norm.symmetry, rng);
+  } else if (effectiveWaterStyle === 'canals') {
+    level.waterZones = generateCanals(level, norm.symmetry, rng);
   }
-  if (options.includeCover) {
-    level.mapObstacles = generateCoverObstacles(level, rng);
+
+  if (norm.coverDensity !== 'none') {
+    level.mapObstacles = generateCoverObstacles(
+      level,
+      norm.coverDensity,
+      topo.extraTallCover,
+      norm.symmetry,
+      rng
+    );
   }
 
   return level;
 }
 
 export function generateProceduralMap(options: MapGeneratorOptions): LevelDef {
-  const baseSeed = normalizeSeed(options.seed);
+  const norm = normalizeGeneratorOptions(options);
+  const baseSeed = normalizeSeed24(options.seed);
+  const validationOptions = {
+    blockingFreedom: norm.blockingFreedom,
+    waterStyle: norm.waterStyle,
+    coverDensity: norm.coverDensity,
+    spawnCount: norm.spawnCount,
+  };
+
   for (let i = 0; i < 12; i++) {
-    const candidateSeed = (baseSeed + i * 7919) % 0x7fffffff || 1;
-    const candidate = buildLevelFromSeed(options, candidateSeed);
-    if (validateGeneratedLevel(candidate, options).valid) {
-      candidate.generatorSeed = baseSeed;
+    const candidateSeed = ((baseSeed + i * 7919) & MAX_SEED_24) || 1;
+    const candidate = buildLevelFromSeed(norm, candidateSeed, baseSeed);
+    if (validateGeneratedLevel(candidate, validationOptions).valid) {
       return candidate;
     }
   }
 
-  const fallback = buildLevelFromSeed(options, baseSeed, 'corridor_braid');
-  fallback.generatorSeed = baseSeed;
-  return fallback;
+  // Canonical fallback: try split_fork then open_arena which always satisfy all invariants
+  for (const fallbackArch of ['split_fork', 'open_arena', 'pincer'] as ConcreteGeneratorArchetype[]) {
+    const fallback = buildLevelFromSeed(norm, baseSeed, baseSeed, fallbackArch);
+    if (validateGeneratedLevel(fallback, validationOptions).valid) {
+      return fallback;
+    }
+  }
+
+  return buildLevelFromSeed(norm, baseSeed, baseSeed, 'split_fork');
 }
+
+// ---------------------------------------------------------------------------
+// Live Preview Canvas Renderer
+// ---------------------------------------------------------------------------
 
 export function renderGeneratedMapPreview(
   ctx: CanvasRenderingContext2D,
