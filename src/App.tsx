@@ -836,11 +836,33 @@ export default function App() {
               {hud.isPrepPhase && hud.isGeneratedMap && (
                 <div
                   data-testid="generated-prematch-header"
-                  className="px-2.5 py-1 rounded-md bg-[var(--sf-surface)]/95 border border-[var(--sf-accent-border)] text-[var(--sf-text)] text-[11px] font-mono-num font-bold tracking-wide shadow-md"
+                  className="pointer-events-auto flex items-center gap-2 flex-wrap px-2.5 py-1 rounded-md bg-[var(--sf-surface)]/95 border border-[var(--sf-accent-border)] text-[var(--sf-text)] text-[11px] font-mono-num font-bold tracking-wide shadow-md"
                 >
-                  <span>{hud.levelName}</span>
-                  {hud.mapSizeLabel ? ` · ${hud.mapSizeLabel}` : ''}
-                  {hud.blockingPresetLabel ? ` · ${hud.blockingPresetLabel} Blocking` : ''}
+                  <span>
+                    {hud.levelName}
+                    {hud.generatorArchetypeLabel ? ` · ${hud.generatorArchetypeLabel}` : ''}
+                    {hud.mapSizeLabel ? ` · ${hud.mapSizeLabel}` : ''}
+                    {hud.blockingPresetLabel ? ` · ${hud.blockingPresetLabel} Blocking` : ''}
+                  </span>
+                  {hud.generatorSeedCode && (
+                    <button
+                      type="button"
+                      data-testid="prematch-copy-seed-btn"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const code = hud.generatorSeedCode!;
+                        if (navigator.clipboard?.writeText) {
+                          navigator.clipboard.writeText(code).catch(() => {});
+                        }
+                        showToast(`Seed copied: ${code}`, 'success');
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] text-[10px] font-mono-num font-bold"
+                      title="Copy map seed code"
+                    >
+                      {hud.generatorSeedCode}
+                    </button>
+                  )}
                 </div>
               )}
 

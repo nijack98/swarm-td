@@ -7800,6 +7800,8 @@ export class SwarmEngine {
       mapSizeLabel: this.level.mapSizeLabel,
       blockingFreedomLabel: this.level.blockingFreedomLabel,
       blockingPresetLabel: this.level.blockingPresetLabel,
+      generatorSeedCode: this.level.generatorSeedCode,
+      generatorArchetypeLabel: this.level.generatorArchetypeLabel,
       isGeneratedMap: Boolean(this.level.isGenerated),
       mode: this.mode,
       cash: Math.round(this.cash),

@@ -401,6 +401,19 @@ export type MapSizeLabel = 'Small' | 'Medium' | 'Large';
 export type BlockingFreedom = 'high' | 'mixed' | 'low';
 export type GeneratorBlockingPreset = 'open' | 'mixed' | 'locked';
 export type BlockingPresetLabel = 'Open' | 'Mixed' | 'Locked';
+export type GeneratorArchetype =
+  | 'random'
+  | 'serpent'
+  | 'split_fork'
+  | 'pincer'
+  | 'canal_crossing'
+  | 'spiral_fortress'
+  | 'open_arena';
+export type ConcreteGeneratorArchetype = Exclude<GeneratorArchetype, 'random'>;
+export type GeneratorSpawnCount = 'random' | 1 | 2 | 3 | 4;
+export type GeneratorTwistiness = 'short' | 'balanced' | 'winding';
+export type GeneratorWaterStyle = 'none' | 'river_bridges' | 'canals' | 'random';
+export type GeneratorCoverDensity = 'none' | 'light' | 'heavy';
 
 export interface LevelDef {
   id: string;
@@ -425,6 +438,10 @@ export interface LevelDef {
   isGenerated?: boolean;
   /** Deterministic seed used to generate this map (when isGenerated is true). */
   generatorSeed?: number;
+  /** Self-contained shareable seed code encoding options + seed (SF2-XXXXXXXX-YYYYYY). */
+  generatorSeedCode?: string;
+  /** Human-readable layout archetype name for generated maps. */
+  generatorArchetypeLabel?: string;
   /** Short generator preset label ('Open' | 'Mixed' | 'Locked'). */
   blockingPresetLabel?: BlockingPresetLabel;
   laneCount: number;
@@ -643,6 +660,8 @@ export interface HudSnapshot {
   mapSizeLabel?: MapSizeLabel;
   blockingFreedomLabel?: string;
   blockingPresetLabel?: BlockingPresetLabel;
+  generatorSeedCode?: string;
+  generatorArchetypeLabel?: string;
   isGeneratedMap?: boolean;
   mode: GameMode;
   cash: number;
