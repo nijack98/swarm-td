@@ -225,7 +225,7 @@ export function computeWaveBalance(
  * Helper to build escalating multi-archetype wave rosters for Sectors 4–10
  * while keeping each sector's boss cadence, swarm density, and pacing distinct.
  */
-function buildTacticalSectorWaves(config: {
+export function buildTacticalSectorWaves(config: {
   tier: number; // 1..7 for Sectors 4..10
   finalBoss: EnemyArchetype;
   secondaryBoss?: EnemyArchetype;

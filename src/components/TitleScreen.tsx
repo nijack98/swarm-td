@@ -13,6 +13,7 @@ import {
   Play,
   Settings,
   ShieldAlert,
+  Sparkles,
   Trophy,
   Wrench,
 } from 'lucide-react';
@@ -69,6 +70,7 @@ interface TitleScreenProps {
   onOpenLeaderboards: () => void;
   onOpenSettings: () => void;
   onOpenChangelog: () => void;
+  onOpenMapGenerator?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -92,6 +94,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenLeaderboards,
   onOpenSettings,
   onOpenChangelog,
+  onOpenMapGenerator,
 }) => {
   const [playStage, setPlayStage] = useState<PlayStage>('biome');
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -908,19 +911,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </div>
               </section>
 
-              {/* Locked Upcoming Feature inside Testing Grounds */}
+              {/* Procedural Map Generator inside Testing Grounds */}
               <button
                 type="button"
-                data-testid="generate-map-coming-soon-btn"
-                disabled
-                aria-disabled="true"
-                className="w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--sf-surface-2)] border border-dashed border-[var(--sf-border-strong)] text-[var(--sf-text-secondary)] flex items-center justify-center gap-2 font-mono-num text-xs sm:text-[13px] font-bold tracking-wide cursor-not-allowed select-none"
+                data-testid="open-map-generator-btn"
+                onClick={() => {
+                  const audio = getSharedAudio();
+                  audio.unlockFromGesture();
+                  audio.playMenuModal(true);
+                  getSharedHaptics().uiTap();
+                  onOpenMapGenerator?.();
+                }}
+                className="w-full min-h-[52px] px-4 py-2.5 rounded-xl bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] flex items-center justify-center gap-2 font-mono-num text-xs sm:text-[13px] font-bold tracking-wide active:scale-[0.985] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)]"
               >
-                <Lock
-                  className="w-4 h-4 text-[var(--sf-text-muted)] shrink-0"
+                <Sparkles
+                  className="w-4 h-4 shrink-0"
                   aria-hidden="true"
                 />
-                <span>Generate a Map — Coming Soon</span>
+                <span>Generate a Map</span>
               </button>
 
               {/* Stage 2 Primary CTA: Advance to Stage 3 (Game Mode Select) */}

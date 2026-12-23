@@ -83,13 +83,13 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'v0.9.9-alpha',
     stage: 'Alpha',
-    title: 'Barricade Specialization Tree, 4 New Turrets & 3-Stage Menu Overhaul',
+    title: 'Generate a Map, Barricade Specialization Tree & 4 New Turrets',
     type: 'Major',
     changes: [
+      'Replaced the placeholder with a real procedural Generate a Map tool inside Testing Grounds: pick Small / Medium / Large arena size, Open / Mixed / Locked blocking freedom, optional water & cover, and re-roll live previews before deploying.',
       'Added a 4-branch Specialization Tree for invincible Barricades: Spike Strip (full-lane damage, armor pierce, heavy stagger), Slime Strip (full-lane slow, lingering coating, damage vulnerability), Turret Platform (build any turret on top with range, fire rate & damage boosts), and Spotlight Beacon (rotatable aimable cone, target priority, bonus damage mark & armor stripping).',
-      'Added 4 new combat & support turrets into the build bar, Armory Biomass tracks, Field Manual, and 4-track upgrade sheets: Tesla (chain lightning), Acid Sprayer (armor-melting corrosive splash), Radar (range, fire rate, damage & pierce support aura), and Flak (ramping single-target boss shredder).',
-      'Added the Armored target priority option across turrets and Spotlight Beacons, crisp Daylight contrast, and 48px+ phone-friendly controls across the specialization and upgrade sheets.',
-      'Combined with the 3-stage Play flow (Biome → Level → Game Mode), locked "Generate a Map — Coming Soon" button, all 10 overhauled Small / Medium / Large sectors, and map size badges.',
+      'Added 4 new combat & support turrets into the build bar, Armory Biomass tracks, Field Manual, and 4-track upgrade sheets: Tesla (chain lightning), Acid Sprayer (armor-melting corrosive splash), Radar (range, fire rate, damage & pierce support aura), and Flak (ramping single-target boss shredder), alongside the existing Cryo / Frost Emitter.',
+      'Added Armored target priority across turrets and Spotlight Beacons, crisp Daylight contrast, 48px+ phone-friendly controls, the 3-stage Play flow (Biome → Level → Game Mode), and all 10 overhauled Small / Medium / Large sectors with map size badges.',
     ],
   },
   {
