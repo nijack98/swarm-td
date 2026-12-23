@@ -35,7 +35,9 @@ import {
 } from '../config/types';
 import {
   computePreviewFitTransform,
+  computeSafeBarricadeAllowance,
   encodeMapSeedCode,
+  findDeadEndIssues,
   formatMapSeed,
   generateMapFromSeedCode,
   generateProceduralMap,
@@ -3976,3 +3978,134 @@ test('Procedural Map Generator V2: 6 archetypes, 120+ fuzz matrix, SF2 seed shar
   assert.equal(JSON.stringify(result.nextSave.highScores), prevScores);
   assert.equal(JSON.stringify(result.nextSave.unlockedThemes), prevThemes);
 });
+
+test('Barricade Setup & Dead-End Pruner: zero dead-end stubs, hard-capped slot allowance, empty pre-placed slots, and dynamic soft-lock prevention', () => {
+  const freshSeeds: Array<{
+    label: string;
+    options: Parameters<typeof generateProceduralMap>[0];
+  }> = [
+    {
+      label: 'Medium Open Split Fork',
+      options: {
+        size: 'medium',
+        archetype: 'split_fork',
+        blockingFreedom: 'open',
+        spawnCount: 2,
+        twistiness: 'balanced',
+        waterStyle: 'river_bridges',
+        coverDensity: 'light',
+        seed: 24680,
+      },
+    },
+    {
+      label: 'Small Mixed Serpent',
+      options: {
+        size: 'small',
+        archetype: 'serpent',
+        blockingFreedom: 'mixed',
+        spawnCount: 2,
+        twistiness: 'winding',
+        waterStyle: 'none',
+        coverDensity: 'light',
+        seed: 91337,
+      },
+    },
+    {
+      label: 'Large Locked Canal Crossing',
+      options: {
+        size: 'large',
+        archetype: 'canal_crossing',
+        blockingFreedom: 'locked',
+        spawnCount: 3,
+        twistiness: 'balanced',
+        waterStyle: 'canals',
+        coverDensity: 'heavy',
+        seed: 55123,
+      },
+    },
+  ];
+
+  const maps = [
+    {
+      label: 'SF2-LP4BLRLB-871CE5',
+      preset: 'locked' as const,
+      level: generateMapFromSeedCode('SF2-LP4BLRLB-871CE5'),
+    },
+    ...freshSeeds.map((entry) => ({
+      label: entry.label,
+      preset: (entry.options.blockingFreedom ?? 'open') as 'open' | 'mixed' | 'locked',
+      level: generateProceduralMap(entry.options),
+    })),
+  ];
+
+  for (const { label, preset, level } of maps) {
+    // 1. Zero dead-end stubs or dangling branches
+    const deadEnds = findDeadEndIssues(level);
+    assert.deepEqual(
+      deadEnds,
+      [],
+      `${label} (${level.generatorSeedCode}) has dead-end issues: ${deadEnds.join('; ')}`
+    );
+
+    // 2. Generated maps start with 0 pre-placed barricade slots (player chooses in Barricade Setup)
+    assert.equal(
+      level.barricadeSlots.length,
+      0,
+      `${label} should leave barricadeSlots empty for Barricade Setup phase`
+    );
+
+    // 3. Hard-capped slot allowance never exceeds safely blockable segments
+    const stats = computeSafeBarricadeAllowance(level, preset);
+    const allowance = level.barricadeSlotAllowance ?? 0;
+    assert.equal(allowance, stats.allowance, `${label} allowance mismatch`);
+    assert.ok(allowance >= 1, `${label} allowance must be >= 1`);
+    assert.ok(
+      allowance <= stats.maxSafeSimultaneous,
+      `${label} allowance (${allowance}) exceeded maxSafeSimultaneous (${stats.maxSafeSimultaneous})`
+    );
+    assert.ok(
+      allowance <= stats.singleSafeEdgeIds.length,
+      `${label} allowance (${allowance}) exceeded singleSafeEdgeIds (${stats.singleSafeEdgeIds.length})`
+    );
+
+    // 4. Greedy player placement up to allowance succeeds without soft-locking any spawn
+    const graph = compileLevelGraph(level);
+    const chosen = new Set<string>();
+    for (const eid of stats.singleSafeEdgeIds) {
+      if (chosen.size >= allowance) break;
+      const check = validateBarricadePlacement(graph, chosen, [eid]);
+      if (check.valid) {
+        chosen.add(eid);
+      }
+    }
+    assert.equal(
+      chosen.size,
+      allowance,
+      `${label} should allow placing all ${allowance} barricade slots without soft-locking`
+    );
+    const finalRoute = computeRouteTable(graph, chosen);
+    assert.equal(
+      finalRoute.allSpawnsConnected,
+      true,
+      `${label} must keep all spawns connected after placing ${allowance} slots`
+    );
+
+    // 5. Attempting to seal off all remaining routes from a spawn is dynamically rejected
+    const baseEdges = graph.edges.filter((e) =>
+      graph.baseNodeIndices.includes(e.fromIdx) || graph.baseNodeIndices.includes(e.toIdx)
+    );
+    if (baseEdges.length > 0) {
+      const sealCheck = validateBarricadePlacement(
+        graph,
+        new Set(),
+        baseEdges.map((e) => e.id)
+      );
+      assert.equal(
+        sealCheck.valid,
+        false,
+        `${label} must reject sealing every route into the base`
+      );
+    }
+  }
+});
+

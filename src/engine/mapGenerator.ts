@@ -1004,11 +1004,12 @@ class TacticalGrid {
       }
     }
 
+    const pruned = pruneDeadEndsAndDanglingBranches(nodes, edges);
     const baseId = 'base';
-    const baseDegree = edges.filter((e) => e.from === baseId || e.to === baseId).length;
+    const baseDegree = pruned.edges.filter((e) => e.from === baseId || e.to === baseId).length;
     const laneCount = Math.max(this.spawnKeys.size, Math.min(4, baseDegree));
 
-    return { nodes, edges, laneCount };
+    return { nodes: pruned.nodes, edges: pruned.edges, laneCount };
   }
 }
 
@@ -2433,18 +2434,13 @@ export function validateGeneratedLevel(
     }
   }
 
-  // 5. Barricade slot invariants
-  for (const slot of level.barricadeSlots) {
-    const singleCheck = validateBarricadePlacement(graph, new Set(), slot.blocksEdges);
-    if (!singleCheck.valid) {
-      errors.push(`Single barricade slot ${slot.id} soft-locks a spawn`);
-    }
+  // 4b. Zero dead-end stubs or dangling loops
+  const deadEndIssues = findDeadEndIssues(level);
+  for (const issue of deadEndIssues) {
+    errors.push(issue);
   }
 
-  const allSlotEdges = new Set<string>();
-  for (const slot of level.barricadeSlots) {
-    for (const eid of slot.blocksEdges) allSlotEdges.add(eid);
-  }
+  // 5. Hard-capped player Barricade Setup allowance invariants
   const preset: GeneratorBlockingPreset =
     options?.blockingFreedom ??
     (level.blockingFreedom === 'high'
@@ -2453,31 +2449,37 @@ export function validateGeneratedLevel(
       ? 'locked'
       : 'mixed');
 
-  const allBlockedCheck = validateBarricadePlacement(graph, new Set(), Array.from(allSlotEdges));
-  if (preset === 'open') {
-    if (level.barricadeSlots.length < 2) {
-      errors.push('Open preset requires at least 2 barricade slots');
+  const safe = computeSafeBarricadeAllowance(level, preset);
+  const allowance = level.barricadeSlotAllowance ?? 0;
+  if (allowance < 1) {
+    errors.push(`Barricade slot allowance must be >= 1 (got ${allowance})`);
+  }
+  if (allowance > safe.maxSafeSimultaneous) {
+    errors.push(
+      `Barricade slot allowance (${allowance}) exceeds max safe simultaneous blocks (${safe.maxSafeSimultaneous})`
+    );
+  }
+  if (allowance > safe.singleSafeEdgeIds.length) {
+    errors.push(
+      `Barricade slot allowance (${allowance}) exceeds single-safe edges (${safe.singleSafeEdgeIds.length})`
+    );
+  }
+  if ((preset === 'open' || preset === 'mixed') && safe.maxSafeSimultaneous < 2) {
+    errors.push(`${preset} preset requires >= 2 safely blockable lane segments (got ${safe.maxSafeSimultaneous})`);
+  }
+  if (preset === 'locked') {
+    const baseIdx = graph.baseNodeIndices[0];
+    const baseDegree = baseIdx !== undefined ? graph.nodes[baseIdx].incidentEdges.length : 0;
+    if (baseDegree < 2) {
+      errors.push(`Locked preset requires >= 2 distinct base entries (got ${baseDegree})`);
     }
-    if (allBlockedCheck.valid) {
-      errors.push('Open preset should reject sealing all primary lanes simultaneously');
-    }
-  } else if (preset === 'mixed') {
-    if (level.barricadeSlots.length < 2 || level.barricadeSlots.length > 3) {
-      errors.push(`Mixed preset requires 2–3 barricade slots (got ${level.barricadeSlots.length})`);
-    }
-    if (!allBlockedCheck.valid) {
-      errors.push('Mixed preset must leave at least one open lane with all slots blocked');
-    }
-  } else {
-    if (level.barricadeSlots.length < 1 || level.barricadeSlots.length > 2) {
-      errors.push(`Locked preset requires 1–2 barricade slots (got ${level.barricadeSlots.length})`);
-    }
-    if (!allBlockedCheck.valid) {
-      errors.push('Locked preset must keep all spawns connected with all slots blocked');
-    }
-    const openBaseEntries = countOpenBaseEntries(graph, allSlotEdges);
-    if (openBaseEntries < 2) {
-      errors.push(`Locked preset must keep >=2 open base entries (got ${openBaseEntries})`);
+  }
+
+  // If any pre-placed barricade slots exist (e.g. legacy callers), verify none soft-lock alone
+  for (const slot of level.barricadeSlots) {
+    const singleCheck = validateBarricadePlacement(graph, new Set(), slot.blocksEdges);
+    if (!singleCheck.valid) {
+      errors.push(`Single barricade slot ${slot.id} soft-locks a spawn`);
     }
   }
 
@@ -2538,6 +2540,333 @@ export function validateGeneratedLevel(
   }
 
   return { valid: errors.length === 0, errors };
+}
+
+// ---------------------------------------------------------------------------
+// Dead-End Stub Pruner, Dead-End Audit & Safe Barricade Allowance
+// ---------------------------------------------------------------------------
+
+function collectForwardRouteSets(
+  graph: CompiledGraph,
+  route: ReturnType<typeof computeRouteTable>
+): { nodeIndices: Set<number>; edgeIds: Set<string> } {
+  const nodeIndices = new Set<number>();
+  const edgeIds = new Set<string>();
+  const queue: number[] = [...graph.spawnNodeIndices];
+  for (const sIdx of graph.spawnNodeIndices) {
+    if (Number.isFinite(route.distToBase[sIdx])) {
+      nodeIndices.add(sIdx);
+    }
+  }
+  while (queue.length > 0) {
+    const u = queue.shift()!;
+    const opts = route.optionsByNode[u];
+    if (!opts) continue;
+    for (let i = 0; i < opts.length; i++) {
+      const opt = opts[i];
+      edgeIds.add(graph.edges[opt.edgeIdx].id);
+      if (!nodeIndices.has(opt.targetNodeIdx)) {
+        nodeIndices.add(opt.targetNodeIdx);
+        queue.push(opt.targetNodeIdx);
+      }
+    }
+  }
+  for (const bIdx of graph.baseNodeIndices) {
+    nodeIndices.add(bIdx);
+  }
+  return { nodeIndices, edgeIds };
+}
+
+function collectUsefulEdgeIds(
+  graph: CompiledGraph,
+  route: ReturnType<typeof computeRouteTable>
+): Set<string> {
+  const fwd = collectForwardRouteSets(graph, route);
+  const useful = new Set<string>(fwd.edgeIds);
+  // Any multi-edge bypass lane activated when a forward edge is blocked is also a real route.
+  for (const blockId of fwd.edgeIds) {
+    const check = validateBarricadePlacement(graph, new Set(), [blockId]);
+    if (!check.valid || !check.route) continue;
+    const alt = collectForwardRouteSets(graph, check.route);
+    for (const eid of alt.edgeIds) useful.add(eid);
+  }
+  return useful;
+}
+
+function pruneDanglingComponents(
+  nodes: LaneNode[],
+  edges: LaneEdge[]
+): { nodes: LaneNode[]; edges: LaneEdge[] } {
+  let curNodes = nodes.slice();
+  let curEdges = edges.slice();
+  let changed = true;
+
+  while (changed) {
+    changed = false;
+    const adj = new Map<string, Set<string>>();
+    const nodeById = new Map<string, LaneNode>();
+    for (const n of curNodes) {
+      nodeById.set(n.id, n);
+      adj.set(n.id, new Set());
+    }
+    for (const e of curEdges) {
+      if (!adj.has(e.from) || !adj.has(e.to)) continue;
+      adj.get(e.from)!.add(e.to);
+      adj.get(e.to)!.add(e.from);
+    }
+
+    // Remove degree <= 1 junctions
+    const dropIds = new Set<string>();
+    for (const n of curNodes) {
+      const deg = adj.get(n.id)?.size ?? 0;
+      if (n.kind === 'junction' && deg <= 1) {
+        dropIds.add(n.id);
+      }
+    }
+
+    // Remove articulation-disconnected dangling components (stubs or lollipop loops)
+    if (dropIds.size === 0) {
+      for (const cut of curNodes) {
+        if ((adj.get(cut.id)?.size ?? 0) < 2) continue;
+        const visited = new Set<string>([cut.id]);
+        for (const start of adj.get(cut.id)!) {
+          if (visited.has(start)) continue;
+          const comp: string[] = [];
+          const q: string[] = [start];
+          visited.add(start);
+          let hasTerminal = false;
+          while (q.length > 0) {
+            const u = q.shift()!;
+            comp.push(u);
+            const uNode = nodeById.get(u);
+            if (uNode && (uNode.kind === 'spawn' || uNode.kind === 'base')) {
+              hasTerminal = true;
+            }
+            for (const v of adj.get(u)!) {
+              if (!visited.has(v)) {
+                visited.add(v);
+                q.push(v);
+              }
+            }
+          }
+          if (!hasTerminal) {
+            for (const id of comp) dropIds.add(id);
+          }
+        }
+      }
+    }
+
+    if (dropIds.size > 0) {
+      curNodes = curNodes.filter((n) => !dropIds.has(n.id));
+      curEdges = curEdges.filter((e) => !dropIds.has(e.from) && !dropIds.has(e.to));
+      changed = true;
+    }
+  }
+
+  return { nodes: curNodes, edges: curEdges };
+}
+
+function mergeCollinearJunctions(
+  nodes: LaneNode[],
+  edges: LaneEdge[]
+): { nodes: LaneNode[]; edges: LaneEdge[] } {
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const adj = new Map<string, Set<string>>();
+  for (const n of nodes) adj.set(n.id, new Set());
+  for (const e of edges) {
+    adj.get(e.from)?.add(e.to);
+    adj.get(e.to)?.add(e.from);
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [id, nbrs] of Array.from(adj.entries())) {
+      const n = nodeById.get(id);
+      if (!n || n.kind !== 'junction' || nbrs.size !== 2) continue;
+      const [aId, bId] = Array.from(nbrs);
+      const a = nodeById.get(aId);
+      const b = nodeById.get(bId);
+      if (!a || !b) continue;
+      const sameX = Math.abs(a.x - n.x) < 0.05 && Math.abs(n.x - b.x) < 0.05;
+      const sameY = Math.abs(a.y - n.y) < 0.05 && Math.abs(n.y - b.y) < 0.05;
+      if (!sameX && !sameY) continue;
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 270) continue;
+      if (adj.get(aId)?.has(bId)) continue;
+      adj.get(aId)!.delete(id);
+      adj.get(bId)!.delete(id);
+      adj.get(aId)!.add(bId);
+      adj.get(bId)!.add(aId);
+      adj.delete(id);
+      nodeById.delete(id);
+      changed = true;
+      break;
+    }
+  }
+
+  const outNodes = nodes.filter((n) => adj.has(n.id));
+  const outEdges: LaneEdge[] = [];
+  const seen = new Set<string>();
+  let eIdx = 0;
+  for (const [a, nbrs] of adj.entries()) {
+    for (const b of nbrs) {
+      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      outEdges.push({ id: `e_${eIdx++}`, from: a, to: b });
+    }
+  }
+  return { nodes: outNodes, edges: outEdges };
+}
+
+function pruneDeadEndsAndDanglingBranches(
+  nodes: LaneNode[],
+  edges: LaneEdge[]
+): { nodes: LaneNode[]; edges: LaneEdge[] } {
+  // Pass 1: Remove degree-1 stubs and articulation-disconnected dangling loops
+  let cur = pruneDanglingComponents(nodes, edges);
+
+  // Pass 2: Drop edges that never sit on any forward spawn->base route or genuine detour
+  let removedAny = true;
+  let guard = 0;
+  while (removedAny && guard < 4) {
+    guard++;
+    removedAny = false;
+    const probeLevel = { nodes: cur.nodes, edges: cur.edges } as LevelDef;
+    const graph = compileLevelGraph(probeLevel);
+    const route = computeRouteTable(graph, new Set());
+    if (!route.allSpawnsConnected) break;
+
+    const usefulEdgeIds = collectUsefulEdgeIds(graph, route);
+    const keepEdges: LaneEdge[] = [];
+    for (let i = 0; i < cur.edges.length; i++) {
+      const e = cur.edges[i];
+      if (usefulEdgeIds.has(e.id)) {
+        keepEdges.push(e);
+      } else {
+        removedAny = true;
+      }
+    }
+    if (removedAny) {
+      cur = pruneDanglingComponents(cur.nodes, keepEdges);
+    }
+  }
+
+  return mergeCollinearJunctions(cur.nodes, cur.edges);
+}
+
+/**
+ * Audits a LevelDef for any dead-end stubs, dangling lollipop loops, or edges that
+ * do not belong to any forward spawn->base route or barricade-detour cross-link.
+ */
+export function findDeadEndIssues(level: LevelDef): string[] {
+  const issues: string[] = [];
+  const adj = new Map<string, Set<string>>();
+  const nodeById = new Map<string, LaneNode>();
+  for (const n of level.nodes) {
+    nodeById.set(n.id, n);
+    adj.set(n.id, new Set());
+  }
+  for (const e of level.edges) {
+    adj.get(e.from)?.add(e.to);
+    adj.get(e.to)?.add(e.from);
+  }
+
+  for (const n of level.nodes) {
+    const deg = adj.get(n.id)?.size ?? 0;
+    if (n.kind === 'junction' && deg < 2) {
+      issues.push(`Dead-end junction ${n.id} (degree ${deg})`);
+    }
+  }
+
+  for (const cut of level.nodes) {
+    if ((adj.get(cut.id)?.size ?? 0) < 2) continue;
+    const visited = new Set<string>([cut.id]);
+    for (const start of adj.get(cut.id)!) {
+      if (visited.has(start)) continue;
+      const comp: string[] = [];
+      const q: string[] = [start];
+      visited.add(start);
+      let hasTerminal = false;
+      while (q.length > 0) {
+        const u = q.shift()!;
+        comp.push(u);
+        const uNode = nodeById.get(u);
+        if (uNode && (uNode.kind === 'spawn' || uNode.kind === 'base')) {
+          hasTerminal = true;
+        }
+        for (const v of adj.get(u)!) {
+          if (!visited.has(v)) {
+            visited.add(v);
+            q.push(v);
+          }
+        }
+      }
+      if (!hasTerminal) {
+        issues.push(`Dangling dead-end branch attached to ${cut.id} (${comp.length} nodes)`);
+      }
+    }
+  }
+
+  const graph = compileLevelGraph(level);
+  const route = computeRouteTable(graph, new Set());
+  if (route.allSpawnsConnected) {
+    const usefulEdgeIds = collectUsefulEdgeIds(graph, route);
+    for (const e of graph.edges) {
+      if (!usefulEdgeIds.has(e.id)) {
+        issues.push(`Edge ${e.id} does not lie on any spawn->base route or detour`);
+      }
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Computes the hard-capped player barricade slot allowance for a generated map.
+ * Never exceeds the number of path segments that can safely be blocked simultaneously
+ * without breaking spawn->base reachability.
+ */
+export function computeSafeBarricadeAllowance(
+  level: LevelDef,
+  preset: GeneratorBlockingPreset
+): { allowance: number; maxSafeSimultaneous: number; singleSafeEdgeIds: string[] } {
+  const graph = compileLevelGraph(level);
+  const baseSet = new Set(graph.baseNodeIndices);
+  const singleSafe = graph.edges.filter(
+    (e) => validateBarricadePlacement(graph, new Set(), [e.id]).valid
+  );
+  const singleSafeEdgeIds = singleSafe.map((e) => e.id);
+
+  const testGreedy = (orderedIds: string[]): number => {
+    const chosen = new Set<string>();
+    for (const eid of orderedIds) {
+      if (validateBarricadePlacement(graph, chosen, [eid]).valid) {
+        chosen.add(eid);
+      }
+    }
+    return chosen.size;
+  };
+
+  const nonBaseFirst = [...singleSafe]
+    .sort((a, b) => {
+      const aBase = baseSet.has(a.fromIdx) || baseSet.has(a.toIdx) ? 1 : 0;
+      const bBase = baseSet.has(b.fromIdx) || baseSet.has(b.toIdx) ? 1 : 0;
+      return aBase - bBase || b.length - a.length;
+    })
+    .map((e) => e.id);
+  const longestFirst = [...singleSafe].sort((a, b) => b.length - a.length).map((e) => e.id);
+  const shortestFirst = [...singleSafe].sort((a, b) => a.length - b.length).map((e) => e.id);
+
+  const maxSafeSimultaneous = Math.max(
+    testGreedy(nonBaseFirst),
+    testGreedy(longestFirst),
+    testGreedy(shortestFirst)
+  );
+
+  const presetCap = preset === 'open' ? 4 : preset === 'mixed' ? 3 : 2;
+  const allowance = Math.min(presetCap, maxSafeSimultaneous, singleSafeEdgeIds.length);
+  return { allowance, maxSafeSimultaneous, singleSafeEdgeIds };
 }
 
 // ---------------------------------------------------------------------------
@@ -2641,7 +2970,9 @@ function buildLevelFromSeed(
     },
   };
 
-  level.barricadeSlots = assignBarricadeSlots(level, norm.blockingFreedom, rng);
+  const safeAllowance = computeSafeBarricadeAllowance(level, norm.blockingFreedom);
+  level.barricadeSlotAllowance = safeAllowance.allowance;
+  level.barricadeSlots = [];
 
   if (effectiveWaterStyle === 'river_bridges') {
     level.waterZones = generateRiverAndBridges(level, topo.preferredWaterRects, norm.symmetry, rng);

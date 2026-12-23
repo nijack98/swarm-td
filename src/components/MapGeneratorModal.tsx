@@ -426,7 +426,10 @@ export const MapGeneratorModal: React.FC<MapGeneratorModalProps> = ({
               </span>
               <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]">
                 {spawnNodeCount} {spawnNodeCount === 1 ? 'Spawn' : 'Spawns'} ·{' '}
-                {previewLevel.barricadeSlots.length} Gates
+                {previewLevel.barricadeSlotAllowance ?? previewLevel.barricadeSlots.length}{' '}
+                {(previewLevel.barricadeSlotAllowance ?? previewLevel.barricadeSlots.length) === 1
+                  ? 'Barricade Slot'
+                  : 'Barricade Slots'}
               </span>
             </div>
           </div>

@@ -425,6 +425,8 @@ export interface LevelDef {
   nodes: LaneNode[];
   edges: LaneEdge[];
   barricadeSlots: BarricadeSlotDef[];
+  /** Maximum player-chosen barricade slots allowed in Barricade Setup (generated maps). */
+  barricadeSlotAllowance?: number;
   waterZones: WaterZoneDef[];
   mapObstacles: MapObstacleDef[];
   waves: WaveDef[];
@@ -598,6 +600,9 @@ export interface HudSnapshot {
   generatorSeedCode?: string;
   generatorArchetypeLabel?: string;
   isGeneratedMap?: boolean;
+  isBarricadeSetupPhase?: boolean;
+  barricadeSetupPlaced?: number;
+  barricadeSetupAllowance?: number;
   mode: GameMode;
   cash: number;
   baseHp: number;

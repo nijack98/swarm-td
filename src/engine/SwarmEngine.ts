@@ -60,7 +60,9 @@ import {
   renderTallCoverObstacle,
   traceStylizedWaterPath,
 } from './mapRenderer';
+import { computeSafeBarricadeAllowance } from './mapGenerator';
 import {
+  CompiledEdge,
   CompiledGraph,
   DangerHeatKillKind,
   HordeHeatField,
@@ -351,6 +353,13 @@ export class SwarmEngine {
   private hoveredTowerId: number | null = null;
   private rejectedBarricadeSlotId: string | null = null;
   private rejectedFlashTimer = 0;
+  private isBarricadeSetupPhase = false;
+  private barricadeSetupAllowance = 0;
+  private barricadeSetupEdgeIds: string[] = [];
+  private setupRejectedEdgeId: string | null = null;
+  private setupRejectedMessage: string | null = null;
+  private setupRejectedTimer = 0;
+  private setupHoveredEdgeId: string | null = null;
   private lastBlockedToastSlotId: string | null = null;
 
   // Visual juice & Combined Arms Synergy scratch buffers (zero-GC)
@@ -919,7 +928,7 @@ export class SwarmEngine {
   }
 
   callNextWaveEarly(): void {
-    if (!this.isInteractiveMatch()) return;
+    if (!this.isInteractiveMatch() || this.isBarricadeSetupPhase) return;
     this.audio.unlockFromGesture();
     const waveDef = getWaveDefForRun(this.level, this.currentWaveIdx, this.mode);
     if (!waveDef) return;
@@ -956,8 +965,278 @@ export class SwarmEngine {
     this.emitHud(true);
   }
 
+  // -------------------------------------------------------------------------
+  // Generated-map Barricade Setup phase (player chooses blockable lanes)
+  // -------------------------------------------------------------------------
+
+  /** Toggles a barricade slot on the given lane edge during Barricade Setup. */
+  toggleBarricadeSetupEdge(edgeId: string): boolean {
+    if (!this.isBarricadeSetupPhase) return false;
+    const edge = this.graph.edges.find((e) => e.id === edgeId);
+    if (!edge) return false;
+    const existingIdx = this.barricadeSetupEdgeIds.indexOf(edgeId);
+    if (existingIdx >= 0) {
+      this.barricadeSetupEdgeIds.splice(existingIdx, 1);
+      this.syncBarricadeSlotsFromSetup();
+      this.audio.playMenuToggle(false);
+      getSharedHaptics().uiTap();
+      this.emitHud(true);
+      return true;
+    }
+    if (this.barricadeSetupEdgeIds.length >= this.barricadeSetupAllowance) {
+      this.rejectBarricadeSetupEdge(
+        edgeId,
+        `All ${this.barricadeSetupAllowance} slots used — tap a slot to remove`
+      );
+      return false;
+    }
+    const check = validateBarricadePlacement(
+      this.graph,
+      new Set(this.barricadeSetupEdgeIds),
+      [edgeId]
+    );
+    if (!check.valid) {
+      this.rejectBarricadeSetupEdge(edgeId, 'Cannot block all routes!');
+      return false;
+    }
+    this.barricadeSetupEdgeIds.push(edgeId);
+    this.syncBarricadeSlotsFromSetup();
+    this.audio.playMenuToggle(true);
+    getSharedHaptics().uiTap();
+    this.emitHud(true);
+    return true;
+  }
+
+  resetBarricadeSetup(): void {
+    if (!this.isBarricadeSetupPhase) return;
+    this.barricadeSetupEdgeIds = [];
+    this.setupRejectedEdgeId = null;
+    this.setupRejectedMessage = null;
+    this.setupRejectedTimer = 0;
+    this.syncBarricadeSlotsFromSetup();
+    this.audio.playMenuToggle(false);
+    this.emitHud(true);
+  }
+
+  confirmBarricadeSetup(): void {
+    if (!this.isBarricadeSetupPhase) return;
+    this.audio.unlockFromGesture();
+    this.isBarricadeSetupPhase = false;
+    this.setupRejectedEdgeId = null;
+    this.setupRejectedMessage = null;
+    this.setupRejectedTimer = 0;
+    this.setupHoveredEdgeId = null;
+    this.syncBarricadeSlotsFromSetup();
+    this.isPrepPhase = true;
+    this.audio.playDeployConfirm();
+    getSharedHaptics().deploy();
+    const n = this.barricadeSetupEdgeIds.length;
+    this.callbacks.onToast(
+      n > 0
+        ? `${n} barricade slot${n === 1 ? '' : 's'} locked in — build your defense!`
+        : 'No barricade slots chosen — build your defense!',
+      'success'
+    );
+    this.emitHud(true);
+  }
+
+  private rejectBarricadeSetupEdge(edgeId: string, message: string): void {
+    this.setupRejectedEdgeId = edgeId;
+    this.setupRejectedMessage = message;
+    this.setupRejectedTimer = 1.9;
+    this.audio.playMenuToggle(false);
+    getSharedHaptics().uiTap();
+    this.callbacks.onToast(message, 'error');
+    this.emitHud(true);
+  }
+
+  private syncBarricadeSlotsFromSetup(): void {
+    const slots: BarricadeSlotDef[] = [];
+    this.barricadeSetupEdgeIds.forEach((eid, i) => {
+      const edge = this.graph.edges.find((e) => e.id === eid);
+      if (!edge) return;
+      slots.push({
+        id: `setup_slot_${i}`,
+        x: (edge.ax + edge.bx) / 2,
+        y: (edge.ay + edge.by) / 2,
+        blocksEdges: [eid],
+      } as BarricadeSlotDef);
+    });
+    this.barricadeSlots = normalizeBarricadeSlots({
+      ...this.level,
+      barricadeSlots: slots,
+    } as LevelDef);
+  }
+
+  private findEdgeAtWorld(x: number, y: number): CompiledEdge | null {
+    const tol = Math.max(PATH_HALF_WIDTH + 10, 26 / Math.max(0.35, this.camera.zoom));
+    let best: CompiledEdge | null = null;
+    let bestD = tol * tol;
+    for (const edge of this.graph.edges) {
+      const d = distSqPointToSegment(x, y, edge.ax, edge.ay, edge.bx, edge.by);
+      if (d < bestD) {
+        bestD = d;
+        best = edge;
+      }
+    }
+    return best;
+  }
+
+  private renderBarricadeSetupOverlay(ctx: CanvasRenderingContext2D): void {
+    const selectedSet = new Set(this.barricadeSetupEdgeIds);
+    const hasRemainingSlots =
+      this.barricadeSetupEdgeIds.length < this.barricadeSetupAllowance;
+    const pulse = 0.5 + 0.5 * Math.sin(this.visualTime * 5.2);
+    const rejectPulse = 0.5 + 0.5 * Math.sin(this.visualTime * 16);
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+
+    ctx.save();
+    for (const edge of this.graph.edges) {
+      const mx = (edge.ax + edge.bx) * 0.5;
+      const my = (edge.ay + edge.by) * 0.5;
+      const isSelected = selectedSet.has(edge.id);
+      const isRejected =
+        this.setupRejectedTimer > 0 && this.setupRejectedEdgeId === edge.id;
+      const isHovered = this.setupHoveredEdgeId === edge.id;
+
+      if (isRejected) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(239, 68, 68, ${0.55 + 0.45 * rejectPulse})`;
+        ctx.lineWidth = PATH_HALF_WIDTH * 1.45;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(edge.ax, edge.ay);
+        ctx.lineTo(edge.bx, edge.by);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fef2f2';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(edge.ax, edge.ay);
+        ctx.lineTo(edge.bx, edge.by);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+
+      if (isSelected) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.34)';
+        ctx.lineWidth = PATH_HALF_WIDTH * 1.45;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(edge.ax, edge.ay);
+        ctx.lineTo(edge.bx, edge.by);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(edge.ax, edge.ay);
+        ctx.lineTo(edge.bx, edge.by);
+        ctx.stroke();
+
+        // Crisp emerald # badge at midpoint
+        ctx.fillStyle = '#065f46';
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(mx, my, isHovered ? 16 : 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ecfdf5';
+        ctx.font = '900 14px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('#', mx, my + 0.5);
+        ctx.restore();
+        continue;
+      }
+
+      if (!hasRemainingSlots) continue;
+
+      const canBlock = validateBarricadePlacement(
+        this.graph,
+        selectedSet,
+        [edge.id]
+      ).valid;
+      if (!canBlock) continue;
+
+      ctx.save();
+      ctx.strokeStyle = isHovered
+        ? 'rgba(245, 158, 11, 0.92)'
+        : `rgba(245, 158, 11, ${0.42 + 0.28 * pulse})`;
+      ctx.lineWidth = isHovered ? 3.5 : 2.5;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.moveTo(edge.ax, edge.ay);
+      ctx.lineTo(edge.bx, edge.by);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Plus socket marker at midpoint
+      ctx.fillStyle = isHovered ? 'rgba(120, 53, 15, 0.95)' : 'rgba(15, 23, 42, 0.86)';
+      ctx.strokeStyle = isHovered ? '#fcd34d' : '#f59e0b';
+      ctx.lineWidth = isHovered ? 2.5 : 2;
+      ctx.beginPath();
+      ctx.arc(mx, my, isHovered ? 15 : 12.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = '800 15px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('+', mx, my + 0.5);
+      ctx.restore();
+    }
+
+    // Draw rejection tooltip pill on top of all edges
+    if (
+      this.setupRejectedTimer > 0 &&
+      this.setupRejectedEdgeId &&
+      this.setupRejectedMessage
+    ) {
+      const rejEdge = this.graph.edges.find(
+        (e) => e.id === this.setupRejectedEdgeId
+      );
+      if (rejEdge) {
+        const mx = (rejEdge.ax + rejEdge.bx) * 0.5;
+        const my = (rejEdge.ay + rejEdge.by) * 0.5;
+        ctx.save();
+        ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+        const textW = ctx.measureText(this.setupRejectedMessage).width;
+        const padX = 12;
+        const boxW = textW + padX * 2;
+        const boxH = 30;
+        const bx = Math.max(12, Math.min(mapW - boxW - 12, mx - boxW * 0.5));
+        const by =
+          my - boxH - 22 >= 12
+            ? my - boxH - 22
+            : Math.min(mapH - boxH - 12, my + 22);
+
+        ctx.fillStyle = 'rgba(127, 29, 29, 0.95)';
+        ctx.strokeStyle = `rgba(252, 165, 165, ${0.7 + 0.3 * rejectPulse})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, boxW, boxH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fef2f2';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(this.setupRejectedMessage, bx + boxW * 0.5, by + boxH * 0.5 + 0.5);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
   triggerStressSwarm(count = 500): void {
-    if (!this.isInteractiveMatch()) return;
+    if (!this.isInteractiveMatch() || this.isBarricadeSetupPhase) return;
     if (this.screen === 'paused') {
       this.setPaused(false);
     }
@@ -994,7 +1273,7 @@ export class SwarmEngine {
    * Begins dragging a tower directly out of the Tower Tray onto the canvas.
    */
   beginTrayDrag(towerId: string, clientX: number, clientY: number): void {
-    if (!this.isInteractiveMatch()) return;
+    if (!this.isInteractiveMatch() || this.isBarricadeSetupPhase) return;
     const def = TOWER_BY_ID[towerId];
     if (!def || !this.saveSnapshot.unlockedTowers.includes(towerId)) return;
 
@@ -1854,6 +2133,30 @@ export class SwarmEngine {
     this.retargetDraftWorld = null;
     this.rejectedBarricadeSlotId = null;
     this.rejectedFlashTimer = 0;
+    this.isBarricadeSetupPhase = false;
+    this.barricadeSetupAllowance = 0;
+    this.barricadeSetupEdgeIds = [];
+    this.setupRejectedEdgeId = null;
+    this.setupRejectedMessage = null;
+    this.setupRejectedTimer = 0;
+    this.setupHoveredEdgeId = null;
+    if (!isAttract && level.isGenerated) {
+      const preset =
+        level.blockingPresetLabel === 'Locked'
+          ? 'locked'
+          : level.blockingPresetLabel === 'Mixed'
+            ? 'mixed'
+            : 'open';
+      const allowance =
+        typeof level.barricadeSlotAllowance === 'number'
+          ? level.barricadeSlotAllowance
+          : computeSafeBarricadeAllowance(level, preset).allowance;
+      if (allowance > 0) {
+        this.isBarricadeSetupPhase = true;
+        this.barricadeSetupAllowance = allowance;
+        this.barricadeSlots = [];
+      }
+    }
     this.baseHitFlash = 0;
     this.shakeTrauma = 0;
     this.hitstopTimer = 0;
@@ -2155,6 +2458,13 @@ export class SwarmEngine {
 
     if (this.rejectedFlashTimer > 0) {
       this.rejectedFlashTimer = Math.max(0, this.rejectedFlashTimer - rawDt);
+    }
+    if (this.setupRejectedTimer > 0) {
+      this.setupRejectedTimer = Math.max(0, this.setupRejectedTimer - rawDt);
+      if (this.setupRejectedTimer === 0) {
+        this.setupRejectedEdgeId = null;
+        this.setupRejectedMessage = null;
+      }
     }
     if (this.baseHitFlash > 0) {
       this.baseHitFlash = Math.max(0, this.baseHitFlash - rawDt);
@@ -4164,6 +4474,9 @@ export class SwarmEngine {
 
     // 5. Fixed # Barricade Slots (open sockets) & All Placed Towers
     this.renderBarricadeSlots(ctx);
+    if (this.isBarricadeSetupPhase) {
+      this.renderBarricadeSetupOverlay(ctx);
+    }
     this.renderPlacedTowers(ctx);
 
     // 6. Batched high-contrast geometric Swarm Enemies (always crisp above Pyro flames)
@@ -6111,6 +6424,13 @@ export class SwarmEngine {
 
     const prev = this.activePointers.get(e.pointerId);
     if (!prev) {
+      if (this.isBarricadeSetupPhase) {
+        const { x, y } = this.clientToWorld(e.clientX, e.clientY);
+        const edge = this.findEdgeAtWorld(x, y);
+        this.setupHoveredEdgeId = edge ? edge.id : null;
+        this.canvas.style.cursor = edge ? 'pointer' : 'grab';
+        return;
+      }
       if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar) {
         this.canvas.style.cursor = 'crosshair';
         return;
@@ -6298,6 +6618,24 @@ export class SwarmEngine {
     }
 
     if (!this.isInteractiveMatch()) return;
+
+    if (this.isBarricadeSetupPhase) {
+      if (
+        wasTracked &&
+        remainingBeforeDelete === 1 &&
+        !this.gestureDragged &&
+        !endedPinch
+      ) {
+        const { x, y } = this.clientToWorld(e.clientX, e.clientY);
+        const edge = this.findEdgeAtWorld(x, y);
+        if (edge) {
+          this.toggleBarricadeSetupEdge(edge.id);
+        }
+      } else if (endedPinch) {
+        this.emitHud(true);
+      }
+      return;
+    }
 
     if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar) {
       this.canvas.style.cursor = 'crosshair';
@@ -6536,6 +6874,9 @@ export class SwarmEngine {
       wave: this.currentWaveIdx,
       totalWaves: this.level.waves.length,
       isPrepPhase: this.isPrepPhase,
+      isBarricadeSetupPhase: this.isBarricadeSetupPhase,
+      barricadeSetupPlaced: this.barricadeSetupEdgeIds.length,
+      barricadeSetupAllowance: this.barricadeSetupAllowance,
       activeEnemies: this.enemies.aliveCount,
       peakSwarm: this.peakSwarm,
       totalKills: this.totalKills,
