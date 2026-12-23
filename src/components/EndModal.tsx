@@ -298,6 +298,26 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
             </div>
           </div>
 
+          {typeof outcome.xpEarned === 'number' && outcome.xpEarned > 0 && (
+            <div
+              data-testid="defeat-xp-banner"
+              className="mb-4 rounded-lg border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono-num"
+            >
+              <span className="font-bold text-[var(--sf-accent-text)]">
+                +{outcome.xpEarned.toLocaleString()} Account XP
+              </span>
+              {outcome.leveledUp && outcome.accountLevelAfter ? (
+                <span className="px-2 py-0.5 rounded bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-extrabold uppercase">
+                  Level Up! Lv {outcome.accountLevelAfter}
+                </span>
+              ) : outcome.accountLevelAfter ? (
+                <span className="text-[var(--sf-text-secondary)] font-semibold">
+                  Lv {outcome.accountLevelAfter}
+                </span>
+              ) : null}
+            </div>
+          )}
+
           {outcome.mode === 'endless' && (
             <div className="flex items-center justify-between gap-2 bg-[var(--sf-surface-2)] border border-violet-500/45 rounded-lg px-3 py-2 mb-4 text-xs">
               <span className="text-violet-500 font-medium">
@@ -417,7 +437,7 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
                     .join(', ')}
                 </div>
                 <div className="text-[11px] text-[var(--sf-text-secondary)]">
-                  Equip anytime in Armory → Themes or Settings
+                  Equip anytime in Cosmetics → Themes
                 </div>
               </div>
             </div>
@@ -429,6 +449,37 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
                   style={{ backgroundColor: hex }}
                 />
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* Cosmetic Account XP Earned */}
+        {typeof outcome.xpEarned === 'number' && outcome.xpEarned > 0 && (
+          <div
+            data-testid="victory-xp-banner"
+            className="mb-4 rounded-xl border border-[var(--sf-secondary-border)] bg-[var(--sf-secondary-soft)] px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono-num"
+          >
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />
+              <span className="font-bold text-[var(--sf-secondary-text)]">
+                +{outcome.xpEarned.toLocaleString()} Account XP
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {outcome.leveledUp && outcome.accountLevelAfter ? (
+                <span className="px-2 py-0.5 rounded bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-extrabold uppercase">
+                  Level Up! Lv {outcome.accountLevelAfter}
+                </span>
+              ) : outcome.accountLevelAfter ? (
+                <span className="text-[var(--sf-text-secondary)] font-semibold">
+                  Lv {outcome.accountLevelAfter}
+                </span>
+              ) : null}
+              {outcome.newlyUnlockedAvatars && outcome.newlyUnlockedAvatars.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[var(--sf-surface)] border border-[var(--sf-border)] text-[var(--sf-text)] font-bold">
+                  +{outcome.newlyUnlockedAvatars.length} Avatar
+                </span>
+              )}
             </div>
           </div>
         )}

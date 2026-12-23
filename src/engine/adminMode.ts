@@ -1,7 +1,8 @@
+import { AVATAR_DEFS, getUnlockedAvatars, isAvatarUnlocked } from '../config/account';
 import { ENEMY_DEFS } from '../config/enemies';
 import { THEME_LIST } from '../config/themes';
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
-import { EnemyArchetype, SaveData, ThemeId } from '../config/types';
+import { AvatarId, EnemyArchetype, SaveData, ThemeId } from '../config/types';
 import { TURRET_UPGRADE_BY_KEY, UPGRADE_BY_ID } from '../config/upgrades';
 import {
   areUpgradePrereqsMet,
@@ -162,6 +163,21 @@ export function isEffectiveThemeUnlocked(
   adminMode: boolean
 ): boolean {
   return adminMode ? true : isThemeUnlocked(save, themeId);
+}
+
+export function isEffectiveAvatarUnlocked(
+  save: SaveData,
+  avatarId: AvatarId,
+  adminMode: boolean
+): boolean {
+  return adminMode ? true : isAvatarUnlocked(save, avatarId);
+}
+
+export function getEffectiveUnlockedAvatars(
+  save: SaveData,
+  adminMode: boolean
+): AvatarId[] {
+  return adminMode ? AVATAR_DEFS.map((a) => a.id) : getUnlockedAvatars(save);
 }
 
 export function canEffectiveUnlockTower(

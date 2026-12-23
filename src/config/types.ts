@@ -520,9 +520,56 @@ export type ThemeId =
   | 'daylight'
   | 'amber-crt'
   | 'arctic-slate'
-  | 'night-ops';
+  | 'night-ops'
+  | 'crimson-forge'
+  | 'cobalt-fleet'
+  | 'sandstorm-tan'
+  | 'ultraviolet'
+  | 'biohazard-olive'
+  | 'solar-paper'
+  | 'obsidian-gold';
 
 export type ThemeUnlockType = 'default' | 'sector' | 'biomass';
+
+export type TurretSpritePackId = 'default' | 'carbon-ops';
+export type EffectPackId = 'default' | 'plasma-cyan' | 'crimson-overload';
+export type EnemySpritePackId = 'default' | 'cyber-swarm';
+
+export type AvatarId =
+  | 'avatar_vanguard'
+  | 'avatar_shield'
+  | 'avatar_crosshair'
+  | 'avatar_flame'
+  | 'avatar_bolt'
+  | 'avatar_anchor'
+  | 'avatar_bio'
+  | 'avatar_radar'
+  | 'avatar_mortar'
+  | 'avatar_skull'
+  | 'avatar_sector1'
+  | 'avatar_sector5'
+  | 'avatar_sector10'
+  | 'avatar_hardcore'
+  | 'avatar_perfect'
+  | 'avatar_rank5';
+
+export type CloudAuthProviderId = 'local' | 'google' | 'apple';
+
+export interface EquippedCosmetics {
+  turretPack: TurretSpritePackId;
+  effectPack: EffectPackId;
+  enemyPack: EnemySpritePackId;
+}
+
+export interface AccountProfile {
+  username: string;
+  discriminator: string;
+  avatarId: AvatarId;
+  /** 100% cosmetic account XP — zero gameplay stat bonuses. */
+  xp: number;
+  cloudProvider: CloudAuthProviderId;
+  lastLocalSaveIso?: string | null;
+}
 
 export type FpsCap = 30 | 60 | 120;
 
@@ -562,6 +609,10 @@ export interface SaveData {
   autoWave?: boolean;
   /** Persisted audio, visual juice, theme, and FPS Battery Saver preferences. */
   settings?: GameSettings;
+  /** Local-first player account profile (cosmetic only — zero combat bonuses). */
+  account?: AccountProfile;
+  /** Equipped visual packs (turrets, effects, enemies). */
+  cosmetics?: EquippedCosmetics;
 }
 
 export interface InspectedTowerInfo {
@@ -721,6 +772,12 @@ export interface RunOutcome {
   newStarsCount: number;
   /** Themes newly unlocked by clearing this sector for the first time. */
   newlyUnlockedThemes?: ThemeId[];
+  /** Cosmetic Account XP awarded for this run (zero combat impact). */
+  xpEarned?: number;
+  accountLevelBefore?: number;
+  accountLevelAfter?: number;
+  leveledUp?: boolean;
+  newlyUnlockedAvatars?: AvatarId[];
 }
 
 export const WORLD_WIDTH = 1000;

@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.9.9-alpha';
+export const CURRENT_VERSION = 'v0.10.0-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -81,6 +81,19 @@ export const ROADMAP: RoadmapMilestone[] = [
  */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: 'v0.10.0-alpha',
+    stage: 'Alpha',
+    title: 'Customisation, Account & Cosmetics Overhaul',
+    type: 'Major',
+    changes: [
+      'Added a dedicated Account page in the main menu with a custom username, persistent unique #ID tag, 10 default Gamer Pictures plus 6 unlockable challenge/level avatars, a 100% cosmetic XP bar & rank level system (zero combat bonuses), and a Local-First Cloud Save framework ready for Google and Apple / iCloud sign-in.',
+      'Split Themes out of Settings and Armory into a new dedicated Cosmetics tab — removed all "Coming Soon" themes from Settings and prevented mid-session theme or visual pack switching during active matches.',
+      'Expanded Colour Themes to 12 total palettes (2 defaults + 1 unique unlock for every Sector from Level 1 to Level 10, including new light themes Sandstorm and Blueprint Light) with crisp readability and 48px+ touch targets.',
+      'Added alternate visual packs in Cosmetics: Turret Sprite Pack (Stealth Carbon), 2 Effect Packs (Plasma Surge & Inferno Crimson — visibly changing flames, burn effects, explosions, projectiles, beams & muzzle flashes), and Enemy Sprite Pack (Synth-Infected), plus quick Profile editing.',
+      'Confirmed Acid Spitter (distinct bio-acid turret alongside Cryo / Frost Emitter) is accurately named and described across the build bar, Armory, Field Manual, and update log.',
+    ],
+  },
+  {
     version: 'v0.9.9-alpha',
     stage: 'Alpha',
     title: 'Map Generator V2, Barricade Specialization Tree & 4 New Turrets',
@@ -88,7 +101,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       'Overhauled Generate a Map inside Testing Grounds with 6 distinct layout archetypes (Serpent, Split Fork, Pincer, Canal Crossing, Spiral Fortress, Open Arena — plus Random), self-contained shareable seed codes with copy & paste/input sharing, and expanded customisation controls (Small / Medium / Large size, spawn count, path twistiness, Open / Mixed / Locked blocking freedom, water styles, cover density, and live re-roll preview).',
       'Added a 4-branch Specialization Tree for invincible Barricades: Spike Strip (full-lane damage, armor pierce, heavy stagger), Slime Strip (full-lane slow, lingering coating, damage vulnerability), Turret Platform (build any turret on top with range, fire rate & damage boosts), and Spotlight Beacon (rotatable aimable cone, target priority, bonus damage mark & armor stripping).',
-      'Added 4 new combat & support turrets into the build bar, Armory Biomass tracks, Field Manual, and 4-track upgrade sheets: Tesla (chain lightning), Acid Sprayer (armor-melting corrosive splash), Radar (range, fire rate, damage & pierce support aura), and Flak (ramping single-target boss shredder), alongside the existing Cryo / Frost Emitter.',
+      'Added 4 new combat & support turrets into the build bar, Armory Biomass tracks, Field Manual, and 4-track upgrade sheets: Tesla (chain lightning), Acid Spitter (armor-melting corrosive splash), Radar (range, fire rate, damage & pierce support aura), and Flak (ramping single-target boss shredder), alongside the existing Cryo / Frost Emitter.',
       'Added Armored target priority across turrets and Spotlight Beacons, crisp Daylight contrast, 48px+ phone-friendly controls, the 3-stage Play flow (Biome → Level → Game Mode), and all 10 overhauled Small / Medium / Large sectors with map size badges.',
     ],
   },

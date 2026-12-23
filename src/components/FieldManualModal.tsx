@@ -60,7 +60,7 @@ export const EnemyIntelAlert: React.FC<EnemyIntelAlertProps> = ({
                 : 'bg-[var(--sf-surface-3)] border-[var(--sf-border-strong)]'
             }`}
           >
-            <EnemyGlyph shape={def.shape} color={def.color} className="w-11 h-11" />
+            <EnemyGlyph shape={def.shape} color={def.color} enemyId={def.id} className="w-11 h-11" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -308,6 +308,7 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
                     <EnemyGlyph
                       shape={enemy.shape}
                       color={enemy.color}
+                      enemyId={enemy.id}
                       locked={!unlocked}
                       className="w-9 h-9"
                     />

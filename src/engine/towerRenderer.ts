@@ -1,5 +1,11 @@
+import { getTowerSkinPalette } from '../config/cosmetics';
 import { TOWER_BY_ID } from '../config/towers';
-import { TowerArchetype, TowerTrackId, TowerTrackRanks } from '../config/types';
+import {
+  TowerArchetype,
+  TowerTrackId,
+  TowerTrackRanks,
+  TurretSpritePackId,
+} from '../config/types';
 import { normalizeTrackRanks } from './towerTracks';
 
 /**
@@ -94,6 +100,8 @@ export interface RenderTowerBodyOptions {
   previewHighlightTrack?: TowerTrackId | null;
   /** Show subtle hitbox clamp ring (used inside the Upgrade Sheet mini-canvas preview). */
   showHitboxRing?: boolean;
+  /** Optional Turret Sprite Pack ID ('default' | 'carbon-ops'). */
+  spritePackId?: TurretSpritePackId;
 }
 
 /**
@@ -138,6 +146,13 @@ export function renderTowerSilhouette(
   const previewTrack = opts.previewHighlightTrack ?? null;
   const t = opts.visualTime;
   const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+  const skin = getTowerSkinPalette(
+    opts.spritePackId,
+    def.accentColor,
+    isSelected,
+    isHovered,
+    perk
+  );
 
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -162,8 +177,8 @@ export function renderTowerSilhouette(
   if (def.archetype === 'barricade') {
     const bw = maxR * 1.92;
     const bh = maxR * 1.36;
-    ctx.fillStyle = '#292211';
-    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#38bdf8' : '#eab308';
+    ctx.fillStyle = skin.barricadeFill;
+    ctx.strokeStyle = skin.barricadeStroke;
     ctx.lineWidth = isSelected ? 2.4 : 2.0;
     ctx.beginPath();
     ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 4);
@@ -175,7 +190,7 @@ export function renderTowerSilhouette(
     ctx.beginPath();
     ctx.roundRect(-bw / 2 + 1.5, -bh / 2 + 1.5, bw - 3, bh - 3, 3);
     ctx.clip();
-    ctx.strokeStyle = '#eab308';
+    ctx.strokeStyle = skin.barricadeStripe;
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     for (let sx = -bw * 0.45; sx <= bw * 0.45; sx += 7.5) {
@@ -186,7 +201,7 @@ export function renderTowerSilhouette(
     ctx.restore();
 
     // Corner anchor rivets
-    ctx.fillStyle = '#fef08a';
+    ctx.fillStyle = skin.barricadeRivet;
     const rx = bw * 0.38;
     const ry = bh * 0.34;
     for (const [cx, cy] of [
@@ -204,30 +219,43 @@ export function renderTowerSilhouette(
     return;
   }
 
-  ctx.fillStyle = def.archetype === 'gunboat' ? '#0b2536' : '#141d28';
-  ctx.strokeStyle = isSelected
-    ? '#f8fafc'
-    : isHovered
-      ? '#38bdf8'
-      : perk >= 3
-        ? '#fbbf24'
-        : perk >= 2
-          ? '#f59e0b'
-          : def.accentColor;
+  ctx.fillStyle = def.archetype === 'gunboat' ? skin.gunboatBaseFill : skin.baseFill;
+  ctx.strokeStyle = skin.trimStroke;
   ctx.lineWidth = isSelected ? 2.2 : perk >= 2 ? 2.0 : 1.6;
   ctx.beginPath();
   ctx.arc(0, 0, baseR, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
+  // Carbon-weave texture hatch lines clipped inside base pad for Stealth Carbon pack
+  if (skin.weaveLine) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, baseR - 1, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.strokeStyle = skin.weaveLine;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let gx = -baseR * 1.6; gx <= baseR * 1.6; gx += 4.5) {
+      ctx.moveTo(gx - baseR, -baseR);
+      ctx.lineTo(gx + baseR, baseR);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Inner armored ring for upgraded towers (inward density evolution)
-  if (perk >= 1 && alpha >= 0.95) {
+  if ((perk >= 1 || opts.spritePackId === 'carbon-ops') && alpha >= 0.95) {
     ctx.strokeStyle =
-      perk >= 3
-        ? 'rgba(251, 191, 36, 0.65)'
-        : perk >= 2
-          ? 'rgba(245, 158, 11, 0.42)'
-          : 'rgba(148, 163, 184, 0.36)';
+      opts.spritePackId === 'carbon-ops'
+        ? perk >= 3
+          ? 'rgba(56, 189, 248, 0.72)'
+          : 'rgba(167, 139, 250, 0.5)'
+        : perk >= 3
+          ? 'rgba(251, 191, 36, 0.65)'
+          : perk >= 2
+            ? 'rgba(245, 158, 11, 0.42)'
+            : 'rgba(148, 163, 184, 0.36)';
     ctx.lineWidth = perk >= 3 ? 1.5 : 1.1;
     ctx.beginPath();
     ctx.arc(0, 0, Math.max(6, baseR - 2.8), 0, Math.PI * 2);
@@ -248,7 +276,12 @@ export function renderTowerSilhouette(
     );
     for (let i = 0; i < pipCount; i++) {
       const px = (i - (pipCount - 1) * 0.5) * 4.8;
-      ctx.fillStyle = i < perk ? '#fbbf24' : def.secondaryColor;
+      ctx.fillStyle =
+        i < perk
+          ? opts.spritePackId === 'carbon-ops'
+            ? '#22d3ee'
+            : '#fbbf24'
+          : def.secondaryColor;
       ctx.beginPath();
       ctx.arc(px, baseR - 2.9, 1.5, 0, Math.PI * 2);
       ctx.fill();
@@ -257,6 +290,20 @@ export function renderTowerSilhouette(
 
   ctx.rotate(opts.angle);
   const kick = -recoil * Math.min(2.6, maxR * 0.14);
+
+  // Stealth Carbon pack: subtle twin angular shoulder ticks on rotated hull
+  if (skin.sensorPip) {
+    ctx.save();
+    ctx.strokeStyle = skin.sensorPip;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-maxR * 0.45, -maxR * 0.64);
+    ctx.lineTo(-maxR * 0.18, -maxR * 0.72);
+    ctx.moveTo(-maxR * 0.45, maxR * 0.64);
+    ctx.lineTo(-maxR * 0.18, maxR * 0.72);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // =========================================================================
   // 1. VULCAN (kinetic, maxR = 16)
@@ -1098,6 +1145,29 @@ export function renderTowerSilhouette(
     ctx.fillStyle = perk >= 3 ? '#fef08a' : '#fecdd3';
     ctx.beginPath();
     ctx.arc(-r * 0.14, 0, r * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Stealth Carbon turret pack overlay: dark carbon-tinted hull sheen & neon cyan optic pip
+  if (opts.spritePackId === 'carbon-ops') {
+    ctx.fillStyle = 'rgba(8, 14, 28, 0.24)';
+    ctx.beginPath();
+    ctx.arc(0, 0, maxR - 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.52)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, maxR - 1.2, -0.55, 0.55);
+    ctx.stroke();
+
+    ctx.fillStyle = '#22d3ee';
+    ctx.beginPath();
+    ctx.arc(maxR * 0.2, 0, 1.85, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ecfeff';
+    ctx.beginPath();
+    ctx.arc(maxR * 0.2, 0, 0.85, 0, Math.PI * 2);
     ctx.fill();
   }
 

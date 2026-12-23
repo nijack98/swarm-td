@@ -122,7 +122,7 @@ export interface ResolvedTowerCombatStats {
   chainJumpRadius: number;
   chainFalloff: number;
   chainForkCount: number;
-  // Acid Sprayer
+  // Acid Spitter
   acidDps: number;
   acidDuration: number;
   acidVulnBonus: number;

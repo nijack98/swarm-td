@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import { DEFAULT_AVATAR_ID, isAvatarUnlocked, sanitizeAccountProfile } from './config/account';
+import { sanitizeEquippedCosmetics } from './config/cosmetics';
+import { CosmeticsProvider } from './config/cosmeticsContext';
 import { LEVEL_BY_ID, LEVEL_DEFS } from './config/levels';
 import { DEFAULT_THEME_ID, applyThemeToDocument } from './config/themes';
 import {
+  AvatarId,
   EnemyArchetype,
+  EquippedCosmetics,
   GameMode,
   GameSettings,
   HudSnapshot,
@@ -25,6 +30,7 @@ import {
   buyUpgradeInAdminSandbox,
   createEmptyAdminSandbox,
   getEffectiveSave,
+  isEffectiveAvatarUnlocked,
   isEffectiveThemeUnlocked,
   loadAdminMode,
   persistAdminMode,
@@ -46,6 +52,8 @@ import {
   respecUpgradesInSave,
   sanitizeGameSettings,
   unlockTowerInSave,
+  updateAccountProfileInSave,
+  updateCosmeticsInSave,
 } from './engine/progression';
 import {
   RESET_DRAIN_DURATION_MS,
@@ -154,6 +162,14 @@ export default function App() {
     () => sanitizeGameSettings(save.settings),
     [save.settings]
   );
+
+  const equippedCosmetics = useMemo(
+    () => sanitizeEquippedCosmetics(save.cosmetics),
+    [save.cosmetics]
+  );
+
+  const hudScreenRef = useRef(hud.screen);
+  hudScreenRef.current = hud.screen;
 
   useEffect(() => {
     applyThemeToDocument(gameSettings.theme);
@@ -344,6 +360,17 @@ export default function App() {
     const safePatch: Partial<GameSettings> = { ...patch };
     if (
       safePatch.theme &&
+      (hudScreenRef.current === 'playing' || hudScreenRef.current === 'paused')
+    ) {
+      showToastRef.current(
+        'Themes can only be changed from the Cosmetics tab between matches.',
+        'info'
+      );
+      delete safePatch.theme;
+      if (Object.keys(safePatch).length === 0) return;
+    }
+    if (
+      safePatch.theme &&
       !isEffectiveThemeUnlocked(saveRef.current, safePatch.theme, adminModeRef.current)
     ) {
       showToastRef.current('Clear the required sector to unlock this theme.', 'info');
@@ -369,31 +396,93 @@ export default function App() {
     engineRef.current?.applySettings(merged);
   }, []);
 
+  const handleUpdateCosmetics = useCallback((patch: Partial<EquippedCosmetics>) => {
+    if (hudScreenRef.current === 'playing' || hudScreenRef.current === 'paused') {
+      showToastRef.current(
+        'Visual packs can only be changed from the Cosmetics tab between matches.',
+        'info'
+      );
+      return;
+    }
+    const nextReal = updateCosmeticsInSave(saveRef.current, patch);
+    saveRef.current = nextReal;
+    setSave(nextReal);
+    persistSaveData(nextReal);
+    if (nextReal.cosmetics) {
+      engineRef.current?.applyCosmetics(nextReal.cosmetics);
+    }
+  }, []);
+
+  const handleUpdateAccount = useCallback(
+    (patch: { username?: string; avatarId?: AvatarId }) => {
+      const safePatch: { username?: string; avatarId?: AvatarId } = { ...patch };
+      if (
+        safePatch.avatarId &&
+        !isEffectiveAvatarUnlocked(
+          saveRef.current,
+          safePatch.avatarId,
+          adminModeRef.current
+        )
+      ) {
+        showToastRef.current('Complete the requirement to unlock this Gamer Picture.', 'info');
+        delete safePatch.avatarId;
+        if (Object.keys(safePatch).length === 0) return;
+      }
+      const nextReal = updateAccountProfileInSave(
+        saveRef.current,
+        safePatch,
+        adminModeRef.current
+      );
+      saveRef.current = nextReal;
+      setSave(nextReal);
+      persistSaveData(nextReal);
+    },
+    []
+  );
+
   const handleToggleAdminMode = useCallback(() => {
     const nextAdmin = !adminModeRef.current;
     setAdminMode(nextAdmin);
     persistAdminMode(nextAdmin);
 
     if (!nextAdmin) {
-      // Discard sandbox overrides and restore real level/mode/theme selection cleanly
+      // Discard sandbox overrides and restore real level/mode/theme/avatar selection cleanly
       setAdminSandbox(createEmptyAdminSandbox());
       const realSave = saveRef.current;
       const curSettings = sanitizeGameSettings(realSave.settings);
+      const curAccount = sanitizeAccountProfile(realSave.account);
+      let updatedReal = realSave;
+      let changed = false;
+
       if (!isThemeUnlocked(realSave, curSettings.theme)) {
         const revertedSettings: GameSettings = {
           ...curSettings,
           theme: DEFAULT_THEME_ID,
         };
-        const updatedReal: SaveData = {
-          ...realSave,
+        updatedReal = {
+          ...updatedReal,
           settings: revertedSettings,
         };
+        applyThemeToDocument(DEFAULT_THEME_ID);
+        engineRef.current?.applySettings(revertedSettings);
+        changed = true;
+      }
+      if (!isAvatarUnlocked(realSave, curAccount.avatarId)) {
+        updatedReal = {
+          ...updatedReal,
+          account: {
+            ...curAccount,
+            avatarId: DEFAULT_AVATAR_ID,
+          },
+        };
+        changed = true;
+      }
+      if (changed) {
         saveRef.current = updatedReal;
         setSave(updatedReal);
         persistSaveData(updatedReal);
-        applyThemeToDocument(DEFAULT_THEME_ID);
-        engineRef.current?.applySettings(revertedSettings);
       }
+
       const curLvl = LEVEL_DEFS.find((l) => l.id === selectedLevelId) ?? LEVEL_DEFS[0];
       const safeLvl = isLevelUnlocked(realSave, curLvl.index) ? curLvl : LEVEL_DEFS[0];
       if (safeLvl.id !== selectedLevelId) {
@@ -407,7 +496,7 @@ export default function App() {
       showToast('Admin Mode OFF — real progress restored.', 'info');
     } else {
       showToast(
-        'Admin Mode ON — all levels, themes, turrets, Field Manual & infinite resources active (save protected).',
+        'Admin Mode ON — all levels, themes, avatars, turrets, Field Manual & infinite resources active (save protected).',
         'info'
       );
     }
@@ -795,7 +884,8 @@ export default function App() {
   }, [activeCustomLevel, hud.levelId, hud.wave, hud.mode]);
 
   return (
-    <main className="relative flex flex-col w-full h-full overflow-hidden bg-[var(--sf-canvas-bg)]">
+    <CosmeticsProvider value={equippedCosmetics}>
+      <main className="relative flex flex-col w-full h-full overflow-hidden bg-[var(--sf-canvas-bg)]">
       {/* Compact Top HUD Bar */}
       {showGameplayHud && (
         <TopHudBar
@@ -1023,6 +1113,9 @@ export default function App() {
           onUnlockTower={handleUnlockTower}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
           onSelectTheme={(theme: ThemeId) => handleUpdateSettings({ theme })}
+          onUpdateCosmetics={handleUpdateCosmetics}
+          onUpdateAccount={handleUpdateAccount}
+          onNotify={showToast}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
           onOpenLeaderboards={() => {
@@ -1168,19 +1261,16 @@ export default function App() {
         />
       )}
 
-      {/* Unified Armory Modal (Towers / Skills / Themes / Commander / Field Ops / Medals) */}
+      {/* Unified Armory Modal (Towers / Skills / Commander / Field Ops / Medals) */}
       {(activeOverlay === 'armory' || activeOverlay === 'skills') && (
         <ArmoryModal
           save={effectiveSave}
-          activeTheme={gameSettings.theme}
-          unlockedThemes={effectiveUnlockedThemes}
           adminMode={adminMode}
           initialSubTab={activeOverlay === 'skills' ? 'skills' : 'towers'}
           onUnlockTower={handleUnlockTower}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
-          onSelectTheme={(theme: ThemeId) => handleUpdateSettings({ theme })}
           onClose={() => {
             getSharedAudio().playMenuModal(false);
             getSharedHaptics().uiTap();
@@ -1233,7 +1323,6 @@ export default function App() {
       {activeOverlay === 'settings' && (
         <SettingsModal
           settings={gameSettings}
-          unlockedThemes={effectiveUnlockedThemes}
           inMatch={showGameplayHud}
           liveFps={hud.fps}
           adminMode={adminMode}
@@ -1287,6 +1376,7 @@ export default function App() {
             <span className="break-words">{toast.text}</span>
           </div>
         )}
-    </main>
+      </main>
+    </CosmeticsProvider>
   );
 }

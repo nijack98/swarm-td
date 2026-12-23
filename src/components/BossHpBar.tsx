@@ -38,7 +38,7 @@ export const BossHpBar: React.FC<BossHpBarProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-6 h-6 shrink-0 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-danger-border)] flex items-center justify-center">
               {def ? (
-                <EnemyGlyph shape={def.shape} color={def.color} className="w-5 h-5" />
+                <EnemyGlyph shape={def.shape} color={def.color} enemyId={def.id} className="w-5 h-5" />
               ) : (
                 <Skull className="w-3.5 h-3.5 text-[var(--sf-danger-text)]" />
               )}

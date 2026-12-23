@@ -17,6 +17,7 @@ import {
   BarricadeBranchId,
   BarricadeSlotDef,
   EnemyArchetype,
+  EquippedCosmetics,
   FpsCap,
   GameMode,
   GameSettings,
@@ -38,6 +39,14 @@ import {
   TowerTrackRanks,
   getLevelDimensions,
 } from '../config/types';
+import {
+  DEFAULT_EQUIPPED_COSMETICS,
+  EffectPackPalette,
+  EnemySpritePackDef,
+  getEffectPackPalette,
+  getEnemySpritePack,
+  sanitizeEquippedCosmetics,
+} from '../config/cosmetics';
 import { ThemePalette, getThemePalette } from '../config/themes';
 import { getSharedAudio } from './audio';
 import { getSharedHaptics } from './haptics';
@@ -405,6 +414,10 @@ export class SwarmEngine {
   // Settings & active Canvas theme palette
   private settings: GameSettings;
   private themePalette: ThemePalette;
+  // Equipped cosmetic packs (Turrets, Effects, Enemies)
+  private cosmetics: EquippedCosmetics = { ...DEFAULT_EQUIPPED_COSMETICS };
+  private effectPalette: EffectPackPalette = getEffectPackPalette('default');
+  private enemyPack: EnemySpritePackDef = getEnemySpritePack('default');
 
   // Loop & FPS telemetry
   private rafId = 0;
@@ -430,6 +443,9 @@ export class SwarmEngine {
     this.autoWave = Boolean(initialSave.autoWave);
     this.settings = sanitizeGameSettings(initialSave.settings);
     this.themePalette = getThemePalette(this.settings.theme);
+    this.cosmetics = sanitizeEquippedCosmetics(initialSave.cosmetics);
+    this.effectPalette = getEffectPackPalette(this.cosmetics.effectPack);
+    this.enemyPack = getEnemySpritePack(this.cosmetics.enemyPack);
     this.audio.setMuted(this.settings.muted);
     this.audio.setGameplayVolume(this.settings.gameplayVolume);
     this.audio.setUiVolume(this.settings.uiVolume);
@@ -488,6 +504,26 @@ export class SwarmEngine {
     this.modifiers = computePlayerModifiers(save);
     if (save.settings) {
       this.applySettings(sanitizeGameSettings(save.settings));
+    }
+    if (save.cosmetics) {
+      this.applyCosmetics(sanitizeEquippedCosmetics(save.cosmetics));
+    }
+  }
+
+  /**
+   * Immediately applies equipped Turret, Effect, and Enemy visual packs.
+   */
+  applyCosmetics(next: EquippedCosmetics): void {
+    const sanitized = sanitizeEquippedCosmetics(next);
+    const changed =
+      sanitized.turretPack !== this.cosmetics.turretPack ||
+      sanitized.effectPack !== this.cosmetics.effectPack ||
+      sanitized.enemyPack !== this.cosmetics.enemyPack;
+    this.cosmetics = sanitized;
+    this.effectPalette = getEffectPackPalette(sanitized.effectPack);
+    this.enemyPack = getEnemySpritePack(sanitized.enemyPack);
+    if (changed && this.screen !== 'title') {
+      this.render();
     }
   }
 
@@ -4716,7 +4752,7 @@ export class SwarmEngine {
         this.triggerCryoShatter(eIdx, ex, ey, rawDamage, maxHpAtKill, sourceTower);
       }
 
-      // Acid Sprayer Lv 3 (Bio-Acid Surge): corroded enemies burst into a 55u acid splash
+      // Acid Spitter Lv 3 (Bio-Acid Surge): corroded enemies burst into a 55u acid splash
       if (
         acidAtKill > 0 &&
         (opts?.synergyDepth ?? 0) === 0 &&
@@ -4892,6 +4928,11 @@ export class SwarmEngine {
       starsEarnedThisRun: res.starsEarnedThisRun,
       newStarsCount: res.newStarsCount,
       newlyUnlockedThemes: res.newlyUnlockedThemes,
+      xpEarned: res.xpEarned,
+      accountLevelBefore: res.accountLevelBefore,
+      accountLevelAfter: res.accountLevelAfter,
+      leveledUp: res.leveledUp,
+      newlyUnlockedAvatars: res.newlyUnlockedAvatars,
     };
 
     this.emitHud(true);
@@ -5441,6 +5482,32 @@ export class SwarmEngine {
         displayRanks,
         activePreviewTrack
       );
+      // Shooting muzzle flash animation tinted by equipped Effect Pack
+      if (
+        st.recoil > 0.35 &&
+        def &&
+        def.archetype !== 'radar' &&
+        def.archetype !== 'cryo' &&
+        def.archetype !== 'flamethrower' &&
+        def.archetype !== 'barricade'
+      ) {
+        const flashAmt = Math.min(1, (st.recoil - 0.35) / 0.65);
+        const tipDist = st.footprintRadius * 0.96;
+        const fx = st.x + Math.cos(st.angle) * tipDist;
+        const fy = st.y + Math.sin(st.angle) * tipDist;
+        const flashR = 3.2 + flashAmt * 5.2;
+        ctx.save();
+        ctx.globalAlpha = 0.45 + flashAmt * 0.45;
+        ctx.fillStyle = this.effectPalette.muzzleFlashColor;
+        ctx.beginPath();
+        ctx.arc(fx, fy, flashR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(fx, fy, flashR * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       if (showAllFootprints || isSelected) {
         ctx.save();
         ctx.strokeStyle = isSelected
@@ -5614,6 +5681,7 @@ export class SwarmEngine {
       isHovered,
       alpha,
       previewHighlightTrack: previewHighlightTrack ?? null,
+      spritePackId: this.cosmetics.turretPack,
     });
   }
 
@@ -6266,8 +6334,9 @@ export class SwarmEngine {
     const maxHps = pool.maxHp;
 
     // 1. Batched high-contrast silhouette fills for all 9 archetypes (6 standard + 3 bosses)
+    const ePack = this.enemyPack;
     for (let t = 0; t < ENEMY_BY_CODE.length; t++) {
-      ctx.fillStyle = ENEMY_BY_CODE[t].color;
+      ctx.fillStyle = ePack.colorsByCode[t] ?? ENEMY_BY_CODE[t].color;
       ctx.beginPath();
 
       for (let k = 0; k < count; k++) {
@@ -6359,11 +6428,32 @@ export class SwarmEngine {
         }
       }
       ctx.fill();
+      if (ePack.outlineStroke) {
+        ctx.strokeStyle = ePack.outlineStroke;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+    }
+
+    // Optional cyber visor accent dots (Synth-Infected pack)
+    if (ePack.visorAccent) {
+      ctx.fillStyle = ePack.visorAccent;
+      ctx.beginPath();
+      for (let k = 0; k < count; k++) {
+        const idx = activeList[k];
+        if (koTimer[idx] > 0 || types[idx] === 5 || isBossArr[idx] === 1) continue;
+        const a = angles[idx];
+        const vx = xs[idx] + Math.cos(a) * radii[idx] * 0.38;
+        const vy = ys[idx] + Math.sin(a) * radii[idx] * 0.38;
+        ctx.moveTo(vx + 1.4, vy);
+        ctx.arc(vx, vy, 1.4, 0, Math.PI * 2);
+      }
+      ctx.fill();
     }
 
     // 2. Role-distinguishing high-contrast accents (Shield arc, Medic cross, CBRN core, Armor rim)
     // Riot Shielder front ballistic shield arc
-    ctx.strokeStyle = '#93c5fd';
+    ctx.strokeStyle = ePack.shieldArcColor;
     ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -6381,7 +6471,7 @@ export class SwarmEngine {
     ctx.stroke();
 
     // Field Medic crisp white medical cross
-    ctx.strokeStyle = '#f8fafc';
+    ctx.strokeStyle = ePack.medicCrossColor;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
@@ -6396,7 +6486,7 @@ export class SwarmEngine {
     ctx.stroke();
 
     // Hazmat dark biohazard center dot
-    ctx.fillStyle = '#18181b';
+    ctx.fillStyle = ePack.hazmatCoreFill;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
@@ -6408,7 +6498,7 @@ export class SwarmEngine {
     ctx.fill();
 
     // Armored Brute & Bosses inner armor rim / command core
-    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeStyle = ePack.armorRimColor;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
@@ -6427,7 +6517,7 @@ export class SwarmEngine {
     ctx.stroke();
 
     // Boss bright tactical core
-    ctx.fillStyle = '#fef08a';
+    ctx.fillStyle = ePack.bossCoreColor;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
@@ -6488,8 +6578,9 @@ export class SwarmEngine {
     ctx.fill();
 
     // 4. Minimal Crisp Status Effect Indicators (Zero-GC Batched)
-    // Slow: crisp cyan outline ring
-    ctx.strokeStyle = '#38bdf8';
+    const fx = this.effectPalette;
+    // Slow: crisp cyan/themed outline ring
+    ctx.strokeStyle = fx.slowRingColor;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
@@ -6527,8 +6618,8 @@ export class SwarmEngine {
     }
     ctx.stroke();
 
-    // Burn: subtle warm orange/amber outer rim glow + 2 tiny drifting upper-edge ember dots
-    ctx.strokeStyle = 'rgba(249, 115, 22, 0.85)';
+    // Burn: outer rim glow + 2 tiny drifting upper-edge ember dots (Effect Pack tinted)
+    ctx.strokeStyle = fx.burnRimRgba;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
@@ -6542,7 +6633,7 @@ export class SwarmEngine {
 
     const seeds = pool.seed;
     const emberPhase = this.visualTime * 6.5;
-    ctx.fillStyle = '#fdba74';
+    ctx.fillStyle = fx.burnEmberColor;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
@@ -6564,8 +6655,8 @@ export class SwarmEngine {
     }
     ctx.fill();
 
-    // Armor Shred (+20% all incoming damage): cracked orange-white outline ring + diamond pip
-    ctx.strokeStyle = '#fb923c';
+    // Armor Shred (+20% all incoming damage): cracked outline ring + diamond pip
+    ctx.strokeStyle = fx.shredRingColor;
     ctx.lineWidth = 1.8;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
@@ -6639,9 +6730,28 @@ export class SwarmEngine {
   private renderProjectiles(ctx: CanvasRenderingContext2D): void {
     const p = this.projectiles;
     if (p.activeCount === 0) return;
+    const fx = this.effectPalette;
+
+    // Optional wider glow pass for alternate effect packs
+    if (fx.tracerGlow) {
+      ctx.strokeStyle = fx.tracerGlow;
+      ctx.lineWidth = 5.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let k = 0; k < p.activeCount; k++) {
+        const idx = p.activeList[k];
+        const kind = p.kind[idx];
+        if (kind !== PROJ_BULLET && kind !== PROJ_NAVAL_BULLET && kind !== PROJ_FLAK) continue;
+        const x = p.x[idx];
+        const y = p.y[idx];
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - p.vx[idx] * 0.021, y - p.vy[idx] * 0.021);
+      }
+      ctx.stroke();
+    }
 
     // 1. Batched Vulcan kinetic tracers
-    ctx.strokeStyle = '#fde68a';
+    ctx.strokeStyle = fx.vulcanTracer;
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -6656,7 +6766,7 @@ export class SwarmEngine {
     ctx.stroke();
 
     // 2. Batched Gunboat twin naval tracers
-    ctx.strokeStyle = '#67e8f9';
+    ctx.strokeStyle = fx.navalTracer;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     for (let k = 0; k < p.activeCount; k++) {
@@ -6669,8 +6779,8 @@ export class SwarmEngine {
     }
     ctx.stroke();
 
-    // 2b. Batched Flak shredder crimson tracers
-    ctx.strokeStyle = '#fda4af';
+    // 2b. Batched Flak shredder tracers
+    ctx.strokeStyle = fx.flakTracer;
     ctx.lineWidth = 3.0;
     ctx.beginPath();
     for (let k = 0; k < p.activeCount; k++) {
@@ -6701,7 +6811,7 @@ export class SwarmEngine {
         const ny = dx / len;
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.strokeStyle = '#60a5fa';
+        ctx.strokeStyle = fx.lightningOuter;
         ctx.lineWidth = 3.4 * alpha + 1;
         ctx.beginPath();
         ctx.moveTo(sx, sy);
@@ -6712,17 +6822,17 @@ export class SwarmEngine {
         }
         ctx.lineTo(ex, ey);
         ctx.stroke();
-        ctx.strokeStyle = '#e0f2fe';
+        ctx.strokeStyle = fx.lightningCore;
         ctx.lineWidth = 1.4;
         ctx.stroke();
         ctx.restore();
       } else if (kind === PROJ_ACID) {
         ctx.save();
-        ctx.fillStyle = '#84cc16';
+        ctx.fillStyle = fx.acidOuter;
         ctx.beginPath();
         ctx.arc(p.x[idx], p.y[idx], 5.2, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#ecfccb';
+        ctx.fillStyle = fx.acidCore;
         ctx.beginPath();
         ctx.arc(p.x[idx] - 1.2, p.y[idx] - 1.2, 2.0, 0, Math.PI * 2);
         ctx.fill();
@@ -6761,14 +6871,14 @@ export class SwarmEngine {
           if (solidEndDist > 0.5) {
             ctx.lineCap = 'butt';
             ctx.globalAlpha = alpha;
-            ctx.strokeStyle = '#818cf8';
+            ctx.strokeStyle = fx.railOuter;
             ctx.lineWidth = outerWidth;
             ctx.beginPath();
             ctx.moveTo(muzzleX, muzzleY);
             ctx.lineTo(solidEndX, solidEndY);
             ctx.stroke();
 
-            ctx.strokeStyle = '#f8fafc';
+            ctx.strokeStyle = fx.railCore;
             ctx.lineWidth = innerWidth;
             ctx.beginPath();
             ctx.moveTo(muzzleX, muzzleY);
@@ -6802,12 +6912,12 @@ export class SwarmEngine {
               fullEndX,
               fullEndY
             );
-            outerGrad.addColorStop(0, `rgba(129, 140, 248, ${alpha.toFixed(3)})`);
+            outerGrad.addColorStop(0, `rgba(${fx.railOuterRgb}, ${alpha.toFixed(3)})`);
             outerGrad.addColorStop(
               0.55,
-              `rgba(129, 140, 248, ${(alpha * 0.42).toFixed(3)})`
+              `rgba(${fx.railOuterRgb}, ${(alpha * 0.42).toFixed(3)})`
             );
-            outerGrad.addColorStop(1, 'rgba(129, 140, 248, 0)');
+            outerGrad.addColorStop(1, `rgba(${fx.railOuterRgb}, 0)`);
             ctx.fillStyle = outerGrad;
             ctx.beginPath();
             ctx.moveTo(tailStartX + nx * outerHalf0, tailStartY + ny * outerHalf0);
@@ -6823,12 +6933,12 @@ export class SwarmEngine {
               fullEndX,
               fullEndY
             );
-            innerGrad.addColorStop(0, `rgba(248, 250, 252, ${alpha.toFixed(3)})`);
+            innerGrad.addColorStop(0, `rgba(${fx.railCoreRgb}, ${alpha.toFixed(3)})`);
             innerGrad.addColorStop(
               0.5,
-              `rgba(248, 250, 252, ${(alpha * 0.38).toFixed(3)})`
+              `rgba(${fx.railCoreRgb}, ${(alpha * 0.38).toFixed(3)})`
             );
-            innerGrad.addColorStop(1, 'rgba(248, 250, 252, 0)');
+            innerGrad.addColorStop(1, `rgba(${fx.railCoreRgb}, 0)`);
             ctx.fillStyle = innerGrad;
             ctx.beginPath();
             ctx.moveTo(tailStartX + nx * innerHalf0, tailStartY + ny * innerHalf0);
@@ -6845,7 +6955,7 @@ export class SwarmEngine {
         const r = p.splashRadius[idx] * t;
         ctx.save();
         ctx.globalAlpha = (1 - t) * 0.72;
-        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeStyle = fx.cryoRing;
         ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.arc(p.x[idx], p.y[idx], r, 0, Math.PI * 2);
@@ -6854,7 +6964,7 @@ export class SwarmEngine {
       } else if (kind === PROJ_MORTAR) {
         const t = Math.min(1, p.elapsed[idx] / p.duration[idx]);
         const arcLift = Math.sin(t * Math.PI) * 58;
-        ctx.strokeStyle = 'rgba(34, 197, 94, 0.35)';
+        ctx.strokeStyle = fx.mortarRingRgba;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(
@@ -6869,11 +6979,11 @@ export class SwarmEngine {
         ctx.beginPath();
         ctx.arc(p.x[idx], p.y[idx], 4.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#4ade80';
+        ctx.fillStyle = fx.mortarShell;
         ctx.beginPath();
         ctx.arc(p.x[idx], p.y[idx] - arcLift, 5.5 + arcLift * 0.04, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#f8fafc';
+        ctx.fillStyle = fx.mortarCore;
         ctx.beginPath();
         ctx.arc(p.x[idx], p.y[idx] - arcLift, 2.2, 0, Math.PI * 2);
         ctx.fill();
@@ -6897,6 +7007,9 @@ export class SwarmEngine {
       }
     }
     if (firingCount === 0) return;
+
+    const fx = this.effectPalette;
+    const [flameInnerRgb, flameMidRgb, flameOuterRgb] = fx.flameConeStops;
 
     // Dynamically cap per-cone alpha when multiple Pyros fire so overlapping arcs stay clean & readable
     const overlapScale = Math.min(1, 1.35 / firingCount);
@@ -6933,10 +7046,10 @@ export class SwarmEngine {
         st.y,
         coneRange
       );
-      grad.addColorStop(0, `rgba(251, 191, 36, ${peakAlpha.toFixed(3)})`);
-      grad.addColorStop(0.4, `rgba(249, 115, 22, ${midAlpha.toFixed(3)})`);
-      grad.addColorStop(0.82, `rgba(234, 88, 12, ${outerAlpha.toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      grad.addColorStop(0, `rgba(${flameInnerRgb}, ${peakAlpha.toFixed(3)})`);
+      grad.addColorStop(0.4, `rgba(${flameMidRgb}, ${midAlpha.toFixed(3)})`);
+      grad.addColorStop(0.82, `rgba(${flameOuterRgb}, ${outerAlpha.toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${flameOuterRgb}, 0)`);
 
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -7000,10 +7113,10 @@ export class SwarmEngine {
 
         const tAlpha = (0.28 + centerBias * 0.16) * overlapScale * fireFade;
         const tGrad = ctx.createLinearGradient(nozzleX, nozzleY, tipX, tipY);
-        tGrad.addColorStop(0, `rgba(254, 240, 138, ${(tAlpha * 1.1).toFixed(3)})`);
-        tGrad.addColorStop(0.28, `rgba(251, 146, 60, ${tAlpha.toFixed(3)})`);
-        tGrad.addColorStop(0.75, `rgba(234, 88, 12, ${(tAlpha * 0.58).toFixed(3)})`);
-        tGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+        tGrad.addColorStop(0, `rgba(${flameInnerRgb}, ${(tAlpha * 1.1).toFixed(3)})`);
+        tGrad.addColorStop(0.28, `rgba(${flameMidRgb}, ${tAlpha.toFixed(3)})`);
+        tGrad.addColorStop(0.75, `rgba(${flameOuterRgb}, ${(tAlpha * 0.58).toFixed(3)})`);
+        tGrad.addColorStop(1, `rgba(${flameOuterRgb}, 0)`);
 
         ctx.fillStyle = tGrad;
         ctx.beginPath();
@@ -7025,7 +7138,7 @@ export class SwarmEngine {
       }
 
       // Faint outer cone boundary guides clipped to exact LOS wall hit distance
-      ctx.strokeStyle = `rgba(251, 146, 60, ${edgeAlpha.toFixed(3)})`;
+      ctx.strokeStyle = `rgba(${fx.flameConeEdgeRgb}, ${edgeAlpha.toFixed(3)})`;
       ctx.lineWidth = 1.15;
       ctx.setLineDash([6, 8]);
       ctx.beginPath();
@@ -7043,6 +7156,7 @@ export class SwarmEngine {
   private renderFlameParticles(ctx: CanvasRenderingContext2D): void {
     const pt = this.particles;
     const cap = pt.capacity;
+    const palette = this.effectPalette.particlePalette;
 
     ctx.lineCap = 'round';
     for (let i = 0; i < cap; i++) {
@@ -7050,7 +7164,7 @@ export class SwarmEngine {
       const maxLife = pt.maxLife[i] || 0.25;
       const ratio = Math.max(0, Math.min(1, pt.life[i] / maxLife));
       const elapsed = Math.max(0, maxLife - pt.life[i]);
-      const color = PARTICLE_PALETTE[pt.colorIdx[i]] ?? '#f97316';
+      const color = palette[pt.colorIdx[i]] ?? PARTICLE_PALETTE[pt.colorIdx[i]] ?? '#f97316';
       // Smoothly taper width & opacity from nozzle core toward full-range wispy tip
       const tailDt = Math.min(0.085, Math.max(0.018, elapsed));
       ctx.globalAlpha = Math.pow(ratio, 0.65) * 0.72;
@@ -7067,6 +7181,8 @@ export class SwarmEngine {
   private renderParticles(ctx: CanvasRenderingContext2D): void {
     const pt = this.particles;
     const cap = pt.capacity;
+    const fx = this.effectPalette;
+    const palette = fx.particlePalette;
 
     for (let i = 0; i < cap; i++) {
       if (pt.active[i] === 0) continue;
@@ -7074,15 +7190,33 @@ export class SwarmEngine {
       if (kind === PARTICLE_FLAME) continue;
       const ratio = Math.max(0, pt.life[i] / pt.maxLife[i]);
       ctx.globalAlpha = ratio;
-      const color = PARTICLE_PALETTE[pt.colorIdx[i]] ?? '#fbbf24';
+      const color = palette[pt.colorIdx[i]] ?? PARTICLE_PALETTE[pt.colorIdx[i]] ?? '#fbbf24';
 
       if (kind === PARTICLE_RING) {
-        const r = pt.size[i] * (1 - ratio * 0.72);
+        const r = Math.max(4, pt.size[i] * (1 - ratio * 0.72));
         ctx.strokeStyle = color;
         ctx.lineWidth = 3 * ratio;
         ctx.beginPath();
-        ctx.arc(pt.x[i], pt.y[i], Math.max(4, r), 0, Math.PI * 2);
+        ctx.arc(pt.x[i], pt.y[i], r, 0, Math.PI * 2);
         ctx.stroke();
+
+        if (fx.explosionRingStyle === 'double' && r > 7) {
+          ctx.globalAlpha = ratio * 0.65;
+          ctx.lineWidth = 1.6 * ratio;
+          ctx.beginPath();
+          ctx.arc(pt.x[i], pt.y[i], r * 0.66, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (fx.explosionRingStyle === 'spiky') {
+          ctx.globalAlpha = ratio * 0.85;
+          ctx.lineWidth = 1.8 * ratio;
+          ctx.beginPath();
+          for (let s = 0; s < 6; s++) {
+            const ang = (s * Math.PI) / 3 + (1 - ratio) * 0.8;
+            ctx.moveTo(pt.x[i] + Math.cos(ang) * (r * 0.82), pt.y[i] + Math.sin(ang) * (r * 0.82));
+            ctx.lineTo(pt.x[i] + Math.cos(ang) * (r * 1.18), pt.y[i] + Math.sin(ang) * (r * 1.18));
+          }
+          ctx.stroke();
+        }
       } else if (kind === PARTICLE_ICE) {
         // Cryo Shatter crystalline diamond shard
         const sz = pt.size[i] * (0.45 + ratio * 0.65);

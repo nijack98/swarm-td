@@ -414,7 +414,7 @@ export const TURRET_UPGRADE_DEFS: TurretBiomassUpgradeDef[] = [
     specialKind: 'teslaChain',
   },
 
-  // Acid Sprayer
+  // Acid Spitter
   {
     key: getTurretUpgradeKey('acid', 'damage'),
     towerId: 'acid',

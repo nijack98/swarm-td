@@ -14,7 +14,22 @@ import {
   UPGRADE_BY_ID,
 } from '../config/upgrades';
 import {
+  DEFAULT_AVATAR_ID,
+  computeRunXpReward,
+  getAccountLevelInfo,
+  getUnlockedAvatars,
+  isAvatarUnlocked,
+  sanitizeAccountProfile,
+} from '../config/account';
+import {
+  DEFAULT_EQUIPPED_COSMETICS,
+  sanitizeEquippedCosmetics,
+} from '../config/cosmetics';
+import {
+  AccountProfile,
+  AvatarId,
   EnemyArchetype,
+  EquippedCosmetics,
   FpsCap,
   GameMode,
   GameSettings,
@@ -146,6 +161,8 @@ export function createDefaultSave(): SaveData {
     unlockedThemes: [...DEFAULT_UNLOCKED_THEMES],
     autoWave: false,
     settings: { ...DEFAULT_GAME_SETTINGS },
+    account: sanitizeAccountProfile(undefined),
+    cosmetics: { ...DEFAULT_EQUIPPED_COSMETICS },
   };
 }
 
@@ -351,7 +368,10 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       sanitizedSettings.theme = DEFAULT_THEME_ID;
     }
 
-    return {
+    const sanitizedCosmetics = sanitizeEquippedCosmetics(parsed.cosmetics);
+    const sanitizedAccount = sanitizeAccountProfile(parsed.account);
+
+    const draftSave: SaveData = {
       version: SAVE_SCHEMA_VERSION,
       unlockedTowers: Array.from(unlockedSet),
       upgradeRanks,
@@ -363,7 +383,18 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       unlockedThemes,
       autoWave: Boolean(parsed.autoWave),
       settings: sanitizedSettings,
+      account: sanitizedAccount,
+      cosmetics: sanitizedCosmetics,
     };
+
+    if (!isAvatarUnlocked(draftSave, sanitizedAccount.avatarId)) {
+      draftSave.account = {
+        ...sanitizedAccount,
+        avatarId: DEFAULT_AVATAR_ID,
+      };
+    }
+
+    return draftSave;
   } catch {
     return createDefaultSave();
   }
@@ -437,11 +468,26 @@ export function resetProgressPreservingSettings(currentSave?: SaveData | null): 
   if (!defaultUnlocked.has(preservedSettings.theme)) {
     preservedSettings.theme = DEFAULT_THEME_ID;
   }
-  return {
+  const prevAccount = sanitizeAccountProfile(currentSave?.account);
+  const preservedCosmetics = sanitizeEquippedCosmetics(currentSave?.cosmetics);
+  const candidateSave: SaveData = {
     ...clean,
     autoWave: Boolean(currentSave?.autoWave),
     settings: preservedSettings,
+    cosmetics: preservedCosmetics,
+    account: {
+      ...prevAccount,
+      xp: 0,
+      avatarId: prevAccount.avatarId,
+    },
   };
+  if (!isAvatarUnlocked(candidateSave, prevAccount.avatarId)) {
+    candidateSave.account = {
+      ...candidateSave.account!,
+      avatarId: DEFAULT_AVATAR_ID,
+    };
+  }
+  return candidateSave;
 }
 
 /**
@@ -1034,6 +1080,43 @@ export function recordLevelVictory(
  * - Updates 5-star progression (including Star 5 in Endless once biomass threshold is met)
  * - Records the run into the Top-5 Biomass High Score Board.
  */
+export function updateAccountProfileInSave(
+  save: SaveData,
+  patch: { username?: string; avatarId?: AvatarId },
+  adminMode = false
+): SaveData {
+  const current = sanitizeAccountProfile(save?.account);
+  const nextAvatar =
+    patch.avatarId &&
+    (adminMode || isAvatarUnlocked(save, patch.avatarId))
+      ? patch.avatarId
+      : current.avatarId;
+  const nextProfile: AccountProfile = sanitizeAccountProfile(
+    {
+      ...current,
+      username: patch.username !== undefined ? patch.username : current.username,
+      avatarId: nextAvatar,
+      lastLocalSaveIso: new Date().toISOString(),
+    },
+    current.discriminator
+  );
+  return {
+    ...save,
+    account: nextProfile,
+  };
+}
+
+export function updateCosmeticsInSave(
+  save: SaveData,
+  patch: Partial<EquippedCosmetics>
+): SaveData {
+  const current = sanitizeEquippedCosmetics(save?.cosmetics);
+  return {
+    ...save,
+    cosmetics: sanitizeEquippedCosmetics({ ...current, ...patch }),
+  };
+}
+
 export function recordRunCompletion(
   save: SaveData,
   params: {
@@ -1060,11 +1143,20 @@ export function recordRunCompletion(
   };
   newStarsCount: number;
   newlyUnlockedThemes: ThemeId[];
+  xpEarned: number;
+  accountLevelBefore: number;
+  accountLevelAfter: number;
+  leveledUp: boolean;
+  newlyUnlockedAvatars: AvatarId[];
   isPersonalBest: boolean;
   highScoreRank: number | null;
 } {
   const safeBiomass = toSafeNonNegInt(params.biomassEarned);
   const safeKills = toSafeNonNegInt(params.kills);
+  const dateIso = params.dateIso ?? new Date().toISOString();
+  const prevAccount = sanitizeAccountProfile(save?.account);
+  const avatarsBefore = new Set<AvatarId>(getUnlockedAvatars(save));
+  const accountLevelBefore = getAccountLevelInfo(prevAccount.xp).level;
 
   // Always bank harvested Biomass (Victory, Defeat, or Endless retire)
   let workingSave = bankBiomassInSave(save, safeBiomass);
@@ -1079,11 +1171,38 @@ export function recordRunCompletion(
   let newlyUnlockedThemes: ThemeId[] = [];
 
   if (params.level.isGenerated) {
+    const xpEarned = computeRunXpReward({
+      victory: params.victory,
+      mode: params.mode,
+      waveReached: params.waveReached,
+      kills: safeKills,
+      newStarsCount: 0,
+      perfectHp: params.victory && params.baseHp >= params.maxBaseHp,
+      speedClear: false,
+    });
+    const nextXp = prevAccount.xp + xpEarned;
+    const accountLevelAfter = getAccountLevelInfo(nextXp).level;
+    workingSave = {
+      ...workingSave,
+      account: {
+        ...prevAccount,
+        xp: nextXp,
+        lastLocalSaveIso: dateIso,
+      },
+    };
+    const newlyUnlockedAvatars = getUnlockedAvatars(workingSave).filter(
+      (id) => !avatarsBefore.has(id)
+    );
     return {
       nextSave: workingSave,
       starsEarnedThisRun,
       newStarsCount: 0,
       newlyUnlockedThemes: [],
+      xpEarned,
+      accountLevelBefore,
+      accountLevelAfter,
+      leveledUp: accountLevelAfter > accountLevelBefore,
+      newlyUnlockedAvatars,
       isPersonalBest: false,
       highScoreRank: null,
     };
@@ -1127,6 +1246,29 @@ export function recordRunCompletion(
     };
   }
 
+  const xpEarned = computeRunXpReward({
+    victory: params.victory,
+    mode: params.mode,
+    waveReached: params.waveReached,
+    kills: safeKills,
+    newStarsCount,
+    perfectHp: starsEarnedThisRun.perfectHp,
+    speedClear: starsEarnedThisRun.speedClear,
+  });
+  const nextXp = prevAccount.xp + xpEarned;
+  const accountLevelAfter = getAccountLevelInfo(nextXp).level;
+  workingSave = {
+    ...workingSave,
+    account: {
+      ...prevAccount,
+      xp: nextXp,
+      lastLocalSaveIso: dateIso,
+    },
+  };
+  const newlyUnlockedAvatars = getUnlockedAvatars(workingSave).filter(
+    (id) => !avatarsBefore.has(id)
+  );
+
   const scoreRes = recordHighScoreInSave(
     workingSave,
     params.level.id,
@@ -1135,7 +1277,7 @@ export function recordRunCompletion(
       biomass: safeBiomass,
       kills: safeKills,
       waveReached: toSafeNonNegInt(params.waveReached),
-      dateIso: params.dateIso ?? new Date().toISOString(),
+      dateIso,
       victory: params.victory,
     }
   );
@@ -1145,6 +1287,11 @@ export function recordRunCompletion(
     starsEarnedThisRun,
     newStarsCount,
     newlyUnlockedThemes,
+    xpEarned,
+    accountLevelBefore,
+    accountLevelAfter,
+    leveledUp: accountLevelAfter > accountLevelBefore,
+    newlyUnlockedAvatars,
     isPersonalBest: scoreRes.isPersonalBest,
     highScoreRank: scoreRes.rank,
   };

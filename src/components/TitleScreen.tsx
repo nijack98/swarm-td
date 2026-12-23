@@ -10,18 +10,27 @@ import {
   History,
   Infinity as InfinityIcon,
   Lock,
+  Palette,
   Play,
   Settings,
   ShieldAlert,
   Sparkles,
   Trophy,
+  User,
   Wrench,
 } from 'lucide-react';
 import { CURRENT_VERSION } from '../config/changelog';
 import { ENEMY_DEFS } from '../config/enemies';
 import { BIOME_PACKS, LEVEL_DEFS } from '../config/levels';
 import { TOWER_DEFS } from '../config/towers';
-import { GameMode, SaveData, ThemeId, resolveLevelMapSize } from '../config/types';
+import {
+  AvatarId,
+  EquippedCosmetics,
+  GameMode,
+  SaveData,
+  ThemeId,
+  resolveLevelMapSize,
+} from '../config/types';
 import { formatCompactBiomass } from '../config/upgrades';
 import {
   isEffectiveEndlessUnlocked,
@@ -42,11 +51,13 @@ import {
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
 import { getHighScoreBoardKey, getHighScoresForLevelMode } from '../engine/scoring';
+import { AccountPanel } from './AccountPanel';
 import { ArmoryModal } from './ArmoryModal';
+import { CosmeticsPanel } from './CosmeticsPanel';
 import { StarGlyph, SwarmfrontEmblem } from './TowerGlyph';
 import { TutorialManualPanel } from './TutorialManualPanel';
 
-export type MainMenuTab = 'play' | 'armory' | 'manual';
+export type MainMenuTab = 'play' | 'armory' | 'cosmetics' | 'manual' | 'account';
 export type PlayStage = 'biome' | 'level' | 'mode';
 
 interface TitleScreenProps {
@@ -65,6 +76,9 @@ interface TitleScreenProps {
   onUnlockTower: (towerId: string) => void;
   onBuyTurretUpgrade: (upgradeKey: string) => void;
   onSelectTheme: (themeId: ThemeId) => void;
+  onUpdateCosmetics: (patch: Partial<EquippedCosmetics>) => void;
+  onUpdateAccount: (patch: { username?: string; avatarId?: AvatarId }) => void;
+  onNotify: (msg: string, tone: 'info' | 'success' | 'error') => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
   onOpenLeaderboards: () => void;
@@ -89,6 +103,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onUnlockTower,
   onBuyTurretUpgrade,
   onSelectTheme,
+  onUpdateCosmetics,
+  onUpdateAccount,
+  onNotify,
   onBuyUpgrade,
   onRespec,
   onOpenLeaderboards,
@@ -265,10 +282,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       icon: <Wrench className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
     },
     {
+      id: 'cosmetics',
+      label: 'Cosmetics',
+      icon: <Palette className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
+    },
+    {
       id: 'manual',
       label: 'Manual',
       badge: `${seenEnemiesDisplay}/${ENEMY_DEFS.length}`,
       icon: <BookOpen className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
+    },
+    {
+      id: 'account',
+      label: 'Account',
+      icon: <User className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
     },
   ];
 
@@ -428,7 +455,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               disabled={isDraining}
               onClick={onOpenSettings}
               aria-label="Open Settings"
-              title="Settings, Themes, FPS Cap & Dev Tools"
+              title="Settings, Audio, FPS Cap & Dev Tools"
               className="w-11 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
             >
               <Settings className="w-[18px] h-[18px]" />
@@ -437,7 +464,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       </header>
 
-      {/* Primary 3-Destination Navigation:
+      {/* Primary 5-Destination Navigation:
           - Mobile (< 768px): Docked Bottom Navigation Bar (order-3)
           - Desktop (>= 768px): Centered Top Pill Bar (md:order-2) */}
       <nav
@@ -446,7 +473,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         aria-label="Primary Menu Navigation"
         className="order-3 md:order-2 shrink-0 w-full border-t md:border-t-0 border-[var(--sf-border)] bg-[var(--sf-surface)] md:bg-transparent sf-safe-bottom md:pb-0 md:pt-3 md:px-6"
       >
-        <div className="grid grid-cols-3 md:flex md:items-center md:justify-center md:w-fit md:mx-auto md:p-1 md:rounded-2xl md:bg-[var(--sf-surface)] md:border md:border-[var(--sf-border)] md:shadow-sm md:gap-1">
+        <div className="grid grid-cols-5 md:flex md:items-center md:justify-center md:w-fit md:mx-auto md:p-1 md:rounded-2xl md:bg-[var(--sf-surface)] md:border md:border-[var(--sf-border)] md:shadow-sm md:gap-1">
           {primaryTabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -464,14 +491,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   getSharedHaptics().uiTap();
                   onChangeTab(tab.id);
                 }}
-                className={`relative flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-2 px-2 md:px-5 min-h-[56px] md:min-h-[48px] md:rounded-xl font-display font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
+                className={`relative flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-2 px-1 md:px-4 min-h-[56px] md:min-h-[48px] md:rounded-xl font-display font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
                   isActive
                     ? 'text-[var(--sf-accent-text)] bg-[var(--sf-accent-soft)] md:bg-[var(--sf-accent)] md:text-[var(--sf-accent-fg)]'
                     : 'text-[var(--sf-text-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)]'
                 }`}
               >
                 {tab.icon}
-                <span className="text-[11px] md:text-sm uppercase leading-none">
+                <span className="text-[10px] md:text-sm uppercase leading-none">
                   {tab.label}
                 </span>
                 {tab.badge && (
@@ -1201,15 +1228,26 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             {activeTab === 'armory' && (
               <ArmoryModal
                 save={save}
-                activeTheme={activeTheme}
-                unlockedThemes={unlockedThemes}
                 adminMode={adminMode}
                 embedded
                 onUnlockTower={onUnlockTower}
                 onBuyTurretUpgrade={onBuyTurretUpgrade}
                 onBuyUpgrade={onBuyUpgrade}
                 onRespec={onRespec}
+              />
+            )}
+
+            {activeTab === 'cosmetics' && (
+              <CosmeticsPanel
+                save={save}
+                activeTheme={activeTheme}
+                unlockedThemes={unlockedThemes}
+                adminMode={adminMode}
                 onSelectTheme={onSelectTheme}
+                onUpdateCosmetics={onUpdateCosmetics}
+                onUpdateAccount={onUpdateAccount}
+                onOpenAccountTab={() => onChangeTab('account')}
+                onNotify={onNotify}
               />
             )}
 
@@ -1218,6 +1256,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 unlockedTowers={save.unlockedTowers}
                 seenEnemies={save.seenEnemies}
                 adminMode={adminMode}
+              />
+            )}
+
+            {activeTab === 'account' && (
+              <AccountPanel
+                save={save}
+                adminMode={adminMode}
+                onUpdateAccount={onUpdateAccount}
+                onNotify={onNotify}
               />
             )}
           </div>

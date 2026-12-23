@@ -133,7 +133,7 @@ const TURRET_MANUAL_DOSSIERS: Record<string, TurretManualDossier> = {
     weakness:
       'Resets its damage ramp when switching targets—pair with swarm-clearing turrets for trash waves.',
     synergyCombo:
-      'Boss Melt — Radar + Spotlight Beacon + Acid Sprayer pushes Flak into massive boss DPS.',
+      'Boss Melt — Radar + Spotlight Beacon + Acid Spitter pushes Flak into massive boss DPS.',
   },
 };
 

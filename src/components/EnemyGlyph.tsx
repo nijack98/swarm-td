@@ -1,45 +1,75 @@
 import React from 'react';
-import { EnemyShape } from '../config/types';
+import { getEnemySpritePack } from '../config/cosmetics';
+import { useEquippedCosmetics } from '../config/cosmeticsContext';
+import { EnemyArchetype, EnemyShape, EnemySpritePackId } from '../config/types';
 
 interface EnemyGlyphProps {
   shape: EnemyShape;
   color: string;
+  enemyId?: EnemyArchetype;
+  enemyPackId?: EnemySpritePackId;
   locked?: boolean;
   className?: string;
 }
 
 /**
  * Crisp geometric SVG silhouette matching each canvas enemy archetype & boss.
+ * Automatically reflects the active Enemy Sprite Pack when `enemyId` is provided.
  */
 export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
   shape,
   color,
+  enemyId,
+  enemyPackId,
   locked = false,
   className = 'w-10 h-10',
 }) => {
-  const fill = locked ? '#1e293b' : color;
-  const stroke = locked ? '#475569' : '#0b0f14';
+  const equipped = useEquippedCosmetics();
+  const effectivePack = getEnemySpritePack(enemyPackId ?? equipped.enemyPack);
+  const usePack = Boolean(enemyId || enemyPackId);
+  const fill = locked
+    ? '#1e293b'
+    : enemyId && usePack
+      ? effectivePack.colorsById[enemyId] ?? color
+      : color;
+  const stroke = locked
+    ? '#475569'
+    : usePack && effectivePack.outlineStroke
+      ? effectivePack.outlineStroke
+      : '#0b0f14';
+  const shieldArcColor = usePack ? effectivePack.shieldArcColor : '#93c5fd';
+  const medicCrossColor = usePack ? effectivePack.medicCrossColor : '#f8fafc';
+  const hazmatCoreFill = usePack ? effectivePack.hazmatCoreFill : '#18181b';
+  const armorRimColor = usePack ? effectivePack.armorRimColor : '#e2e8f0';
+  const bossCoreColor = usePack ? effectivePack.bossCoreColor : '#fef08a';
+  const visorColor = !locked && usePack ? effectivePack.visorAccent : null;
 
   return (
     <svg viewBox="0 0 40 40" className={className} aria-hidden="true">
       {shape === 'triangle' && (
-        <polygon
-          points="33,20 10,9 14,20 10,31"
-          fill={fill}
-          stroke={stroke}
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
+        <>
+          <polygon
+            points="33,20 10,9 14,20 10,31"
+            fill={fill}
+            stroke={stroke}
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          {visorColor && <circle cx="24" cy="20" r="2.2" fill={visorColor} />}
+        </>
       )}
 
       {shape === 'chevron' && (
-        <polygon
-          points="35,20 11,8 18,20 11,32"
-          fill={fill}
-          stroke={stroke}
-          strokeWidth="2"
-          strokeLinejoin="round"
-        />
+        <>
+          <polygon
+            points="35,20 11,8 18,20 11,32"
+            fill={fill}
+            stroke={stroke}
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          {visorColor && <circle cx="26" cy="20" r="2" fill={visorColor} />}
+        </>
       )}
 
       {shape === 'hazmat' && (
@@ -53,8 +83,8 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
           />
           {!locked && (
             <>
-              <circle cx="20" cy="20" r="4.8" fill="#18181b" />
-              <circle cx="20" cy="20" r="1.8" fill="#fef08a" />
+              <circle cx="20" cy="20" r="4.8" fill={hazmatCoreFill} />
+              <circle cx="20" cy="20" r="1.8" fill={visorColor ?? '#fef08a'} />
             </>
           )}
         </>
@@ -75,11 +105,12 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
               cy="20"
               r="7"
               fill="none"
-              stroke="#e2e8f0"
+              stroke={armorRimColor}
               strokeWidth="1.8"
-              strokeOpacity="0.8"
+              strokeOpacity="0.88"
             />
           )}
+          {visorColor && <circle cx="26" cy="20" r="2" fill={visorColor} />}
         </>
       )}
 
@@ -95,7 +126,7 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
           <path
             d="M 27 8 A 14 14 0 0 1 27 32"
             fill="none"
-            stroke={locked ? '#475569' : '#93c5fd'}
+            stroke={locked ? '#475569' : shieldArcColor}
             strokeWidth="3.6"
             strokeLinecap="round"
           />
@@ -115,7 +146,7 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
           {!locked && (
             <path
               d="M 13 20 H 27 M 20 13 V 27"
-              stroke="#f8fafc"
+              stroke={medicCrossColor}
               strokeWidth="3.2"
               strokeLinecap="round"
             />
@@ -139,14 +170,14 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
                 cy="20"
                 r="9.5"
                 fill="none"
-                stroke="#e2e8f0"
+                stroke={armorRimColor}
                 strokeWidth="1.8"
               />
               <circle
                 cx="20"
                 cy="20"
                 r="4.8"
-                fill="#fef08a"
+                fill={bossCoreColor}
                 stroke="#7f1d1d"
                 strokeWidth="1.6"
               />
@@ -169,7 +200,7 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
               cx="20"
               cy="20"
               r="4.8"
-              fill="#fef08a"
+              fill={bossCoreColor}
               stroke="#881337"
               strokeWidth="1.6"
             />
@@ -193,7 +224,7 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
                 cy="20"
                 r="10"
                 fill="none"
-                stroke="#d9f99d"
+                stroke={armorRimColor}
                 strokeWidth="1.8"
                 strokeDasharray="4 2"
               />
@@ -201,9 +232,9 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
                 cx="20"
                 cy="20"
                 r="4.5"
-                fill="#fef08a"
-                stroke="#365314"
-                strokeWidth="1.6"
+                fill={bossCoreColor}
+                stroke="#14532d"
+                strokeWidth="1.5"
               />
             </>
           )}

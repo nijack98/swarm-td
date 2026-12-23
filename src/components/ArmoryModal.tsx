@@ -6,20 +6,14 @@ import {
   Dna,
   Flame,
   Lock,
-  Palette,
   Radio,
   RotateCcw,
   Sliders,
-  Sparkles,
   Wrench,
   X,
 } from 'lucide-react';
-import {
-  FUTURE_SPRITE_THEME_PACKS,
-  THEME_LIST,
-} from '../config/themes';
 import { TOWER_DEFS } from '../config/towers';
-import { SaveData, ThemeId } from '../config/types';
+import { SaveData } from '../config/types';
 import {
   SOFT_CAP_LEVEL,
   TURRET_UPGRADES_BY_TOWER,
@@ -54,15 +48,12 @@ import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 export type ArmorySubTab =
   | 'towers'
   | 'skills'
-  | 'themes'
   | 'commander'
   | 'field-ops'
   | 'medals';
 
 interface ArmoryModalProps {
   save: SaveData;
-  activeTheme: ThemeId;
-  unlockedThemes: ThemeId[];
   adminMode?: boolean;
   embedded?: boolean;
   initialSubTab?: ArmorySubTab;
@@ -70,7 +61,6 @@ interface ArmoryModalProps {
   onBuyTurretUpgrade: (upgradeKey: string) => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
-  onSelectTheme: (themeId: ThemeId) => void;
   onClose?: () => void;
 }
 
@@ -155,8 +145,6 @@ const MEDAL_RIBBONS = [
  */
 export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   save,
-  activeTheme,
-  unlockedThemes,
   adminMode = false,
   embedded = false,
   initialSubTab = 'towers',
@@ -164,7 +152,6 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onBuyTurretUpgrade,
   onBuyUpgrade,
   onRespec,
-  onSelectTheme,
   onClose,
 }) => {
   const [subTab, setSubTab] = useState<ArmorySubTab>(initialSubTab);
@@ -180,7 +167,6 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   const totalSpentBiomass = getTotalBiomassSpent(save);
   const canRespec =
     totalSpentBiomass > 0 || totalSkillRanks > 0 || totalTurretRanks > 0;
-  const unlockedThemeSet = new Set<ThemeId>(unlockedThemes);
 
   const subTabs: {
     id: ArmorySubTab;
@@ -199,12 +185,6 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
       label: 'Skills',
       badge: totalSkillRanks > 0 ? `Lv ${totalSkillRanks}` : undefined,
       icon: <Sliders className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'themes',
-      label: 'Themes',
-      badge: `${unlockedThemes.length}/${THEME_LIST.length}`,
-      icon: <Palette className="w-4 h-4 shrink-0" />,
     },
     {
       id: 'commander',
@@ -230,9 +210,6 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
     skills: adminMode
       ? 'Admin Mode active: global non-turret Biomass skills are free to test past Lv 10 soft-cap (real save protected).'
       : 'Global non-turret Biomass upgrades. Full gains Lv 1–10, smooth diminishing returns Lv 11+, 100% Free Respec.',
-    themes: adminMode
-      ? 'Admin Mode active: all 5 visual palettes unlocked for live preview without modifying your real save.'
-      : 'Equip unlocked battlefield palettes earned from sector clears. Synced live with Settings.',
     commander:
       'Active tactical call-ins deployed mid-battle to turn heavy swarm waves. Arriving in an upcoming update.',
     'field-ops':
@@ -765,178 +742,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
           </div>
         )}
 
-        {/* 3. THEMES: Sector 1-3 Unlocks + Future Biomass Sprite Themes */}
-        {subTab === 'themes' && (
-          <div data-testid="armory-themes-panel" className="space-y-5">
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <h3 className="font-display text-base font-bold uppercase tracking-wide text-[var(--sf-text)]">
-                  Battlefield Themes
-                </h3>
-                <span className="text-xs text-[var(--sf-text-muted)]">
-                  Clear Sectors 1–3 to unlock additional palettes
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {THEME_LIST.map((theme) => {
-                  const unlocked = unlockedThemeSet.has(theme.id);
-                  const active = activeTheme === theme.id;
-                  const unlockHint =
-                    theme.unlockType === 'default'
-                      ? 'Default Palette'
-                      : theme.unlockSectorLabel ?? 'Sector Clear';
-
-                  return (
-                    <button
-                      key={theme.id}
-                      type="button"
-                      data-testid={`armory-theme-card-${theme.id}`}
-                      data-unlocked={unlocked ? 'true' : 'false'}
-                      aria-pressed={active}
-                      disabled={!unlocked}
-                      onClick={() => {
-                        if (!unlocked) return;
-                        const audio = getSharedAudio();
-                        audio.unlockFromGesture();
-                        audio.playMenuToggle(true);
-                        getSharedHaptics().uiTap();
-                        onSelectTheme(theme.id);
-                      }}
-                      className={`flex flex-col justify-between gap-2.5 p-3.5 rounded-xl border text-left transition-all min-h-[124px] ${
-                        !unlocked
-                          ? 'bg-[var(--sf-surface-2)]/60 border-[var(--sf-border)] opacity-75 cursor-not-allowed'
-                          : active
-                            ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
-                            : 'bg-[var(--sf-surface-2)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-display text-base font-bold text-[var(--sf-text)] truncate">
-                            {theme.name}
-                          </span>
-                          {!unlocked ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-dim)] font-mono-num text-[10px] font-bold uppercase shrink-0">
-                              <Lock className="w-3 h-3" />
-                              Locked
-                            </span>
-                          ) : active ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[10px] font-extrabold uppercase shrink-0">
-                              <Check className="w-3 h-3 stroke-[2.8]" />
-                              Active
-                            </span>
-                          ) : (
-                            <span className="text-[11px] font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
-                              Equip
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          {theme.swatches.map((hex, i) => (
-                            <span
-                              key={i}
-                              className={`h-4 flex-1 rounded border border-black/25 ${
-                                unlocked ? '' : 'grayscale opacity-70'
-                              }`}
-                              style={{ backgroundColor: hex }}
-                            />
-                          ))}
-                        </div>
-
-                        <p className="text-xs text-[var(--sf-text-secondary)] leading-snug">
-                          {theme.shortDesc}
-                        </p>
-                      </div>
-
-                      <div className="pt-2 border-t border-[var(--sf-border)] flex items-center justify-between gap-2 text-[11px] font-mono-num">
-                        <span
-                          className={
-                            unlocked
-                              ? 'text-[var(--sf-bio-text)] font-semibold'
-                              : 'text-[var(--sf-text-muted)] font-semibold'
-                          }
-                        >
-                          {unlocked
-                            ? theme.unlockType === 'default'
-                              ? 'Unlocked · Default'
-                              : adminMode
-                                ? `${unlockHint} · Admin`
-                                : `Unlocked · ${unlockHint}`
-                            : `Unlock: ${unlockHint}`}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Future Biomass Sprite-Pack Theme Slot */}
-            <div
-              data-testid="armory-sprite-packs-coming-soon"
-              className="rounded-xl border border-dashed border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] p-4 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[var(--sf-bio-text)] shrink-0" />
-                  <h3 className="font-display text-base font-bold uppercase tracking-wide text-[var(--sf-text)]">
-                    Sprite Themes (Biomass) — Coming Soon
-                  </h3>
-                </div>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] font-mono-num text-[11px] font-bold text-[var(--sf-bio-text)]">
-                  <Dna className="w-3.5 h-3.5" />
-                  <span>Biomass Cosmetics</span>
-                </span>
-              </div>
-
-              <p className="text-xs text-[var(--sf-text-muted)] leading-relaxed">
-                Upcoming chassis and sprite reskins spend permanent Biomass
-                without altering turret combat stats.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {FUTURE_SPRITE_THEME_PACKS.map((pack) => (
-                  <div
-                    key={pack.id}
-                    data-testid={`sprite-pack-preview-${pack.id}`}
-                    className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)] p-3 flex flex-col gap-2 opacity-85"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-sm font-bold text-[var(--sf-text)] truncate">
-                        {pack.name}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] font-mono-num text-[10px] font-bold uppercase text-[var(--sf-text-muted)] shrink-0">
-                        Coming Soon
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {pack.swatches.map((hex, i) => (
-                        <span
-                          key={i}
-                          className="h-3 flex-1 rounded-sm border border-black/20"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-[var(--sf-text-muted)] truncate">
-                        {pack.shortDesc}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-mono-num font-bold text-[var(--sf-bio-text)] shrink-0">
-                        <Dna className="w-3 h-3" />
-                        {pack.biomassCost.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* 4. COMMANDER (Coming Soon) */}
+        {/* 3. COMMANDER (Coming Soon) */}
         {subTab === 'commander' && (
           <div data-testid="armory-commander-panel" className="space-y-4">
             <div className="rounded-xl border border-dashed border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] p-4 sm:p-5 space-y-4">

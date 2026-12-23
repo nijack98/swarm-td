@@ -129,6 +129,7 @@ export const NextWavePreview: React.FC<NextWavePreviewProps> = ({
                     <EnemyGlyph
                       shape={enemy.shape}
                       color={enemy.color}
+                      enemyId={enemy.enemyType}
                       className="w-4 h-4"
                     />
                   </div>

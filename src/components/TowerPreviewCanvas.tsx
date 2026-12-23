@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react';
+import { useEquippedCosmetics } from '../config/cosmeticsContext';
 import { getThemePalette } from '../config/themes';
 import { TOWER_BY_ID } from '../config/towers';
-import { ThemeId, TowerTrackId, TowerTrackRanks } from '../config/types';
+import { ThemeId, TowerTrackId, TowerTrackRanks, TurretSpritePackId } from '../config/types';
 import { renderTowerSilhouette } from '../engine/towerRenderer';
 
 interface TowerPreviewCanvasProps {
@@ -11,6 +12,7 @@ interface TowerPreviewCanvasProps {
   angle: number;
   size?: number;
   themeId?: ThemeId;
+  spritePackId?: TurretSpritePackId;
 }
 
 /**
@@ -25,9 +27,12 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
   angle,
   size = 96,
   themeId,
+  spritePackId,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const def = TOWER_BY_ID[towerId];
+  const equipped = useEquippedCosmetics();
+  const effectivePack: TurretSpritePackId = spritePackId ?? equipped.turretPack;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -116,6 +121,7 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
         alpha: 1,
         previewHighlightTrack: previewTrack,
         showHitboxRing: true,
+        spritePackId: effectivePack,
       });
       ctx.restore();
 
@@ -131,7 +137,7 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
 
     rafId = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(rafId);
-  }, [towerId, def, trackRanks, previewTrack, angle, size, themeId]);
+  }, [towerId, def, trackRanks, previewTrack, angle, size, themeId, effectivePack]);
 
   if (!def) return null;
 

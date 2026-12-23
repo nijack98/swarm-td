@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
+import { useEquippedCosmetics } from '../config/cosmeticsContext';
 import { TOWER_BY_ID } from '../config/towers';
-import { TowerTrackRanks } from '../config/types';
+import { TowerTrackRanks, TurretSpritePackId } from '../config/types';
 import { renderTowerSilhouette } from '../engine/towerRenderer';
 
 interface TowerSpriteCanvasProps {
@@ -13,11 +14,13 @@ interface TowerSpriteCanvasProps {
   angle?: number;
   /** Renders a high-contrast classified silhouette when true (e.g., locked Manual card). */
   locked?: boolean;
+  /** Optional explicit Turret Sprite Pack override for preview cards. */
+  spritePackId?: TurretSpritePackId;
   className?: string;
 }
 
 /**
- * Single Source of Truth turret sprite component (`v0.9.5-alpha`).
+ * Single Source of Truth turret sprite component (`v0.9.5-alpha` / `v0.10.0-alpha`).
  * Renders any tower at DPR sharpness by invoking the exact `renderTowerSilhouette`
  * Canvas 2D renderer used by SwarmEngine on the live battlefield — zero RAF loop.
  */
@@ -27,9 +30,12 @@ export const TowerSpriteCanvas: React.FC<TowerSpriteCanvasProps> = ({
   size = 36,
   angle,
   locked = false,
+  spritePackId,
   className = '',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const equipped = useEquippedCosmetics();
+  const effectivePack: TurretSpritePackId = spritePackId ?? equipped.turretPack;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -90,10 +96,11 @@ export const TowerSpriteCanvas: React.FC<TowerSpriteCanvasProps> = ({
       isHovered: false,
       alpha: locked ? 0.65 : 1,
       showHitboxRing: false,
+      spritePackId: effectivePack,
     });
 
     ctx.restore();
-  }, [towerId, tier, size, angle, locked]);
+  }, [towerId, tier, size, angle, locked, effectivePack]);
 
   return (
     <canvas

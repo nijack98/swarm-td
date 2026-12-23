@@ -1,12 +1,9 @@
 import React, { useState } from 'react';
 import {
   BatteryCharging,
-  Check,
   ChevronDown,
   Gauge,
-  Lock,
   Music,
-  Palette,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -17,15 +14,13 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { THEME_LIST } from '../config/themes';
-import { FpsCap, GameSettings, ThemeId } from '../config/types';
+import { FpsCap, GameSettings } from '../config/types';
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
 import { FPS_CAP_OPTIONS } from '../engine/simClock';
 
 interface SettingsModalProps {
   settings: GameSettings;
-  unlockedThemes: ThemeId[];
   inMatch: boolean;
   liveFps: number;
   adminMode: boolean;
@@ -36,15 +31,14 @@ interface SettingsModalProps {
 }
 
 /**
- * Dedicated Settings Modal (`v0.9.7-alpha`).
+ * Dedicated Settings Modal (`v0.10.0-alpha`).
  * Accessible from both Main Menu and in-match Pause screen; persists live to localStorage.
- * Houses Split Audio Channels (Gameplay, UI, Music — Coming Soon), Haptics & Visual Juice,
- * unlock-aware 5-Theme Selector (synced with Armory), 3-Stage FPS Battery Saver,
+ * Houses Split Audio Channels, Haptics & Visual Juice, 3-Stage FPS Battery Saver,
  * and collapsible "Alpha / Dev Tools" (Admin Mode + Reset Progress).
+ * Visual themes & cosmetic packs live in the dedicated Cosmetics tab (never switched mid-match).
  */
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
-  unlockedThemes,
   inMatch,
   liveFps,
   adminMode,
@@ -57,7 +51,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const gameplayPercent = Math.round(settings.gameplayVolume * 100);
   const uiPercent = Math.round(settings.uiVolume * 100);
   const musicPercent = Math.round(settings.musicVolume * 100);
-  const unlockedThemeSet = new Set<ThemeId>(unlockedThemes);
 
   const playToggleFeedback = (active = true) => {
     const audio = getSharedAudio();
@@ -92,7 +85,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Settings
               </h2>
               <p className="text-[13px] text-[var(--sf-text-muted)]">
-                Audio channels, haptics, juice, themes, FPS cap &amp; dev tools
+                Audio channels, haptics, visual juice, FPS cap &amp; dev tools
               </p>
             </div>
           </div>
@@ -428,86 +421,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </section>
 
-          {/* 3. 5-Theme Selector (Synced with Armory Unlocks) */}
-          <section
-            aria-label="Theme Palette Selector"
-            className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] p-3.5 space-y-2.5"
+          {/* Visual Themes & Cosmetic Packs moved to dedicated Cosmetics Tab */}
+          <div
+            data-testid="settings-cosmetics-note"
+            className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)]/70 px-3.5 py-2.5 text-xs text-[var(--sf-text-muted)] leading-snug"
           >
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <Palette className="w-4 h-4 text-[var(--sf-accent-text)]" />
-                <h3 className="font-display text-base font-bold uppercase tracking-wide text-[var(--sf-text)]">
-                  Visual Theme
-                </h3>
-              </div>
-              <span className="text-xs text-[var(--sf-text-muted)]">
-                Synced with Armory · {unlockedThemes.length}/{THEME_LIST.length} unlocked
-              </span>
-            </div>
+            Visual themes, turret skins, effect packs &amp; enemy packs live in the{' '}
+            <strong className="text-[var(--sf-text-secondary)]">Cosmetics</strong> tab on the Main Menu and cannot be switched mid-match.
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {THEME_LIST.map((theme) => {
-                const active = settings.theme === theme.id;
-                const unlocked = unlockedThemeSet.has(theme.id);
-                return (
-                  <button
-                    key={theme.id}
-                    type="button"
-                    data-testid={`theme-option-${theme.id}`}
-                    data-unlocked={unlocked ? 'true' : 'false'}
-                    aria-pressed={active}
-                    disabled={!unlocked}
-                    onClick={() => {
-                      if (!unlocked) return;
-                      playToggleFeedback(true);
-                      onUpdateSettings({ theme: theme.id as ThemeId });
-                    }}
-                    title={
-                      unlocked
-                        ? `${theme.name}: ${theme.shortDesc}`
-                        : `Locked — ${theme.unlockSectorLabel ?? 'Clear sector'} to unlock`
-                    }
-                    className={`flex flex-col gap-1.5 p-3 rounded-xl border text-left transition-all min-h-[56px] ${
-                      !unlocked
-                        ? 'bg-[var(--sf-surface)]/65 border-[var(--sf-border)] opacity-70 cursor-not-allowed'
-                        : active
-                          ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
-                          : 'bg-[var(--sf-surface)] border-[var(--sf-border)] hover:border-[var(--sf-border-strong)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-display text-[15px] font-bold text-[var(--sf-text)] truncate">
-                        {theme.name}
-                      </span>
-                      {!unlocked ? (
-                        <Lock className="w-3.5 h-3.5 text-[var(--sf-text-dim)] shrink-0" />
-                      ) : active ? (
-                        <Check className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />
-                      ) : null}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {theme.swatches.map((hex, i) => (
-                        <span
-                          key={i}
-                          className={`h-3 flex-1 rounded-sm border border-black/25 ${
-                            unlocked ? '' : 'grayscale opacity-70'
-                          }`}
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                    <span className="text-[11px] text-[var(--sf-text-muted)] leading-tight truncate">
-                      {unlocked
-                        ? theme.shortDesc
-                        : `Locked · ${theme.unlockSectorLabel ?? 'Clear Sector'}`}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* 4. 3-Stage FPS Battery Saver */}
+          {/* 3. 3-Stage FPS Battery Saver */}
           <section
             aria-label="FPS Battery Saver"
             className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] p-3.5 space-y-2.5"

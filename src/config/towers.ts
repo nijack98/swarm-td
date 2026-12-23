@@ -713,10 +713,10 @@ export const TOWER_DEFS: TowerDef[] = [
   },
   {
     id: 'acid',
-    name: 'Acid Sprayer',
+    name: 'Acid Spitter',
     shortRole: 'Armor Melt',
     description:
-      'Pressurized bio-vat launcher that splashes corrosive acid to melt heavy armor and damage clusters over time.',
+      'Pressurized bio-acid launcher that spits corrosive globs to melt heavy armor and damage clusters over time.',
     archetype: 'acid',
     placementType: 'land',
     footprintRadius: 18,

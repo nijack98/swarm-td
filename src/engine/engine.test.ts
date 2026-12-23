@@ -4,7 +4,6 @@ import { CHANGELOG, CURRENT_VERSION, ROADMAP } from '../config/changelog';
 import {
   DEFAULT_THEME_ID,
   DEFAULT_UNLOCKED_THEMES,
-  FUTURE_SPRITE_THEME_PACKS,
   SECTOR_THEME_REWARDS,
   THEME_LIST,
   THEME_PALETTES,
@@ -12,6 +11,23 @@ import {
   getThemePalette,
   isThemeId,
 } from '../config/themes';
+import {
+  EFFECT_PACKS,
+  ENEMY_SPRITE_PACKS,
+  TURRET_SPRITE_PACKS,
+  sanitizeEquippedCosmetics,
+} from '../config/cosmetics';
+import {
+  AVATAR_DEFS,
+  DEFAULT_AVATAR_ID,
+  computeRunXpReward,
+  formatPlayerTag,
+  getAccountLevelInfo,
+  getUnlockedAvatars,
+  sanitizeAccountProfile,
+  sanitizeUsername,
+} from '../config/account';
+import { CloudSaveManager } from './cloudSave';
 import { BOSS_ARCHETYPES, ENEMY_BY_ID, ENEMY_DEFS } from '../config/enemies';
 import {
   BIOME_PACKS,
@@ -133,6 +149,8 @@ import {
   respecUpgradesInSave,
   sanitizeGameSettings,
   unlockTowerInSave,
+  updateAccountProfileInSave,
+  updateCosmeticsInSave,
 } from './progression';
 import {
   ARMOR_SHRED_DAMAGE_AMP,
@@ -156,6 +174,8 @@ import {
   canEffectiveUnlockTower,
   createEmptyAdminSandbox,
   getEffectiveSave,
+  getEffectiveUnlockedAvatars,
+  isEffectiveAvatarUnlocked,
   isEffectiveEndlessUnlocked,
   isEffectiveHardcoreUnlocked,
   isEffectiveLevelUnlocked,
@@ -2290,9 +2310,9 @@ test('Combined Arms Synergies (v0.9.0-alpha): Thermal Detonation, Cryo Shatter, 
   assert.equal(isEliteOrBossEnemy(ENEMY_BY_ID.boss_juggernaut.code, 1), true);
 });
 
-test('Settings, 5 Themes, Audio Master Volume, and Hold-to-Reset Settings Preservation (v0.9.2-alpha)', () => {
-  // All 5 themes exist with 4 preview swatches and complete Canvas palettes
-  assert.equal(THEME_LIST.length, 5);
+test('Settings, 12 Themes, Audio Master Volume, and Hold-to-Reset Settings Preservation (v0.9.2-alpha / v0.10.0-alpha)', () => {
+  // All 12 themes exist (2 default + 10 sector unlocks) with 4 preview swatches and complete Canvas palettes
+  assert.equal(THEME_LIST.length, 12);
   assert.equal(DEFAULT_THEME_ID, 'tactical-dark');
   for (const id of ['tactical-dark', 'daylight', 'amber-crt', 'arctic-slate', 'night-ops'] as const) {
     assert.equal(isThemeId(id), true);
@@ -2653,7 +2673,7 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
     peakSwarm: 220,
   });
   assert.deepEqual(clear3.newlyUnlockedThemes, ['night-ops']);
-  assert.equal(getUnlockedThemes(clear3.nextSave).length, THEME_LIST.length);
+  assert.equal(getUnlockedThemes(clear3.nextSave).length, 5);
 
   // 3. Legacy save migration retroactively grants sector themes for already-cleared sectors
   //    and clamps an illegally equipped locked theme back to DEFAULT_THEME_ID
@@ -2686,7 +2706,7 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   assert.equal(wipedLocked.settings?.muted, true);
   assert.deepEqual(getUnlockedThemes(wipedLocked), [...DEFAULT_UNLOCKED_THEMES]);
 
-  // 4. Admin Mode non-destructively unlocks all 5 themes without mutating realSave
+  // 4. Admin Mode non-destructively unlocks all 12 themes without mutating realSave
   const realJsonBefore = JSON.stringify(fresh);
   for (const theme of THEME_LIST) {
     assert.equal(isEffectiveThemeUnlocked(fresh, theme.id, true), true);
@@ -2696,23 +2716,24 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   assert.equal(JSON.stringify(fresh), realJsonBefore);
   assert.equal(isEffectiveThemeUnlocked(fresh, 'night-ops', false), false);
 
-  // 5. Future Biomass Sprite-Pack theme schema hooks are well-formed
-  assert.ok(FUTURE_SPRITE_THEME_PACKS.length >= 2);
-  for (const pack of FUTURE_SPRITE_THEME_PACKS) {
-    assert.equal(pack.unlockType, 'biomass');
-    assert.ok(pack.biomassCost > 0);
-    assert.ok(pack.spritePackId.length > 0);
+  // 5. Real Cosmetic Packs (Turrets, Effects, Enemies) are shipped & well-formed
+  assert.equal(TURRET_SPRITE_PACKS.length, 2);
+  assert.equal(EFFECT_PACKS.length, 3);
+  assert.equal(ENEMY_SPRITE_PACKS.length, 2);
+  for (const pack of [...TURRET_SPRITE_PACKS, ...EFFECT_PACKS, ...ENEMY_SPRITE_PACKS]) {
     assert.equal(pack.swatches.length, 4);
+    assert.ok(pack.name.trim().length > 0);
   }
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.9.9-alpha');
-  assert.equal(CHANGELOG.length, 30);
+  assert.equal(CURRENT_VERSION, 'v0.10.0-alpha');
+  assert.equal(CHANGELOG.length, 31);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.10.0-alpha',
       'v0.9.9-alpha',
       'v0.9.8-alpha',
       'v0.9.7-alpha',
@@ -3765,9 +3786,12 @@ test('v0.9.9-alpha Barricade Specialization Tree: 4 branches, opensLane rules, L
   assert.ok(Math.abs(markedDmg.totalDamage - baseDmg.totalDamage * 1.53) < 0.01);
 });
 
-test('v0.9.9-alpha 4 New Turrets (Tesla, Acid Sprayer, Radar, Flak) & Armored Target Priority', () => {
+test('v0.9.9-alpha 4 New Turrets (Tesla, Acid Spitter, Radar, Flak) & Armored Target Priority', () => {
   const newIds = ['tesla', 'acid', 'radar', 'flak'] as const;
   const defaultMods = computePlayerModifiers(createDefaultSave());
+
+  assert.equal(TOWER_BY_ID.acid.name, 'Acid Spitter');
+  assert.equal(TOWER_DEFS.filter((t) => t.archetype === 'cryo').length, 1);
 
   for (const id of newIds) {
     const def = TOWER_BY_ID[id];
@@ -4114,4 +4138,162 @@ test('Procedural Map Generator V2: 6 archetypes, 120+ fuzz matrix, SF2 seed shar
   assert.equal(JSON.stringify(result.nextSave.levelStars), prevStars);
   assert.equal(JSON.stringify(result.nextSave.highScores), prevScores);
   assert.equal(JSON.stringify(result.nextSave.unlockedThemes), prevThemes);
+});
+
+test('v0.10.0-alpha 12 Colour Themes (Sectors 1-10), Light Themes & Cosmetic Packs', () => {
+  // Every Sector 1..10 unlocks its own unique theme ID
+  assert.equal(THEME_LIST.length, 12);
+  const sectorThemeIds = new Set<string>();
+  for (let i = 1; i <= 10; i++) {
+    const id = `lvl_${i}`;
+    const reward = getSectorThemeReward(id);
+    assert.ok(reward, `Missing theme reward for ${id}`);
+    assert.equal(isThemeId(reward), true);
+    assert.equal(sectorThemeIds.has(reward!), false, `Duplicate theme reward ${reward}`);
+    sectorThemeIds.add(reward!);
+  }
+  assert.equal(sectorThemeIds.size, 10);
+
+  // Light themes flagged properly for UI contrast
+  assert.equal(getThemePalette('daylight').isLight, true);
+  assert.equal(getThemePalette('sandstorm-tan').isLight, true);
+  assert.equal(getThemePalette('solar-paper').isLight, true);
+  assert.equal(THEME_LIST.filter((t) => t.isLight).length, 3);
+
+  // Clearing Sector 10 grants Obsidian Gold retroactively on migration
+  const migratedAll = migrateSaveData({
+    version: SAVE_SCHEMA_VERSION,
+    levelStars: Object.fromEntries(
+      LEVEL_DEFS.map((l) => [
+        l.id,
+        { normalClear: true, perfectHp: false, speedClear: false, hardcoreClear: false, endlessStar: false },
+      ])
+    ),
+    settings: { ...DEFAULT_GAME_SETTINGS, theme: 'obsidian-gold' },
+  });
+  assert.equal(getUnlockedThemes(migratedAll).length, 12);
+  assert.equal(migratedAll.settings?.theme, 'obsidian-gold');
+
+  // Turret (2), Effect (3 with 15 particle slots), Enemy (2 with 9 slots)
+  assert.equal(TURRET_SPRITE_PACKS.length, 2);
+  assert.equal(EFFECT_PACKS.length, 3);
+  assert.equal(ENEMY_SPRITE_PACKS.length, 2);
+  for (const fx of EFFECT_PACKS) {
+    assert.equal(fx.particlePalette.length, 15);
+    assert.equal(fx.flameConeStops.length, 3);
+  }
+  for (const ep of ENEMY_SPRITE_PACKS) {
+    assert.equal(ep.colorsByCode.length, ENEMY_DEFS.length);
+  }
+  assert.deepEqual(
+    sanitizeEquippedCosmetics({ turretPack: 'bad', effectPack: 'bad', enemyPack: 'bad' }),
+    { turretPack: 'default', effectPack: 'default', enemyPack: 'default' }
+  );
+
+  // Cosmetic pack updates preserve save cleanly & never alter turret bounds
+  const withPacks = updateCosmeticsInSave(createDefaultSave(), {
+    turretPack: 'carbon-ops',
+    effectPack: 'plasma-cyan',
+    enemyPack: 'cyber-swarm',
+  });
+  assert.equal(withPacks.cosmetics?.turretPack, 'carbon-ops');
+  assert.equal(withPacks.cosmetics?.effectPack, 'plasma-cyan');
+  assert.equal(withPacks.cosmetics?.enemyPack, 'cyber-swarm');
+  for (const t of TOWER_DEFS) {
+    assert.ok(getTowerVisualBoundsRadius(t.archetype, 3, 5) <= t.footprintRadius);
+  }
+});
+
+test('v0.10.0-alpha Account Profile, 16 Avatars, Cosmetic XP (Zero Combat Bonus) & Local-First Cloud Save', async () => {
+  // Username sanitization & persistent #ID tag
+  assert.equal(sanitizeUsername('   Alpha!! @Cmdr  '), 'Alpha Cmdr');
+  assert.equal(sanitizeUsername('   '), 'Commander');
+  const fresh = createDefaultSave();
+  const profile = sanitizeAccountProfile(fresh.account);
+  assert.match(profile.discriminator, /^\d{4}$/);
+  assert.equal(formatPlayerTag({ username: 'Nova', discriminator: '4821' }), 'Nova#4821');
+
+  // 10 default + 6 unlockable avatars
+  assert.equal(AVATAR_DEFS.length, 16);
+  assert.equal(AVATAR_DEFS.filter((a) => a.unlockType === 'default').length, 10);
+  assert.equal(AVATAR_DEFS.filter((a) => a.unlockType !== 'default').length, 6);
+  assert.equal(getUnlockedAvatars(fresh).length, 10);
+
+  // Admin Mode non-destructively unlocks all 16 avatars
+  assert.equal(getEffectiveUnlockedAvatars(fresh, true).length, 16);
+  assert.equal(isEffectiveAvatarUnlocked(fresh, 'avatar_sector10', true), true);
+  assert.equal(isEffectiveAvatarUnlocked(fresh, 'avatar_sector10', false), false);
+
+  // Locked avatar cannot be equipped in normal mode
+  const blockedAvatar = updateAccountProfileInSave(fresh, { avatarId: 'avatar_sector10' }, false);
+  assert.equal(blockedAvatar.account?.avatarId, DEFAULT_AVATAR_ID);
+
+  // Victory awards XP, unlocks Sector 1 + Perfect HP avatars, and can trigger level-up
+  const xpReward = computeRunXpReward({
+    victory: true,
+    mode: 'hardcore',
+    waveReached: 8,
+    kills: 400,
+    newStarsCount: 3,
+    perfectHp: true,
+    speedClear: true,
+  });
+  assert.ok(xpReward >= 500);
+
+  const runRes = recordRunCompletion(fresh, {
+    level: LEVEL_DEFS[0],
+    mode: 'normal',
+    victory: true,
+    baseHp: 20,
+    maxBaseHp: 20,
+    elapsedSeconds: 85,
+    waveReached: LEVEL_DEFS[0].waves.length,
+    kills: 300,
+    biomassEarned: 800,
+    peakSwarm: 90,
+  });
+  assert.ok(runRes.xpEarned > 0);
+  assert.ok(runRes.leveledUp);
+  assert.ok(runRes.accountLevelAfter > runRes.accountLevelBefore);
+  assert.ok(runRes.newlyUnlockedAvatars.includes('avatar_sector1'));
+  assert.ok(runRes.newlyUnlockedAvatars.includes('avatar_perfect'));
+
+  // Reset preserves username + discriminator while resetting XP and clamping locked avatars
+  const named = updateAccountProfileInSave(
+    { ...runRes.nextSave, account: { ...runRes.nextSave.account!, xp: 999999, avatarId: 'avatar_sector1' } },
+    { username: 'Valkyrie' },
+    false
+  );
+  const wiped = resetProgressPreservingSettings(named);
+  assert.equal(wiped.account?.username, 'Valkyrie');
+  assert.equal(wiped.account?.discriminator, named.account?.discriminator);
+  assert.equal(wiped.account?.xp, 0);
+  assert.equal(wiped.account?.avatarId, DEFAULT_AVATAR_ID);
+
+  // STRICT GUARANTEE: Account Level 1 vs Account Level 50 has ZERO gameplay stat bonuses
+  const lvl1Save = { ...fresh, account: { ...profile, xp: 0 } };
+  const lvl50Save = { ...fresh, account: { ...profile, xp: 500000 } };
+  assert.ok(getAccountLevelInfo(lvl50Save.account.xp).level >= 25);
+  assert.deepEqual(computePlayerModifiers(lvl1Save), computePlayerModifiers(lvl50Save));
+  const mods1 = computePlayerModifiers(lvl1Save);
+  const mods50 = computePlayerModifiers(lvl50Save);
+  for (const t of TOWER_DEFS) {
+    assert.deepEqual(
+      resolveTowerCombatStats(t, { damage: 1, fireRate: 1, coreStat: 1, uniquePerk: 0 }, mods1),
+      resolveTowerCombatStats(t, { damage: 1, fireRate: 1, coreStat: 1, uniquePerk: 0 }, mods50)
+    );
+  }
+
+  // Local-First Cloud Save framework: local works; Google & Apple resolve cleanly with zero errors
+  const cloud = new CloudSaveManager();
+  assert.equal(cloud.listProviderMeta().length, 3);
+  const localSync = await cloud.syncNow(named);
+  assert.equal(localSync.ok, true);
+  assert.equal(localSync.status, 'local_only');
+  const googleRes = await cloud.requestSignIn('google');
+  assert.equal(googleRes.ok, false);
+  assert.equal(googleRes.status, 'local_only');
+  const appleRes = await cloud.requestSignIn('apple');
+  assert.equal(appleRes.ok, false);
+  assert.equal(appleRes.status, 'local_only');
 });
