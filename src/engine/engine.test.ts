@@ -23,7 +23,13 @@ import {
   getWaveDefForRun,
 } from '../config/levels';
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
-import { MapObstacleDef } from '../config/types';
+import { GeneratorBlockingPreset, MapObstacleDef, MapSize } from '../config/types';
+import {
+  formatMapSeed,
+  generateProceduralMap,
+  renderGeneratedMapPreview,
+  validateGeneratedLevel,
+} from './mapGenerator';
 import {
   computeEffectiveBurnDps,
   computeEffectiveMoveSpeed,
@@ -3629,11 +3635,164 @@ test('Map Overhaul: Natural Difficulty Curve (High -> Mixed -> Low Blocking Free
   }
 });
 
+test('Procedural Map Generator: 36 combos x 3 seeds valid, deterministic, camera-framed, theme-rendered, biomass-only progression', () => {
+  const sizes: MapSize[] = ['small', 'medium', 'large'];
+  const presets: GeneratorBlockingPreset[] = ['open', 'mixed', 'locked'];
+  const seeds = [101, 4242, 98765];
 
+  // 1. Fuzz all 36 combinations x 3 seeds = 108 generated maps
+  for (const size of sizes) {
+    for (const blockingFreedom of presets) {
+      for (const includeWater of [false, true]) {
+        for (const includeCover of [false, true]) {
+          for (const seed of seeds) {
+            const opts = { size, blockingFreedom, includeWater, includeCover, seed };
+            const lvl = generateProceduralMap(opts);
+            assert.equal(lvl.isGenerated, true);
+            assert.equal(lvl.mapSize, size);
+            assert.equal(lvl.generatorSeed, seed);
+            assert.ok(formatMapSeed(seed).startsWith('#'));
 
+            const res = validateGeneratedLevel(lvl, opts);
+            assert.equal(
+              res.valid,
+              true,
+              `Generated map invalid for ${JSON.stringify(opts)}: ${res.errors.join('; ')}`
+            );
+          }
+        }
+      }
+    }
+  }
 
+  // 2. Determinism: same seed produces identical structure; different seeds differ
+  const detOpts = {
+    size: 'medium' as MapSize,
+    blockingFreedom: 'mixed' as GeneratorBlockingPreset,
+    includeWater: true,
+    includeCover: true,
+    seed: 7777,
+  };
+  const a = generateProceduralMap(detOpts);
+  const b = generateProceduralMap(detOpts);
+  const c = generateProceduralMap({ ...detOpts, seed: 8888 });
+  assert.deepEqual(a.nodes, b.nodes);
+  assert.deepEqual(a.edges, b.edges);
+  assert.deepEqual(a.barricadeSlots, b.barricadeSlots);
+  assert.deepEqual(a.waterZones, b.waterZones);
+  assert.deepEqual(a.mapObstacles, b.mapObstacles);
+  assert.notEqual(JSON.stringify(a.nodes) + JSON.stringify(a.waterZones), JSON.stringify(c.nodes) + JSON.stringify(c.waterZones));
 
+  // 3. Camera framing for Small/Medium/Large on mobile portrait, mobile landscape, and desktop
+  const viewports = [
+    { w: 375, h: 540 },
+    { w: 390, h: 640 },
+    { w: 844, h: 300 },
+    { w: 1440, h: 812 },
+  ];
+  for (const size of sizes) {
+    const lvl = generateProceduralMap({
+      size,
+      blockingFreedom: 'open',
+      includeWater: true,
+      includeCover: true,
+      seed: 2026,
+    });
+    for (const vp of viewports) {
+      const cam = new Camera2D();
+      cam.updateViewport(vp.w, vp.h, true);
+      cam.setWorldBounds(lvl.mapWidth, lvl.mapHeight, true);
+      assert.equal(cam.x, lvl.mapWidth * 0.5);
+      assert.equal(cam.y, lvl.mapHeight * 0.5);
+      assert.equal(cam.getRelativeZoom(), 1);
+      const bounds = cam.getVisibleWorldBounds();
+      assert.ok(bounds.minX <= 0.5 && bounds.maxX >= lvl.mapWidth - 0.5);
+      assert.ok(bounds.minY <= 0.5 && bounds.maxY >= lvl.mapHeight - 0.5);
+    }
+  }
 
+  // 4. Render preview & static terrain across all 5 themes (including Daylight)
+  let previewCalls = 0;
+  const mockCtx = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (typeof prop === 'string') {
+          if (
+            [
+              'save',
+              'restore',
+              'clearRect',
+              'strokeRect',
+              'fillRect',
+              'beginPath',
+              'closePath',
+              'moveTo',
+              'lineTo',
+              'quadraticCurveTo',
+              'arc',
+              'ellipse',
+              'rect',
+              'fill',
+              'stroke',
+              'clip',
+              'translate',
+              'scale',
+              'rotate',
+              'setLineDash',
+              'fillText',
+            ].includes(prop)
+          ) {
+            return () => {
+              previewCalls++;
+            };
+          }
+        }
+        return undefined;
+      },
+      set() {
+        return true;
+      },
+    }
+  ) as unknown as CanvasRenderingContext2D;
 
+  const sampleMap = generateProceduralMap({
+    size: 'medium',
+    blockingFreedom: 'mixed',
+    includeWater: true,
+    includeCover: true,
+    seed: 1337,
+  });
+  for (const theme of THEME_LIST) {
+    const before = previewCalls;
+    renderGeneratedMapPreview(mockCtx, sampleMap, theme.canvas, 440, 220);
+    assert.ok(previewCalls > before, `Preview should issue draw calls for theme ${theme.id}`);
+  }
 
-
+  // 5. Progression: generated map banks biomass ONLY (no stars, high scores, or theme unlocks)
+  const baseSave = createDefaultSave();
+  const prevStars = JSON.stringify(baseSave.levelStars);
+  const prevScores = JSON.stringify(baseSave.highScores);
+  const prevThemes = JSON.stringify(baseSave.unlockedThemes);
+  const prevBank = baseSave.biomassBank;
+  const result = recordRunCompletion(baseSave, {
+    level: sampleMap,
+    mode: 'normal',
+    victory: true,
+    baseHp: sampleMap.baseHp,
+    maxBaseHp: sampleMap.baseHp,
+    elapsedSeconds: 90,
+    waveReached: sampleMap.waves.length,
+    kills: 240,
+    biomassEarned: 185,
+    peakSwarm: 30,
+  });
+  assert.equal(result.nextSave.biomassBank, prevBank + 185);
+  assert.equal(result.newStarsCount, 0);
+  assert.equal(result.isPersonalBest, false);
+  assert.equal(result.highScoreRank, null);
+  assert.deepEqual(result.newlyUnlockedThemes, []);
+  assert.equal(JSON.stringify(result.nextSave.levelStars), prevStars);
+  assert.equal(JSON.stringify(result.nextSave.highScores), prevScores);
+  assert.equal(JSON.stringify(result.nextSave.unlockedThemes), prevThemes);
+});

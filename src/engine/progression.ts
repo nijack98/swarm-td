@@ -1071,6 +1071,17 @@ export function recordRunCompletion(
   let newStarsCount = 0;
   let newlyUnlockedThemes: ThemeId[] = [];
 
+  if (params.level.isGenerated) {
+    return {
+      nextSave: workingSave,
+      starsEarnedThisRun,
+      newStarsCount: 0,
+      newlyUnlockedThemes: [],
+      isPersonalBest: false,
+      highScoreRank: null,
+    };
+  }
+
   if (params.victory && params.mode !== 'endless') {
     const res = recordLevelVictory(
       workingSave,

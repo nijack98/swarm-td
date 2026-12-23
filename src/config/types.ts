@@ -365,6 +365,8 @@ export interface LevelChallenges {
 export type MapSize = 'small' | 'medium' | 'large';
 export type MapSizeLabel = 'Small' | 'Medium' | 'Large';
 export type BlockingFreedom = 'high' | 'mixed' | 'low';
+export type GeneratorBlockingPreset = 'open' | 'mixed' | 'locked';
+export type BlockingPresetLabel = 'Open' | 'Mixed' | 'Locked';
 
 export interface LevelDef {
   id: string;
@@ -385,6 +387,12 @@ export interface LevelDef {
   blockingFreedom: BlockingFreedom;
   /** Human-readable blocking freedom summary for sector metadata/docs. */
   blockingFreedomLabel: string;
+  /** True when created by the procedural map generator instead of the campaign. */
+  isGenerated?: boolean;
+  /** Deterministic seed used to generate this map (when isGenerated is true). */
+  generatorSeed?: number;
+  /** Short generator preset label ('Open' | 'Mixed' | 'Locked'). */
+  blockingPresetLabel?: BlockingPresetLabel;
   laneCount: number;
   difficultyLabel: string;
   startingCash: number;
@@ -567,6 +575,10 @@ export interface HudSnapshot {
   screen: ScreenState;
   levelId: string;
   levelName: string;
+  mapSizeLabel?: MapSizeLabel;
+  blockingFreedomLabel?: string;
+  blockingPresetLabel?: BlockingPresetLabel;
+  isGeneratedMap?: boolean;
   mode: GameMode;
   cash: number;
   baseHp: number;

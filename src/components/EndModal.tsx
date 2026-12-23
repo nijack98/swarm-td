@@ -13,11 +13,12 @@ import {
   Settings,
   Skull,
   Sliders,
+  Sparkles,
 } from 'lucide-react';
 import { CURRENT_VERSION } from '../config/changelog';
 import { LEVEL_BY_ID, LEVEL_DEFS } from '../config/levels';
 import { getThemePalette } from '../config/themes';
-import { HudSnapshot, RunOutcome } from '../config/types';
+import { HudSnapshot, LevelDef, RunOutcome } from '../config/types';
 import { StarGlyph } from './TowerGlyph';
 
 function formatModeLabel(mode: HudSnapshot['mode']): string {
@@ -71,7 +72,11 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         </button>
       </div>
       <p className="text-xs text-[var(--sf-text-muted)] mb-4">
-        {hud.levelName} · {formatModeLabel(hud.mode)} ·{' '}
+        {hud.levelName}
+        {hud.isGeneratedMap && hud.mapSizeLabel && hud.blockingPresetLabel
+          ? ` · ${hud.mapSizeLabel} · ${hud.blockingPresetLabel} Blocking`
+          : ''}{' '}
+        · {formatModeLabel(hud.mode)} ·{' '}
         {hud.mode === 'endless'
           ? `Wave ${hud.wave} · Endless`
           : `Wave ${hud.wave}/${hud.totalWaves}`}
@@ -167,21 +172,31 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 
 interface OutcomeModalProps {
   outcome: RunOutcome;
+  activeLevel?: LevelDef | null;
   onReplay: () => void;
   onNextLevel: (nextLevelId: string) => void;
   onOpenSkillTree: () => void;
+  onOpenMapGenerator?: () => void;
   onQuitToTitle: () => void;
 }
 
 export const OutcomeModal: React.FC<OutcomeModalProps> = ({
   outcome,
+  activeLevel = null,
   onReplay,
   onNextLevel,
   onOpenSkillTree,
+  onOpenMapGenerator,
   onQuitToTitle,
 }) => {
-  const levelDef = LEVEL_BY_ID[outcome.levelId] ?? LEVEL_DEFS[0];
-  const nextLevel = LEVEL_DEFS[levelDef.index + 1] ?? null;
+  const isGenerated = Boolean(
+    activeLevel && activeLevel.id === outcome.levelId && activeLevel.isGenerated
+  );
+  const levelDef =
+    activeLevel && activeLevel.id === outcome.levelId
+      ? activeLevel
+      : LEVEL_BY_ID[outcome.levelId] ?? LEVEL_DEFS[0];
+  const nextLevel = isGenerated ? null : LEVEL_DEFS[levelDef.index + 1] ?? null;
 
   const mins = Math.floor(outcome.elapsedSeconds / 60);
   const secs = Math.floor(outcome.elapsedSeconds % 60);
@@ -303,6 +318,18 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
               <RotateCcw className="w-4 h-4 stroke-[2.5]" />
               <span>RETRY</span>
             </button>
+
+            {isGenerated && onOpenMapGenerator && (
+              <button
+                type="button"
+                data-testid="defeat-new-map-btn"
+                onClick={onOpenMapGenerator}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-display text-base font-extrabold uppercase tracking-wider min-h-[48px]"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>New Map</span>
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -438,39 +465,56 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
           </div>
         </div>
 
-        {/* 5-Star Challenge Breakdown */}
-        <div className="bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-lg p-3 mb-5 space-y-2 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sf-text)]">
-              {levelDef.challenges.normalClearLabel}
-            </span>
-            <StarGlyph filled={outcome.starsEarnedThisRun.normalClear} />
+        {/* 5-Star Challenge Breakdown (campaign) or Generated Skirmish Banner */}
+        {isGenerated ? (
+          <div
+            data-testid="victory-generated-banner"
+            className="bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] rounded-lg p-3 mb-5 flex items-center gap-2.5 text-xs"
+          >
+            <Sparkles className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />
+            <div>
+              <div className="font-mono-num font-bold uppercase tracking-wider text-[var(--sf-accent-text)]">
+                Generated Skirmish · Biomass Banked
+              </div>
+              <div className="text-[var(--sf-text-secondary)]">
+                {levelDef.mapSizeLabel} · {levelDef.blockingPresetLabel} Blocking · Campaign stars unchanged
+              </div>
+            </div>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sf-text)]">
-              {levelDef.challenges.perfectHpLabel}
-            </span>
-            <StarGlyph filled={outcome.starsEarnedThisRun.perfectHp} />
+        ) : (
+          <div className="bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-lg p-3 mb-5 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--sf-text)]">
+                {levelDef.challenges.normalClearLabel}
+              </span>
+              <StarGlyph filled={outcome.starsEarnedThisRun.normalClear} />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--sf-text)]">
+                {levelDef.challenges.perfectHpLabel}
+              </span>
+              <StarGlyph filled={outcome.starsEarnedThisRun.perfectHp} />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--sf-text)]">
+                {levelDef.challenges.speedClearLabel}
+              </span>
+              <StarGlyph filled={outcome.starsEarnedThisRun.speedClear} />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--sf-text)]">
+                {levelDef.challenges.hardcoreLabel}
+              </span>
+              <StarGlyph filled={outcome.starsEarnedThisRun.hardcoreClear} hardcore />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-violet-500 font-medium">
+                {levelDef.challenges.endlessLabel}
+              </span>
+              <StarGlyph filled={outcome.starsEarnedThisRun.endlessStar} endless />
+            </div>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sf-text)]">
-              {levelDef.challenges.speedClearLabel}
-            </span>
-            <StarGlyph filled={outcome.starsEarnedThisRun.speedClear} />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sf-text)]">
-              {levelDef.challenges.hardcoreLabel}
-            </span>
-            <StarGlyph filled={outcome.starsEarnedThisRun.hardcoreClear} hardcore />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-violet-500 font-medium">
-              {levelDef.challenges.endlessLabel}
-            </span>
-            <StarGlyph filled={outcome.starsEarnedThisRun.endlessStar} endless />
-          </div>
-        </div>
+        )}
 
         {/* Primary Actions */}
         <div className="flex flex-col gap-2.5">
@@ -493,6 +537,18 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
             >
               <RotateCcw className="w-4 h-4" />
               <span>Play Again</span>
+            </button>
+          )}
+
+          {isGenerated && onOpenMapGenerator && (
+            <button
+              type="button"
+              data-testid="victory-new-map-btn"
+              onClick={onOpenMapGenerator}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-display text-base font-extrabold uppercase tracking-wider min-h-[48px]"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>New Map</span>
             </button>
           )}
 

@@ -553,6 +553,10 @@ export class SwarmEngine {
 
   startLevel(levelId: string, mode: GameMode): void {
     const levelDef = LEVEL_BY_ID[levelId] ?? LEVEL_DEFS[0];
+    this.startCustomLevel(levelDef, mode);
+  }
+
+  startCustomLevel(levelDef: LevelDef, mode: GameMode): void {
     this.attractMode = false;
     this.screen = 'playing';
     this.speed = 1;
@@ -572,7 +576,11 @@ export class SwarmEngine {
 
   restartCurrentLevel(): void {
     this.bankProgressOnAbandon();
-    this.startLevel(this.level.id, this.mode);
+    if (this.level.isGenerated) {
+      this.startCustomLevel(this.level, this.mode);
+    } else {
+      this.startLevel(this.level.id, this.mode);
+    }
   }
 
   /**
@@ -6486,6 +6494,10 @@ export class SwarmEngine {
       screen: this.screen,
       levelId: this.level.id,
       levelName: this.level.name,
+      mapSizeLabel: this.level.mapSizeLabel,
+      blockingFreedomLabel: this.level.blockingFreedomLabel,
+      blockingPresetLabel: this.level.blockingPresetLabel,
+      isGeneratedMap: Boolean(this.level.isGenerated),
       mode: this.mode,
       cash: Math.round(this.cash),
       baseHp: Math.round(this.baseHp),

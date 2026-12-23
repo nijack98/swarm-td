@@ -8,6 +8,7 @@ import {
   GameSettings,
   HudSnapshot,
   InspectedTowerInfo,
+  LevelDef,
   PendingPlacementInfo,
   RunOutcome,
   SaveData,
@@ -58,6 +59,7 @@ import { OutcomeModal, PauseModal } from './components/EndModal';
 import { EnemyIntelAlert, FieldManualModal } from './components/FieldManualModal';
 import { BottomHudBar, ResetViewButton, TopHudBar } from './components/GameHud';
 import { HighScoreModal } from './components/HighScoreModal';
+import { MapGeneratorModal } from './components/MapGeneratorModal';
 import { NextWavePreview } from './components/NextWavePreview';
 import { PlacementControls } from './components/PlacementControls';
 import { ResetProgressModal } from './components/ResetProgressModal';
@@ -82,7 +84,8 @@ type OverlayKind =
   | 'scores'
   | 'changelog'
   | 'settings'
-  | 'reset';
+  | 'reset'
+  | 'map_generator';
 
 const INITIAL_HUD: HudSnapshot = {
   screen: 'title',
@@ -129,6 +132,7 @@ export default function App() {
     createEmptyAdminSandbox()
   );
   const [selectedLevelId, setSelectedLevelId] = useState<string>(LEVEL_DEFS[0].id);
+  const [activeCustomLevel, setActiveCustomLevel] = useState<LevelDef | null>(null);
   const [selectedMode, setSelectedMode] = useState<GameMode>('normal');
   const [activeMenuTab, setActiveMenuTab] = useState<MainMenuTab>('play');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
@@ -417,6 +421,7 @@ export default function App() {
     audio.unlockFromGesture();
     audio.playDeployConfirm();
     getSharedHaptics().deploy();
+    setActiveCustomLevel(null);
     setActiveOverlay('none');
     setUpgradeSheetOpen(false);
     setNextWaveExpanded(false);
@@ -424,6 +429,19 @@ export default function App() {
     setOutcome(null);
     engineRef.current?.startLevel(selectedLevelId, selectedMode);
   }, [selectedLevelId, selectedMode]);
+
+  const handleDeployGeneratedMap = useCallback((level: LevelDef, mode: GameMode) => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setActiveCustomLevel(level);
+    setActiveOverlay('none');
+    setUpgradeSheetOpen(false);
+    setNextWaveExpanded(false);
+    setIntelQueue([]);
+    setOutcome(null);
+    engineRef.current?.startCustomLevel(level, mode);
+  }, []);
 
   const handleQuitToTitle = useCallback(() => {
     const audio = getSharedAudio();
@@ -769,9 +787,12 @@ export default function App() {
     pendingPlacement?.phase === 'locked' || pendingPlacement?.phase === 'aiming';
 
   const nextWavePreview = useMemo(() => {
-    const lvl = LEVEL_BY_ID[hud.levelId] ?? LEVEL_DEFS[0];
+    const lvl =
+      activeCustomLevel && activeCustomLevel.id === hud.levelId
+        ? activeCustomLevel
+        : LEVEL_BY_ID[hud.levelId] ?? LEVEL_DEFS[0];
     return buildNextWavePreview(lvl, hud.wave, hud.mode);
-  }, [hud.levelId, hud.wave, hud.mode]);
+  }, [activeCustomLevel, hud.levelId, hud.wave, hud.mode]);
 
   return (
     <main className="relative flex flex-col w-full h-full overflow-hidden bg-[var(--sf-canvas-bg)]">
@@ -812,6 +833,17 @@ export default function App() {
           {/* Top-Left Playfield Stack: Collapsible Next Wave Preview + Tactical PAUSED badge */}
           {showGameplayHud && (
             <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 flex flex-col items-start gap-1.5">
+              {hud.isPrepPhase && hud.isGeneratedMap && (
+                <div
+                  data-testid="generated-prematch-header"
+                  className="px-2.5 py-1 rounded-md bg-[var(--sf-surface)]/95 border border-[var(--sf-accent-border)] text-[var(--sf-text)] text-[11px] font-mono-num font-bold tracking-wide shadow-md"
+                >
+                  <span>{hud.levelName}</span>
+                  {hud.mapSizeLabel ? ` · ${hud.mapSizeLabel}` : ''}
+                  {hud.blockingPresetLabel ? ` · ${hud.blockingPresetLabel} Blocking` : ''}
+                </div>
+              )}
+
               <NextWavePreview
                 preview={nextWavePreview}
                 expanded={nextWaveExpanded}
@@ -977,6 +1009,7 @@ export default function App() {
             getSharedHaptics().uiTap();
             setActiveOverlay('changelog');
           }}
+          onOpenMapGenerator={() => setActiveOverlay('map_generator')}
         />
       )}
 
@@ -1042,6 +1075,7 @@ export default function App() {
       {(hud.screen === 'victory' || hud.screen === 'defeat') && outcome && (
         <OutcomeModal
           outcome={outcome}
+          activeLevel={activeCustomLevel}
           onReplay={() => {
             setOutcome(null);
             setUpgradeSheetOpen(false);
@@ -1050,6 +1084,7 @@ export default function App() {
             engineRef.current?.restartCurrentLevel();
           }}
           onNextLevel={(nextLevelId) => {
+            setActiveCustomLevel(null);
             setSelectedLevelId(nextLevelId);
             setSelectedMode('normal');
             setOutcome(null);
@@ -1059,7 +1094,21 @@ export default function App() {
             engineRef.current?.startLevel(nextLevelId, 'normal');
           }}
           onOpenSkillTree={() => setActiveOverlay('skills')}
+          onOpenMapGenerator={() => {
+            setOutcome(null);
+            setActiveOverlay('map_generator');
+          }}
           onQuitToTitle={handleQuitToTitle}
+        />
+      )}
+
+      {/* Procedural Map Generator Setup Modal */}
+      {activeOverlay === 'map_generator' && (
+        <MapGeneratorModal
+          activeTheme={gameSettings.theme}
+          initialMode={selectedMode}
+          onClose={() => setActiveOverlay('none')}
+          onDeploy={handleDeployGeneratedMap}
         />
       )}
 

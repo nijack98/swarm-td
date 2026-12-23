@@ -150,7 +150,10 @@ function renderProvingGroundFloor(
 
   // Faint blueprint sector stencil in top-left margin with size grade
   const sizeTag = level.mapSizeLabel ? ` · ${level.mapSizeLabel.toUpperCase()}` : '';
-  const sectorTag = `PG // S-${String(level.index + 1).padStart(2, '0')}${sizeTag}`;
+  const presetTag = level.blockingPresetLabel ? ` · ${level.blockingPresetLabel.toUpperCase()}` : '';
+  const sectorTag = level.isGenerated
+    ? `PG // GEN${sizeTag}${presetTag}`
+    : `PG // S-${String(level.index + 1).padStart(2, '0')}${sizeTag}`;
   g.font = 'bold 9px "JetBrains Mono", ui-monospace, monospace';
   g.fillStyle = pal.provingCornerMark;
   g.textAlign = 'left';
