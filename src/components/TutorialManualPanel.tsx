@@ -430,8 +430,8 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
 
   return (
     <div data-testid="tutorial-manual-panel" className="w-full space-y-4">
-      {/* Header & 4-Section Sub-Tab Switcher */}
-      <div className="flex flex-col gap-3 bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-3.5 sm:px-4">
+      {/* Header & 4-Section Sub-Tab Switcher (sticky so 48px+ Back button stays visible after quick-link scroll) */}
+      <div className="sticky top-0 z-20 flex flex-col gap-3 bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-3.5 sm:px-4 shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div>
             <div className="flex items-center gap-2">

@@ -125,8 +125,8 @@ export function buildDynamicManualGuideSections(
           detail: 'Pick a Biome pack, choose a Sector (with 1–10 quick-jump pills & size badges), then select Normal, Hardcore, or Endless.',
         },
         {
-          title: 'Map Generator V2 & Seed Sharing',
-          detail: 'Build custom skirmish maps with 6 layout archetypes (Serpent, Split Fork, Pincer, Canal Crossing, Spiral Fortress, Open Arena), snapped 90°/45° paths, auto-fitted previews, and copy/paste SF2 share codes. Generated maps bank Biomass & Account XP.',
+          title: 'Map Generator V2, Seed Sharing & Barricade Setup',
+          detail: 'Build custom skirmish maps with 6 layout archetypes (Serpent, Split Fork, Pincer, Canal Crossing, Spiral Fortress, Open Arena), crisp 90°/45° paths with zero dead-end stubs, SF2 share codes, and a pre-Wave-1 Barricade Setup phase where you pick your own # barricade slots with live anti-soft-lock protection.',
         },
       ],
       quickLinks: [{ label: 'Synergies Guide', target: { tab: 'synergies' } }],

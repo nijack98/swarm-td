@@ -61,6 +61,7 @@ import {
   buildResetDrainSnapshot,
 } from './engine/resetProgress';
 import { ArmoryModal } from './components/ArmoryModal';
+import { BarricadeSetupBar } from './components/BarricadeSetupBar';
 import { BossHpBar } from './components/BossHpBar';
 import { ChangelogModal } from './components/ChangelogModal';
 import { OutcomeModal, PauseModal } from './components/EndModal';
@@ -956,11 +957,13 @@ export default function App() {
                 </div>
               )}
 
-              <NextWavePreview
-                preview={nextWavePreview}
-                expanded={nextWaveExpanded}
-                onToggle={() => setNextWaveExpanded((prev) => !prev)}
-              />
+              {!hud.isBarricadeSetupPhase && (
+                <NextWavePreview
+                  preview={nextWavePreview}
+                  expanded={nextWaveExpanded}
+                  onToggle={() => setNextWaveExpanded((prev) => !prev)}
+                />
+              )}
 
               {hud.screen === 'paused' &&
                 activeOverlay === 'none' &&
@@ -1055,7 +1058,7 @@ export default function App() {
         </div>
 
         {/* Scrollable Bloons-style Tower Tray */}
-        {showGameplayHud && (
+        {showGameplayHud && !hud.isBarricadeSetupPhase && (
           <TowerTray
             cash={hud.cash}
             unlockedTowers={effectiveSave.unlockedTowers}
@@ -1072,8 +1075,18 @@ export default function App() {
         )}
       </div>
 
+      {/* Player-Chosen Barricade Setup Bar (Generated Maps, before Wave 1) */}
+      {showGameplayHud && hud.isBarricadeSetupPhase && (
+        <BarricadeSetupBar
+          placed={hud.barricadeSetupPlaced ?? 0}
+          allowance={hud.barricadeSetupAllowance ?? 0}
+          onReset={() => engineRef.current?.resetBarricadeSetup()}
+          onConfirm={() => engineRef.current?.confirmBarricadeSetup()}
+        />
+      )}
+
       {/* Compact Bottom HUD Bar (Speed Dial, 1-Tap Emergency Pause, Auto-Wave, Call Wave) */}
-      {showGameplayHud && (
+      {showGameplayHud && !hud.isBarricadeSetupPhase && (
         <BottomHudBar
           hud={hud}
           onSetSpeed={(spd) => {

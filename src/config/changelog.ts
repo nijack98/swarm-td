@@ -83,13 +83,14 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'v0.11.0-alpha',
     stage: 'Alpha',
-    title: 'Dynamic Manual, 12 Synergies & Strict Classified Armory',
+    title: 'Dynamic Manual, 12 Synergies, Classified Armory & Barricade Setup',
     type: 'Major',
     changes: [
-      'Rebuilt the Field Manual to pull directly from central turret, 4-branch Barricade specialization, synergy, Map Generator V2 + SF2 seed sharing, and Account/Cosmetics definitions so stats and names stay automatically in sync.',
+      'Rebuilt the Field Manual to pull directly from central turret, 4-branch Barricade specialization, synergy, Map Generator V2 + SF2 seed sharing, Barricade Setup, and Account/Cosmetics definitions so stats and names stay automatically in sync.',
       'Added a dedicated Synergies tab in the Manual with 12 Combined-Arms Synergies covering every single turret in the roster (including live +20% Conductive Surge chain lightning damage on chilled targets), plus unlocked synergy summaries and 1-tap quick-link buttons inside each turret entry.',
       'Enforced strict unlock-aware CLASSIFIED redaction across the Armory, Manual, and build bar: locked turrets hide their names, silhouettes, stats, and tips until unlocked with Stars, and synergies only reveal once every required turret is unlocked (Admin Mode unlocks full visibility for testing).',
       'Added clickable quick-links for turret names, Barricade branches, and synergies across the Manual and Armory with a 48px+ Back button and crisp contrast across Daylight and all Cosmetic colour themes.',
+      'Added a Pre-Wave Barricade Setup phase on generated maps (tap lanes before Wave 1 to place your own # barricade slots up to the map’s safe allowance with live anti-soft-lock checks) alongside a strict dead-end path stub pruner and crisp 90°/45° visual map polish.',
     ],
   },
   {
