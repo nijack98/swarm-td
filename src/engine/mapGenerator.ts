@@ -441,7 +441,7 @@ export function parseMapSeedCode(raw: string): ParsedSeedCode | null {
   const cleaned = raw.trim().toUpperCase().replace(/\s+/g, '');
   if (!cleaned) return null;
 
-  const match = /^SF2-([SML][RSFPCOA][R1-4][SBW][OML][NBCR][NLH][01])-([0-9A-F]{1,6})$/.exec(cleaned);
+  const match = /^SF2-([SML][RSFPCOA][R1-4][SBW][OML][NBCR][NLH][01A-Z])-([0-9A-F]{1,6})$/.exec(cleaned);
   if (match) {
     const cfg = match[1];
     const seedNum = parseInt(match[2], 16) & MAX_SEED_24;
@@ -454,7 +454,7 @@ export function parseMapSeedCode(raw: string): ParsedSeedCode | null {
       blockingFreedom: CHAR_TO_BLOCK[cfg[4]],
       waterStyle: CHAR_TO_WATER[cfg[5]],
       coverDensity: CHAR_TO_COVER[cfg[6]],
-      symmetry: cfg[7] === '1',
+      symmetry: cfg[7] === '1' || cfg[7] === 'M' || cfg[7] === 'Y',
     };
     return { kind: 'full', options, seed, code: encodeMapSeedCode(options, seed) };
   }
@@ -820,53 +820,106 @@ class TacticalGrid {
     const coords = new Map<string, { x: number; y: number }>();
     const isHorizFlow = this.flow === 'w2e' || this.flow === 'e2w';
 
-    // Generate jitter deterministically; mirror across the orthogonal axis when symmetry is ON
-    const rawOffsets = new Map<string, { dx: number; dy: number }>();
-    const getOffset = (c: number, r: number): { dx: number; dy: number } => {
-      const k = this.key(c, r);
-      if (this.noJitterKeys.has(k) || jitterAmplitude <= 0) return { dx: 0, dy: 0 };
-      if (symmetry) {
-        if (isHorizFlow) {
-          const mr = Math.min(r, this.rows - 1 - r);
-          const mk = this.key(c, mr);
-          let off = rawOffsets.get(mk);
-          if (!off) {
-            off = {
-              dx: (rng() - 0.5) * 2 * jitterAmplitude * 0.7,
-              dy: r === this.rows - 1 - r ? 0 : (rng() - 0.5) * 2 * jitterAmplitude * 0.7,
-            };
-            rawOffsets.set(mk, off);
+    // Snap every column and row to a shared axis coordinate so all edges are strictly 0/90 degrees
+    // (zero slight 2-5 degree slants or misaligned corners).
+    const maxOffset = Math.min(10, Math.max(0, jitterAmplitude));
+    const pinnedCols = new Set<number>();
+    const pinnedRows = new Set<number>();
+    for (const k of this.noJitterKeys) {
+      const cell = this.parseKey(k);
+      pinnedCols.add(cell.c);
+      pinnedRows.add(cell.r);
+    }
+
+    const colX: number[] = new Array(this.cols);
+    const rowY: number[] = new Array(this.rows);
+
+    for (let c = 0; c < this.cols; c++) {
+      colX[c] = this.marginX + c * this.dx;
+    }
+    for (let r = 0; r < this.rows; r++) {
+      rowY[r] = this.marginY + r * this.dy;
+    }
+
+    if (maxOffset > 0) {
+      const minColGap = 74;
+      const minRowGap = 70;
+      const colOffsets = new Array<number>(this.cols).fill(0);
+      const rowOffsets = new Array<number>(this.rows).fill(0);
+
+      for (let c = 1; c < this.cols - 1; c++) {
+        if (pinnedCols.has(c)) continue;
+        if (symmetry && !isHorizFlow) {
+          const mc = this.cols - 1 - c;
+          if (c < mc && !pinnedCols.has(mc)) {
+            const off = (rng() - 0.5) * 2 * maxOffset * 0.7;
+            colOffsets[c] = off;
+            colOffsets[mc] = -off;
           }
-          return r === mr ? off : { dx: off.dx, dy: -off.dy };
         } else {
-          const mc = Math.min(c, this.cols - 1 - c);
-          const mk = this.key(mc, r);
-          let off = rawOffsets.get(mk);
-          if (!off) {
-            off = {
-              dx: c === this.cols - 1 - c ? 0 : (rng() - 0.5) * 2 * jitterAmplitude * 0.7,
-              dy: (rng() - 0.5) * 2 * jitterAmplitude * 0.7,
-            };
-            rawOffsets.set(mk, off);
-          }
-          return c === mc ? off : { dx: -off.dx, dy: off.dy };
+          colOffsets[c] = (rng() - 0.5) * 2 * maxOffset;
         }
       }
-      const off = {
-        dx: (rng() - 0.5) * 2 * jitterAmplitude,
-        dy: (rng() - 0.5) * 2 * jitterAmplitude,
-      };
-      rawOffsets.set(k, off);
-      return off;
-    };
+
+      for (let r = 1; r < this.rows - 1; r++) {
+        if (pinnedRows.has(r)) continue;
+        if (symmetry && isHorizFlow) {
+          const mr = this.rows - 1 - r;
+          if (r < mr && !pinnedRows.has(mr)) {
+            const off = (rng() - 0.5) * 2 * maxOffset * 0.7;
+            rowOffsets[r] = off;
+            rowOffsets[mr] = -off;
+          }
+        } else {
+          rowOffsets[r] = (rng() - 0.5) * 2 * maxOffset;
+        }
+      }
+
+      // Apply offsets only when minimum inter-axis clearances remain preserved
+      for (let c = 1; c < this.cols - 1; c++) {
+        const cand = clamp(colX[c] + colOffsets[c], 44, this.width - 44);
+        if (cand - colX[c - 1] >= minColGap && colX[c + 1] - cand >= minColGap) {
+          colX[c] = cand;
+        }
+      }
+      for (let r = 1; r < this.rows - 1; r++) {
+        const cand = clamp(rowY[r] + rowOffsets[r], 44, this.height - 44);
+        if (cand - rowY[r - 1] >= minRowGap && rowY[r + 1] - cand >= minRowGap) {
+          rowY[r] = cand;
+        }
+      }
+
+      // Enforce exact mirror symmetry after clamping
+      if (symmetry) {
+        if (isHorizFlow) {
+          for (let r = 1; r < Math.floor(this.rows / 2); r++) {
+            const mr = this.rows - 1 - r;
+            if (pinnedRows.has(r) || pinnedRows.has(mr)) continue;
+            const dTop = colX.length ? rowY[r] - this.marginY : 0;
+            const dBot = this.height - this.marginY - rowY[mr];
+            const d = Math.min(dTop, dBot);
+            rowY[r] = this.marginY + d;
+            rowY[mr] = this.height - this.marginY - d;
+          }
+        } else {
+          for (let c = 1; c < Math.floor(this.cols / 2); c++) {
+            const mc = this.cols - 1 - c;
+            if (pinnedCols.has(c) || pinnedCols.has(mc)) continue;
+            const dLeft = colX[c] - this.marginX;
+            const dRight = this.width - this.marginX - colX[mc];
+            const d = Math.min(dLeft, dRight);
+            colX[c] = this.marginX + d;
+            colX[mc] = this.width - this.marginX - d;
+          }
+        }
+      }
+    }
 
     for (const k of used) {
       const cell = this.parseKey(k);
-      const base = this.worldCenter(cell.c, cell.r);
-      const off = getOffset(cell.c, cell.r);
       coords.set(k, {
-        x: round1(clamp(base.x + off.dx, 44, this.width - 44)),
-        y: round1(clamp(base.y + off.dy, 44, this.height - 44)),
+        x: round1(clamp(colX[cell.c], 44, this.width - 44)),
+        y: round1(clamp(rowY[cell.r], 44, this.height - 44)),
       });
     }
 
@@ -2311,7 +2364,7 @@ export function validateGeneratedLevel(
     }
   }
 
-  // 2. Non-crossing planar edges
+  // 2. Non-crossing planar edges + strict 90° orthogonal or 45° diagonal angle check
   for (let i = 0; i < level.edges.length; i++) {
     const e1 = level.edges[i];
     const a = nodeMap.get(e1.from);
@@ -2319,6 +2372,11 @@ export function validateGeneratedLevel(
     if (!a || !b) {
       errors.push(`Edge ${e1.id} references missing node`);
       continue;
+    }
+    const adx = Math.abs(b.x - a.x);
+    const ady = Math.abs(b.y - a.y);
+    if (!(adx < 0.05 || ady < 0.05 || Math.abs(adx - ady) < 0.05)) {
+      errors.push(`Edge ${e1.id} has skewed non-orthogonal/45° angle (${adx.toFixed(1)}, ${ady.toFixed(1)})`);
     }
     for (let j = i + 1; j < level.edges.length; j++) {
       const e2 = level.edges[j];
@@ -2637,6 +2695,81 @@ export function generateProceduralMap(options: MapGeneratorOptions): LevelDef {
 // Live Preview Canvas Renderer
 // ---------------------------------------------------------------------------
 
+export interface PreviewFitTransform {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+export function computePreviewFitTransform(
+  level: LevelDef,
+  canvasW: number,
+  canvasH: number,
+  padPx = 12
+): PreviewFitTransform {
+  let minX = 0;
+  let minY = 0;
+  let maxX = level.mapWidth;
+  let maxY = level.mapHeight;
+
+  for (const n of level.nodes) {
+    const r = n.kind === 'base' ? 44 : n.kind === 'spawn' ? 34 : 22;
+    minX = Math.min(minX, n.x - r);
+    minY = Math.min(minY, n.y - r);
+    maxX = Math.max(maxX, n.x + r);
+    maxY = Math.max(maxY, n.y + r);
+  }
+  for (const z of level.waterZones) {
+    const s = z.shape;
+    if (s.kind === 'rect') {
+      minX = Math.min(minX, s.x - 6);
+      minY = Math.min(minY, s.y - 6);
+      maxX = Math.max(maxX, s.x + s.width + 6);
+      maxY = Math.max(maxY, s.y + s.height + 6);
+    } else if (s.kind === 'circle') {
+      minX = Math.min(minX, s.x - s.radius - 6);
+      minY = Math.min(minY, s.y - s.radius - 6);
+      maxX = Math.max(maxX, s.x + s.radius + 6);
+      maxY = Math.max(maxY, s.y + s.radius + 6);
+    } else {
+      for (const p of s.points) {
+        minX = Math.min(minX, p.x - 6);
+        minY = Math.min(minY, p.y - 6);
+        maxX = Math.max(maxX, p.x + 6);
+        maxY = Math.max(maxY, p.y + 6);
+      }
+    }
+  }
+  for (const o of level.mapObstacles) {
+    const s = o.shape;
+    if (s.kind === 'rect') {
+      minX = Math.min(minX, s.x - 4);
+      minY = Math.min(minY, s.y - 4);
+      maxX = Math.max(maxX, s.x + s.width + 8);
+      maxY = Math.max(maxY, s.y + s.height + 8);
+    } else {
+      minX = Math.min(minX, s.x - s.radius - 4);
+      minY = Math.min(minY, s.y - s.radius - 4);
+      maxX = Math.max(maxX, s.x + s.radius + 8);
+      maxY = Math.max(maxY, s.y + s.radius + 8);
+    }
+  }
+
+  const contentW = Math.max(1, maxX - minX);
+  const contentH = Math.max(1, maxY - minY);
+  const availW = Math.max(1, canvasW - padPx * 2);
+  const availH = Math.max(1, canvasH - padPx * 2);
+  const scale = Math.min(availW / contentW, availH / contentH);
+  const offsetX = (canvasW - contentW * scale) * 0.5 - minX * scale;
+  const offsetY = (canvasH - contentH * scale) * 0.5 - minY * scale;
+
+  return { scale, offsetX, offsetY, minX, minY, maxX, maxY };
+}
+
 export function renderGeneratedMapPreview(
   ctx: CanvasRenderingContext2D,
   level: LevelDef,
@@ -2650,24 +2783,19 @@ export function renderGeneratedMapPreview(
 
   const mapW = level.mapWidth;
   const mapH = level.mapHeight;
-  const pad = 10;
-  const availW = Math.max(1, canvasW - pad * 2);
-  const availH = Math.max(1, canvasH - pad * 2);
-  const scale = Math.min(availW / mapW, availH / mapH);
-  const offsetX = (canvasW - mapW * scale) * 0.5;
-  const offsetY = (canvasH - mapH * scale) * 0.5;
+  const fit = computePreviewFitTransform(level, canvasW, canvasH, 12);
 
   const graph = compileLevelGraph(level);
   const route = computeRouteTable(graph, new Set());
 
-  ctx.translate(offsetX, offsetY);
-  ctx.scale(scale, scale);
+  ctx.translate(fit.offsetX, fit.offsetY);
+  ctx.scale(fit.scale, fit.scale);
 
   ctx.strokeStyle = pal.gridLine;
-  ctx.lineWidth = Math.max(1.5, 2 / scale);
+  ctx.lineWidth = Math.max(1.5, 2 / fit.scale);
   ctx.strokeRect(0, 0, mapW, mapH);
 
-  renderStaticMapTerrain(ctx, level, graph, route, pal);
+  renderStaticMapTerrain(ctx, level, graph, route, pal, { skipClear: true });
 
   // Dashed `#` barricade slot indicators so players see blocking freedom prior to deploy
   for (const slot of level.barricadeSlots) {
@@ -2679,12 +2807,12 @@ export function renderGeneratedMapPreview(
     ctx.fillRect(-size * 0.5, -size * 0.5, size, size);
     ctx.globalAlpha = 0.96;
     ctx.strokeStyle = pal.rangeStroke;
-    ctx.lineWidth = Math.max(2, 2.2 / scale);
+    ctx.lineWidth = Math.max(2, 2.2 / fit.scale);
     ctx.setLineDash([6, 4]);
     ctx.strokeRect(-size * 0.5, -size * 0.5, size, size);
     ctx.setLineDash([]);
     ctx.fillStyle = pal.rangeStroke;
-    ctx.font = `bold ${Math.round(Math.max(15, 11 / scale))}px monospace`;
+    ctx.font = `bold ${Math.round(Math.max(15, 11 / fit.scale))}px monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('#', 0, 1);

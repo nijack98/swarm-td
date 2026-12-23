@@ -208,6 +208,11 @@ export const MapGeneratorModal: React.FC<MapGeneratorModalProps> = ({
   }, []);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const [previewSize, setPreviewSize] = useState<{ width: number; height: number }>({
+    width: 440,
+    height: 275,
+  });
 
   const previewLevel = useMemo(
     () =>
@@ -244,11 +249,32 @@ export const MapGeneratorModal: React.FC<MapGeneratorModalProps> = ({
     BLOCKING_OPTIONS.find((opt) => opt.id === blockingFreedom)?.hint ?? '';
 
   useEffect(() => {
+    const el = previewContainerRef.current;
+    if (!el) return;
+    const sync = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.max(200, Math.round(rect.width));
+      const h = Math.max(140, Math.round(rect.height));
+      setPreviewSize((prev) =>
+        prev.width === w && prev.height === h ? prev : { width: w, height: h }
+      );
+    };
+    sync();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(sync);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
+  }, []);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cssW = Math.max(240, canvas.clientWidth || 440);
-    const cssH = Math.max(160, canvas.clientHeight || 220);
+    const cssW = Math.max(200, previewSize.width);
+    const cssH = Math.max(140, previewSize.height);
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
     const ctx = canvas.getContext('2d');
@@ -256,7 +282,7 @@ export const MapGeneratorModal: React.FC<MapGeneratorModalProps> = ({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pal = getThemePalette(activeTheme).canvas;
     renderGeneratedMapPreview(ctx, previewLevel, pal, cssW, cssH);
-  }, [previewLevel, activeTheme]);
+  }, [previewLevel, activeTheme, previewSize]);
 
   const flashFeedback = (msg: string) => {
     setSeedFeedback(msg);
@@ -419,11 +445,14 @@ export const MapGeneratorModal: React.FC<MapGeneratorModalProps> = ({
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
           {/* Live Preview Canvas */}
-          <div className="rounded-xl overflow-hidden border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)]">
+          <div
+            ref={previewContainerRef}
+            className="shrink-0 relative w-full h-[210px] sm:h-[260px] rounded-xl overflow-hidden border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)]"
+          >
             <canvas
               ref={canvasRef}
               data-testid="gen-preview-canvas"
-              className="block w-full h-[185px] sm:h-[215px]"
+              className="absolute inset-0 block w-full h-full"
               aria-label={`Preview of generated ${previewLevel.generatorArchetypeLabel} ${previewLevel.mapSizeLabel} map`}
             />
           </div>

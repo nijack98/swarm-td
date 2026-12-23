@@ -90,6 +90,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Split Themes out of Settings and Armory into a new dedicated Cosmetics tab — removed all "Coming Soon" themes from Settings and prevented mid-session theme or visual pack switching during active matches.',
       'Expanded Colour Themes to 12 total palettes (2 defaults + 1 unique unlock for every Sector from Level 1 to Level 10, including new light themes Sandstorm and Blueprint Light) with crisp readability and 48px+ touch targets.',
       'Added alternate visual packs in Cosmetics: Turret Sprite Pack (Stealth Carbon), 2 Effect Packs (Plasma Surge & Inferno Crimson — visibly changing flames, burn effects, explosions, projectiles, beams & muzzle flashes), and Enemy Sprite Pack (Synth-Infected), plus quick Profile editing.',
+      'Polished map visuals & generator geometry: snapped procedural paths to crisp orthogonal and 45° angles, fixed and auto-fitted the Map Generator preview window on phone and desktop, upgraded stylized water rendering with shorelines and gentle ripples, and replaced placeholder "LOS" blocks with illustrated top-down cover obstacles.',
       'Confirmed Acid Spitter (distinct bio-acid turret alongside Cryo / Frost Emitter) is accurately named and described across the build bar, Armory, Field Manual, and update log.',
     ],
   },
