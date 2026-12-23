@@ -83,12 +83,13 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'v0.9.9-alpha',
     stage: 'Alpha',
-    title: '3-Stage Play Flow, 10-Sector S/M/L Overhaul & Mobile UI Polish',
+    title: 'Barricade Specialization Tree, 4 New Turrets & 3-Stage Menu Overhaul',
     type: 'Major',
     changes: [
-      'Rebuilt the Play menu into a clean 3-stage flow (Biome → Level → Game Mode), grouping all 10 sectors under Testing Grounds with 10 Coming Soon biome packs and a locked "Generate a Map — Coming Soon" button.',
-      'Overhauled all 10 sectors with Small, Medium, and Large map sizes, varied camera framing across phone and desktop screens, and a natural barricade blocking freedom curve (high early, tighter multi-lane pressure later).',
-      'Added Small / Medium / Large map size badges on Level Select, Details drawer, and Mode recap, polished Daylight and theme contrast, bumped menus, turret bar, and upgrade sheet to 48px+ touch targets, and synced the Field Manual tips.',
+      'Added a 4-branch Specialization Tree for invincible Barricades: Spike Strip (full-lane damage, armor pierce, heavy stagger), Slime Strip (full-lane slow, lingering coating, damage vulnerability), Turret Platform (build any turret on top with range, fire rate & damage boosts), and Spotlight Beacon (rotatable aimable cone, target priority, bonus damage mark & armor stripping).',
+      'Added 4 new combat & support turrets into the build bar, Armory Biomass tracks, Field Manual, and 4-track upgrade sheets: Tesla (chain lightning), Acid Sprayer (armor-melting corrosive splash), Radar (range, fire rate, damage & pierce support aura), and Flak (ramping single-target boss shredder).',
+      'Added the Armored target priority option across turrets and Spotlight Beacons, crisp Daylight contrast, and 48px+ phone-friendly controls across the specialization and upgrade sheets.',
+      'Combined with the 3-stage Play flow (Biome → Level → Game Mode), locked "Generate a Map — Coming Soon" button, all 10 overhauled Small / Medium / Large sectors, and map size badges.',
     ],
   },
   {

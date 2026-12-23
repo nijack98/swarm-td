@@ -117,6 +117,24 @@ export interface ResolvedTowerCombatStats {
   mortarSalvoCount: number;
   mortarSecondShellMult: number;
   bossHeavyBonusMult: number;
+  // Tesla
+  chainJumps: number;
+  chainJumpRadius: number;
+  chainFalloff: number;
+  chainForkCount: number;
+  // Acid Sprayer
+  acidDps: number;
+  acidDuration: number;
+  acidVulnBonus: number;
+  acidDeathBurst: boolean;
+  // Radar
+  radarRangeBonusPct: number;
+  radarFireRateBonusPct: number;
+  radarDamageBonusPct: number;
+  radarArmorPierceBonus: number;
+  // Flak
+  flakMaxRampBonus: number;
+  flakRampPerHit: number;
 }
 
 /**
@@ -154,6 +172,20 @@ export function resolveTowerCombatStats(
       mortarSalvoCount: 1,
       mortarSecondShellMult: 0,
       bossHeavyBonusMult: 1,
+      chainJumps: 0,
+      chainJumpRadius: 0,
+      chainFalloff: 0.78,
+      chainForkCount: 1,
+      acidDps: 0,
+      acidDuration: 0,
+      acidVulnBonus: 0,
+      acidDeathBurst: false,
+      radarRangeBonusPct: 0,
+      radarFireRateBonusPct: 0,
+      radarDamageBonusPct: 0,
+      radarArmorPierceBonus: 0,
+      flakMaxRampBonus: 0,
+      flakRampPerHit: 0,
     };
   }
 
@@ -183,6 +215,20 @@ export function resolveTowerCombatStats(
   let mortarSalvoCount = 1;
   let mortarSecondShellMult = 0;
   let bossHeavyBonusMult = 1;
+  let chainJumps = 0;
+  let chainJumpRadius = 0;
+  let chainFalloff = 0.78;
+  let chainForkCount = 1;
+  let acidDps = 0;
+  let acidDuration = 0;
+  let acidVulnBonus = 0;
+  let acidDeathBurst = false;
+  let radarRangeBonusPct = 0;
+  let radarFireRateBonusPct = 0;
+  let radarDamageBonusPct = 0;
+  let radarArmorPierceBonus = 0;
+  let flakMaxRampBonus = 0;
+  let flakRampPerHit = 0;
 
   if (def.archetype === 'kinetic') {
     range = corePrimary;
@@ -225,6 +271,41 @@ export function resolveTowerCombatStats(
     mortarSecondShellMult = perk >= 3 ? 0.75 : perk >= 2 ? 0.55 : 0;
     armorPierce = 0.35 + coreIdx * 0.05;
     projectileSpeed = 315 + rateIdx * 16;
+  } else if (def.archetype === 'tesla') {
+    chainJumps = corePrimary;
+    pierceCount = corePrimary;
+    range = coreSecondary > 0 ? coreSecondary : t0.range;
+    chainJumpRadius = (82 + coreIdx * 6) * (perk >= 1 ? 1.25 : 1);
+    armorPierce = 0.25 + (perk >= 1 ? 0.15 : 0);
+    stunDuration = perk >= 2 ? 0.28 : 0;
+    chainFalloff = perk >= 3 ? 1.0 : 0.82;
+    chainForkCount = perk >= 3 ? 2 : 1;
+  } else if (def.archetype === 'acid') {
+    shredAmount = corePrimary / 100;
+    shredDuration = 4.0 + coreIdx * 0.4;
+    splashRadius = coreSecondary > 0 ? coreSecondary : 44;
+    range = t0.range * (perk >= 1 ? 1.2 : 1);
+    acidDps = baseDamage * 0.65;
+    acidDuration = 3.2 * (perk >= 1 ? 1.25 : 1);
+    acidVulnBonus = perk >= 2 ? 0.15 : 0;
+    acidDeathBurst = perk >= 3;
+    armorPierce = 0.4 + coreIdx * 0.05;
+    projectileSpeed = 460 + rateIdx * 24;
+  } else if (def.archetype === 'radar') {
+    range = corePrimary;
+    radarRangeBonusPct = baseDamage;
+    radarFireRateBonusPct = baseFireRate;
+    radarDamageBonusPct = perk >= 3 ? 22 : perk >= 1 ? 10 : 0;
+    radarArmorPierceBonus = perk >= 3 ? 0.2 : perk >= 2 ? 0.15 : 0;
+  } else if (def.archetype === 'flak') {
+    flakMaxRampBonus = corePrimary / 100;
+    flakRampPerHit = perk >= 1 ? 0.14 : 0.08;
+    range = coreSecondary > 0 ? coreSecondary : t0.range;
+    armorPierce = 0.25 + (perk >= 1 ? 0.25 : 0);
+    bossHeavyBonusMult = perk >= 2 ? 1.3 : 1;
+    shredAmount = perk >= 3 ? 0.25 : 0;
+    shredDuration = perk >= 3 ? 3.5 : 0;
+    projectileSpeed = 760 + rateIdx * 36;
   }
 
   const tb = mods.turretBonuses?.[def.id];
@@ -238,9 +319,11 @@ export function resolveTowerCombatStats(
   const tbShredBonus = tb?.shredAmountBonus ?? 0;
   const tbPierce = tb?.bonusPierce ?? 0;
 
+  const isRadar = def.archetype === 'radar';
+
   return {
-    damage: baseDamage * mods.damageMult * tbDmg,
-    fireRate: baseFireRate * mods.fireRateMult * tbRate,
+    damage: isRadar ? 0 : baseDamage * mods.damageMult * tbDmg,
+    fireRate: isRadar ? 0 : baseFireRate * mods.fireRateMult * tbRate,
     range: def.archetype === 'mortar' ? range : range * mods.rangeMult * tbRange,
     splashRadius: splashRadius * mods.aoeRadiusMult * tbSplash,
     scatterRadius,
@@ -264,6 +347,20 @@ export function resolveTowerCombatStats(
     mortarSalvoCount,
     mortarSecondShellMult,
     bossHeavyBonusMult,
+    chainJumps,
+    chainJumpRadius,
+    chainFalloff,
+    chainForkCount,
+    acidDps: acidDps * mods.damageMult * mods.statusMasteryMult * tbDmg,
+    acidDuration: acidDuration * mods.statusMasteryMult * tbShredDur,
+    acidVulnBonus,
+    acidDeathBurst,
+    radarRangeBonusPct: isRadar ? radarRangeBonusPct * tbDmg : 0,
+    radarFireRateBonusPct: isRadar ? radarFireRateBonusPct * tbRate : 0,
+    radarDamageBonusPct,
+    radarArmorPierceBonus,
+    flakMaxRampBonus,
+    flakRampPerHit,
   };
 }
 
@@ -280,6 +377,12 @@ export function formatTrackStatValue(
   const track = def.tracks[trackId];
   const primary = track.values[idx];
   const secondary = track.secondaryValues?.[idx];
+
+  if (def.archetype === 'radar') {
+    if (trackId === 'damage') return `+${Math.round(primary)}% RNG`;
+    if (trackId === 'fireRate') return `+${Math.round(primary)}% ROF`;
+    return `${Math.round(primary)}u Aura`;
+  }
 
   if (trackId === 'damage') {
     return `${Math.round(primary)} DMG`;
@@ -308,6 +411,15 @@ export function formatTrackStatValue(
   }
   if (def.archetype === 'mortar') {
     return `±${Math.round(primary)}u · ${Math.round(secondary ?? 68)}u AoE`;
+  }
+  if (def.archetype === 'tesla') {
+    return `${Math.round(primary)} Jumps · ${Math.round(secondary ?? 150)}u`;
+  }
+  if (def.archetype === 'acid') {
+    return `${Math.round(primary)}% Shred · ${Math.round(secondary ?? 44)}u AoE`;
+  }
+  if (def.archetype === 'flak') {
+    return `+${Math.round(primary)}% Ramp · ${Math.round(secondary ?? 175)}u`;
   }
   return `${primary}`;
 }

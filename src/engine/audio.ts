@@ -550,6 +550,22 @@ export class TacticalAudio {
         0.028,
         'gameplay'
       );
+    } else if (archetype === 'tesla') {
+      if (!this.canPlayChannel('gameplay', 'tesla', 82)) return;
+      this.playTone(1380 + Math.random() * 240, 420, 0.068, 0.042, 'sawtooth', 0, 'gameplay');
+      this.playFilteredNoise('highpass', 2400, 1200, 2.0, 0.055, 0.032, 0.001, 0, 'gameplay');
+    } else if (archetype === 'acid') {
+      if (!this.canPlayChannel('gameplay', 'acid', 90)) return;
+      this.playTone(260 + Math.random() * 60, 140, 0.075, 0.036, 'triangle', 0, 'gameplay');
+      this.playFilteredNoise('bandpass', 1100, 420, 1.4, 0.085, 0.038, 0.006, 0, 'gameplay');
+    } else if (archetype === 'flak') {
+      if (!this.canPlayChannel('gameplay', 'flak', 58)) return;
+      const pitch = 295 + (Math.random() - 0.5) * 40;
+      this.playTone(pitch, 92, 0.048, 0.054, 'square', 0, 'gameplay');
+      this.playFilteredNoise('bandpass', 1500, 620, 1.8, 0.034, 0.034, 0.001, 0, 'gameplay');
+    } else if (archetype === 'radar') {
+      if (!this.canPlayChannel('gameplay', 'radar', 220)) return;
+      this.playTone(880, 1180, 0.08, 0.022, 'sine', 0, 'gameplay');
     }
   }
 

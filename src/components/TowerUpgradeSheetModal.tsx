@@ -11,10 +11,19 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import {
+  BARRICADE_BRANCHES,
+  BARRICADE_BRANCH_BY_ID,
+  MAX_BARRICADE_TIER,
+  formatBarricadeSummaryLine,
+  getNextBarricadeUpgradeCost,
+} from '../config/barricades';
 import { TOWER_BY_ID } from '../config/towers';
 import {
+  BarricadeBranchId,
   InspectedTowerInfo,
   PlayerModifiers,
+  TargetPriority,
   ThemeId,
   TowerStatTrackDef,
   TowerTrackId,
@@ -36,9 +45,23 @@ interface TowerUpgradeSheetModalProps {
   themeId?: ThemeId;
   onUpgradeTrack: (trackId: TowerTrackId) => void;
   onPreviewTrackChange?: (trackId: TowerTrackId | null) => void;
+  onSpecializeBarricade?: (branch: BarricadeBranchId) => void;
+  onUpgradeBarricade?: () => void;
+  onCyclePriority?: () => void;
+  onBeginSpotlightReaim?: () => void;
+  onSetSpotlightAutoTrack?: () => void;
+  onInspectTowerById?: (instanceId: number) => void;
   onSell: () => void;
   onClose: () => void;
 }
+
+const PRIORITY_TEXT: Record<TargetPriority, string> = {
+  first: 'First',
+  closest: 'Closest',
+  strongest: 'Strongest',
+  densest: 'Densest',
+  armored: 'Armored',
+};
 
 function getTrackMeta(trackId: TowerStatTrackDef['id']) {
   if (trackId === 'damage') {
@@ -72,7 +95,7 @@ function getTrackMeta(trackId: TowerStatTrackDef['id']) {
  * Paused Tower Info & Upgrade Sheet with:
  * - Live DPR-aware mini-canvas turret preview matching current rotation & previewed evolution
  * - 2-stage Tap-to-Preview / Tap-to-Confirm upgrade flow (even insufficient-funds tracks can preview!)
- * - Glowing ghost bar extensions & live main-canvas ghost range/cone/scatter outlines
+ * - Dedicated 4-Branch Invincible Barricade Specialization Tree (Spike, Slime, Platform, Spotlight)
  * - Fully theme-aware across all 5 visual palettes (including Daylight).
  */
 export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
@@ -82,16 +105,27 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   themeId,
   onUpgradeTrack,
   onPreviewTrackChange,
+  onSpecializeBarricade,
+  onUpgradeBarricade,
+  onCyclePriority,
+  onBeginSpotlightReaim,
+  onSetSpotlightAutoTrack,
+  onInspectTowerById,
   onSell,
   onClose,
 }) => {
   const [previewTrack, setPreviewTrack] = useState<TowerTrackId | null>(null);
+  const [selectedBranchPreview, setSelectedBranchPreview] =
+    useState<BarricadeBranchId | null>(null);
+  const [confirmingBarricadeUpgrade, setConfirmingBarricadeUpgrade] = useState(false);
 
   const def = TOWER_BY_ID[inspected.towerId];
 
   useEffect(() => {
     setPreviewTrack(null);
-  }, [inspected.instanceId]);
+    setSelectedBranchPreview(null);
+    setConfirmingBarricadeUpgrade(false);
+  }, [inspected.instanceId, inspected.barricadeBranch, inspected.barricadeTier]);
 
   useEffect(() => {
     if (!def || !previewTrack) return;
@@ -112,7 +146,308 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
     };
   }, [previewTrack, onPreviewTrackChange]);
 
-  if (!def || !def.tracks || inspected.isBarricade) return null;
+  if (!def) return null;
+
+  // Dedicated Invincible Barricade Specialization & Upgrade Sheet
+  if (inspected.isBarricade) {
+    const activeBranch = inspected.barricadeBranch
+      ? BARRICADE_BRANCH_BY_ID[inspected.barricadeBranch]
+      : null;
+    const nextUpgradeCost = activeBranch
+      ? getNextBarricadeUpgradeCost(activeBranch.id, inspected.barricadeTier)
+      : null;
+
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--sf-backdrop)] transition-colors duration-150"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Barricade Specialization and Upgrade Sheet"
+        onClick={onClose}
+      >
+        <div
+          data-testid="barricade-upgrade-sheet"
+          className="w-full max-w-lg max-h-[92vh] flex flex-col bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-2xl shadow-2xl overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-[var(--sf-border)] bg-[var(--sf-surface-2)]">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-display text-lg font-extrabold text-[var(--sf-text)] leading-none">
+                  {activeBranch ? activeBranch.name : 'Barricade'}
+                </h2>
+                <span className="font-mono-num text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[var(--sf-warning-soft)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]">
+                  {activeBranch
+                    ? `Lv ${inspected.barricadeTier}/${MAX_BARRICADE_TIER}`
+                    : 'Invincible'}
+                </span>
+              </div>
+              <p className="text-xs text-[var(--sf-text-secondary)] mt-1.5 leading-snug">
+                {formatBarricadeSummaryLine(
+                  inspected.barricadeBranch,
+                  inspected.barricadeTier
+                )}
+              </p>
+              <div className="font-mono-num text-xs font-bold text-[var(--sf-star-text)] mt-1">
+                Cash ${cash.toLocaleString()}
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="sheet-close-x-btn"
+              onClick={onClose}
+              aria-label="Close barricade sheet"
+              className="w-12 h-12 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] flex items-center justify-center shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Body */}
+          <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3">
+            {!activeBranch ? (
+              <>
+                <div className="text-xs text-[var(--sf-text-secondary)] leading-relaxed">
+                  Choose <strong className="text-[var(--sf-text)]">1 permanent branch</strong> for this indestructible barricade. Tap once to preview, tap again to confirm.
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {BARRICADE_BRANCHES.map((branch) => {
+                    const isPreview = selectedBranchPreview === branch.id;
+                    const canAfford = cash >= branch.chooseCost;
+                    return (
+                      <button
+                        key={branch.id}
+                        type="button"
+                        data-testid={`barricade-branch-${branch.id}`}
+                        onClick={() => {
+                          if (!isPreview) {
+                            setSelectedBranchPreview(branch.id);
+                            return;
+                          }
+                          if (!canAfford) return;
+                          onSpecializeBarricade?.(branch.id);
+                        }}
+                        className={`text-left p-3 rounded-xl border transition-all min-h-[112px] flex flex-col justify-between gap-2 ${
+                          isPreview
+                            ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent-border)] ring-2 ring-[var(--sf-accent-border)]'
+                            : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)]'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display text-sm font-extrabold text-[var(--sf-text)]">
+                              {branch.letter} · {branch.name}
+                            </span>
+                            <span
+                              className={`font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border ${
+                                branch.opensLane
+                                  ? 'bg-[var(--sf-warning-soft)] border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
+                                  : 'bg-[var(--sf-secondary-soft)] border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]'
+                              }`}
+                            >
+                              {branch.opensLane ? 'Opens Lane' : 'Seals Lane'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-semibold text-[var(--sf-text-secondary)]">
+                            {branch.baseTag}
+                          </div>
+                          <p className="text-[11px] text-[var(--sf-text-muted)] leading-snug">
+                            {branch.description}
+                          </p>
+                        </div>
+                        <div
+                          className={`min-h-[36px] px-2.5 py-1.5 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center ${
+                            isPreview
+                              ? canAfford
+                                ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
+                                : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
+                              : canAfford
+                                ? 'bg-[var(--sf-surface-3)] text-[var(--sf-text)] border border-[var(--sf-border-strong)]'
+                                : 'bg-[var(--sf-surface-3)] text-[var(--sf-text-muted)] border border-[var(--sf-border)]'
+                          }`}
+                        >
+                          {isPreview
+                            ? canAfford
+                              ? `Confirm ($${branch.chooseCost})`
+                              : `Need $${branch.chooseCost}`
+                            : `Select · $${branch.chooseCost}`}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-xs text-[var(--sf-text-secondary)] leading-relaxed p-3 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)]">
+                  {activeBranch.description}
+                </div>
+
+                {/* Spotlight controls */}
+                {activeBranch.id === 'spotlight' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="sheet-spotlight-priority-btn"
+                      onClick={onCyclePriority}
+                      className="flex-1 min-h-[48px] px-3 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] text-xs font-bold"
+                    >
+                      Priority: {PRIORITY_TEXT[inspected.targetPriority]}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="sheet-spotlight-aim-btn"
+                      onClick={onBeginSpotlightReaim}
+                      className="flex-1 min-h-[48px] px-3 rounded-xl bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] text-xs font-bold"
+                    >
+                      {inspected.spotlightLockedAngle !== null
+                        ? 'Re-Aim Cone'
+                        : 'Lock Cone Aim'}
+                    </button>
+                    {inspected.spotlightLockedAngle !== null && (
+                      <button
+                        type="button"
+                        data-testid="sheet-spotlight-auto-btn"
+                        onClick={onSetSpotlightAutoTrack}
+                        className="min-h-[48px] px-3 rounded-xl bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs font-bold"
+                      >
+                        Auto-Track
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Turret Platform mounted switch */}
+                {activeBranch.id === 'turret_platform' && (
+                  <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary-border)] text-xs">
+                    <span className="text-[var(--sf-text)] font-medium">
+                      {inspected.mountedTowerId !== null
+                        ? 'A combat turret is perched on this High Ground pad.'
+                        : 'Empty High Ground pad — drag any combat turret onto it!'}
+                    </span>
+                    {inspected.mountedTowerId !== null && (
+                      <button
+                        type="button"
+                        onClick={() => onInspectTowerById?.(inspected.mountedTowerId!)}
+                        className="min-h-[48px] px-3 rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] font-bold shrink-0"
+                      >
+                        Inspect Turret
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* 3 Unique Upgrade Tiers (Lv 2 -> Lv 3 -> Lv 4) */}
+                <div className="space-y-2">
+                  {activeBranch.upgrades.map((upg) => {
+                    const unlocked = inspected.barricadeTier >= upg.tier;
+                    const isNext = inspected.barricadeTier + 1 === upg.tier;
+                    const canAfford = cash >= upg.cost;
+                    return (
+                      <div
+                        key={upg.tier}
+                        className={`p-3 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 ${
+                          unlocked
+                            ? 'bg-[var(--sf-success-soft)] border-[var(--sf-success-border)]'
+                            : isNext
+                              ? 'bg-[var(--sf-surface-2)] border-[var(--sf-border-strong)]'
+                              : 'bg-[var(--sf-surface-2)]/60 border-[var(--sf-border)] opacity-75'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono-num text-[11px] font-bold text-[var(--sf-text-muted)]">
+                              LV {upg.tier}
+                            </span>
+                            <span className="font-display text-sm font-extrabold text-[var(--sf-text)]">
+                              {upg.name}
+                            </span>
+                            <span className="font-mono-num text-[11px] font-bold text-[var(--sf-secondary-text)]">
+                              {upg.shortTag}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[var(--sf-text-secondary)] mt-1 leading-snug">
+                            {upg.description}
+                          </p>
+                        </div>
+                        {unlocked ? (
+                          <span className="min-h-[40px] px-3 rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)] font-mono-num text-xs font-extrabold flex items-center gap-1 shrink-0">
+                            <Check className="w-3.5 h-3.5" /> Owned
+                          </span>
+                        ) : isNext ? (
+                          <button
+                            type="button"
+                            data-testid="barricade-upgrade-next-btn"
+                            onClick={() => {
+                              if (!confirmingBarricadeUpgrade) {
+                                setConfirmingBarricadeUpgrade(true);
+                                return;
+                              }
+                              if (!canAfford) return;
+                              onUpgradeBarricade?.();
+                              setConfirmingBarricadeUpgrade(false);
+                            }}
+                            className={`min-w-[112px] min-h-[48px] px-3 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 ${
+                              confirmingBarricadeUpgrade
+                                ? canAfford
+                                  ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] ring-2 ring-[var(--sf-accent-border)]'
+                                  : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
+                                : canAfford
+                                  ? 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
+                                  : 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]'
+                            }`}
+                          >
+                            {confirmingBarricadeUpgrade
+                              ? canAfford
+                                ? `Confirm ($${upg.cost})`
+                                : `Need $${upg.cost}`
+                              : `$${upg.cost}`}
+                          </button>
+                        ) : (
+                          <span className="font-mono-num text-xs font-bold text-[var(--sf-text-muted)] px-2.5 shrink-0">
+                            ${upg.cost}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {nextUpgradeCost === null && (
+                  <div className="text-center font-mono-num text-xs font-bold text-[var(--sf-success-text)] pt-1">
+                    Specialization Maxed Out (Lv {MAX_BARRICADE_TIER}/{MAX_BARRICADE_TIER})
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Footer */}
+          <div className="flex items-center justify-between gap-2 px-4 py-3 border-t border-[var(--sf-border)] bg-[var(--sf-surface-2)]">
+            <button
+              type="button"
+              data-testid="sheet-sell-btn"
+              onClick={onSell}
+              className="flex items-center gap-1.5 min-h-[48px] px-3.5 py-2 rounded-lg bg-[var(--sf-danger-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] text-xs font-bold"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Sell (+${inspected.sellRefund.toLocaleString()})</span>
+            </button>
+            <button
+              type="button"
+              data-testid="sheet-close-btn"
+              onClick={onClose}
+              className="min-h-[48px] px-4 py-2 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] font-display text-xs font-extrabold uppercase tracking-wider"
+            >
+              Close &amp; Resume
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!def.tracks) return null;
 
   const ranks = normalizeTrackRanks(inspected.trackRanks);
   const statTracks: TowerStatTrackDef[] = [
@@ -191,7 +526,9 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                 <span>{def.shortRole}</span>
                 <span>·</span>
                 <span className="font-mono-num text-[var(--sf-text-secondary)]">
-                  {inspected.kills.toLocaleString()} kills
+                  {def.archetype === 'radar'
+                    ? 'Support Aura'
+                    : `${inspected.kills.toLocaleString()} kills`}
                 </span>
                 <span>·</span>
                 <span

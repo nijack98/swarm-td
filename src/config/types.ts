@@ -5,11 +5,15 @@ export type TowerArchetype =
   | 'railgun'
   | 'gunboat'
   | 'mortar'
+  | 'tesla'
+  | 'acid'
+  | 'radar'
+  | 'flak'
   | 'barricade';
 
 export type TowerPlacementType = 'land' | 'water' | 'amphibious' | 'barricade';
 
-export type TargetPriority = 'first' | 'closest' | 'strongest' | 'densest';
+export type TargetPriority = 'first' | 'closest' | 'strongest' | 'densest' | 'armored';
 
 export type TowerTrackId = 'damage' | 'fireRate' | 'coreStat' | 'uniquePerk';
 
@@ -225,7 +229,37 @@ export type TurretUpgradeSpecialKind =
   | 'rangeAndSplash'
   | 'cryoPower'
   | 'railSpecial'
-  | 'splashRadius';
+  | 'splashRadius'
+  | 'teslaChain'
+  | 'acidMelt';
+
+export type BarricadeBranchId =
+  | 'spike_strip'
+  | 'slime_strip'
+  | 'turret_platform'
+  | 'spotlight';
+
+export interface BarricadeUpgradeTierDef {
+  tier: 2 | 3 | 4;
+  name: string;
+  shortTag: string;
+  description: string;
+  cost: number;
+}
+
+export interface BarricadeBranchDef {
+  id: BarricadeBranchId;
+  letter: 'A' | 'B' | 'C' | 'D';
+  name: string;
+  shortRole: string;
+  description: string;
+  accentColor: string;
+  /** True for Spike Strip & Slime Strip (opens the lane so enemies walk over the hazard). */
+  opensLane: boolean;
+  chooseCost: number;
+  baseTag: string;
+  upgrades: [BarricadeUpgradeTierDef, BarricadeUpgradeTierDef, BarricadeUpgradeTierDef];
+}
 
 export interface TurretBiomassUpgradeDef {
   /** Unique composite key (`${towerId}:${trackId}`). */
@@ -543,6 +577,15 @@ export interface InspectedTowerInfo {
   /** Railgun-specific locked cone facing angle & angular width. */
   railgunAimAngle: number | null;
   railgunConeAngleRad: number | null;
+  /** Barricade specialization & turret-platform / spotlight metadata. */
+  barricadeBranch: BarricadeBranchId | null;
+  barricadeTier: number;
+  mountedTowerId: number | null;
+  mountedOnBarricadeId: number | null;
+  spotlightLockedAngle: number | null;
+  spotlightConeAngleRad: number | null;
+  spotlightRange: number | null;
+  reaimingSpotlight: boolean;
 }
 
 export interface PendingPlacementInfo {

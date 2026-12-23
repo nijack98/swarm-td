@@ -927,6 +927,13 @@ export function computePlayerModifiers(save: SaveData): PlayerModifiers {
           case 'splashRadius':
             bonus.splashRadiusMult += pct;
             break;
+          case 'teslaChain':
+            bonus.rangeMult += pct;
+            break;
+          case 'acidMelt':
+            bonus.splashRadiusMult += pct;
+            bonus.shredDurationMult += pct;
+            break;
           default:
             break;
         }

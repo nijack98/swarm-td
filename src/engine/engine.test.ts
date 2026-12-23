@@ -22,6 +22,12 @@ import {
   generateEndlessWave,
   getWaveDefForRun,
 } from '../config/levels';
+import {
+  BARRICADE_BRANCHES,
+  MAX_BARRICADE_TIER,
+  getNextBarricadeUpgradeCost,
+  resolveBarricadeBranchStats,
+} from '../config/barricades';
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
 import { MapObstacleDef, resolveLevelMapSize } from '../config/types';
 import {
@@ -526,17 +532,17 @@ test('2-Currency Economy: Stars unlock Towers ONLY, Biomass funds Skill Tree + 1
   let save = createDefaultSave();
   assert.equal(save.version, SAVE_SCHEMA_VERSION);
   assert.equal(save.unlockedTowers.length, 4); // Vulcan, Pyro, Gunboat, Barricade
-  assert.equal(TOWER_DEFS.length, 7);
+  assert.equal(TOWER_DEFS.length, 11);
   assert.equal(isLevelUnlocked(save, 0), true);
   assert.equal(isLevelUnlocked(save, 1), false);
   assert.equal(isHardcoreUnlocked(save, 'lvl_1'), false);
   assert.equal(getAvailableBiomass(save), 0);
 
-  // Modular tower unlock costs stay lean (average locked tower <= 3 stars for 30-tower / 75-star budget)
+  // Modular tower unlock costs stay lean (26 total stars across 7 locked turrets vs 50 campaign stars)
   const lockedTowers = TOWER_DEFS.filter((t) => !t.unlockedByDefault);
   const avgLockedCost =
     lockedTowers.reduce((sum, t) => sum + t.starUnlockCost, 0) / lockedTowers.length;
-  assert.ok(avgLockedCost <= 3, `Expected avg locked tower cost <= 3, got ${avgLockedCost}`);
+  assert.ok(avgLockedCost <= 4, `Expected avg locked tower cost <= 4, got ${avgLockedCost}`);
 
   // Earn 3 Stars from Level 1 Normal
   const lvl1 = LEVEL_DEFS[0];
@@ -1838,7 +1844,7 @@ test('Non-destructive Admin Mode unlocks all levels/modes & infinite Armory/Skil
 
 test('Independent 4-Track Tower Upgrades (Tracks A/B/C 5-tier + Track D 3-tier Unique Perk) & 70% Sell Refund', () => {
   const combatTowers = TOWER_DEFS.filter((t) => t.placementType !== 'barricade');
-  assert.equal(combatTowers.length, 6);
+  assert.equal(combatTowers.length, 10);
   const baseMods = computePlayerModifiers(createDefaultSave());
 
   for (const def of combatTowers) {
@@ -2827,7 +2833,7 @@ test('v0.9.6-alpha Lv 10 Smooth Soft-Cap diminishing returns & Per-Turret 3-Trac
   assert.ok(computeSoftCappedEffectiveLevels(15) < 15);
 
   // 18 per-turret tracks (3 tracks x 6 combat turrets)
-  assert.equal(TURRET_UPGRADE_DEFS.length, 18);
+  assert.equal(TURRET_UPGRADE_DEFS.length, 30);
   assert.equal(UPGRADE_NODES.length, 6);
 
   // Locked turrets cannot be upgraded; unlocked combat turrets scale resolveTowerCombatStats directly
@@ -3652,6 +3658,171 @@ test('Map Overhaul: Natural Difficulty Curve (High -> Mixed -> Low Blocking Free
     placedDemo.push({ x: spot.x, y: spot.y, footprintRadius: def.footprintRadius });
   }
 });
+
+test('v0.9.9-alpha Barricade Specialization Tree: 4 branches, opensLane rules, Lv 1-4 scaling, and damageTakenBonus math', () => {
+  assert.equal(BARRICADE_BRANCHES.length, 4);
+  assert.equal(MAX_BARRICADE_TIER, 4);
+
+  const byId = new Map(BARRICADE_BRANCHES.map((b) => [b.id, b]));
+  assert.equal(byId.get('spike_strip')?.opensLane, true);
+  assert.equal(byId.get('slime_strip')?.opensLane, true);
+  assert.equal(byId.get('turret_platform')?.opensLane, false);
+  assert.equal(byId.get('spotlight')?.opensLane, false);
+
+  for (const branch of BARRICADE_BRANCHES) {
+    assert.equal(branch.upgrades.length, 3);
+    assert.ok(branch.chooseCost > 0);
+    assert.equal(getNextBarricadeUpgradeCost(branch.id, 1), branch.upgrades[0].cost);
+    assert.equal(getNextBarricadeUpgradeCost(branch.id, 2), branch.upgrades[1].cost);
+    assert.equal(getNextBarricadeUpgradeCost(branch.id, 3), branch.upgrades[2].cost);
+    assert.equal(getNextBarricadeUpgradeCost(branch.id, 4), null);
+  }
+
+  // Spike Strip scaling: chip DMG -> armor pierce -> heavy stagger
+  const sp1 = resolveBarricadeBranchStats('spike_strip', 1);
+  const sp3 = resolveBarricadeBranchStats('spike_strip', 3);
+  const sp4 = resolveBarricadeBranchStats('spike_strip', 4);
+  assert.ok(sp3.spikeDps > sp1.spikeDps && sp3.spikeArmorPierce > sp1.spikeArmorPierce);
+  assert.equal(sp3.spikeStaggerDuration, 0);
+  assert.ok(sp4.spikeStaggerDuration > 0);
+
+  // Slime Strip scaling: stronger slow -> linger -> vulnerability debuff
+  const sl1 = resolveBarricadeBranchStats('slime_strip', 1);
+  const sl3 = resolveBarricadeBranchStats('slime_strip', 3);
+  const sl4 = resolveBarricadeBranchStats('slime_strip', 4);
+  assert.ok(sl3.slimeSlowFactor > sl1.slimeSlowFactor);
+  assert.ok(sl3.slimeSlowDuration > sl1.slimeSlowDuration);
+  assert.equal(sl3.slimeVulnBonus, 0);
+  assert.ok(sl4.slimeVulnBonus > 0);
+
+  // Turret Platform scaling: range -> fire rate -> damage
+  const tp1 = resolveBarricadeBranchStats('turret_platform', 1);
+  const tp2 = resolveBarricadeBranchStats('turret_platform', 2);
+  const tp3 = resolveBarricadeBranchStats('turret_platform', 3);
+  const tp4 = resolveBarricadeBranchStats('turret_platform', 4);
+  assert.ok(tp2.platformRangeBonusPct > tp1.platformRangeBonusPct);
+  assert.ok(tp3.platformFireRateBonusPct > 0);
+  assert.ok(tp4.platformDamageBonusPct > 0);
+
+  // Spotlight Beacon scaling: wider/longer cone -> stronger mark -> armor strip
+  const spot1 = resolveBarricadeBranchStats('spotlight', 1);
+  const spot2 = resolveBarricadeBranchStats('spotlight', 2);
+  const spot3 = resolveBarricadeBranchStats('spotlight', 3);
+  const spot4 = resolveBarricadeBranchStats('spotlight', 4);
+  assert.ok(spot2.spotlightRange > spot1.spotlightRange);
+  assert.ok(spot2.spotlightConeAngleRad > spot1.spotlightConeAngleRad);
+  assert.ok(spot3.spotlightMarkBonus > spot1.spotlightMarkBonus);
+  assert.equal(spot3.spotlightShredAmount, 0);
+  assert.ok(spot4.spotlightShredAmount > 0);
+
+  // Spotlight Mark + Slime/Acid vulnerability amplify damage taken from all turrets
+  const baseDmg = resolveEnemyDamage({
+    rawDamage: 100,
+    armor: 0,
+    flatArmor: 0,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: 0,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+  });
+  const markedDmg = resolveEnemyDamage({
+    rawDamage: 100,
+    armor: 0,
+    flatArmor: 0,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: 0,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    damageTakenBonus: 0.38 + 0.15,
+    bioShieldHp: 0,
+  });
+  assert.ok(Math.abs(markedDmg.totalDamage - baseDmg.totalDamage * 1.53) < 0.01);
+});
+
+test('v0.9.9-alpha 4 New Turrets (Tesla, Acid Sprayer, Radar, Flak) & Armored Target Priority', () => {
+  const newIds = ['tesla', 'acid', 'radar', 'flak'] as const;
+  const defaultMods = computePlayerModifiers(createDefaultSave());
+
+  for (const id of newIds) {
+    const def = TOWER_BY_ID[id];
+    assert.ok(def, `Missing tower ${id}`);
+    assert.ok(def.tracks, `${id} must have 4-track config`);
+    assert.equal(def.tracks!.uniquePerk.tiers.length, 3);
+
+    // Hitbox-clamped visual evolution bounds across all perk tiers
+    for (let perk = 0; perk <= 3; perk++) {
+      const bounds = getTowerVisualBoundsRadius(def.archetype, perk, 5);
+      assert.ok(
+        bounds <= def.footprintRadius,
+        `${id} perk ${perk} bounds (${bounds}) exceed footprint (${def.footprintRadius})`
+      );
+    }
+
+    // 3 Biomass upgrade tracks registered for each new turret
+    const bioTracks = TURRET_UPGRADE_DEFS.filter((u) => u.towerId === id);
+    assert.equal(bioTracks.length, 3, `${id} should have 3 Biomass upgrade tracks`);
+
+    const baseStats = resolveTowerCombatStats(def, { damage: 1, fireRate: 1, coreStat: 1, uniquePerk: 0 }, defaultMods);
+    const maxStats = resolveTowerCombatStats(def, { damage: 5, fireRate: 5, coreStat: 5, uniquePerk: 3 }, defaultMods);
+
+    if (id === 'tesla') {
+      assert.ok(maxStats.chainJumps > baseStats.chainJumps);
+      assert.equal(maxStats.chainForkCount, 2);
+      assert.equal(maxStats.chainFalloff, 1.0);
+      assert.ok(formatTrackStatValue(def, 'coreStat', 5).includes('Jumps'));
+    } else if (id === 'acid') {
+      assert.ok(maxStats.shredAmount > baseStats.shredAmount);
+      assert.ok(maxStats.acidVulnBonus > 0);
+      assert.equal(maxStats.acidDeathBurst, true);
+      assert.ok(formatTrackStatValue(def, 'coreStat', 1).includes('Shred'));
+    } else if (id === 'radar') {
+      assert.equal(baseStats.damage, 0);
+      assert.ok(maxStats.radarRangeBonusPct > baseStats.radarRangeBonusPct);
+      assert.ok(maxStats.radarFireRateBonusPct > baseStats.radarFireRateBonusPct);
+      assert.ok(maxStats.radarDamageBonusPct > 0);
+      assert.ok(maxStats.radarArmorPierceBonus > 0);
+      assert.ok(formatTrackStatValue(def, 'damage', 1).includes('RNG'));
+      assert.ok(formatTrackStatValue(def, 'fireRate', 1).includes('ROF'));
+      assert.ok(formatTrackStatValue(def, 'coreStat', 1).includes('Aura'));
+    } else if (id === 'flak') {
+      assert.ok(maxStats.flakMaxRampBonus > baseStats.flakMaxRampBonus);
+      assert.ok(maxStats.bossHeavyBonusMult > 1);
+      assert.ok(formatTrackStatValue(def, 'coreStat', 1).includes('Ramp'));
+    }
+  }
+
+  // Armored target priority selects highest armor target (and prioritizes bosses)
+  const pool = new EnemyPool(16);
+  const grid = new SpatialHashGrid(16, 50, 800, 600);
+  const unarmored = pool.allocate();
+  pool.x[unarmored] = 110;
+  pool.y[unarmored] = 100;
+  pool.hp[unarmored] = 500;
+  pool.armor[unarmored] = 0.0;
+  pool.isBoss[unarmored] = 0;
+  pool.distToBase[unarmored] = 50;
+  grid.insert(unarmored, 110, 100);
+
+  const armored = pool.allocate();
+  pool.x[armored] = 130;
+  pool.y[armored] = 100;
+  pool.hp[armored] = 200;
+  pool.armor[armored] = 0.45;
+  pool.isBoss[armored] = 0;
+  pool.distToBase[armored] = 150;
+  grid.insert(armored, 130, 100);
+
+  assert.equal(grid.findBestTarget(100, 100, 150, 'armored', pool), armored);
+  assert.equal(grid.findBestTarget(100, 100, 150, 'first', pool), unarmored);
+});
+
 
 
 

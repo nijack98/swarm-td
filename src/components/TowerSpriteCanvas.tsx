@@ -63,7 +63,10 @@ export const TowerSpriteCanvas: React.FC<TowerSpriteCanvasProps> = ({
     const maxR = def.footprintRadius;
     const scale = (px * 0.43) / Math.max(12, maxR);
     const defaultAngle =
-      def.archetype === 'barricade' || def.archetype === 'cryo'
+      def.archetype === 'barricade' ||
+      def.archetype === 'cryo' ||
+      def.archetype === 'tesla' ||
+      def.archetype === 'radar'
         ? 0
         : -Math.PI * 0.18;
 

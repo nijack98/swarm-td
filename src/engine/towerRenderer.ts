@@ -15,6 +15,10 @@ export const MAX_TOWER_FOOTPRINT_RADIUS: Readonly<Record<string, number>> = {
   cryo: 16,
   railgun: 20,
   mortar: 26,
+  tesla: 18,
+  acid: 18,
+  radar: 18,
+  flak: 20,
 };
 
 export function getMaxFootprintRadius(towerId: string): number {
@@ -24,7 +28,7 @@ export function getMaxFootprintRadius(towerId: string): number {
 /**
  * Returns the maximum radial extent (in world units from tower center) of any drawn
  * geometry for the given archetype & evolution tier. Strictly <= maxFootprintRadius
- * across all 6 archetypes, all 4 perk tiers (0..3), and maxed stat tiers.
+ * across all archetypes, all 4 perk tiers (0..3), and maxed stat tiers.
  */
 export function getTowerVisualBoundsRadius(
   archetype: TowerArchetype,
@@ -46,9 +50,17 @@ export function getTowerVisualBoundsRadius(
               ? MAX_TOWER_FOOTPRINT_RADIUS.railgun
               : archetype === 'mortar'
                 ? MAX_TOWER_FOOTPRINT_RADIUS.mortar
-                : MAX_TOWER_FOOTPRINT_RADIUS.barricade;
+                : archetype === 'tesla'
+                  ? MAX_TOWER_FOOTPRINT_RADIUS.tesla
+                  : archetype === 'acid'
+                    ? MAX_TOWER_FOOTPRINT_RADIUS.acid
+                    : archetype === 'radar'
+                      ? MAX_TOWER_FOOTPRINT_RADIUS.radar
+                      : archetype === 'flak'
+                        ? MAX_TOWER_FOOTPRINT_RADIUS.flak
+                        : MAX_TOWER_FOOTPRINT_RADIUS.barricade;
 
-  // All normalized silhouette coordinates stay strictly within [0.84..0.95] * maxR
+  // All normalized silhouette coordinates stay strictly within [0.82..0.95] * maxR
   const ratioByPerk =
     archetype === 'railgun'
       ? [0.88, 0.91, 0.93, 0.95][perk]
@@ -56,9 +68,9 @@ export function getTowerVisualBoundsRadius(
         ? [0.86, 0.89, 0.92, 0.94][perk]
         : archetype === 'mortar'
           ? [0.84, 0.88, 0.91, 0.94][perk]
-          : archetype === 'cryo'
+          : archetype === 'cryo' || archetype === 'tesla' || archetype === 'radar'
             ? [0.82, 0.87, 0.91, 0.94][perk]
-            : archetype === 'flamethrower'
+            : archetype === 'flamethrower' || archetype === 'acid' || archetype === 'flak'
               ? [0.84, 0.88, 0.91, 0.94][perk]
               : [0.84, 0.88, 0.92, 0.94][perk];
 
@@ -921,6 +933,172 @@ export function renderTowerSilhouette(
       ctx.fill();
       ctx.stroke();
     }
+  } else if (def.archetype === 'tesla') {
+    const r = maxR * 0.88;
+    // Heavy steel octagonal base
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#60a5fa' : '#2563eb';
+    ctx.lineWidth = isSelected ? 2.4 : 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Copper / electric induction rings (evolve with perk)
+    ctx.strokeStyle = perk >= 3 ? '#e0f2fe' : '#60a5fa';
+    ctx.lineWidth = perk >= 2 ? 2.2 : 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+    if (perk >= 1) {
+      ctx.strokeStyle = '#93c5fd';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Side capacitor nodes (Perk 1+)
+    if (perk >= 1) {
+      const capCount = perk >= 3 ? 4 : 2;
+      for (let i = 0; i < capCount; i++) {
+        const a = (i / capCount) * Math.PI * 2 + (perk >= 3 ? Math.PI / 4 : 0);
+        ctx.fillStyle = perk >= 2 ? '#fef08a' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * r * 0.76, Math.sin(a) * r * 0.76, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Glowing plasma orb core
+    ctx.fillStyle = highDmg ? '#e0f2fe' : '#93c5fd';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (def.archetype === 'acid') {
+    const r = maxR * 0.88;
+    const kick = recoil * 2.2;
+    ctx.rotate(opts.angle);
+
+    // Base chassis
+    ctx.fillStyle = '#1a2e05';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#a3e635' : '#84cc16';
+    ctx.lineWidth = isSelected ? 2.4 : 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.84, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Twin pressurized bio-vats on rear flanks
+    ctx.fillStyle = '#4d7c0f';
+    ctx.strokeStyle = '#bef264';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(-r * 0.32, -r * 0.44, r * 0.3, 0, Math.PI * 2);
+    ctx.arc(-r * 0.32, r * 0.44, r * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wide caustic nozzle
+    ctx.fillStyle = perk >= 2 ? '#a3e635' : '#84cc16';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(0 - kick, -4.5, r * 0.94, 9, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    if (perk >= 1) {
+      ctx.fillStyle = '#ecfccb';
+      ctx.fillRect(r * 0.56 - kick, -6, 3.2, 12);
+    }
+    // Glowing top dome
+    ctx.fillStyle = perk >= 3 ? '#d9f99d' : '#a3e635';
+    ctx.beginPath();
+    ctx.arc(-1, 0, r * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (def.archetype === 'radar') {
+    const r = maxR * 0.88;
+    // Octagonal relay pad
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#5eead4' : '#14b8a6';
+    ctx.lineWidth = isSelected ? 2.4 : 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Concentric range rings
+    ctx.strokeStyle = 'rgba(94, 234, 212, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Rotating dish array
+    ctx.rotate(opts.angle);
+    ctx.strokeStyle = perk >= 3 ? '#fbbf24' : '#99f6e4';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(-r * 0.14, 0, r * 0.52, -Math.PI * 0.42, Math.PI * 0.42);
+    ctx.stroke();
+    if (perk >= 2) {
+      ctx.strokeStyle = '#5eead4';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(r * 0.14, 0, r * 0.4, Math.PI * 0.62, Math.PI * 1.38);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#ccfbf1';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(r * 0.68, 0);
+    ctx.stroke();
+
+    ctx.fillStyle = perk >= 1 ? '#5eead4' : '#14b8a6';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (def.archetype === 'flak') {
+    const r = maxR * 0.9;
+    const kick = recoil * 2.8;
+    ctx.rotate(opts.angle);
+
+    // Heavy gunshield chassis
+    ctx.fillStyle = '#3f0c1b';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#fb7185' : '#e11d48';
+    ctx.lineWidth = isSelected ? 2.4 : 1.9;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.72, -r * 0.68, r * 1.24, r * 1.36, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Triple rapid-fire shredder barrels
+    const barColor = perk >= 3 ? '#fef08a' : perk >= 1 ? '#fda4af' : '#e2e8f0';
+    ctx.fillStyle = barColor;
+    ctx.strokeStyle = '#090d12';
+    ctx.lineWidth = 0.9;
+    ctx.fillRect(r * 0.1 - kick, -6.2, r * 0.84, 3.0);
+    ctx.strokeRect(r * 0.1 - kick, -6.2, r * 0.84, 3.0);
+    ctx.fillRect(r * 0.18 - kick, -1.5, r * 0.78, 3.0);
+    ctx.strokeRect(r * 0.18 - kick, -1.5, r * 0.78, 3.0);
+    ctx.fillRect(r * 0.1 - kick, 3.2, r * 0.84, 3.0);
+    ctx.strokeRect(r * 0.1 - kick, 3.2, r * 0.84, 3.0);
+
+    // Armored breach & spin-up indicator
+    ctx.fillStyle = highRate || perk >= 2 ? '#fb7185' : '#be123c';
+    ctx.beginPath();
+    ctx.arc(-r * 0.14, 0, r * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = perk >= 3 ? '#fef08a' : '#fecdd3';
+    ctx.beginPath();
+    ctx.arc(-r * 0.14, 0, r * 0.16, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   // Subtle high-stat-tier tactical optic pip (Track C >= 4)

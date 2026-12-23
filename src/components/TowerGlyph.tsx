@@ -76,6 +76,41 @@ export const TowerGlyph: React.FC<TowerGlyphProps> = ({
           <circle cx="18.5" cy="12" r="2.6" fill="#052e16" />
         </svg>
       );
+    case 'tesla':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" fill="#1e3a8a" stroke="#60a5fa" strokeWidth="1.6" />
+          <circle cx="12" cy="12" r="4.5" fill="#2563eb" stroke="#bfdbfe" strokeWidth="1.2" />
+          <path d="M13.5 5.5L9.5 12h3.5l-2.5 6.5L15 11.5h-3.5z" fill="#f8fafc" />
+        </svg>
+      );
+    case 'acid':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <circle cx="9.5" cy="12" r="6.5" fill="#365314" stroke="#84cc16" strokeWidth="1.4" />
+          <rect x="10" y="9" width="10.5" height="6" rx="2" fill="#84cc16" stroke="#090d12" strokeWidth="1.2" />
+          <circle cx="7.5" cy="9.5" r="2.2" fill="#d9f99d" />
+          <circle cx="7.5" cy="14.5" r="2.2" fill="#a3e635" />
+        </svg>
+      );
+    case 'radar':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" fill="#134e4a" stroke="#14b8a6" strokeWidth="1.5" />
+          <circle cx="12" cy="12" r="4.8" fill="none" stroke="#5eead4" strokeWidth="1.3" strokeDasharray="3 2" />
+          <path d="M12 12l5.5-5.5" stroke="#99f6e4" strokeWidth="2" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="2.2" fill="#ccfbf1" />
+        </svg>
+      );
+    case 'flak':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <rect x="11" y="5.5" width="11" height="3.2" rx="0.9" fill="#fda4af" stroke="#090d12" strokeWidth="1" />
+          <rect x="11" y="10.4" width="12" height="3.2" rx="0.9" fill="#f43f5e" stroke="#090d12" strokeWidth="1" />
+          <rect x="11" y="15.3" width="11" height="3.2" rx="0.9" fill="#fda4af" stroke="#090d12" strokeWidth="1" />
+          <rect x="3" y="5.5" width="10" height="13" rx="2.5" fill="#be123c" stroke="#090d12" strokeWidth="1.4" />
+        </svg>
+      );
     case 'barricade':
     default:
       return (

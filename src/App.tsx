@@ -889,6 +889,21 @@ export default function App() {
                 onCancelMortarRetarget={() =>
                   engineRef.current?.cancelMortarRetarget()
                 }
+                onBeginSpotlightReaim={() =>
+                  engineRef.current?.beginSpotlightReaim()
+                }
+                onConfirmSpotlightReaim={() =>
+                  engineRef.current?.confirmSpotlightReaim()
+                }
+                onCancelSpotlightReaim={() =>
+                  engineRef.current?.cancelSpotlightReaim()
+                }
+                onSetSpotlightAutoTrack={() =>
+                  engineRef.current?.setSpotlightAutoTrack()
+                }
+                onInspectTowerById={(id) =>
+                  engineRef.current?.inspectTowerById(id)
+                }
                 onSell={() => engineRef.current?.sellInspectedTower()}
                 onClose={() => engineRef.current?.clearInspection()}
               />
@@ -1026,6 +1041,25 @@ export default function App() {
           themeId={gameSettings.theme}
           onPreviewTrackChange={handlePreviewTrackChange}
           onUpgradeTrack={handleUpgradeTowerTrack}
+          onSpecializeBarricade={(branch) => {
+            engineRef.current?.specializeInspectedBarricade(branch);
+          }}
+          onUpgradeBarricade={() => {
+            engineRef.current?.upgradeInspectedBarricade();
+          }}
+          onCyclePriority={() => {
+            engineRef.current?.cycleInspectedPriority();
+          }}
+          onBeginSpotlightReaim={() => {
+            setUpgradeSheetOpen(false);
+            engineRef.current?.beginSpotlightReaim();
+          }}
+          onSetSpotlightAutoTrack={() => {
+            engineRef.current?.setSpotlightAutoTrack();
+          }}
+          onInspectTowerById={(id) => {
+            engineRef.current?.inspectTowerById(id);
+          }}
           onSell={() => {
             engineRef.current?.setUpgradePreviewTrack(null);
             setUpgradeSheetOpen(false);

@@ -262,6 +262,44 @@ export class SpatialHashGrid {
       return bestIdx;
     }
 
+    if (priority === 'armored') {
+      const armor = pool.armor;
+      const isBoss = pool.isBoss;
+      let bestScore = -1;
+      let bestHp = -1;
+      let bestDist = Infinity;
+      for (let row = minRow; row <= maxRow; row++) {
+        const rowOffset = row * this.cols;
+        for (let col = minCol; col <= maxCol; col++) {
+          let idx = this.cellHead[rowOffset + col];
+          while (idx !== -1) {
+            if (active[idx] === 1 && ko[idx] <= 0) {
+              const dx = ex[idx] - tx;
+              const dy = ey[idx] - ty;
+              if (dx * dx + dy * dy <= rSq) {
+                const score = armor[idx] + (isBoss[idx] === 1 ? 0.5 : 0);
+                const eHp = hp[idx];
+                const d = distToBase[idx];
+                if (
+                  (score > bestScore + 1e-4 ||
+                    (Math.abs(score - bestScore) <= 1e-4 &&
+                      (eHp > bestHp || (eHp === bestHp && d < bestDist)))) &&
+                  (!checkLos || hasLineOfSight(tx, ty, ex[idx], ey[idx], tallObstacles!))
+                ) {
+                  bestScore = score;
+                  bestHp = eHp;
+                  bestDist = d;
+                  bestIdx = idx;
+                }
+              }
+            }
+            idx = this.next[idx];
+          }
+        }
+      }
+      return bestIdx;
+    }
+
     // 'densest': choose cell with highest crowd density, checking LOS on first visible enemy per cell
     let bestDensity = -1;
     let bestDist = Infinity;

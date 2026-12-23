@@ -7,7 +7,14 @@ import {
 } from '../config/levels';
 import { TOWER_BY_ID } from '../config/towers';
 import {
+  BARRICADE_BRANCH_BY_ID,
+  MAX_BARRICADE_TIER,
+  getNextBarricadeUpgradeCost,
+  resolveBarricadeBranchStats,
+} from '../config/barricades';
+import {
   ActiveBossHudInfo,
+  BarricadeBranchId,
   BarricadeSlotDef,
   EnemyArchetype,
   FpsCap,
@@ -26,6 +33,7 @@ import {
   TargetPriority,
   TerrainShape,
   ThemeId,
+  TowerArchetype,
   TowerTrackId,
   TowerTrackRanks,
   getLevelDimensions,
@@ -84,8 +92,11 @@ import {
   PARTICLE_PALETTE,
   PARTICLE_RING,
   PARTICLE_SPARK,
+  PROJ_ACID,
   PROJ_BULLET,
   PROJ_CRYO_RING,
+  PROJ_FLAK,
+  PROJ_LIGHTNING,
   PROJ_MORTAR,
   PROJ_NAVAL_BULLET,
   PROJ_RAIL,
@@ -137,6 +148,8 @@ import {
   getRailgunAcquisitionRange,
   getRailgunDamageFalloffMultiplier,
   isPointInRailgunAcquisitionCore,
+  isPointInRailgunCone,
+  normalizeAngleDelta,
   sampleMortarImpactPoint,
   validateMortarTargetPoint,
 } from './towerAiming';
@@ -169,6 +182,20 @@ interface PlacedTower {
   kills: number;
   totalInvested: number;
   barricadeSlotId: string | null;
+  /** Barricade specialization branch (null when unspecialized or non-barricade). */
+  barricadeBranch: BarricadeBranchId | null;
+  /** Barricade tier: 0 = base, 1 = specialized, 2..4 = unique upgrades. */
+  barricadeTier: number;
+  /** Instance ID of combat turret mounted on top of this Turret Platform barricade. */
+  mountedTowerId: number | null;
+  /** Instance ID of Turret Platform barricade this turret is perched on. */
+  mountedOnBarricadeId: number | null;
+  /** Spotlight locked manual aim angle (null = auto-track by priority). */
+  spotlightLockedAngle: number | null;
+  /** Flak single-target ramp state. */
+  rampTargetIdx: number;
+  rampStacks: number;
+  rampDecayTimer: number;
   /** Mortar persistent target-zone coordinates in world space. */
   mortarTargetX: number | null;
   mortarTargetY: number | null;
@@ -205,6 +232,8 @@ interface PendingPlacementInternal {
   targetX: number | null;
   targetY: number | null;
   snappedBarricadeSlotId: string | null;
+  /** When snapping a combat turret onto an empty Turret Platform barricade. */
+  snappedPlatformBarricadeId: number | null;
   valid: boolean;
   affordable: boolean;
   cost: number;
@@ -227,6 +256,14 @@ const PRIORITY_CYCLE: TargetPriority[] = [
   'closest',
   'strongest',
   'densest',
+  'armored',
+];
+
+const SPOTLIGHT_PRIORITY_CYCLE: TargetPriority[] = [
+  'first',
+  'strongest',
+  'closest',
+  'armored',
 ];
 
 const DEFAULT_MODIFIERS: PlayerModifiers = {
@@ -342,6 +379,10 @@ export class SwarmEngine {
   private previewUpgradeTrack: TowerTrackId | null = null;
   private retargetingMortar = false;
   private retargetDraftWorld: { x: number; y: number } | null = null;
+  private reaimingSpotlight = false;
+  private spotlightDraftAngle: number | null = null;
+  private edgeHazardKind: Uint8Array = new Uint8Array(64);
+  private edgeHazardTowerId: Int32Array = new Int32Array(64);
   private hoveredTowerId: number | null = null;
   private rejectedBarricadeSlotId: string | null = null;
   private rejectedFlashTimer = 0;
@@ -998,6 +1039,7 @@ export class SwarmEngine {
       targetX: null,
       targetY: null,
       snappedBarricadeSlotId: null,
+      snappedPlatformBarricadeId: null,
       valid: false,
       affordable: false,
       cost: this.getEffectiveBuildCost(towerId),
@@ -1109,6 +1151,7 @@ export class SwarmEngine {
       targetX: null,
       targetY: null,
       snappedBarricadeSlotId: null,
+      snappedPlatformBarricadeId: null,
       valid: false,
       affordable: false,
       cost: this.getEffectiveBuildCost(towerId),
@@ -1295,11 +1338,20 @@ export class SwarmEngine {
         kills: 0,
         totalInvested: cost,
         barricadeSlotId: slot.id,
+        barricadeBranch: null,
+        barricadeTier: 0,
+        mountedTowerId: null,
+        mountedOnBarricadeId: null,
+        spotlightLockedAngle: null,
+        rampTargetIdx: -1,
+        rampStacks: 0,
+        rampDecayTimer: 0,
         mortarTargetX: null,
         mortarTargetY: null,
         railgunAimAngle: null,
       };
       this.placedTowers.push(placed);
+      this.rebuildEdgeHazards();
       this.spawnBuildSparks(slot.x, slot.y, 0);
       this.audio.playBuild();
       this.haptics.place();
@@ -1347,9 +1399,11 @@ export class SwarmEngine {
     const defaultPriority: TargetPriority =
       def.archetype === 'railgun'
         ? 'strongest'
-        : def.archetype === 'mortar' || def.archetype === 'flamethrower'
-          ? 'densest'
-          : 'first';
+        : def.archetype === 'flak'
+          ? 'armored'
+          : def.archetype === 'mortar' || def.archetype === 'flamethrower'
+            ? 'densest'
+            : 'first';
 
     const { width: mapW, height: mapH } = getLevelDimensions(this.level);
     const mortarFallback =
@@ -1374,10 +1428,21 @@ export class SwarmEngine {
           ? Math.atan2(mortarTargetY - p.worldY, mortarTargetX - p.worldX)
           : 0;
 
+    const platformBarricade =
+      p.snappedPlatformBarricadeId !== null
+        ? this.findTowerByInstanceId(p.snappedPlatformBarricadeId)
+        : null;
+    const validPlatform =
+      platformBarricade &&
+      platformBarricade.barricadeBranch === 'turret_platform' &&
+      platformBarricade.mountedTowerId === null
+        ? platformBarricade
+        : null;
+
     const placed: PlacedTower = {
       instanceId: this.nextTowerInstanceId++,
-      x: p.worldX,
-      y: p.worldY,
+      x: validPlatform ? validPlatform.x : p.worldX,
+      y: validPlatform ? validPlatform.y : p.worldY,
       footprintRadius: def.footprintRadius,
       towerId: def.id,
       trackRanks: createDefaultTrackRanks(),
@@ -1390,15 +1455,36 @@ export class SwarmEngine {
       kills: 0,
       totalInvested: cost,
       barricadeSlotId: null,
+      barricadeBranch: null,
+      barricadeTier: 0,
+      mountedTowerId: null,
+      mountedOnBarricadeId: validPlatform ? validPlatform.instanceId : null,
+      spotlightLockedAngle: null,
+      rampTargetIdx: -1,
+      rampStacks: 0,
+      rampDecayTimer: 0,
       mortarTargetX,
       mortarTargetY,
       railgunAimAngle,
     };
     this.placedTowers.push(placed);
+    if (validPlatform) {
+      validPlatform.mountedTowerId = placed.instanceId;
+    }
     this.spawnBuildSparks(
       placed.x,
       placed.y,
-      def.archetype === 'cryo' || def.archetype === 'gunboat' ? 3 : 0
+      def.archetype === 'tesla'
+        ? 11
+        : def.archetype === 'acid'
+          ? 12
+          : def.archetype === 'radar'
+            ? 13
+            : def.archetype === 'flak'
+              ? 14
+              : def.archetype === 'cryo' || def.archetype === 'gunboat'
+                ? 3
+                : 0
     );
     this.audio.playBuild();
     this.haptics.place();
@@ -1419,6 +1505,7 @@ export class SwarmEngine {
       p.worldY = nextSpot.y;
       p.targetX = null;
       p.targetY = null;
+      p.snappedPlatformBarricadeId = null;
       this.revalidatePendingPlacement(true);
     } else {
       this.cancelPendingPlacement();
@@ -1456,6 +1543,7 @@ export class SwarmEngine {
         p.invalidReason = affordable ? null : `Insufficient funds (Need $${cost})`;
       }
     } else if (def.placementType === 'barricade') {
+      p.snappedPlatformBarricadeId = null;
       const occupied = this.getOccupiedBarricadeSlotIds();
       const hasAnyOpen = this.barricadeSlots.some((s) => !occupied.has(s.id));
       const nearest = findNearestOpenBarricadeSlot(
@@ -1505,23 +1593,46 @@ export class SwarmEngine {
       }
     } else {
       p.snappedBarricadeSlotId = null;
-      const res = validateTowerPlacement(
-        p.worldX,
-        p.worldY,
-        def.footprintRadius,
-        def.placementType,
-        this.level,
-        this.placedTowers
-      );
-      p.valid = res.valid;
-      p.invalidReason = !res.valid
-        ? res.reason ?? 'Invalid spot'
-        : !affordable
-          ? `Insufficient funds (Need $${cost})`
-          : null;
+      // Check if cursor snaps onto an empty Turret Platform barricade (High Ground)
+      let snappedPlatform: PlacedTower | null = null;
+      let bestDistSq = 36 * 36;
+      for (const t of this.placedTowers) {
+        if (t.barricadeBranch === 'turret_platform' && t.mountedTowerId === null) {
+          const dx = p.cursorX - t.x;
+          const dy = p.cursorY - t.y;
+          const dSq = dx * dx + dy * dy;
+          if (dSq <= bestDistSq) {
+            bestDistSq = dSq;
+            snappedPlatform = t;
+          }
+        }
+      }
+      if (snappedPlatform) {
+        p.snappedPlatformBarricadeId = snappedPlatform.instanceId;
+        p.worldX = snappedPlatform.x;
+        p.worldY = snappedPlatform.y;
+        p.valid = true;
+        p.invalidReason = affordable ? null : `Insufficient funds (Need $${cost})`;
+      } else {
+        p.snappedPlatformBarricadeId = null;
+        const res = validateTowerPlacement(
+          p.worldX,
+          p.worldY,
+          def.footprintRadius,
+          def.placementType,
+          this.level,
+          this.placedTowers
+        );
+        p.valid = res.valid;
+        p.invalidReason = !res.valid
+          ? res.reason ?? 'Invalid spot'
+          : !affordable
+            ? `Insufficient funds (Need $${cost})`
+            : null;
+      }
     }
 
-    const emitKey = `${p.towerId}|${p.phase}|${p.valid ? 1 : 0}|${p.affordable ? 1 : 0}|${p.cost}|${p.invalidReason ?? ''}|${p.snappedBarricadeSlotId ?? ''}|${this.multiPlaceEnabled ? 1 : 0}|${p.targetX !== null ? Math.round(p.targetX) : 'n'}|${p.targetY !== null ? Math.round(p.targetY) : 'n'}`;
+    const emitKey = `${p.towerId}|${p.phase}|${p.valid ? 1 : 0}|${p.affordable ? 1 : 0}|${p.cost}|${p.invalidReason ?? ''}|${p.snappedBarricadeSlotId ?? ''}|${p.snappedPlatformBarricadeId ?? ''}|${this.multiPlaceEnabled ? 1 : 0}|${p.targetX !== null ? Math.round(p.targetX) : 'n'}|${p.targetY !== null ? Math.round(p.targetY) : 'n'}`;
     if (forceEmit || emitKey !== p.lastEmittedKey) {
       p.lastEmittedKey = emitKey;
       this.callbacks.onPendingPlacementChange({
@@ -1551,12 +1662,15 @@ export class SwarmEngine {
     if (
       this.inspectedTowerId !== null ||
       this.retargetingMortar ||
+      this.reaimingSpotlight ||
       this.previewUpgradeTrack !== null
     ) {
       this.inspectedTowerId = null;
       this.previewUpgradeTrack = null;
       this.retargetingMortar = false;
       this.retargetDraftWorld = null;
+      this.reaimingSpotlight = false;
+      this.spotlightDraftAngle = null;
       this.callbacks.onInspectorChange(null);
     }
   }
@@ -1720,9 +1834,30 @@ export class SwarmEngine {
     if (idx < 0) return false;
     const st = this.placedTowers[idx];
 
-    const refund = computeSellRefund(st.totalInvested);
+    let totalToRefund = st.totalInvested;
+
+    // If selling a Turret Platform with a perched turret, refund and remove both cleanly
+    if (st.mountedTowerId !== null) {
+      const mIdx = this.placedTowers.findIndex((t) => t.instanceId === st.mountedTowerId);
+      if (mIdx >= 0) {
+        totalToRefund += this.placedTowers[mIdx].totalInvested;
+        this.placedTowers.splice(mIdx, 1);
+      }
+    }
+
+    // If selling a turret perched on a Turret Platform, free the platform socket
+    if (st.mountedOnBarricadeId !== null) {
+      const parent = this.findTowerByInstanceId(st.mountedOnBarricadeId);
+      if (parent) parent.mountedTowerId = null;
+    }
+
+    const currIdx = this.placedTowers.findIndex((t) => t.instanceId === st.instanceId);
+    if (currIdx >= 0) {
+      this.placedTowers.splice(currIdx, 1);
+    }
+
+    const refund = computeSellRefund(totalToRefund);
     this.cash += refund;
-    this.placedTowers.splice(idx, 1);
 
     if (st.barricadeSlotId) {
       const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
@@ -1739,6 +1874,7 @@ export class SwarmEngine {
         this.rerouteActiveEnemiesAfterMazeChange();
         this.terrainDirty = true;
       }
+      this.rebuildEdgeHazards();
     }
 
     this.audio.playSell();
@@ -1750,12 +1886,266 @@ export class SwarmEngine {
   cycleInspectedPriority(): void {
     if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return;
     const st = this.findTowerByInstanceId(this.inspectedTowerId);
-    if (!st || st.barricadeSlotId !== null) return;
+    if (!st) return;
+    if (st.barricadeSlotId !== null) {
+      if (st.barricadeBranch !== 'spotlight') return;
+      const curIdx = SPOTLIGHT_PRIORITY_CYCLE.indexOf(st.targetPriority);
+      st.targetPriority =
+        SPOTLIGHT_PRIORITY_CYCLE[(curIdx + 1) % SPOTLIGHT_PRIORITY_CYCLE.length];
+      this.audio.playMenuToggle(true);
+      this.haptics.uiTap();
+      this.emitInspector();
+      return;
+    }
     const def = TOWER_BY_ID[st.towerId];
-    if (!def || def.archetype === 'mortar' || def.archetype === 'railgun') return;
+    if (
+      !def ||
+      def.archetype === 'mortar' ||
+      def.archetype === 'railgun' ||
+      def.archetype === 'radar'
+    ) {
+      return;
+    }
     const curIdx = PRIORITY_CYCLE.indexOf(st.targetPriority);
     st.targetPriority = PRIORITY_CYCLE[(curIdx + 1) % PRIORITY_CYCLE.length];
+    this.audio.playMenuToggle(true);
+    this.haptics.uiTap();
     this.emitInspector();
+  }
+
+  specializeInspectedBarricade(branch: BarricadeBranchId): boolean {
+    if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st || st.barricadeSlotId === null || st.barricadeBranch !== null) return false;
+    const branchDef = BARRICADE_BRANCH_BY_ID[branch];
+    if (!branchDef) return false;
+    if (this.cash < branchDef.chooseCost) {
+      this.audio.playError();
+      this.callbacks.onToast(
+        `Need $${branchDef.chooseCost} for ${branchDef.name}`,
+        'error'
+      );
+      return false;
+    }
+
+    this.cash -= branchDef.chooseCost;
+    st.barricadeBranch = branch;
+    st.barricadeTier = 1;
+    st.totalInvested += branchDef.chooseCost;
+
+    if (branch === 'spotlight') {
+      st.targetPriority = 'strongest';
+      st.spotlightLockedAngle = null;
+      st.angle = computeDefaultRailgunAimAngle(st.x, st.y, this.level);
+    }
+
+    if (branchDef.opensLane) {
+      const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
+      if (slot) {
+        for (const eid of slot.blocksEdges) {
+          this.blockedEdgeIds.delete(eid);
+        }
+        this.routeTable = computeRouteTable(
+          this.graph,
+          this.blockedEdgeIds,
+          this.heatField
+        );
+        this.routeHeatRefreshTimer = 0;
+        this.rerouteActiveEnemiesAfterMazeChange();
+        this.terrainDirty = true;
+      }
+    }
+
+    this.rebuildEdgeHazards();
+    this.spawnBuildSparks(
+      st.x,
+      st.y,
+      branch === 'spike_strip'
+        ? 1
+        : branch === 'slime_strip'
+          ? 12
+          : branch === 'turret_platform'
+            ? 3
+            : 10,
+      14
+    );
+    this.audio.unlockFromGesture();
+    this.audio.playUpgrade();
+    this.haptics.upgradeConfirm();
+    this.emitInspector();
+    this.emitHud(true);
+    this.render();
+    return true;
+  }
+
+  upgradeInspectedBarricade(): boolean {
+    if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st || st.barricadeSlotId === null || !st.barricadeBranch) return false;
+    if (st.barricadeTier >= MAX_BARRICADE_TIER) return false;
+
+    const cost = getNextBarricadeUpgradeCost(st.barricadeBranch, st.barricadeTier);
+    if (cost === null) return false;
+    if (this.cash < cost) {
+      const bName = BARRICADE_BRANCH_BY_ID[st.barricadeBranch].name;
+      this.audio.playError();
+      this.callbacks.onToast(`Need $${cost} to upgrade ${bName}`, 'error');
+      return false;
+    }
+
+    this.cash -= cost;
+    st.barricadeTier += 1;
+    st.totalInvested += cost;
+    this.rebuildEdgeHazards();
+    this.spawnBuildSparks(st.x, st.y, 6, 14);
+    this.audio.unlockFromGesture();
+    this.audio.playUpgrade();
+    this.haptics.upgradeConfirm();
+    this.emitInspector();
+    this.emitHud(true);
+    this.render();
+    return true;
+  }
+
+  beginSpotlightReaim(): boolean {
+    if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st || st.barricadeBranch !== 'spotlight') return false;
+    this.reaimingSpotlight = true;
+    this.spotlightDraftAngle = st.spotlightLockedAngle ?? st.angle;
+    this.emitInspector();
+    this.render();
+    return true;
+  }
+
+  cancelSpotlightReaim(): void {
+    if (!this.reaimingSpotlight) return;
+    this.reaimingSpotlight = false;
+    this.spotlightDraftAngle = null;
+    this.emitInspector();
+    this.render();
+  }
+
+  confirmSpotlightReaim(): boolean {
+    if (!this.reaimingSpotlight || this.inspectedTowerId === null) return false;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st || st.barricadeBranch !== 'spotlight') return false;
+    st.spotlightLockedAngle = this.spotlightDraftAngle ?? st.angle;
+    st.angle = st.spotlightLockedAngle;
+    this.reaimingSpotlight = false;
+    this.spotlightDraftAngle = null;
+    this.audio.playMenuToggle(true);
+    this.haptics.uiTap();
+    this.emitInspector();
+    this.render();
+    return true;
+  }
+
+  setSpotlightAutoTrack(): void {
+    if (this.inspectedTowerId === null) return;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st || st.barricadeBranch !== 'spotlight') return;
+    st.spotlightLockedAngle = null;
+    this.reaimingSpotlight = false;
+    this.spotlightDraftAngle = null;
+    this.audio.playMenuToggle(false);
+    this.haptics.uiTap();
+    this.emitInspector();
+    this.render();
+  }
+
+  private rebuildEdgeHazards(): void {
+    const edgeCount = this.graph.edges.length;
+    if (this.edgeHazardKind.length < edgeCount) {
+      this.edgeHazardKind = new Uint8Array(edgeCount);
+      this.edgeHazardTowerId = new Int32Array(edgeCount);
+    } else {
+      this.edgeHazardKind.fill(0);
+      this.edgeHazardTowerId.fill(0);
+    }
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const st = this.placedTowers[i];
+      if (!st.barricadeSlotId) continue;
+      const kind =
+        st.barricadeBranch === 'spike_strip'
+          ? 1
+          : st.barricadeBranch === 'slime_strip'
+            ? 2
+            : 0;
+      if (kind === 0) continue;
+      const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
+      if (!slot) continue;
+      for (const eid of slot.blocksEdges) {
+        const eIdx = this.graph.edgeIndexById[eid];
+        if (eIdx !== undefined && eIdx >= 0 && eIdx < edgeCount) {
+          this.edgeHazardKind[eIdx] = kind;
+          this.edgeHazardTowerId[eIdx] = st.instanceId;
+        }
+      }
+    }
+  }
+
+  /**
+   * Computes combined external buffs for a combat turret from:
+   * - Mounted Turret Platform barricade (High Ground)
+   * - Strongest nearby Radar Buff Relay aura (non-stacking per stat)
+   */
+  private getTowerExternalBuffs(st: PlacedTower): {
+    rangeMult: number;
+    fireRateMult: number;
+    damageMult: number;
+    armorPierceBonus: number;
+    radarLinked: boolean;
+  } {
+    let rangePct = 0;
+    let fireRatePct = 0;
+    let damagePct = 0;
+    let armorPierceBonus = 0;
+    let radarLinked = false;
+
+    if (st.mountedOnBarricadeId !== null) {
+      const plat = this.findTowerByInstanceId(st.mountedOnBarricadeId);
+      if (plat && plat.barricadeBranch === 'turret_platform') {
+        const bs = resolveBarricadeBranchStats('turret_platform', plat.barricadeTier);
+        rangePct += bs.platformRangeBonusPct;
+        fireRatePct += bs.platformFireRateBonusPct;
+        damagePct += bs.platformDamageBonusPct;
+      }
+    }
+
+    let bestRadarRange = 0;
+    let bestRadarRof = 0;
+    let bestRadarDmg = 0;
+    let bestRadarPierce = 0;
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const other = this.placedTowers[i];
+      if (other.instanceId === st.instanceId || other.barricadeSlotId !== null) continue;
+      const oDef = TOWER_BY_ID[other.towerId];
+      if (!oDef || oDef.archetype !== 'radar') continue;
+      const oStats = resolveTowerCombatStats(oDef, other.trackRanks, this.modifiers);
+      const dx = st.x - other.x;
+      const dy = st.y - other.y;
+      if (dx * dx + dy * dy <= oStats.range * oStats.range) {
+        radarLinked = true;
+        if (oStats.radarRangeBonusPct > bestRadarRange) bestRadarRange = oStats.radarRangeBonusPct;
+        if (oStats.radarFireRateBonusPct > bestRadarRof) bestRadarRof = oStats.radarFireRateBonusPct;
+        if (oStats.radarDamageBonusPct > bestRadarDmg) bestRadarDmg = oStats.radarDamageBonusPct;
+        if (oStats.radarArmorPierceBonus > bestRadarPierce) bestRadarPierce = oStats.radarArmorPierceBonus;
+      }
+    }
+
+    rangePct += bestRadarRange;
+    fireRatePct += bestRadarRof;
+    damagePct += bestRadarDmg;
+    armorPierceBonus += bestRadarPierce;
+
+    return {
+      rangeMult: 1 + rangePct / 100,
+      fireRateMult: 1 + fireRatePct / 100,
+      damageMult: 1 + damagePct / 100,
+      armorPierceBonus,
+      radarLinked,
+    };
   }
 
   getEffectiveBuildCost(towerId: string): number {
@@ -1838,6 +2228,9 @@ export class SwarmEngine {
     this.peakSwarm = 0;
     this.retargetingMortar = false;
     this.retargetDraftWorld = null;
+    this.reaimingSpotlight = false;
+    this.spotlightDraftAngle = null;
+    this.rebuildEdgeHazards();
     this.rejectedBarricadeSlotId = null;
     this.rejectedFlashTimer = 0;
     this.baseHitFlash = 0;
@@ -1874,6 +2267,14 @@ export class SwarmEngine {
         kills: 0,
         totalInvested: 35,
         barricadeSlotId: slot.id,
+        barricadeBranch: null,
+        barricadeTier: 0,
+        mountedTowerId: null,
+        mountedOnBarricadeId: null,
+        spotlightLockedAngle: null,
+        rampTargetIdx: -1,
+        rampStacks: 0,
+        rampDecayTimer: 0,
         mortarTargetX: null,
         mortarTargetY: null,
         railgunAimAngle: null,
@@ -1947,6 +2348,14 @@ export class SwarmEngine {
         kills: 0,
         totalInvested: 100,
         barricadeSlotId: null,
+        barricadeBranch: null,
+        barricadeTier: 0,
+        mountedTowerId: null,
+        mountedOnBarricadeId: null,
+        spotlightLockedAngle: null,
+        rampTargetIdx: -1,
+        rampStacks: 0,
+        rampDecayTimer: 0,
         mortarTargetX: item.mortarTarget?.x ?? null,
         mortarTargetY: item.mortarTarget?.y ?? null,
         railgunAimAngle: item.railgunAngle ?? null,
@@ -2610,6 +3019,90 @@ export class SwarmEngine {
         }
       }
 
+      if (pool.markTimer[idx] > 0) {
+        pool.markTimer[idx] -= dt;
+        if (pool.markTimer[idx] <= 0) {
+          pool.markTimer[idx] = 0;
+          pool.markBonus[idx] = 0;
+        }
+      }
+
+      if (pool.vulnTimer[idx] > 0) {
+        pool.vulnTimer[idx] -= dt;
+        if (pool.vulnTimer[idx] <= 0) {
+          pool.vulnTimer[idx] = 0;
+          pool.vulnBonus[idx] = 0;
+        }
+      }
+
+      if (pool.spikeStaggerCd[idx] > 0) {
+        pool.spikeStaggerCd[idx] = Math.max(0, pool.spikeStaggerCd[idx] - dt);
+      }
+
+      if (pool.acidTimer[idx] > 0) {
+        const acidDt = Math.min(dt, pool.acidTimer[idx]);
+        pool.acidTimer[idx] -= dt;
+        const aDps = pool.acidDps[idx];
+        if (pool.acidTimer[idx] <= 0) {
+          pool.acidTimer[idx] = 0;
+          pool.acidDps[idx] = 0;
+        }
+        if (aDps > 0 && acidDt > 0) {
+          this.applyDamageToEnemy(idx, aDps * acidDt, 0.85, null, {
+            isBurnTick: true,
+            isAoE: true,
+            sourceArchetype: 'acid',
+          });
+          if (pool.active[idx] === 0 || pool.koTimer[idx] > 0) {
+            continue;
+          }
+        }
+      }
+
+      // Active Barricade Lane Hazards (Branch A: Spike Strip, Branch B: Slime Strip)
+      const hazEdgeIdx = pool.edgeIdx[idx];
+      if (hazEdgeIdx >= 0 && hazEdgeIdx < this.edgeHazardKind.length) {
+        const hazKind = this.edgeHazardKind[hazEdgeIdx];
+        if (hazKind > 0) {
+          const hazTowerId = this.edgeHazardTowerId[hazEdgeIdx];
+          const hazTower = hazTowerId > 0 ? this.findTowerByInstanceId(hazTowerId) : null;
+          if (hazTower && hazTower.barricadeBranch) {
+            const bs = resolveBarricadeBranchStats(
+              hazTower.barricadeBranch,
+              hazTower.barricadeTier
+            );
+            if (hazKind === 1 && bs.spikeDps > 0) {
+              if (
+                bs.spikeStaggerDuration > 0 &&
+                pool.spikeStaggerCd[idx] <= 0 &&
+                (pool.isBoss[idx] === 1 || pool.armor[idx] >= 0.25)
+              ) {
+                pool.stunTimer[idx] = Math.max(
+                  pool.stunTimer[idx],
+                  pool.isBoss[idx] === 1 ? bs.spikeStaggerDuration * 0.65 : bs.spikeStaggerDuration
+                );
+                pool.spikeStaggerCd[idx] = bs.spikeStaggerCooldown;
+              }
+              this.applyDamageToEnemy(idx, bs.spikeDps * dt, bs.spikeArmorPierce, hazTower, {
+                isBurnTick: true,
+                isAoE: true,
+                sourceArchetype: 'barricade',
+              });
+              if (pool.active[idx] === 0 || pool.koTimer[idx] > 0) {
+                continue;
+              }
+            } else if (hazKind === 2 && bs.slimeSlowFactor > 0) {
+              pool.slowTimer[idx] = Math.max(pool.slowTimer[idx], bs.slimeSlowDuration);
+              pool.slowFactor[idx] = Math.max(pool.slowFactor[idx], bs.slimeSlowFactor);
+              if (bs.slimeVulnBonus > 0) {
+                pool.vulnTimer[idx] = Math.max(pool.vulnTimer[idx], 2.5);
+                pool.vulnBonus[idx] = Math.max(pool.vulnBonus[idx], bs.slimeVulnBonus);
+              }
+            }
+          }
+        }
+      }
+
       const speed = computeEffectiveMoveSpeed(
         pool.baseSpeed[idx],
         pool.slowTimer[idx],
@@ -2844,21 +3337,111 @@ export class SwarmEngine {
     for (let s = 0; s < this.placedTowers.length; s++) {
       const st = this.placedTowers[s];
       const def = TOWER_BY_ID[st.towerId];
-      if (!def || def.archetype === 'barricade') continue;
+      if (!def) continue;
+
+      if (def.archetype === 'barricade') {
+        if (st.barricadeBranch === 'spotlight') {
+          const bs = resolveBarricadeBranchStats('spotlight', st.barricadeTier);
+          const sRange = bs.spotlightRange;
+          const sCone = bs.spotlightConeAngleRad;
+          const needsLos = tallObs.length > 0;
+          if (st.spotlightLockedAngle !== null) {
+            st.angle = st.spotlightLockedAngle;
+          } else {
+            const targetIdx = this.spatialGrid.findBestTarget(
+              st.x,
+              st.y,
+              sRange,
+              st.targetPriority,
+              this.enemies,
+              56,
+              needsLos ? tallObs : undefined
+            );
+            if (targetIdx !== -1) {
+              const desired = Math.atan2(ey[targetIdx] - st.y, ex[targetIdx] - st.x);
+              const delta = normalizeAngleDelta(desired, st.angle);
+              const maxTurn = dt * 4.5;
+              st.angle += Math.max(-maxTurn, Math.min(maxTurn, delta));
+            } else {
+              st.angle += dt * 0.45;
+            }
+          }
+          // Mark every visible enemy inside the spotlight vision cone
+          st.cooldown -= dt;
+          if (st.cooldown <= 0) {
+            st.cooldown = 0.1;
+            const candCount = this.spatialGrid.queryRadius(
+              st.x,
+              st.y,
+              sRange,
+              this.enemies,
+              this.queryBuf
+            );
+            for (let i = 0; i < candCount; i++) {
+              const eIdx = this.queryBuf[i];
+              if (
+                !isPointInRailgunCone(
+                  st.x,
+                  st.y,
+                  st.angle,
+                  sCone,
+                  sRange,
+                  ex[eIdx],
+                  ey[eIdx]
+                )
+              ) {
+                continue;
+              }
+              if (needsLos && !hasLineOfSight(st.x, st.y, ex[eIdx], ey[eIdx], tallObs)) {
+                continue;
+              }
+              this.enemies.markTimer[eIdx] = Math.max(this.enemies.markTimer[eIdx], 0.35);
+              this.enemies.markBonus[eIdx] = Math.max(
+                this.enemies.markBonus[eIdx],
+                bs.spotlightMarkBonus
+              );
+              if (
+                bs.spotlightShredAmount > 0 &&
+                (this.enemies.isBoss[eIdx] === 1 || this.enemies.armor[eIdx] >= 0.25)
+              ) {
+                this.enemies.shredTimer[eIdx] = Math.max(this.enemies.shredTimer[eIdx], 1.5);
+                this.enemies.shredAmount[eIdx] = Math.max(
+                  this.enemies.shredAmount[eIdx],
+                  bs.spotlightShredAmount
+                );
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      if (def.archetype === 'radar') {
+        st.angle += dt * 1.4;
+        continue;
+      }
 
       if (st.recoil > 0) st.recoil = Math.max(0, st.recoil - dt * 6);
       if (st.flameVisualTimer > 0) st.flameVisualTimer = Math.max(0, st.flameVisualTimer - dt);
+      if (st.rampDecayTimer > 0) {
+        st.rampDecayTimer -= dt;
+        if (st.rampDecayTimer <= 0) {
+          st.rampStacks = 0;
+          st.rampTargetIdx = -1;
+        }
+      }
       if (st.cooldown > 0) st.cooldown -= dt;
 
       // High-performance gate: NEVER run spatial or LOS queries until ready to fire!
       if (st.cooldown > 0) continue;
 
       const stats = resolveTowerCombatStats(def, st.trackRanks, mods);
-      const effRange = stats.range;
-      const effFireRate = Math.max(0.1, stats.fireRate);
-      const effDamage = stats.damage;
+      const extBuff = this.getTowerExternalBuffs(st);
+      const effRange = def.archetype === 'mortar' ? stats.range : stats.range * extBuff.rangeMult;
+      const effFireRate = Math.max(0.1, stats.fireRate * extBuff.fireRateMult);
+      const effDamage = stats.damage * extBuff.damageMult;
       const effSplash = Math.max(20, stats.splashRadius);
-      const effPierce = stats.armorPierce;
+      const effPierce = Math.min(1, stats.armorPierce + extBuff.armorPierceBonus);
       const needsLos = !def.ignoresLOS && tallObs.length > 0;
       const sx = st.x;
       const sy = st.y;
@@ -3358,6 +3941,192 @@ export class SwarmEngine {
           );
         }
         this.audio.playShot('flamethrower');
+      } else if (def.archetype === 'tesla') {
+        const forks = stats.chainForkCount;
+        const maxJumps = Math.max(1, stats.chainJumps);
+        const jumpR = Math.max(48, stats.chainJumpRadius);
+        const visited = new Set<number>();
+
+        const fireChain = (firstIdx: number) => {
+          let curIdx = firstIdx;
+          let fromX = sx;
+          let fromY = sy;
+          let chainDmg = effDamage;
+          for (let j = 0; j < maxJumps; j++) {
+            if (curIdx === -1 || visited.has(curIdx)) break;
+            visited.add(curIdx);
+            const txJ = ex[curIdx];
+            const tyJ = ey[curIdx];
+
+            // Visual lightning arc segment
+            const pIdx = this.projectiles.allocate();
+            if (pIdx !== -1) {
+              this.projectiles.kind[pIdx] = PROJ_LIGHTNING;
+              this.projectiles.startX[pIdx] = fromX;
+              this.projectiles.startY[pIdx] = fromY;
+              this.projectiles.targetX[pIdx] = txJ;
+              this.projectiles.targetY[pIdx] = tyJ;
+              this.projectiles.duration[pIdx] = 0.18;
+            }
+
+            if (stats.stunDuration > 0 && j < 2 && this.enemies.isBoss[curIdx] !== 1) {
+              this.enemies.stunTimer[curIdx] = Math.max(
+                this.enemies.stunTimer[curIdx],
+                stats.stunDuration
+              );
+            }
+
+            this.applyDamageToEnemy(curIdx, chainDmg, effPierce, st, {
+              isAoE: j > 0,
+              sourceArchetype: 'tesla',
+              synergyDepth: 0,
+            });
+            this.particles.spawn(
+              PARTICLE_SPARK,
+              txJ,
+              tyJ,
+              (Math.random() - 0.5) * 90,
+              (Math.random() - 0.5) * 90,
+              0.14,
+              2.6,
+              11
+            );
+
+            fromX = txJ;
+            fromY = tyJ;
+            chainDmg *= stats.chainFalloff;
+
+            // Find closest unvisited neighbor within jump reach
+            const nCount = this.spatialGrid.queryRadius(
+              fromX,
+              fromY,
+              jumpR,
+              this.enemies,
+              this.queryBuf
+            );
+            let nextIdx = -1;
+            let bestDistSq = Infinity;
+            for (let ni = 0; ni < nCount; ni++) {
+              const cand = this.queryBuf[ni];
+              if (visited.has(cand)) continue;
+              const dx = ex[cand] - fromX;
+              const dy = ey[cand] - fromY;
+              const dSq = dx * dx + dy * dy;
+              if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                nextIdx = cand;
+              }
+            }
+            curIdx = nextIdx;
+          }
+        };
+
+        fireChain(targetIdx);
+        if (forks > 1) {
+          // Secondary forked bolt targets a nearby unvisited enemy in range
+          const altCount = this.spatialGrid.queryRadius(
+            sx,
+            sy,
+            effRange,
+            this.enemies,
+            this.queryBuf
+          );
+          let altIdx = -1;
+          let altDist = Infinity;
+          for (let ai = 0; ai < altCount; ai++) {
+            const cand = this.queryBuf[ai];
+            if (visited.has(cand)) continue;
+            if (needsLos && !hasLineOfSight(sx, sy, ex[cand], ey[cand], tallObs)) continue;
+            const dSq = (ex[cand] - sx) * (ex[cand] - sx) + (ey[cand] - sy) * (ey[cand] - sy);
+            if (dSq < altDist) {
+              altDist = dSq;
+              altIdx = cand;
+            }
+          }
+          if (altIdx !== -1) fireChain(altIdx);
+        }
+        this.audio.playShot('tesla');
+      } else if (def.archetype === 'acid') {
+        const pSpeed = stats.projectileSpeed || 480;
+        const dx = tx - sx;
+        const dy = ty - sy;
+        const dist = Math.hypot(dx, dy) || 1;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const pIdx = this.projectiles.allocate();
+        if (pIdx !== -1) {
+          const muzzleX = sx + ux * 14;
+          const muzzleY = sy + uy * 14;
+          this.projectiles.kind[pIdx] = PROJ_ACID;
+          this.projectiles.x[pIdx] = muzzleX;
+          this.projectiles.y[pIdx] = muzzleY;
+          this.projectiles.startX[pIdx] = muzzleX;
+          this.projectiles.startY[pIdx] = muzzleY;
+          this.projectiles.targetX[pIdx] = tx;
+          this.projectiles.targetY[pIdx] = ty;
+          this.projectiles.vx[pIdx] = ux * pSpeed;
+          this.projectiles.vy[pIdx] = uy * pSpeed;
+          this.projectiles.damage[pIdx] = effDamage;
+          this.projectiles.armorPierce[pIdx] = effPierce;
+          this.projectiles.splashRadius[pIdx] = stats.splashRadius;
+          this.projectiles.duration[pIdx] = Math.min(0.85, dist / pSpeed + 0.08);
+          this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
+          this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+        }
+        this.audio.playShot('acid');
+      } else if (def.archetype === 'flak') {
+        if (st.rampTargetIdx === targetIdx) {
+          const maxStacks = Math.max(
+            1,
+            Math.round(stats.flakMaxRampBonus / Math.max(0.01, stats.flakRampPerHit))
+          );
+          st.rampStacks = Math.min(maxStacks, st.rampStacks + 1);
+        } else {
+          st.rampTargetIdx = targetIdx;
+          st.rampStacks = 0;
+        }
+        st.rampDecayTimer = 1.5;
+
+        const rampBonus = Math.min(
+          stats.flakMaxRampBonus,
+          st.rampStacks * stats.flakRampPerHit
+        );
+        const isHeavy =
+          this.enemies.isBoss[targetIdx] === 1 || this.enemies.armor[targetIdx] >= 0.25;
+        const maxSpool = rampBonus >= stats.flakMaxRampBonus - 0.01;
+        const critShot = stats.perkRank >= 3 && maxSpool && st.shotCounter % 5 === 0;
+        const shotDmg =
+          effDamage *
+          (1 + rampBonus) *
+          (isHeavy ? stats.bossHeavyBonusMult : 1) *
+          (critShot ? 1.5 : 1);
+
+        const pSpeed = stats.projectileSpeed || 760;
+        const dx = tx - sx;
+        const dy = ty - sy;
+        const dist = Math.hypot(dx, dy) || 1;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        const pIdx = this.projectiles.allocate();
+        if (pIdx !== -1) {
+          const muzzleX = sx + ux * 16;
+          const muzzleY = sy + uy * 16;
+          this.projectiles.kind[pIdx] = PROJ_FLAK;
+          this.projectiles.x[pIdx] = muzzleX;
+          this.projectiles.y[pIdx] = muzzleY;
+          this.projectiles.startX[pIdx] = muzzleX;
+          this.projectiles.startY[pIdx] = muzzleY;
+          this.projectiles.vx[pIdx] = ux * pSpeed;
+          this.projectiles.vy[pIdx] = uy * pSpeed;
+          this.projectiles.damage[pIdx] = shotDmg;
+          this.projectiles.armorPierce[pIdx] = effPierce;
+          this.projectiles.splashRadius[pIdx] = 0;
+          this.projectiles.stunDuration[pIdx] = critShot ? stats.shredAmount : 0;
+          this.projectiles.duration[pIdx] = Math.min(0.55, dist / pSpeed + 0.08);
+          this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
+          this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+        }
+        this.audio.playShot('flak');
       }
     }
   }
@@ -3378,14 +4147,89 @@ export class SwarmEngine {
       p.elapsed[idx] += dt;
       const kind = p.kind[idx];
 
-      if (kind === PROJ_RAIL || kind === PROJ_CRYO_RING) {
+      if (kind === PROJ_RAIL || kind === PROJ_CRYO_RING || kind === PROJ_LIGHTNING) {
         if (p.elapsed[idx] >= p.duration[idx]) {
           p.release(idx);
         }
         continue;
       }
 
-      if (kind === PROJ_BULLET || kind === PROJ_NAVAL_BULLET) {
+      if (kind === PROJ_ACID) {
+        const prevX = p.x[idx];
+        const prevY = p.y[idx];
+        const nextX = prevX + p.vx[idx] * dt;
+        const nextY = prevY + p.vy[idx] * dt;
+        p.x[idx] = nextX;
+        p.y[idx] = nextY;
+
+        const hitRadius = 15;
+        const segHalfLen = Math.hypot(nextX - prevX, nextY - prevY) * 0.5;
+        const hitCount = this.spatialGrid.queryRadius(
+          (prevX + nextX) * 0.5,
+          (prevY + nextY) * 0.5,
+          hitRadius + segHalfLen,
+          this.enemies,
+          this.queryBuf
+        );
+        let hitEnemy = -1;
+        let bestSq = hitRadius * hitRadius;
+        for (let i = 0; i < hitCount; i++) {
+          const eIdx = this.queryBuf[i];
+          const dSq = distSqPointToSegment(
+            this.enemies.x[eIdx],
+            this.enemies.y[eIdx],
+            prevX,
+            prevY,
+            nextX,
+            nextY
+          );
+          if (dSq <= bestSq) {
+            bestSq = dSq;
+            hitEnemy = eIdx;
+          }
+        }
+        const expired = p.elapsed[idx] >= p.duration[idx];
+        if (hitEnemy !== -1 || expired) {
+          const ix = hitEnemy !== -1 ? this.enemies.x[hitEnemy] : p.x[idx];
+          const iy = hitEnemy !== -1 ? this.enemies.y[hitEnemy] : p.y[idx];
+          const splash = Math.max(24, p.splashRadius[idx]);
+          const srcId = p.sourceSlotIdx[idx];
+          const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+          const aDef = st ? TOWER_BY_ID[st.towerId] : null;
+          const aStats = st && aDef ? resolveTowerCombatStats(aDef, st.trackRanks, this.modifiers) : null;
+          const aCount = this.spatialGrid.queryRadius(ix, iy, splash, this.enemies, this.queryBuf);
+          for (let i = 0; i < aCount; i++) {
+            const eIdx = this.queryBuf[i];
+            if (aStats) {
+              this.enemies.acidTimer[eIdx] = Math.max(this.enemies.acidTimer[eIdx], aStats.acidDuration);
+              this.enemies.acidDps[eIdx] = Math.max(this.enemies.acidDps[eIdx], aStats.acidDps);
+              if (aStats.shredAmount > 0 && aStats.shredDuration > 0) {
+                this.enemies.shredTimer[eIdx] = Math.max(this.enemies.shredTimer[eIdx], aStats.shredDuration);
+                this.enemies.shredAmount[eIdx] = Math.max(this.enemies.shredAmount[eIdx], aStats.shredAmount);
+              }
+              if (aStats.acidVulnBonus > 0) {
+                this.enemies.vulnTimer[eIdx] = Math.max(this.enemies.vulnTimer[eIdx], aStats.acidDuration);
+                this.enemies.vulnBonus[eIdx] = Math.max(this.enemies.vulnBonus[eIdx], aStats.acidVulnBonus);
+              }
+            }
+            this.applyDamageToEnemy(eIdx, p.damage[idx], p.armorPierce[idx], st, {
+              isAoE: true,
+              sourceArchetype: 'acid',
+              synergyDepth: 0,
+            });
+          }
+          this.particles.spawn(PARTICLE_RING, ix, iy, 0, 0, 0.24, splash, 12);
+          for (let s = 0; s < 4; s++) {
+            const a = Math.random() * Math.PI * 2;
+            const sp = 35 + Math.random() * 55;
+            this.particles.spawn(PARTICLE_SPARK, ix, iy, Math.cos(a) * sp, Math.sin(a) * sp, 0.18, 2.5, 12);
+          }
+          p.release(idx);
+        }
+        continue;
+      }
+
+      if (kind === PROJ_BULLET || kind === PROJ_NAVAL_BULLET || kind === PROJ_FLAK) {
         const prevX = p.x[idx];
         const prevY = p.y[idx];
         const nextX = prevX + p.vx[idx] * dt;
@@ -3430,7 +4274,12 @@ export class SwarmEngine {
           const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
           const hitX = this.enemies.x[targetIdx];
           const hitY = this.enemies.y[targetIdx];
-          const projArchetype = kind === PROJ_NAVAL_BULLET ? 'gunboat' : 'kinetic';
+          const projArchetype: TowerArchetype =
+            kind === PROJ_NAVAL_BULLET
+              ? 'gunboat'
+              : kind === PROJ_FLAK
+                ? 'flak'
+                : 'kinetic';
           const res = this.applyDamageToEnemy(
             targetIdx,
             p.damage[idx],
@@ -3443,6 +4292,18 @@ export class SwarmEngine {
               synergyDepth: 0,
             }
           );
+          if (
+            kind === PROJ_FLAK &&
+            p.stunDuration[idx] > 0 &&
+            this.enemies.active[targetIdx] === 1 &&
+            this.enemies.koTimer[targetIdx] <= 0
+          ) {
+            this.enemies.shredTimer[targetIdx] = Math.max(this.enemies.shredTimer[targetIdx], 3.5);
+            this.enemies.shredAmount[targetIdx] = Math.max(
+              this.enemies.shredAmount[targetIdx],
+              p.stunDuration[idx]
+            );
+          }
           // Optional splash & concussive slow from Gunboat Track C / Destroyer Retrofit or Vulcan Shrapnel
           const bulletSplash = p.splashRadius[idx];
           const bulletSlow = kind === PROJ_NAVAL_BULLET ? p.stunDuration[idx] : 0;
@@ -3488,7 +4349,7 @@ export class SwarmEngine {
             (Math.random() - 0.5) * 90,
             0.16,
             res.frontalBlocked ? 3.1 : 2.4,
-            res.frontalBlocked ? 3 : kind === PROJ_NAVAL_BULLET ? 3 : 0
+            res.frontalBlocked ? 3 : kind === PROJ_NAVAL_BULLET ? 3 : kind === PROJ_FLAK ? 14 : 0
           );
           p.release(idx);
           continue;
@@ -3723,7 +4584,7 @@ export class SwarmEngine {
       isAoE?: boolean;
       toSourceX?: number;
       toSourceY?: number;
-      sourceArchetype?: 'kinetic' | 'flamethrower' | 'cryo' | 'railgun' | 'gunboat' | 'mortar' | 'barricade';
+      sourceArchetype?: TowerArchetype;
       isThermalDetonation?: boolean;
       isCryoShatter?: boolean;
       synergyDepth?: number;
@@ -3735,6 +4596,9 @@ export class SwarmEngine {
     }
 
     const shredActive = pool.shredTimer[eIdx] > 0;
+    const damageTakenBonus =
+      (pool.markTimer[eIdx] > 0 ? pool.markBonus[eIdx] : 0) +
+      (pool.vulnTimer[eIdx] > 0 ? pool.vulnBonus[eIdx] : 0);
     const res = resolveEnemyDamage({
       rawDamage,
       armor: pool.armor[eIdx],
@@ -3749,6 +4613,7 @@ export class SwarmEngine {
       enemyAngle: pool.angle[eIdx],
       toSourceX: opts?.toSourceX,
       toSourceY: opts?.toSourceY,
+      damageTakenBonus,
       bioShieldHp: pool.bioShieldHp[eIdx],
     });
 
@@ -3777,6 +4642,8 @@ export class SwarmEngine {
       const isBoss = pool.isBoss[eIdx] === 1;
       const isHeavy = isBoss || code === 3 || code === 4;
       const slowAtKill = pool.slowTimer[eIdx];
+      const acidAtKill = pool.acidTimer[eIdx];
+      const acidDpsAtKill = pool.acidDps[eIdx];
       const maxHpAtKill = pool.maxHp[eIdx];
       const ex = pool.x[eIdx];
       const ey = pool.y[eIdx];
@@ -3839,6 +4706,37 @@ export class SwarmEngine {
         })
       ) {
         this.triggerCryoShatter(eIdx, ex, ey, rawDamage, maxHpAtKill, sourceTower);
+      }
+
+      // Acid Sprayer Lv 3 (Bio-Acid Surge): corroded enemies burst into a 55u acid splash
+      if (
+        acidAtKill > 0 &&
+        (opts?.synergyDepth ?? 0) === 0 &&
+        this.placedTowers.some(
+          (t) => t.towerId === 'acid' && t.trackRanks.uniquePerk >= 3
+        )
+      ) {
+        const burstR = 55;
+        const burstCount = this.spatialGrid.queryRadius(
+          ex,
+          ey,
+          burstR,
+          this.enemies,
+          this.synergyQueryBuf
+        );
+        const burstDmg = Math.max(12, acidDpsAtKill * 0.9);
+        for (let bi = 0; bi < burstCount; bi++) {
+          const bIdx = this.synergyQueryBuf[bi];
+          if (bIdx === eIdx) continue;
+          pool.acidTimer[bIdx] = Math.max(pool.acidTimer[bIdx], 2.5);
+          pool.acidDps[bIdx] = Math.max(pool.acidDps[bIdx], acidDpsAtKill);
+          this.applyDamageToEnemy(bIdx, burstDmg, 0.7, sourceTower, {
+            isAoE: true,
+            sourceArchetype: 'acid',
+            synergyDepth: 1,
+          });
+        }
+        this.particles.spawn(PARTICLE_RING, ex, ey, 0, 0, 0.28, burstR, 12);
       }
 
       const burst = isBoss ? 10 : isHeavy ? 4 : 2 + (eIdx & 1);
@@ -4111,6 +5009,9 @@ export class SwarmEngine {
     // 3. Animated directional chevrons along open BFS routes
     this.renderOpenRouteChevrons(ctx);
 
+    // 3b. Active Spike/Slime lane hazards, Radar auras & Spotlight vision cones
+    this.renderLaneHazardsAndAuras(ctx);
+
     // 4. Range & LOS dead-zone overlay for inspected tower OR pending ghost (under towers so footprints stay crisp)
     this.renderRangeAndLosOverlays(ctx);
 
@@ -4304,50 +5205,244 @@ export class SwarmEngine {
     }
   }
 
+  private renderLaneHazardsAndAuras(ctx: CanvasRenderingContext2D): void {
+    const t = this.visualTime;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 3.8);
+
+    // 1. Spike Strip & Slime Strip full-lane hazards
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const st = this.placedTowers[i];
+      if (!st.barricadeSlotId) continue;
+      if (st.barricadeBranch !== 'spike_strip' && st.barricadeBranch !== 'slime_strip') {
+        continue;
+      }
+      const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
+      if (!slot) continue;
+
+      for (const eid of slot.blocksEdges) {
+        const eIdx = this.graph.edgeIndexById[eid];
+        if (eIdx === undefined) continue;
+        const edge = this.graph.edges[eIdx];
+        ctx.save();
+        if (st.barricadeBranch === 'spike_strip') {
+          // Dark grated strip + metallic sawtooth spikes down the entire lane
+          ctx.strokeStyle = 'rgba(24, 24, 27, 0.72)';
+          ctx.lineWidth = 30;
+          ctx.lineCap = 'butt';
+          ctx.beginPath();
+          ctx.moveTo(edge.ax, edge.ay);
+          ctx.lineTo(edge.bx, edge.by);
+          ctx.stroke();
+
+          ctx.strokeStyle =
+            st.barricadeTier >= 4
+              ? '#fbbf24'
+              : st.barricadeTier >= 3
+                ? '#e2e8f0'
+                : '#f97316';
+          ctx.lineWidth = 2;
+          const step = 16;
+          const steps = Math.max(2, Math.floor(edge.length / step));
+          for (let s = 1; s < steps; s++) {
+            const frac = s / steps;
+            const px = edge.ax + (edge.bx - edge.ax) * frac;
+            const py = edge.ay + (edge.by - edge.ay) * frac;
+            const ox = edge.nx * 9;
+            const oy = edge.ny * 9;
+            ctx.beginPath();
+            ctx.moveTo(px - ox - (edge.bx - edge.ax) / edge.length * 4, py - oy - (edge.by - edge.ay) / edge.length * 4);
+            ctx.lineTo(px - ox, py - oy);
+            ctx.moveTo(px + ox - (edge.bx - edge.ax) / edge.length * 4, py + oy - (edge.by - edge.ay) / edge.length * 4);
+            ctx.lineTo(px + ox, py + oy);
+            ctx.moveTo(px - 3, py);
+            ctx.lineTo(px + 3, py);
+            ctx.stroke();
+          }
+        } else {
+          // Glowing lime sludge strip coating the entire lane
+          ctx.strokeStyle =
+            st.barricadeTier >= 4
+              ? `rgba(132, 204, 22, ${(0.42 + pulse * 0.1).toFixed(3)})`
+              : `rgba(101, 163, 13, ${(0.34 + pulse * 0.08).toFixed(3)})`;
+          ctx.lineWidth = 34;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(edge.ax, edge.ay);
+          ctx.lineTo(edge.bx, edge.by);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(217, 249, 157, 0.38)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([10, 14]);
+          ctx.lineDashOffset = -t * 18;
+          ctx.beginPath();
+          ctx.moveTo(edge.ax, edge.ay);
+          ctx.lineTo(edge.bx, edge.by);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
+    }
+
+    // 2. Radar Buff Relay auras & link lines
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const st = this.placedTowers[i];
+      const def = TOWER_BY_ID[st.towerId];
+      if (!def || def.archetype !== 'radar') continue;
+      const stats = resolveTowerCombatStats(def, st.trackRanks, this.modifiers);
+      const isSelected = st.instanceId === this.inspectedTowerId;
+
+      ctx.save();
+      ctx.strokeStyle = isSelected
+        ? 'rgba(20, 184, 166, 0.65)'
+        : `rgba(20, 184, 166, ${(0.18 + pulse * 0.1).toFixed(3)})`;
+      ctx.fillStyle = isSelected
+        ? 'rgba(20, 184, 166, 0.08)'
+        : 'rgba(20, 184, 166, 0.03)';
+      ctx.lineWidth = isSelected ? 2 : 1.2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, stats.range, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Draw uplink beams to nearby combat turrets when selected or subtle when idle
+      ctx.strokeStyle = isSelected
+        ? 'rgba(94, 234, 212, 0.58)'
+        : 'rgba(45, 212, 191, 0.22)';
+      ctx.lineWidth = isSelected ? 1.8 : 1.0;
+      for (let j = 0; j < this.placedTowers.length; j++) {
+        const ally = this.placedTowers[j];
+        if (ally.instanceId === st.instanceId || ally.barricadeSlotId !== null) continue;
+        const aDef = TOWER_BY_ID[ally.towerId];
+        if (!aDef || aDef.archetype === 'radar') continue;
+        const dx = ally.x - st.x;
+        const dy = ally.y - st.y;
+        if (dx * dx + dy * dy <= stats.range * stats.range) {
+          ctx.beginPath();
+          ctx.moveTo(st.x, st.y);
+          ctx.lineTo(ally.x, ally.y);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 3. Spotlight Beacon rotatable vision cones
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const st = this.placedTowers[i];
+      if (st.barricadeBranch !== 'spotlight') continue;
+      const bs = resolveBarricadeBranchStats('spotlight', st.barricadeTier);
+      const isSelected = st.instanceId === this.inspectedTowerId;
+      const isDrafting = isSelected && this.reaimingSpotlight;
+      const coneAngle = isDrafting
+        ? this.spotlightDraftAngle ?? st.angle
+        : st.angle;
+      const halfCone = bs.spotlightConeAngleRad * 0.5;
+      const r = bs.spotlightRange;
+
+      ctx.save();
+      const grad = ctx.createRadialGradient(st.x, st.y, 12, st.x, st.y, r);
+      grad.addColorStop(0, isDrafting ? 'rgba(250, 204, 21, 0.36)' : 'rgba(250, 204, 21, 0.24)');
+      grad.addColorStop(0.75, 'rgba(250, 204, 21, 0.12)');
+      grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(st.x, st.y);
+      ctx.arc(st.x, st.y, r, coneAngle - halfCone, coneAngle + halfCone);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = isDrafting
+        ? 'rgba(250, 204, 21, 0.9)'
+        : isSelected
+          ? 'rgba(250, 204, 21, 0.65)'
+          : 'rgba(250, 204, 21, 0.32)';
+      ctx.lineWidth = isDrafting ? 2.2 : 1.4;
+      if (isDrafting) ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.moveTo(st.x, st.y);
+      ctx.arc(st.x, st.y, r, coneAngle - halfCone, coneAngle + halfCone);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 4. Subtle golden platform snap hint when dragging a combat turret
+    if (this.pendingPlacement) {
+      const pDef = TOWER_BY_ID[this.pendingPlacement.towerId];
+      if (pDef && pDef.placementType !== 'barricade') {
+        for (const t of this.placedTowers) {
+          if (t.barricadeBranch === 'turret_platform' && t.mountedTowerId === null) {
+            const isSnapped = this.pendingPlacement.snappedPlatformBarricadeId === t.instanceId;
+            ctx.save();
+            ctx.strokeStyle = isSnapped ? '#38bdf8' : 'rgba(56, 189, 248, 0.55)';
+            ctx.lineWidth = isSnapped ? 3 : 1.8;
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, 26, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+          }
+        }
+      }
+    }
+  }
+
   private renderPlacedTowers(ctx: CanvasRenderingContext2D): void {
     const showAllFootprints = this.pendingPlacement !== null;
 
+    // Pass 1: Barricades & Turret Platforms underneath perched combat turrets
     for (const st of this.placedTowers) {
+      if (st.barricadeSlotId === null) continue;
       const isSelected = st.instanceId === this.inspectedTowerId;
       const isHovered = st.instanceId === this.hoveredTowerId;
+      this.renderPlacedBarricade(ctx, st, isSelected || isHovered);
+    }
 
-      if (st.barricadeSlotId !== null) {
-        this.renderPlacedBarricade(ctx, st, isSelected || isHovered);
-      } else {
-        const def = TOWER_BY_ID[st.towerId];
-        const normRanks = normalizeTrackRanks(st.trackRanks);
-        const activePreviewTrack = isSelected ? this.previewUpgradeTrack : null;
-        const displayRanks = activePreviewTrack
-          ? getPreviewTrackRanks(normRanks, activePreviewTrack)
-          : normRanks;
-        const totalUpgrades = def ? countPurchasedTrackUpgrades(def, displayRanks) : 0;
-        this.renderTowerBody(
-          ctx,
-          st.x,
-          st.y,
-          st.towerId,
-          displayRanks.uniquePerk,
-          totalUpgrades,
-          st.angle,
-          st.recoil,
-          st.flameVisualTimer,
-          isSelected,
-          isHovered,
-          1.0,
-          displayRanks,
-          activePreviewTrack
-        );
-        if (showAllFootprints || isSelected) {
-          ctx.save();
-          ctx.strokeStyle = isSelected
-            ? 'rgba(248, 250, 252, 0.85)'
-            : 'rgba(148, 163, 184, 0.45)';
-          ctx.lineWidth = isSelected ? 2 : 1.3;
-          ctx.beginPath();
-          ctx.arc(st.x, st.y, st.footprintRadius, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
+    // Pass 2: All combat turrets (drawn cleanly on top of Turret Platforms)
+    for (const st of this.placedTowers) {
+      if (st.barricadeSlotId !== null) continue;
+      const isSelected = st.instanceId === this.inspectedTowerId;
+      const isHovered = st.instanceId === this.hoveredTowerId;
+      const def = TOWER_BY_ID[st.towerId];
+      const normRanks = normalizeTrackRanks(st.trackRanks);
+      const activePreviewTrack = isSelected ? this.previewUpgradeTrack : null;
+      const displayRanks = activePreviewTrack
+        ? getPreviewTrackRanks(normRanks, activePreviewTrack)
+        : normRanks;
+      const totalUpgrades = def ? countPurchasedTrackUpgrades(def, displayRanks) : 0;
+      this.renderTowerBody(
+        ctx,
+        st.x,
+        st.y,
+        st.towerId,
+        displayRanks.uniquePerk,
+        totalUpgrades,
+        st.angle,
+        st.recoil,
+        st.flameVisualTimer,
+        isSelected,
+        isHovered,
+        1.0,
+        displayRanks,
+        activePreviewTrack
+      );
+      if (showAllFootprints || isSelected) {
+        ctx.save();
+        ctx.strokeStyle = isSelected
+          ? 'rgba(248, 250, 252, 0.85)'
+          : 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = isSelected ? 2 : 1.3;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.footprintRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
     }
   }
@@ -4357,29 +5452,126 @@ export class SwarmEngine {
     st: PlacedTower,
     highlighted: boolean
   ): void {
+    const branch = st.barricadeBranch;
+    const tier = st.barricadeTier;
     ctx.save();
     ctx.translate(st.x, st.y);
-    ctx.fillStyle = '#292211';
-    ctx.strokeStyle = highlighted ? '#f8fafc' : '#eab308';
-    ctx.lineWidth = highlighted ? 3 : 2.2;
-    ctx.beginPath();
-    ctx.roundRect(-20, -14, 40, 28, 5);
-    ctx.fill();
-    ctx.stroke();
 
-    ctx.strokeStyle = '#eab308';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-12, -9);
-    ctx.lineTo(-4, 9);
-    ctx.moveTo(0, -9);
-    ctx.lineTo(8, 9);
-    ctx.moveTo(12, -9);
-    ctx.lineTo(16, 0);
-    ctx.stroke();
+    if (branch === 'turret_platform') {
+      // Elevated High Ground steel deck
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = highlighted ? '#f8fafc' : '#38bdf8';
+      ctx.lineWidth = highlighted ? 3 : 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-24, -22, 48, 44, 7);
+      ctx.fill();
+      ctx.stroke();
 
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(-15, -2.5, 30, 5);
+      ctx.strokeStyle = tier >= 4 ? '#facc15' : '#38bdf8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (st.mountedTowerId === null) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.fillRect(-6, -1.5, 12, 3);
+        ctx.fillRect(-1.5, -6, 3, 12);
+      }
+    } else if (branch === 'spotlight') {
+      ctx.fillStyle = '#1e1b11';
+      ctx.strokeStyle = highlighted ? '#f8fafc' : '#facc15';
+      ctx.lineWidth = highlighted ? 3 : 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-20, -14, 40, 28, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.rotate(this.reaimingSpotlight && st.instanceId === this.inspectedTowerId ? (this.spotlightDraftAngle ?? st.angle) : st.angle);
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.moveTo(4, -5);
+      ctx.lineTo(14, -8);
+      ctx.lineTo(14, 8);
+      ctx.lineTo(4, 5);
+      ctx.closePath();
+      ctx.fill();
+    } else if (branch === 'spike_strip') {
+      ctx.fillStyle = '#291a11';
+      ctx.strokeStyle = highlighted ? '#f8fafc' : '#f97316';
+      ctx.lineWidth = highlighted ? 3 : 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-20, -12, 40, 24, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = tier >= 3 ? '#e2e8f0' : '#fb923c';
+      for (let sx = -12; sx <= 12; sx += 8) {
+        ctx.beginPath();
+        ctx.moveTo(sx - 3, 6);
+        ctx.lineTo(sx, -6);
+        ctx.lineTo(sx + 3, 6);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (branch === 'slime_strip') {
+      ctx.fillStyle = '#1a2e05';
+      ctx.strokeStyle = highlighted ? '#f8fafc' : '#84cc16';
+      ctx.lineWidth = highlighted ? 3 : 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-20, -12, 40, 24, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = tier >= 4 ? '#a3e635' : '#84cc16';
+      ctx.beginPath();
+      ctx.arc(-7, 0, 5, 0, Math.PI * 2);
+      ctx.arc(6, 1, 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#292211';
+      ctx.strokeStyle = highlighted ? '#f8fafc' : '#eab308';
+      ctx.lineWidth = highlighted ? 3 : 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-20, -14, 40, 28, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-12, -9);
+      ctx.lineTo(-4, 9);
+      ctx.moveTo(0, -9);
+      ctx.lineTo(8, 9);
+      ctx.moveTo(12, -9);
+      ctx.lineTo(16, 0);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-15, -2.5, 30, 5);
+    }
+
+    // Subtle tier pips on specialized barricades
+    if (branch && tier > 0) {
+      const pipColor =
+        branch === 'spike_strip'
+          ? '#fb923c'
+          : branch === 'slime_strip'
+            ? '#a3e635'
+            : branch === 'turret_platform'
+              ? '#38bdf8'
+              : '#facc15';
+      for (let p = 0; p < tier; p++) {
+        ctx.fillStyle = pipColor;
+        ctx.beginPath();
+        ctx.arc(-9 + p * 6, 17, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -5469,12 +6661,65 @@ export class SwarmEngine {
     }
     ctx.stroke();
 
-    // 3. Railgun beams, Cryo rings, Mortar shells
+    // 2b. Batched Flak shredder crimson tracers
+    ctx.strokeStyle = '#fda4af';
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    for (let k = 0; k < p.activeCount; k++) {
+      const idx = p.activeList[k];
+      if (p.kind[idx] !== PROJ_FLAK) continue;
+      const x = p.x[idx];
+      const y = p.y[idx];
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - p.vx[idx] * 0.022, y - p.vy[idx] * 0.022);
+    }
+    ctx.stroke();
+
+    // 3. Railgun beams, Cryo rings, Mortar shells, Lightning arcs, Acid globs
     for (let k = 0; k < p.activeCount; k++) {
       const idx = p.activeList[k];
       const kind = p.kind[idx];
 
-      if (kind === PROJ_RAIL) {
+      if (kind === PROJ_LIGHTNING) {
+        const alpha = Math.max(0, 1 - p.elapsed[idx] / p.duration[idx]);
+        const sx = p.startX[idx];
+        const sy = p.startY[idx];
+        const ex = p.targetX[idx];
+        const ey = p.targetY[idx];
+        const dx = ex - sx;
+        const dy = ey - sy;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = '#60a5fa';
+        ctx.lineWidth = 3.4 * alpha + 1;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        for (let seg = 1; seg <= 3; seg++) {
+          const f = seg / 4;
+          const jit = ((seg % 2 === 0 ? 1 : -1) * (5 + ((idx * 17 + seg * 31) % 7)));
+          ctx.lineTo(sx + dx * f + nx * jit, sy + dy * f + ny * jit);
+        }
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      } else if (kind === PROJ_ACID) {
+        ctx.save();
+        ctx.fillStyle = '#84cc16';
+        ctx.beginPath();
+        ctx.arc(p.x[idx], p.y[idx], 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ecfccb';
+        ctx.beginPath();
+        ctx.arc(p.x[idx] - 1.2, p.y[idx] - 1.2, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (kind === PROJ_RAIL) {
         const alpha = Math.max(0, 1 - p.elapsed[idx] / p.duration[idx]);
         const muzzleX = p.startX[idx];
         const muzzleY = p.startY[idx];
@@ -5941,20 +7186,29 @@ export class SwarmEngine {
 
   private findTowerAtWorld(wx: number, wy: number): PlacedTower | null {
     const minTouchWorldR = 22 / Math.max(0.25, this.camera.zoom);
-    let best: PlacedTower | null = null;
-    let bestDistSq = Infinity;
+    let bestCombat: PlacedTower | null = null;
+    let bestCombatDistSq = Infinity;
+    let bestBarricade: PlacedTower | null = null;
+    let bestBarricadeDistSq = Infinity;
     for (let i = 0; i < this.placedTowers.length; i++) {
       const t = this.placedTowers[i];
       const hitR = Math.max(t.footprintRadius + 6, minTouchWorldR);
       const dx = wx - t.x;
       const dy = wy - t.y;
       const dSq = dx * dx + dy * dy;
-      if (dSq <= hitR * hitR && dSq < bestDistSq) {
-        bestDistSq = dSq;
-        best = t;
+      if (dSq <= hitR * hitR) {
+        if (t.barricadeSlotId === null) {
+          if (dSq < bestCombatDistSq) {
+            bestCombatDistSq = dSq;
+            bestCombat = t;
+          }
+        } else if (dSq < bestBarricadeDistSq) {
+          bestBarricadeDistSq = dSq;
+          bestBarricade = t;
+        }
       }
     }
-    return best;
+    return bestCombat ?? bestBarricade;
   }
 
   private getOccupiedBarricadeSlotIds(): Set<string> {
@@ -6026,6 +7280,13 @@ export class SwarmEngine {
       } else if (this.retargetingMortar) {
         const w = this.clientToWorld(e.clientX, e.clientY);
         this.setMortarRetargetDraft(w.x, w.y);
+      } else if (this.reaimingSpotlight && this.inspectedTowerId !== null) {
+        const st = this.findTowerByInstanceId(this.inspectedTowerId);
+        if (st) {
+          const w = this.clientToWorld(e.clientX, e.clientY);
+          this.spotlightDraftAngle = Math.atan2(w.y - st.y, w.x - st.x);
+          this.render();
+        }
       } else if (this.pendingPlacement?.phase === 'locked') {
         this.pendingDragStartCursorX = this.pendingPlacement.cursorX;
         this.pendingDragStartCursorY = this.pendingPlacement.cursorY;
@@ -6074,7 +7335,7 @@ export class SwarmEngine {
 
     const prev = this.activePointers.get(e.pointerId);
     if (!prev) {
-      if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar) {
+      if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar || this.reaimingSpotlight) {
         this.canvas.style.cursor = 'crosshair';
         return;
       }
@@ -6109,12 +7370,18 @@ export class SwarmEngine {
     prev.x = e.clientX;
     prev.y = e.clientY;
 
-    if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar) {
+    if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar || this.reaimingSpotlight) {
       if (this.activePointers.size === 1) {
         if (this.pinchGestureActive) return;
         const w = this.clientToWorld(e.clientX, e.clientY);
         if (this.pendingPlacement?.phase === 'aiming') {
           this.aimPendingTowardWorld(w.x, w.y);
+        } else if (this.reaimingSpotlight && this.inspectedTowerId !== null) {
+          const st = this.findTowerByInstanceId(this.inspectedTowerId);
+          if (st) {
+            this.spotlightDraftAngle = Math.atan2(w.y - st.y, w.x - st.x);
+            this.render();
+          }
         } else {
           this.setMortarRetargetDraft(w.x, w.y);
         }
@@ -6262,7 +7529,7 @@ export class SwarmEngine {
 
     if (!this.isInteractiveMatch()) return;
 
-    if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar) {
+    if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar || this.reaimingSpotlight) {
       this.canvas.style.cursor = 'crosshair';
       if (endedPinch) {
         this.emitHud(true);
@@ -6378,6 +7645,8 @@ export class SwarmEngine {
       this.inspectedTowerId = null;
       this.retargetingMortar = false;
       this.retargetDraftWorld = null;
+      this.reaimingSpotlight = false;
+      this.spotlightDraftAngle = null;
       this.callbacks.onInspectorChange(null);
       return;
     }
@@ -6407,6 +7676,26 @@ export class SwarmEngine {
           )
         : { valid: true, reason: null };
 
+    const mountedTower =
+      isBarricade && st.mountedTowerId !== null
+        ? this.findTowerByInstanceId(st.mountedTowerId)
+        : null;
+    const totalInvestedWithMounted = st.totalInvested + (mountedTower?.totalInvested ?? 0);
+    const barricadeMinCost = isBarricade
+      ? st.barricadeBranch === null
+        ? Math.min(
+            BARRICADE_BRANCH_BY_ID.spike_strip.chooseCost,
+            BARRICADE_BRANCH_BY_ID.slime_strip.chooseCost,
+            BARRICADE_BRANCH_BY_ID.turret_platform.chooseCost,
+            BARRICADE_BRANCH_BY_ID.spotlight.chooseCost
+          )
+        : getNextBarricadeUpgradeCost(st.barricadeBranch, st.barricadeTier)
+      : null;
+    const spotlightStats =
+      isBarricade && st.barricadeBranch === 'spotlight'
+        ? resolveBarricadeBranchStats('spotlight', st.barricadeTier)
+        : null;
+
     this.callbacks.onInspectorChange({
       instanceId: st.instanceId,
       towerId: st.towerId,
@@ -6417,13 +7706,19 @@ export class SwarmEngine {
       screenY: screenPt.y,
       angle: st.angle,
       trackRanks: normRanks,
-      minUpgradeCost: isBarricade ? null : getCheapestAvailableTrackCost(def, normRanks),
-      totalUpgradesPurchased: isBarricade ? 0 : countPurchasedTrackUpgrades(def, normRanks),
-      maxUpgradesPossible: isBarricade ? 0 : getMaxTrackUpgrades(def),
+      minUpgradeCost: isBarricade
+        ? barricadeMinCost
+        : getCheapestAvailableTrackCost(def, normRanks),
+      totalUpgradesPurchased: isBarricade
+        ? st.barricadeTier
+        : countPurchasedTrackUpgrades(def, normRanks),
+      maxUpgradesPossible: isBarricade
+        ? MAX_BARRICADE_TIER
+        : getMaxTrackUpgrades(def),
       targetPriority: st.targetPriority,
       kills: st.kills,
-      totalInvested: st.totalInvested,
-      sellRefund: computeSellRefund(st.totalInvested),
+      totalInvested: totalInvestedWithMounted,
+      sellRefund: computeSellRefund(totalInvestedWithMounted),
       minRange,
       mortarTargetX: st.mortarTargetX,
       mortarTargetY: st.mortarTargetY,
@@ -6436,6 +7731,14 @@ export class SwarmEngine {
       retargetInvalidReason: retargetCheck.reason,
       railgunAimAngle: st.railgunAimAngle,
       railgunConeAngleRad: def.archetype === 'railgun' ? stats.coneAngleRad : null,
+      barricadeBranch: st.barricadeBranch,
+      barricadeTier: st.barricadeTier,
+      mountedTowerId: st.mountedTowerId,
+      mountedOnBarricadeId: st.mountedOnBarricadeId,
+      spotlightLockedAngle: st.spotlightLockedAngle,
+      spotlightConeAngleRad: spotlightStats ? spotlightStats.spotlightConeAngleRad : null,
+      spotlightRange: spotlightStats ? spotlightStats.spotlightRange : null,
+      reaimingSpotlight: isBarricade && st.barricadeBranch === 'spotlight' && this.reaimingSpotlight,
     });
   }
 

@@ -70,6 +70,13 @@ export class EnemyPool {
   readonly stunTimer: Float32Array;
   readonly rallyTimer: Float32Array;
   readonly rallyMult: Float32Array;
+  readonly markTimer: Float32Array;
+  readonly markBonus: Float32Array;
+  readonly vulnTimer: Float32Array;
+  readonly vulnBonus: Float32Array;
+  readonly acidTimer: Float32Array;
+  readonly acidDps: Float32Array;
+  readonly spikeStaggerCd: Float32Array;
 
   // Boss Bio-Shield & Unit Ability Scheduler
   readonly bioShieldHp: Float32Array;
@@ -125,6 +132,13 @@ export class EnemyPool {
     this.stunTimer = new Float32Array(capacity);
     this.rallyTimer = new Float32Array(capacity);
     this.rallyMult = new Float32Array(capacity);
+    this.markTimer = new Float32Array(capacity);
+    this.markBonus = new Float32Array(capacity);
+    this.vulnTimer = new Float32Array(capacity);
+    this.vulnBonus = new Float32Array(capacity);
+    this.acidTimer = new Float32Array(capacity);
+    this.acidDps = new Float32Array(capacity);
+    this.spikeStaggerCd = new Float32Array(capacity);
 
     this.bioShieldHp = new Float32Array(capacity);
     this.bioShieldMaxHp = new Float32Array(capacity);
@@ -180,6 +194,13 @@ export class EnemyPool {
     this.stunTimer[idx] = 0;
     this.rallyTimer[idx] = 0;
     this.rallyMult[idx] = 1;
+    this.markTimer[idx] = 0;
+    this.markBonus[idx] = 0;
+    this.vulnTimer[idx] = 0;
+    this.vulnBonus[idx] = 0;
+    this.acidTimer[idx] = 0;
+    this.acidDps[idx] = 0;
+    this.spikeStaggerCd[idx] = 0;
     this.bioShieldHp[idx] = 0;
     this.bioShieldMaxHp[idx] = 0;
     this.bioShieldTimer[idx] = 0;
@@ -220,6 +241,9 @@ export const PROJ_MORTAR = 1;
 export const PROJ_RAIL = 2;
 export const PROJ_CRYO_RING = 3;
 export const PROJ_NAVAL_BULLET = 4;
+export const PROJ_LIGHTNING = 5;
+export const PROJ_ACID = 6;
+export const PROJ_FLAK = 7;
 
 export class ProjectilePool {
   readonly capacity: number;
@@ -326,6 +350,10 @@ export const PARTICLE_PALETTE = [
   '#f43f5e', // 8: breach commander rally pulse
   '#a3e635', // 9: siege-walker bio-shield / hazmat burst
   '#facc15', // 10: stun yellow spark
+  '#60a5fa', // 11: tesla electric blue
+  '#84cc16', // 12: acid lime
+  '#14b8a6', // 13: radar teal
+  '#f43f5e', // 14: flak rose
 ];
 
 /**

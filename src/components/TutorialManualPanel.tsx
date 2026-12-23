@@ -57,13 +57,13 @@ const TURRET_MANUAL_DOSSIERS: Record<string, TurretManualDossier> = {
   },
   barricade: {
     placementTip:
-      'Snap onto yellow # Barricade Slots to seal direct shortcuts and redirect the swarm into kill-boxes.',
+      'Snap onto yellow # Barricade Slots, then tap it to choose 1 of 4 invincible branches: Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon.',
     strength:
-      'Forces instant dynamic BFS rerouting so turrets get dramatically longer firing windows.',
+      'Stays 100% indestructible! Spike/Slime open their lane into a full-lane hazard; Platform hosts a boosted turret; Spotlight marks targets in an aimable cone.',
     weakness:
-      'Deals zero damage and cannot seal 100% of paths—later sectors limit barricade blocking freedom, so cover multiple lanes.',
+      'Cannot seal 100% of paths—later sectors limit barricade slots, so combine specializations with multi-lane coverage.',
     synergyCombo:
-      'Kill-Box Funnel — pairs with Pyro + Cryo + Mortar to clump multi-lane hordes into one blast zone.',
+      'High Ground & Spotlight — mount Flak or Railgun on a Turret Platform and mark bosses with a Spotlight Beacon.',
   },
   cryo: {
     placementTip:
@@ -94,6 +94,46 @@ const TURRET_MANUAL_DOSSIERS: Record<string, TurretManualDossier> = {
       'Slow shell travel time struggles against lone sprinters unless slowed or funneled first.',
     synergyCombo:
       'Thermal Detonation — landing HE shells on Pyro-burning hordes triggers fiery blast shockwaves.',
+  },
+  tesla: {
+    placementTip:
+      'Place beside dense bends or Slime Strips so lightning jumps cleanly across tightly packed swarms.',
+    strength:
+      'High-voltage arcs bounce between clustered enemies instantly with zero travel time and late-tier stun.',
+    weakness:
+      'Loses efficiency against lone isolated targets without nearby enemies to chain into.',
+    synergyCombo:
+      'Crowd Control — Slime Strips and Cryo keep packs bunched inside Tesla jump reach.',
+  },
+  acid: {
+    placementTip:
+      'Cover heavy-armor lanes to melt Brutes, Riot Shielders, and Bosses with corrosive splash.',
+    strength:
+      'Armor-melting splash applies ongoing corrosive damage, Armor Shred, and bonus damage vulnerability.',
+    weakness:
+      'Moderate projectile speed—performs best against slowed groups and chunky fronts.',
+    synergyCombo:
+      'Melt & Shred — pairs with Vulcan, Gunboat, and Flak to chew through stripped bosses.',
+  },
+  radar: {
+    placementTip:
+      'Centralize inside your main turret cluster so its aura links to as many damage dealers as possible.',
+    strength:
+      'Amplifies range, fire rate, and (with upgrades) damage and armor pierce of every nearby turret.',
+    weakness:
+      'Deals zero damage on its own—only worth building when surrounded by active combat turrets.',
+    synergyCombo:
+      'Kill-Box Multiplier — supercharges perched Turret Platform weapons, Railguns, and Flak cannons.',
+  },
+  flak: {
+    placementTip:
+      'Set priority to Armored or Strongest and give it long sightlines on boss and Brute lanes.',
+    strength:
+      'Single-target rapid-fire ramp-up shreds tough enemies and bosses faster the longer it stays locked on.',
+    weakness:
+      'Resets its damage ramp when switching targets—pair with swarm-clearing turrets for trash waves.',
+    synergyCombo:
+      'Boss Melt — Radar + Spotlight Beacon + Acid Sprayer pushes Flak into massive boss DPS.',
   },
 };
 

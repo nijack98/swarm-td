@@ -23,6 +23,8 @@ export interface DamageResolutionInput {
   /** Optional vector from enemy position toward the attacker/projectile source. */
   toSourceX?: number;
   toSourceY?: number;
+  /** Combined bonus damage taken multiplier (e.g. Spotlight Mark + Slime/Acid vulnerability). */
+  damageTakenBonus?: number;
   /** Current active Bio-Shield HP (0 if none). */
   bioShieldHp: number;
 }
@@ -136,6 +138,11 @@ export function resolveEnemyDamage(
   // 5. Combined Arms Armor Shred amplification (+20% incoming damage from ALL sources)
   if (input.shredActive) {
     dmg *= 1 + ARMOR_SHRED_DAMAGE_AMP;
+  }
+
+  // 5b. Spotlight Mark + Slime / Acid vulnerability bonus damage taken
+  if (input.damageTakenBonus && input.damageTakenBonus > 0) {
+    dmg *= 1 + input.damageTakenBonus;
   }
 
   // 6. Boss Bio-Shield absorption
