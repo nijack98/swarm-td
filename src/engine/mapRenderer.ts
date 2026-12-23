@@ -164,9 +164,164 @@ function renderProvingGroundFloor(
   g.restore();
 }
 
+function traceClosedSmoothLoop(
+  g: CanvasRenderingContext2D,
+  pts: readonly { x: number; y: number }[]
+): void {
+  const n = pts.length;
+  if (n < 3) return;
+  const startX = (pts[n - 1].x + pts[0].x) * 0.5;
+  const startY = (pts[n - 1].y + pts[0].y) * 0.5;
+  g.beginPath();
+  g.moveTo(startX, startY);
+  for (let i = 0; i < n; i++) {
+    const curr = pts[i];
+    const next = pts[(i + 1) % n];
+    const midX = (curr.x + next.x) * 0.5;
+    const midY = (curr.y + next.y) * 0.5;
+    g.quadraticCurveTo(curr.x, curr.y, midX, midY);
+  }
+  g.closePath();
+}
+
+function buildOrganicWaterPoints(
+  wz: WaterZoneDef,
+  inset = 0,
+  mapW = 1000,
+  mapH = 620
+): { pts: { x: number; y: number }[]; kind: 'river' | 'canal' | 'pond' | 'poly' } {
+  const rng = createDeterministicRng(hashMapSeed(wz.id, 41));
+  const shape = wz.shape;
+
+  if (shape.kind === 'circle') {
+    const { x, y, radius } = shape;
+    const baseR = Math.max(8, radius - inset);
+    const count = 14;
+    const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const wobble = 0.88 + rng() * 0.16;
+      pts.push({
+        x: x + Math.cos(a) * baseR * wobble,
+        y: y + Math.sin(a) * baseR * wobble,
+      });
+    }
+    return { pts, kind: 'pond' };
+  }
+
+  if (shape.kind === 'rect') {
+    const x = shape.x + inset;
+    const y = shape.y + inset;
+    const w = Math.max(12, shape.width - inset * 2);
+    const h = Math.max(12, shape.height - inset * 2);
+    const aspect = Math.max(w / h, h / w);
+    const isSpanningRiver =
+      shape.width > mapW * 0.68 || shape.height > mapH * 0.68 || aspect >= 3.2;
+
+    if (isSpanningRiver) {
+      const horiz = w >= h;
+      const segs = Math.max(6, Math.min(14, Math.round((horiz ? w : h) / 90)));
+      const amp = Math.min(horiz ? h : w, 46) * 0.13;
+      const pts: { x: number; y: number }[] = [];
+      if (horiz) {
+        // Top bank left -> right
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const wave = i === 0 || i === segs ? 0 : (rng() - 0.5) * 2 * amp;
+          pts.push({ x: x + t * w, y: y + wave });
+        }
+        // Bottom bank right -> left
+        for (let i = segs; i >= 0; i--) {
+          const t = i / segs;
+          const wave = i === 0 || i === segs ? 0 : (rng() - 0.5) * 2 * amp;
+          pts.push({ x: x + t * w, y: y + h + wave });
+        }
+      } else {
+        // Right bank top -> bottom
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const wave = i === 0 || i === segs ? 0 : (rng() - 0.5) * 2 * amp;
+          pts.push({ x: x + w + wave, y: y + t * h });
+        }
+        // Left bank bottom -> top
+        for (let i = segs; i >= 0; i--) {
+          const t = i / segs;
+          const wave = i === 0 || i === segs ? 0 : (rng() - 0.5) * 2 * amp;
+          pts.push({ x: x + wave, y: y + t * h });
+        }
+      }
+      return { pts, kind: 'river' };
+    }
+
+    if (aspect >= 1.9) {
+      // Clean chamfered/rounded canal basin
+      const ch = Math.min(18, Math.min(w, h) * 0.34);
+      const pts = [
+        { x: x + ch, y },
+        { x: x + w - ch, y },
+        { x: x + w, y: y + ch },
+        { x: x + w, y: y + h - ch },
+        { x: x + w - ch, y: y + h },
+        { x: x + ch, y: y + h },
+        { x, y: y + h - ch },
+        { x, y: y + ch },
+      ];
+      return { pts, kind: 'canal' };
+    }
+
+    // Compact pool/pond: rounded irregular lagoon inside exact rect bounds
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const rx = w * 0.5;
+    const ry = h * 0.5;
+    const count = 14;
+    const pts: { x: number; y: number }[] = [];
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const wobble = 0.86 + rng() * 0.16;
+      // Slightly squircle factor keeps Gunboat interior usable while killing sharp box corners
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const px = Math.sign(ca) * Math.pow(Math.abs(ca), 0.78) * rx * wobble;
+      const py = Math.sign(sa) * Math.pow(Math.abs(sa), 0.78) * ry * wobble;
+      pts.push({ x: cx + px, y: cy + py });
+    }
+    return { pts, kind: 'pond' };
+  }
+
+  // Polygon water zone: inset slightly toward centroid
+  const c = getTerrainShapeCenter(shape);
+  const pts = shape.points.map((p) => {
+    const dx = p.x - c.x;
+    const dy = p.y - c.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const s = Math.max(0.35, (len - inset) / len);
+    return { x: c.x + dx * s, y: c.y + dy * s };
+  });
+  return { pts, kind: 'poly' };
+}
+
 /**
- * Renders Water Zones with a stepped shoreline bank rim, inner depth shelf,
- * and subtle theme-aware concentric ripple / hatch linework.
+ * Traces the stylized organic/chamfered shoreline contour for a WaterZoneDef.
+ * Shared between static terrain rendering and live Gunboat placement highlights.
+ */
+export function traceStylizedWaterPath(
+  g: CanvasRenderingContext2D,
+  wz: WaterZoneDef,
+  mapW = 1000,
+  mapH = 620
+): void {
+  const { pts } = buildOrganicWaterPoints(wz, 0, mapW, mapH);
+  if (pts.length >= 3) {
+    traceClosedSmoothLoop(g, pts);
+  } else {
+    traceTerrainShape(g, wz.shape);
+  }
+}
+
+/**
+ * Renders stylized top-down Water Zones with organic/chamfered shorelines,
+ * soft recessed banks, layered shallow-to-deep water shading, and subtle ripples.
  */
 function renderWaterZones(
   g: CanvasRenderingContext2D,
@@ -176,87 +331,118 @@ function renderWaterZones(
   mapH: number
 ): void {
   for (const wz of waterZones) {
-    g.save();
+    const { pts, kind } = buildOrganicWaterPoints(wz, 0, mapW, mapH);
+    const bounds =
+      wz.shape.kind === 'rect'
+        ? {
+            minX: wz.shape.x,
+            minY: wz.shape.y,
+            maxX: wz.shape.x + wz.shape.width,
+            maxY: wz.shape.y + wz.shape.height,
+          }
+        : wz.shape.kind === 'circle'
+        ? {
+            minX: wz.shape.x - wz.shape.radius,
+            minY: wz.shape.y - wz.shape.radius,
+            maxX: wz.shape.x + wz.shape.radius,
+            maxY: wz.shape.y + wz.shape.radius,
+          }
+        : {
+            minX: Math.min(...wz.shape.points.map((p) => p.x)),
+            minY: Math.min(...wz.shape.points.map((p) => p.y)),
+            maxX: Math.max(...wz.shape.points.map((p) => p.x)),
+            maxY: Math.max(...wz.shape.points.map((p) => p.y)),
+          };
+    const w = Math.max(16, bounds.maxX - bounds.minX);
+    const h = Math.max(16, bounds.maxY - bounds.minY);
+    const cx = bounds.minX + w * 0.5;
+    const cy = bounds.minY + h * 0.5;
 
-    // Outer recessed shoreline bank lip (stepped concrete/earth rim)
-    traceTerrainShape(g, wz.shape);
+    g.save();
     g.lineJoin = 'round';
+    g.lineCap = 'round';
+
+    // 1. Soft outer earthen/concrete shoreline bank lip
+    traceClosedSmoothLoop(g, pts);
     g.strokeStyle = pal.waterBankOuter;
-    g.lineWidth = 8;
+    g.lineWidth = 10;
     g.stroke();
 
-    // Mid stepped bank ledge
+    // 2. Crisp bank rim / shallow water edge
     g.strokeStyle = pal.waterStroke;
     g.lineWidth = 3.2;
     g.stroke();
 
-    // Water body fill
+    // 3. Base shallow water fill
     g.fillStyle = pal.waterFill;
     g.fill();
 
-    // Clipped interior: stepped inner shoreline contour + concentric ripples / hatch
+    // 4. Clipped interior: layered depth shading + shoreline foam + subtle ripples
     g.clip();
 
-    // Inner stepped shoreline rim highlight
-    traceTerrainShape(g, wz.shape);
+    // Inner bright shallow shoreline band
+    traceClosedSmoothLoop(g, pts);
     g.strokeStyle = pal.waterBankInner;
-    g.lineWidth = 6;
+    g.lineWidth = 10;
     g.stroke();
 
-    g.strokeStyle = pal.waterRipple;
-    g.lineWidth = 1.25;
-
-    if (wz.shape.kind === 'circle') {
-      const { x, y, radius } = wz.shape;
-      // Subtle concentric ripple rings stepping inward from the bank
-      for (let r = radius - 10; r >= 12; r -= 14) {
-        g.beginPath();
-        g.arc(x, y, r, 0, Math.PI * 2);
-        g.stroke();
-      }
-      // Delicate diagonal wave hatch ticks inside the basin
-      g.beginPath();
-      for (let wy = y - radius + 12; wy < y + radius - 8; wy += 16) {
-        for (let wx = x - radius + 8; wx < x + radius - 14; wx += 34) {
-          g.moveTo(wx, wy);
-          g.quadraticCurveTo(wx + 8, wy - 2.6, wx + 16, wy);
-        }
-      }
-      g.stroke();
-    } else if (wz.shape.kind === 'rect') {
-      const { x, y, width, height } = wz.shape;
-      // Stepped inset depth rectangles
-      for (let inset = 8; inset <= 22; inset += 11) {
-        if (width - inset * 2 > 14 && height - inset * 2 > 14) {
-          g.strokeRect(
-            x + inset,
-            y + inset,
-            width - inset * 2,
-            height - inset * 2
-          );
-        }
-      }
-      // Subtle horizontal wave hatch strokes inside the canal/basin
-      g.beginPath();
-      for (let wy = y + 14; wy < y + height - 8; wy += 16) {
-        const stagger = ((Math.round(wy) / 16) % 2) * 18;
-        for (let wx = x + 10 + stagger; wx < x + width - 18; wx += 42) {
-          g.moveTo(wx, wy);
-          g.quadraticCurveTo(wx + 9, wy - 2.8, wx + 18, wy);
-        }
-      }
-      g.stroke();
-    } else {
-      // Polygon water zone: wave hatch linework
-      g.beginPath();
-      for (let wy = 14; wy < mapH; wy += 17) {
-        for (let wx = 8; wx < mapW; wx += 40) {
-          g.moveTo(wx, wy);
-          g.quadraticCurveTo(wx + 9, wy - 3, wx + 18, wy);
-        }
-      }
-      g.stroke();
+    // Smooth radial depth gradient fading toward deeper center (guarded for mock contexts)
+    if (typeof g.createRadialGradient === 'function') {
+      const gradR = Math.max(24, Math.min(w, h) * 0.72);
+      const grad = g.createRadialGradient(cx, cy, gradR * 0.12, cx, cy, gradR);
+      grad.addColorStop(0, pal.waterBankOuter);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      g.save();
+      g.globalAlpha = 0.28;
+      g.fillStyle = grad;
+      g.fillRect(bounds.minX - 12, bounds.minY - 12, w + 24, h + 24);
+      g.restore();
     }
+
+    // Stepped organic inner deep-water shelves (no sharp box wireframes!)
+    const maxInset = Math.min(w, h) * 0.28;
+    for (const [insetFrac, alpha] of [
+      [0.42, 0.14],
+      [0.78, 0.18],
+    ] as const) {
+      const inset = maxInset * insetFrac;
+      if (inset < 6) continue;
+      const inner = buildOrganicWaterPoints(wz, inset, mapW, mapH);
+      g.save();
+      g.globalAlpha = alpha;
+      traceClosedSmoothLoop(g, inner.pts);
+      g.fillStyle = pal.waterBankOuter;
+      g.fill();
+      g.restore();
+    }
+
+    // Subtle sunlit top-left shoreline glint
+    g.save();
+    g.globalAlpha = 0.45;
+    traceClosedSmoothLoop(g, pts);
+    g.translate(1.5, 1.5);
+    g.strokeStyle = pal.waterRipple;
+    g.lineWidth = 2.2;
+    g.stroke();
+    g.restore();
+
+    // Organic curved wave ripple ticks inside basin
+    const rippleRng = createDeterministicRng(hashMapSeed(wz.id, 97));
+    g.strokeStyle = pal.waterRipple;
+    g.lineWidth = 1.3;
+    g.beginPath();
+    const rowStep = kind === 'river' ? 22 : 18;
+    const colStep = kind === 'river' ? 42 : 34;
+    for (let ry = bounds.minY + 14; ry < bounds.maxY - 10; ry += rowStep) {
+      const stagger = rippleRng() * 16;
+      for (let rx = bounds.minX + 12 + stagger; rx < bounds.maxX - 16; rx += colStep) {
+        if (rippleRng() < 0.22) continue;
+        const rLen = 11 + rippleRng() * 9;
+        g.moveTo(rx, ry);
+        g.quadraticCurveTo(rx + rLen * 0.5, ry - 2.6, rx + rLen, ry);
+      }
+    }
+    g.stroke();
 
     g.restore();
   }
@@ -480,225 +666,566 @@ function renderDetailedTracks(
 }
 
 /**
- * Renders low obstacles (shoot-over cover: supply crates, blast craters, rubble)
- * with subtle ground shadow and bevel detail.
+ * Renders low obstacles (shoot-over cover: supply pallets/crates & sandbag/rubble clusters)
+ * with subtle low ground shadow and grounded detail — no dashed wireframe boxes.
  */
 function renderLowObstacle(
   g: CanvasRenderingContext2D,
   obs: MapObstacleDef,
   pal: CanvasThemePalette
 ): void {
+  const rng = createDeterministicRng(hashMapSeed(obs.id + ':' + (obs.label ?? ''), 29));
   g.save();
-
-  // Subtle low ground shadow
-  g.save();
-  g.translate(2.5, 3);
-  traceTerrainShape(g, obs.shape);
-  g.fillStyle = pal.roadRecess;
-  g.fill();
-  g.restore();
-
-  traceTerrainShape(g, obs.shape);
-  g.fillStyle = pal.lowObsFill;
-  g.fill();
-  g.strokeStyle = pal.lowObsStroke;
-  g.lineWidth = 1.6;
-  g.setLineDash([4, 3]);
-  g.stroke();
-  g.setLineDash([]);
 
   if (obs.shape.kind === 'rect') {
     const { x, y, width, height } = obs.shape;
-    // Directional top-left catchlight
+    const ch = Math.min(4, Math.min(width, height) * 0.16);
+    const tracePallet = () => {
+      g.beginPath();
+      g.moveTo(x + ch, y);
+      g.lineTo(x + width - ch, y);
+      g.lineTo(x + width, y + ch);
+      g.lineTo(x + width, y + height - ch);
+      g.lineTo(x + width - ch, y + height);
+      g.lineTo(x + ch, y + height);
+      g.lineTo(x, y + height - ch);
+      g.lineTo(x, y + ch);
+      g.closePath();
+    };
+
+    // Subtle low drop shadow
+    g.save();
+    g.translate(2.5, 3);
+    tracePallet();
+    g.fillStyle = pal.roadRecess;
+    g.fill();
+    g.restore();
+
+    // Base crate/pallet body
+    tracePallet();
+    g.fillStyle = pal.lowObsFill;
+    g.fill();
+    g.strokeStyle = pal.lowObsStroke;
+    g.lineWidth = 1.6;
+    g.stroke();
+
+    // Slat planks running across the pallet/crate
+    g.save();
+    tracePallet();
+    g.clip();
+    const horiz = width >= height;
+    g.strokeStyle = pal.lowObsDetail;
+    g.lineWidth = 1.1;
+    g.beginPath();
+    if (horiz) {
+      for (let py = y + 6; py < y + height - 3; py += 6) {
+        g.moveTo(x + 2, py);
+        g.lineTo(x + width - 2, py);
+      }
+    } else {
+      for (let px = x + 6; px < x + width - 3; px += 6) {
+        g.moveTo(px, y + 2);
+        g.lineTo(px, y + height - 2);
+      }
+    }
+    g.stroke();
+    g.restore();
+
+    // Strapping bands + top-left catchlight
     g.strokeStyle = pal.coverHighlight;
     g.lineWidth = 1.2;
     g.beginPath();
-    g.moveTo(x + 1.5, y + height - 2);
-    g.lineTo(x + 1.5, y + 1.5);
-    g.lineTo(x + width - 2, y + 1.5);
+    g.moveTo(x + ch, y + 1.2);
+    g.lineTo(x + width - ch, y + 1.2);
+    g.moveTo(x + 1.2, y + ch);
+    g.lineTo(x + 1.2, y + height - ch);
     g.stroke();
 
-    // Crate bracing lines
-    g.strokeStyle = pal.lowObsDetail;
-    g.lineWidth = 1.2;
-    g.strokeRect(x + 4.5, y + 4.5, width - 9, height - 9);
-    g.beginPath();
-    g.moveTo(x + 4.5, y + 4.5);
-    g.lineTo(x + width - 4.5, y + height - 4.5);
-    g.moveTo(x + width - 4.5, y + 4.5);
-    g.lineTo(x + 4.5, y + height - 4.5);
-    g.stroke();
+    if (width >= 20 && height >= 16) {
+      g.fillStyle = pal.lowObsStroke;
+      const sx = x + width * 0.25;
+      const sy = y + height * 0.25;
+      g.globalAlpha = 0.45;
+      g.fillRect(sx, sy, Math.max(4, width * 0.16), height * 0.5);
+      g.fillRect(x + width * 0.62, sy, Math.max(4, width * 0.16), height * 0.5);
+      g.globalAlpha = 1;
+    }
   } else {
+    // Low sandbag / rubble cluster inside circular footprint
     const { x, y, radius } = obs.shape;
-    g.strokeStyle = pal.lowObsDetail;
-    g.lineWidth = 1.25;
+    const bagCount = radius >= 15 ? 4 : 3;
+    g.save();
+    g.translate(2.5, 3);
+    g.fillStyle = pal.roadRecess;
     g.beginPath();
-    g.arc(x, y, radius * 0.62, 0, Math.PI * 2);
-    g.stroke();
+    g.arc(x, y, radius * 0.96, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+
+    // Outer rubble ring
+    g.fillStyle = pal.lowObsFill;
     g.beginPath();
-    g.arc(x, y, radius * 0.3, 0, Math.PI * 2);
+    g.arc(x, y, radius * 0.92, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = pal.lowObsStroke;
+    g.lineWidth = 1.4;
     g.stroke();
+
+    for (let i = 0; i < bagCount; i++) {
+      const a = (i / bagCount) * Math.PI * 2 + rng() * 0.5;
+      const dist = radius * (0.28 + rng() * 0.16);
+      const bx = x + Math.cos(a) * dist;
+      const by = y + Math.sin(a) * dist;
+      const rw = radius * (0.36 + rng() * 0.14);
+      const rh = radius * (0.24 + rng() * 0.1);
+      g.save();
+      g.translate(bx, by);
+      g.rotate(a + Math.PI * 0.5);
+      g.fillStyle = pal.lowObsFill;
+      g.beginPath();
+      g.ellipse(0, 0, rw, rh, 0, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = pal.lowObsStroke;
+      g.lineWidth = 1.1;
+      g.stroke();
+      g.strokeStyle = pal.coverHighlight;
+      g.lineWidth = 0.9;
+      g.beginPath();
+      g.ellipse(0, -rh * 0.25, rw * 0.55, rh * 0.22, 0, Math.PI, Math.PI * 2);
+      g.stroke();
+      g.restore();
+    }
   }
 
   g.restore();
 }
 
+function renderRockFormation(
+  g: CanvasRenderingContext2D,
+  obs: MapObstacleDef,
+  pal: CanvasThemePalette,
+  rng: () => number
+): void {
+  const c = getTerrainShapeCenter(obs.shape);
+  const rx = obs.shape.kind === 'rect' ? obs.shape.width * 0.5 : obs.shape.radius;
+  const ry = obs.shape.kind === 'rect' ? obs.shape.height * 0.5 : obs.shape.radius;
+  const verts = obs.shape.kind === 'rect' ? 9 : 10;
+  const outerPts: { x: number; y: number }[] = [];
+  for (let i = 0; i < verts; i++) {
+    const a = (i / verts) * Math.PI * 2 + (rng() - 0.5) * 0.18;
+    const radScale = 0.8 + rng() * 0.2;
+    outerPts.push({
+      x: c.x + Math.cos(a) * rx * radScale,
+      y: c.y + Math.sin(a) * ry * radScale,
+    });
+  }
+  const traceRock = (pts: readonly { x: number; y: number }[]) => {
+    g.beginPath();
+    g.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+    g.closePath();
+  };
+
+  // Grounded drop shadow
+  g.save();
+  g.translate(5, 6);
+  traceRock(outerPts);
+  g.fillStyle = pal.tallObsShadow;
+  g.fill();
+  g.restore();
+
+  // Main rock body
+  traceRock(outerPts);
+  g.fillStyle = pal.tallObsFill;
+  g.fill();
+  g.strokeStyle = pal.tallObsStroke;
+  g.lineWidth = 2;
+  g.lineJoin = 'round';
+  g.stroke();
+
+  // Sunlit top-left facet & shaded bottom-right cliff face
+  const ridgeX = c.x - rx * (0.1 + rng() * 0.12);
+  const ridgeY = c.y - ry * (0.12 + rng() * 0.12);
+  g.save();
+  traceRock(outerPts);
+  g.clip();
+
+  // Shadowed SE side
+  g.fillStyle = pal.coverShadowRim;
+  g.beginPath();
+  g.moveTo(ridgeX, ridgeY);
+  for (let i = 0; i <= Math.floor(verts * 0.55); i++) {
+    const p = outerPts[i % verts];
+    g.lineTo(p.x, p.y);
+  }
+  g.closePath();
+  g.fill();
+
+  // Highlighted NW plateau facet
+  g.fillStyle = pal.coverHighlight;
+  g.globalAlpha = 0.28;
+  g.beginPath();
+  g.moveTo(ridgeX, ridgeY);
+  for (let i = Math.floor(verts * 0.45); i < verts; i++) {
+    const p = outerPts[i];
+    g.lineTo(p.x, p.y);
+  }
+  g.lineTo(outerPts[0].x, outerPts[0].y);
+  g.closePath();
+  g.fill();
+  g.globalAlpha = 1;
+
+  // Facet ridge creases
+  g.strokeStyle = pal.coverShadowRim;
+  g.lineWidth = 1.1;
+  g.beginPath();
+  for (let i = 0; i < verts; i += 2) {
+    g.moveTo(ridgeX, ridgeY);
+    g.lineTo(outerPts[i].x, outerPts[i].y);
+  }
+  g.stroke();
+  g.restore();
+
+  // Crisp highlight crest along ridge
+  g.strokeStyle = pal.coverHighlight;
+  g.lineWidth = 1.25;
+  g.beginPath();
+  g.moveTo(ridgeX - rx * 0.25, ridgeY - ry * 0.15);
+  g.lineTo(ridgeX, ridgeY);
+  g.lineTo(ridgeX + rx * 0.18, ridgeY - ry * 0.22);
+  g.stroke();
+
+  // Accent rock pebble tucked on the corner
+  if (Math.min(rx, ry) >= 13) {
+    const ax = c.x + rx * 0.42;
+    const ay = c.y + ry * 0.36;
+    const ar = Math.min(rx, ry) * 0.24;
+    g.fillStyle = pal.tallObsFill;
+    g.beginPath();
+    g.arc(ax, ay, ar, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = pal.tallObsStroke;
+    g.lineWidth = 1.2;
+    g.stroke();
+  }
+}
+
+function renderConcreteBunker(
+  g: CanvasRenderingContext2D,
+  obs: MapObstacleDef,
+  pal: CanvasThemePalette,
+  rng: () => number
+): void {
+  const drawBolt = (bx: number, by: number) => {
+    g.fillStyle = pal.coverShadowRim;
+    g.beginPath();
+    g.arc(bx + 0.5, by + 0.6, 1.5, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = pal.coverRivet;
+    g.beginPath();
+    g.arc(bx, by, 1.25, 0, Math.PI * 2);
+    g.fill();
+  };
+
+  if (obs.shape.kind === 'rect') {
+    const { x, y, width, height } = obs.shape;
+    const ch = Math.min(6, Math.min(width, height) * 0.22);
+    const traceCasemate = () => {
+      g.beginPath();
+      g.moveTo(x + ch, y);
+      g.lineTo(x + width - ch, y);
+      g.lineTo(x + width, y + ch);
+      g.lineTo(x + width, y + height - ch);
+      g.lineTo(x + width - ch, y + height);
+      g.lineTo(x + ch, y + height);
+      g.lineTo(x, y + height - ch);
+      g.lineTo(x, y + ch);
+      g.closePath();
+    };
+
+    // Drop shadow
+    g.save();
+    g.translate(5, 6);
+    traceCasemate();
+    g.fillStyle = pal.tallObsShadow;
+    g.fill();
+    g.restore();
+
+    // Concrete casemate body
+    traceCasemate();
+    g.fillStyle = pal.tallObsFill;
+    g.fill();
+    g.strokeStyle = pal.tallObsStroke;
+    g.lineWidth = 2.1;
+    g.lineJoin = 'round';
+    g.stroke();
+
+    // Bevel catchlight & shadow rim
+    g.strokeStyle = pal.coverHighlight;
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(x + 1.5, y + height - ch);
+    g.lineTo(x + 1.5, y + ch);
+    g.lineTo(x + ch, y + 1.5);
+    g.lineTo(x + width - ch, y + 1.5);
+    g.stroke();
+
+    g.strokeStyle = pal.coverShadowRim;
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(x + width - 1.5, y + ch);
+    g.lineTo(x + width - 1.5, y + height - ch);
+    g.lineTo(x + width - ch, y + height - 1.5);
+    g.lineTo(x + ch, y + height - 1.5);
+    g.stroke();
+
+    // Recessed parapet roof
+    if (width >= 18 && height >= 16) {
+      g.strokeStyle = pal.coverShadowRim;
+      g.lineWidth = 1.2;
+      g.strokeRect(x + 5, y + 5, width - 10, height - 10);
+
+      // Slatted roof vent / blast hatch (no text!)
+      const vw = Math.max(8, (width - 14) * 0.55);
+      const vh = Math.max(6, (height - 14) * 0.5);
+      const vx = x + (width - vw) * 0.5;
+      const vy = y + (height - vh) * 0.5;
+      g.fillStyle = pal.coverShadowRim;
+      g.globalAlpha = 0.42;
+      g.fillRect(vx, vy, vw, vh);
+      g.globalAlpha = 1;
+      g.strokeStyle = pal.coverHighlight;
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let sy = vy + 2.5; sy < vy + vh - 1.5; sy += 3.5) {
+        g.moveTo(vx + 1.5, sy);
+        g.lineTo(vx + vw - 1.5, sy);
+      }
+      g.stroke();
+
+      // Subtle hairline crack across concrete slab
+      if (rng() < 0.7) {
+        const cx = x + 4 + rng() * (width - 8);
+        const cy = y + 3;
+        g.strokeStyle = pal.coverShadowRim;
+        g.lineWidth = 0.9;
+        g.beginPath();
+        g.moveTo(cx, cy);
+        g.lineTo(cx + (rng() - 0.5) * 6, cy + 5);
+        g.lineTo(cx + (rng() - 0.5) * 8, cy + 9);
+        g.stroke();
+      }
+    }
+
+    // Corner anchor bolts
+    if (width >= 20 && height >= 20) {
+      drawBolt(x + 5.5, y + 5.5);
+      drawBolt(x + width - 5.5, y + 5.5);
+      drawBolt(x + 5.5, y + height - 5.5);
+      drawBolt(x + width - 5.5, y + height - 5.5);
+    }
+  } else {
+    // Circular fortified concrete pillbox turret base
+    const { x, y, radius } = obs.shape;
+    g.save();
+    g.translate(5, 6);
+    g.fillStyle = pal.tallObsShadow;
+    g.beginPath();
+    g.arc(x, y, radius, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+
+    g.fillStyle = pal.tallObsFill;
+    g.beginPath();
+    g.arc(x, y, radius, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = pal.tallObsStroke;
+    g.lineWidth = 2.1;
+    g.stroke();
+
+    // Directional rim highlight/shadow
+    g.strokeStyle = pal.coverHighlight;
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.arc(x, y, Math.max(2, radius - 1.6), Math.PI * 0.85, Math.PI * 1.85);
+    g.stroke();
+    g.strokeStyle = pal.coverShadowRim;
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.arc(x, y, Math.max(2, radius - 1.6), -Math.PI * 0.15, Math.PI * 0.85);
+    g.stroke();
+
+    // Recessed inner bunker cupola & blast slit ring
+    if (radius > 10) {
+      g.strokeStyle = pal.coverShadowRim;
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.arc(x, y, radius * 0.56, 0, Math.PI * 2);
+      g.stroke();
+
+      g.fillStyle = pal.coverShadowRim;
+      g.globalAlpha = 0.4;
+      g.beginPath();
+      g.arc(x, y, radius * 0.34, 0, Math.PI * 2);
+      g.fill();
+      g.globalAlpha = 1;
+
+      // Cross-brace steel ribs radiating from cupola
+      g.strokeStyle = pal.coverHighlight;
+      g.lineWidth = 1.1;
+      g.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4;
+        g.moveTo(x + Math.cos(a) * radius * 0.36, y + Math.sin(a) * radius * 0.36);
+        g.lineTo(x + Math.cos(a) * radius * 0.82, y + Math.sin(a) * radius * 0.82);
+      }
+      g.stroke();
+    }
+
+    const boltR = Math.max(6, radius - 4.5);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      drawBolt(x + Math.cos(a) * boltR, y + Math.sin(a) * boltR);
+    }
+  }
+}
+
+function renderShippingContainer(
+  g: CanvasRenderingContext2D,
+  obs: MapObstacleDef,
+  pal: CanvasThemePalette
+): void {
+  if (obs.shape.kind !== 'rect') {
+    renderConcreteBunker(g, obs, pal, createDeterministicRng(hashMapSeed(obs.id, 13)));
+    return;
+  }
+  const { x, y, width, height } = obs.shape;
+  const r = Math.min(3.5, Math.min(width, height) * 0.14);
+  const traceBox = () => {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.lineTo(x + width - r, y);
+    g.quadraticCurveTo(x + width, y, x + width, y + r);
+    g.lineTo(x + width, y + height - r);
+    g.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+    g.lineTo(x + r, y + height);
+    g.quadraticCurveTo(x, y + height, x, y + height - r);
+    g.lineTo(x, y + r);
+    g.quadraticCurveTo(x, y, x + r, y);
+    g.closePath();
+  };
+
+  // Grounded drop shadow
+  g.save();
+  g.translate(5, 6);
+  traceBox();
+  g.fillStyle = pal.tallObsShadow;
+  g.fill();
+  g.restore();
+
+  // Container hull
+  traceBox();
+  g.fillStyle = pal.tallObsFill;
+  g.fill();
+  g.strokeStyle = pal.tallObsStroke;
+  g.lineWidth = 2;
+  g.stroke();
+
+  // Subtle accent stripe along one end cap
+  const horiz = width >= height;
+  g.save();
+  traceBox();
+  g.clip();
+  g.fillStyle = pal.tallObsHatch;
+  if (horiz) {
+    g.fillRect(x, y, Math.min(7, width * 0.18), height);
+  } else {
+    g.fillRect(x, y, width, Math.min(7, height * 0.18));
+  }
+
+  // Corrugated steel roof ribs perpendicular to the long axis
+  const step = 6;
+  if (horiz) {
+    for (let rx = x + 6; rx < x + width - 4; rx += step) {
+      g.strokeStyle = pal.coverShadowRim;
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(rx, y + 2);
+      g.lineTo(rx, y + height - 2);
+      g.stroke();
+      g.strokeStyle = pal.coverHighlight;
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(rx + 1.5, y + 2);
+      g.lineTo(rx + 1.5, y + height - 2);
+      g.stroke();
+    }
+  } else {
+    for (let ry = y + 6; ry < y + height - 4; ry += step) {
+      g.strokeStyle = pal.coverShadowRim;
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(x + 2, ry);
+      g.lineTo(x + width - 2, ry);
+      g.stroke();
+      g.strokeStyle = pal.coverHighlight;
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.moveTo(x + 2, ry + 1.5);
+      g.lineTo(x + width - 2, ry + 1.5);
+      g.stroke();
+    }
+  }
+  g.restore();
+
+  // Top-left catchlight & lower-right edge shade
+  g.strokeStyle = pal.coverHighlight;
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.moveTo(x + 1.5, y + height - r);
+  g.lineTo(x + 1.5, y + r);
+  g.lineTo(x + width - r, y + 1.5);
+  g.stroke();
+
+  // Reinforced steel corner castings
+  const cSize = Math.min(4.5, Math.min(width, height) * 0.22);
+  g.fillStyle = pal.coverRivet;
+  g.fillRect(x + 1, y + 1, cSize, cSize);
+  g.fillRect(x + width - cSize - 1, y + 1, cSize, cSize);
+  g.fillRect(x + 1, y + height - cSize - 1, cSize, cSize);
+  g.fillRect(x + width - cSize - 1, y + height - cSize - 1, cSize, cSize);
+}
+
 /**
- * Renders Tall LOS Cover / Bunkers as solid bevelled 3D concrete/steel terrain
- * with directional edge highlight, recessed shadow rim, diagonal warning hatch,
- * corner rivet/bolt dots, and crisp LOS badge.
- * Shared between the offscreen terrain cache and live foreground pass above Pyro cones.
+ * Renders Tall LOS Cover obstacles as illustrated, grounded top-down terrain:
+ * jagged rock formations, reinforced concrete bunkers/pillboxes, or industrial
+ * shipping containers — keeping exact collision/LOS footprints with zero "LOS" text.
  */
 export function renderTallCoverObstacle(
   g: CanvasRenderingContext2D,
   obs: MapObstacleDef,
   pal: CanvasThemePalette
 ): void {
+  const seed = hashMapSeed(obs.id + ':' + (obs.label ?? ''), 73);
+  const rng = createDeterministicRng(seed);
   g.save();
 
-  // 1. Directional elevated drop shadow
-  g.save();
-  g.translate(5, 6);
-  traceTerrainShape(g, obs.shape);
-  g.fillStyle = pal.tallObsShadow;
-  g.fill();
-  g.restore();
-
-  // 2. Main armored wall slab fill + crisp outer border
-  traceTerrainShape(g, obs.shape);
-  g.fillStyle = pal.tallObsFill;
-  g.fill();
-  g.strokeStyle = pal.tallObsStroke;
-  g.lineWidth = 2.2;
-  g.stroke();
-
-  // 3. Bevelled 3D edge highlights & recessed inner armor plate
-  if (obs.shape.kind === 'rect') {
-    const { x, y, width, height } = obs.shape;
-    // Top-left directional catchlight
-    g.strokeStyle = pal.coverHighlight;
-    g.lineWidth = 1.8;
-    g.beginPath();
-    g.moveTo(x + 1.5, y + height - 1.5);
-    g.lineTo(x + 1.5, y + 1.5);
-    g.lineTo(x + width - 1.5, y + 1.5);
-    g.stroke();
-
-    // Bottom-right bevel shade
-    g.strokeStyle = pal.coverShadowRim;
-    g.lineWidth = 1.8;
-    g.beginPath();
-    g.moveTo(x + width - 1.5, y + 2);
-    g.lineTo(x + width - 1.5, y + height - 1.5);
-    g.lineTo(x + 2, y + height - 1.5);
-    g.stroke();
-
-    // Inset top armor plate
-    if (width > 16 && height > 16) {
-      g.strokeStyle = pal.coverShadowRim;
-      g.lineWidth = 1;
-      g.strokeRect(x + 5, y + 5, width - 10, height - 10);
+  if (obs.shape.kind === 'circle') {
+    if (seed % 2 === 0) {
+      renderRockFormation(g, obs, pal, rng);
+    } else {
+      renderConcreteBunker(g, obs, pal, rng);
     }
   } else {
-    const { x, y, radius } = obs.shape;
-    // Top-left directional rim highlight arc
-    g.strokeStyle = pal.coverHighlight;
-    g.lineWidth = 2;
-    g.beginPath();
-    g.arc(x, y, Math.max(2, radius - 1.6), Math.PI * 0.85, Math.PI * 1.85);
-    g.stroke();
-
-    // Bottom-right bevel shade arc
-    g.strokeStyle = pal.coverShadowRim;
-    g.lineWidth = 2;
-    g.beginPath();
-    g.arc(x, y, Math.max(2, radius - 1.6), -Math.PI * 0.15, Math.PI * 0.85);
-    g.stroke();
-
-    // Inner recessed bunker cap ring
-    if (radius > 12) {
-      g.strokeStyle = pal.coverShadowRim;
-      g.lineWidth = 1.1;
-      g.beginPath();
-      g.arc(x, y, radius - 5.5, 0, Math.PI * 2);
-      g.stroke();
+    const pick = seed % 3;
+    if (pick === 0) {
+      renderRockFormation(g, obs, pal, rng);
+    } else if (pick === 1) {
+      renderConcreteBunker(g, obs, pal, rng);
+    } else {
+      renderShippingContainer(g, obs, pal);
     }
   }
-
-  // 4. Clipped high-wall diagonal hatch inside the bevelled cover plate
-  g.save();
-  traceTerrainShape(g, obs.shape);
-  g.clip();
-  g.strokeStyle = pal.tallObsHatch;
-  g.lineWidth = 1.8;
-  g.beginPath();
-  const bounds =
-    obs.shape.kind === 'rect'
-      ? {
-          minX: obs.shape.x,
-          minY: obs.shape.y,
-          maxX: obs.shape.x + obs.shape.width,
-          maxY: obs.shape.y + obs.shape.height,
-        }
-      : {
-          minX: obs.shape.x - obs.shape.radius,
-          minY: obs.shape.y - obs.shape.radius,
-          maxX: obs.shape.x + obs.shape.radius,
-          maxY: obs.shape.y + obs.shape.radius,
-        };
-  for (
-    let d = bounds.minX - (bounds.maxY - bounds.minY);
-    d <= bounds.maxX;
-    d += 12
-  ) {
-    g.moveTo(d, bounds.maxY);
-    g.lineTo(d + (bounds.maxY - bounds.minY), bounds.minY);
-  }
-  g.stroke();
-  g.restore();
-
-  // 5. Crisp corner rivet / anchor bolt dots
-  const drawRivet = (rx: number, ry: number) => {
-    g.fillStyle = pal.coverShadowRim;
-    g.beginPath();
-    g.arc(rx + 0.6, ry + 0.7, 1.75, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = pal.coverRivet;
-    g.beginPath();
-    g.arc(rx, ry, 1.5, 0, Math.PI * 2);
-    g.fill();
-  };
-
-  if (obs.shape.kind === 'rect') {
-    const { x, y, width, height } = obs.shape;
-    const inset = 5.5;
-    if (width >= 20 && height >= 20) {
-      drawRivet(x + inset, y + inset);
-      drawRivet(x + width - inset, y + inset);
-      drawRivet(x + inset, y + height - inset);
-      drawRivet(x + width - inset, y + height - inset);
-    }
-  } else {
-    const { x, y, radius } = obs.shape;
-    const boltR = Math.max(8, radius - 4.8);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-      drawRivet(x + Math.cos(a) * boltR, y + Math.sin(a) * boltR);
-    }
-  }
-
-  // 6. Crisp high-contrast "LOS" badge
-  const c = getTerrainShapeCenter(obs.shape);
-  g.fillStyle = pal.tallObsBadgeBg;
-  g.fillRect(c.x - 16, c.y - 6, 32, 12);
-  g.strokeStyle = pal.tallObsStroke;
-  g.lineWidth = 0.8;
-  g.strokeRect(c.x - 16, c.y - 6, 32, 12);
-  g.fillStyle = pal.tallObsBadgeText;
-  g.font = 'bold 8px "JetBrains Mono", monospace';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText('LOS', c.x, c.y + 0.5);
 
   g.restore();
 }
@@ -896,10 +1423,13 @@ export function renderStaticMapTerrain(
   level: LevelDef,
   graph: CompiledGraph,
   routeTable: RouteTable,
-  pal: CanvasThemePalette
+  pal: CanvasThemePalette,
+  options?: { skipClear?: boolean }
 ): void {
   const { width: mapW, height: mapH } = getLevelDimensions(level);
-  g.clearRect(0, 0, mapW, mapH);
+  if (!options?.skipClear) {
+    g.clearRect(0, 0, mapW, mapH);
+  }
 
   // 0. Proving Ground / Test Room floor blueprint ticks & corner registration marks
   renderProvingGroundFloor(g, level, pal, mapW, mapH);

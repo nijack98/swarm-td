@@ -34,6 +34,7 @@ import {
   MapSize,
 } from '../config/types';
 import {
+  computePreviewFitTransform,
   encodeMapSeedCode,
   formatMapSeed,
   generateMapFromSeedCode,
@@ -3261,10 +3262,17 @@ test('v0.9.8-alpha Procedural Static Map Renderer is deterministic per map and r
 
   // 2. Render all 10 sectors across all 5 themes with a lightweight Canvas2D call recorder
   let drawCalls = 0;
+  const renderedTexts: string[] = [];
   const mockCtx = new Proxy(
     {},
     {
       get(_target, prop) {
+        if (prop === 'fillText') {
+          return (text: string) => {
+            drawCalls++;
+            renderedTexts.push(String(text));
+          };
+        }
         if (
           prop === 'save' ||
           prop === 'restore' ||
@@ -3284,8 +3292,7 @@ test('v0.9.8-alpha Procedural Static Map Renderer is deterministic per map and r
           prop === 'clip' ||
           prop === 'translate' ||
           prop === 'rotate' ||
-          prop === 'setLineDash' ||
-          prop === 'fillText'
+          prop === 'setLineDash'
         ) {
           return () => {
             drawCalls++;
@@ -3325,6 +3332,11 @@ test('v0.9.8-alpha Procedural Static Map Renderer is deterministic per map and r
       );
     }
   }
+  assert.equal(
+    renderedTexts.filter((t) => t.trim().toUpperCase() === 'LOS').length,
+    0,
+    'Tall cover obstacles must never render literal "LOS" placeholder text'
+  );
 });
 
 test('3-stage Play flow Biome Packs: Testing Grounds holds all 10 sectors and 10 upcoming biomes are locked Coming Soon', () => {
@@ -3834,12 +3846,19 @@ test('Procedural Map Generator V2: 6 archetypes, 120+ fuzz matrix, SF2 seed shar
     }
   }
 
-  // 6. Render preview & static terrain across all 5 themes (including Daylight)
+  // 6. Render preview & static terrain across all 5 themes (including Daylight) + fit-to-bounds + zero "LOS" text
   let previewCalls = 0;
+  const previewTexts: string[] = [];
   const mockCtx = new Proxy(
     {},
     {
       get(_target, prop) {
+        if (prop === 'fillText') {
+          return (text: string) => {
+            previewCalls++;
+            previewTexts.push(String(text));
+          };
+        }
         if (
           typeof prop === 'string' &&
           [
@@ -3863,7 +3882,6 @@ test('Procedural Map Generator V2: 6 archetypes, 120+ fuzz matrix, SF2 seed shar
             'scale',
             'rotate',
             'setLineDash',
-            'fillText',
           ].includes(prop)
         ) {
           return () => {
@@ -3888,8 +3906,47 @@ test('Procedural Map Generator V2: 6 archetypes, 120+ fuzz matrix, SF2 seed shar
   });
   for (const theme of THEME_LIST) {
     const before = previewCalls;
-    renderGeneratedMapPreview(mockCtx, sampleMap, theme.canvas, 440, 220);
+    renderGeneratedMapPreview(mockCtx, sampleMap, theme.canvas, 440, 275);
     assert.ok(previewCalls > before, `Preview should issue draw calls for theme ${theme.id}`);
+  }
+  assert.equal(
+    previewTexts.filter((t) => t.trim().toUpperCase() === 'LOS').length,
+    0,
+    'Generated map preview must never render literal "LOS" text'
+  );
+
+  // Explicit verification for user seed SF2-LP4BLRLB-871CE5
+  const userSeedCode = 'SF2-LP4BLRLB-871CE5';
+  const parsedUserSeed = parseMapSeedCode(userSeedCode);
+  assert.ok(parsedUserSeed && parsedUserSeed.kind === 'full', 'User seed must parse as full SF2 config');
+  const userMap = generateMapFromSeedCode(userSeedCode);
+  const userVal = validateGeneratedLevel(userMap, parsedUserSeed.options);
+  assert.equal(userVal.valid, true, `User seed ${userSeedCode} failed validation: ${userVal.errors.join('; ')}`);
+  assert.equal(userMap.mapSize, 'large');
+  assert.equal(userMap.nodes.filter((n) => n.kind === 'spawn').length, 4);
+  const userNodeMap = new Map(userMap.nodes.map((n) => [n.id, n]));
+  for (const e of userMap.edges) {
+    const na = userNodeMap.get(e.from)!;
+    const nb = userNodeMap.get(e.to)!;
+    const adx = Math.abs(nb.x - na.x);
+    const ady = Math.abs(nb.y - na.y);
+    assert.ok(
+      adx < 0.05 || ady < 0.05 || Math.abs(adx - ady) < 0.05,
+      `User seed edge ${e.id} skewed: (${adx.toFixed(1)}, ${ady.toFixed(1)})`
+    );
+  }
+  // Preview fit-to-bounds on mobile (300x188) and desktop (520x325)
+  for (const box of [
+    { w: 300, h: 188 },
+    { w: 520, h: 325 },
+  ]) {
+    const fit = computePreviewFitTransform(userMap, box.w, box.h, 12);
+    const sxMin = fit.offsetX + fit.minX * fit.scale;
+    const sxMax = fit.offsetX + fit.maxX * fit.scale;
+    const syMin = fit.offsetY + fit.minY * fit.scale;
+    const syMax = fit.offsetY + fit.maxY * fit.scale;
+    assert.ok(sxMin >= -0.5 && sxMax <= box.w + 0.5, `Preview X clipped on ${box.w}x${box.h}`);
+    assert.ok(syMin >= -0.5 && syMax <= box.h + 0.5, `Preview Y clipped on ${box.w}x${box.h}`);
   }
 
   // 7. Progression: generated map banks biomass ONLY (no stars, high scores, or theme unlocks)

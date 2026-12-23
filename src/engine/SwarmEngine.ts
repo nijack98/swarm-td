@@ -41,6 +41,8 @@ import {
 } from './combat';
 import {
   BARRICADE_SNAP_RADIUS,
+  PATH_HALF_WIDTH,
+  circleInsideShape,
   clipRayToTallObstacles,
   computeObstacleShadowWedge,
   computePendingDragSensitivity,
@@ -52,8 +54,11 @@ import {
   validateTowerPlacement,
 } from './mapGeometry';
 import {
+  createDeterministicRng,
+  hashMapSeed,
   renderStaticMapTerrain,
   renderTallCoverObstacle,
+  traceStylizedWaterPath,
 } from './mapRenderer';
 import {
   CompiledGraph,
@@ -296,6 +301,7 @@ export class SwarmEngine {
   private level: LevelDef = LEVEL_DEFS[0];
   private barricadeSlots: BarricadeSlotDef[] = [];
   private tallObstacles: MapObstacleDef[] = [];
+  private waterShimmerPoints: { x: number; y: number; len: number; phase: number }[] = [];
   private mode: GameMode = 'normal';
   private saveSnapshot: SaveData;
   private modifiers: PlayerModifiers = DEFAULT_MODIFIERS;
@@ -4095,13 +4101,36 @@ export class SwarmEngine {
       ctx.drawImage(this.terrainCache, 0, 0);
     }
 
+    // 1b. Subtle animated surface ripples / shimmer over open water (zero-GC)
+    if (this.waterShimmerPoints.length > 0) {
+      const t = this.visualTime * 1.45;
+      ctx.save();
+      ctx.strokeStyle = pal.waterRipple;
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < this.waterShimmerPoints.length; i++) {
+        const pt = this.waterShimmerPoints[i];
+        const wave = Math.sin(t + pt.phase);
+        const alpha = 0.22 + 0.38 * (wave * 0.5 + 0.5);
+        const driftX = Math.cos(t * 0.65 + pt.phase) * 2.5;
+        const halfLen = pt.len * 0.5;
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.moveTo(pt.x + driftX - halfLen, pt.y);
+        ctx.quadraticCurveTo(pt.x + driftX, pt.y - 2.2 * (wave * 0.5 + 0.6), pt.x + driftX + halfLen, pt.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 2. Highlight water shorelines softly when placing a Water tower
     if (this.pendingPlacement) {
       const pDef = TOWER_BY_ID[this.pendingPlacement.towerId];
       if (pDef && pDef.placementType === 'water') {
+        const { width: mapW, height: mapH } = getLevelDimensions(this.level);
         for (const wz of this.level.waterZones) {
           ctx.save();
-          this.traceTerrainShape(ctx, wz.shape);
+          traceStylizedWaterPath(ctx, wz, mapW, mapH);
           ctx.fillStyle = pal.waterHighlightFill;
           ctx.fill();
           ctx.strokeStyle = pal.waterHighlightStroke;
