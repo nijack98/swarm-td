@@ -652,13 +652,46 @@
 }
 
 .sf-menu-backdrop {
-  background-color: color-mix(in srgb, var(--sf-bg) 74%, transparent);
+  background-color: color-mix(in srgb, var(--sf-bg) 26%, transparent);
   background-image:
-    radial-gradient(circle at 50% 0%, var(--sf-accent-soft), transparent 56%),
-    radial-gradient(circle at 50% 100%, var(--sf-vignette), transparent 70%),
-    linear-gradient(to right, var(--sf-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--sf-grid-line) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+    radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--sf-accent) 10%, transparent), transparent 55%),
+    radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--sf-bg) 42%, transparent), transparent 72%);
+}
+
+/* Theme-aware subtle glass translucency for Main Menu surfaces */
+.sf-glass-bar {
+  background-color: color-mix(in srgb, var(--sf-surface) 82%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.sf-glass-subtle {
+  background-color: color-mix(in srgb, var(--sf-surface-2) 70%, transparent);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+/* Gently lift opaque card, row, and control fills inside the Main Menu body so the live battle reads through */
+.sf-menu-backdrop [data-testid="menu-center-stage"] [class*="bg-[var(--sf-surface)]"] {
+  background-color: color-mix(in srgb, var(--sf-surface) 74%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.sf-menu-backdrop [data-testid="menu-center-stage"] [class*="bg-[var(--sf-surface-2)]"] {
+  background-color: color-mix(in srgb, var(--sf-surface-2) 66%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.sf-menu-backdrop [data-testid="menu-center-stage"] [class*="bg-[var(--sf-surface-3)]"] {
+  background-color: color-mix(in srgb, var(--sf-surface-3) 76%, transparent);
+}
+
+.sf-menu-backdrop [data-testid="menu-center-stage"] [class*="bg-[var(--sf-accent)]"] {
+  background-color: color-mix(in srgb, var(--sf-accent) 90%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .font-display {

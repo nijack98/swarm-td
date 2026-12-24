@@ -376,7 +376,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       )}
 
       {/* Compact Top Bar (Order 1 on both Mobile and Desktop) */}
-      <header className="order-1 shrink-0 w-full border-b border-[var(--sf-border)] bg-[var(--sf-surface)]/95">
+      <header className="order-1 shrink-0 w-full border-b border-[var(--sf-border)] sf-glass-bar">
         <div className="max-w-5xl mx-auto px-2.5 sm:px-6 min-h-[56px] py-1 flex items-center justify-between gap-1.5 sm:gap-2">
           {/* Left: Compact SWARMFRONT Mark + tiny version tag */}
           <div className="flex items-center min-w-0">
@@ -534,9 +534,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         data-testid="main-menu-tabs"
         role="tablist"
         aria-label="Primary Menu Navigation"
-        className="order-3 md:order-2 shrink-0 w-full border-t md:border-t-0 border-[var(--sf-border)] bg-[var(--sf-surface)] md:bg-transparent sf-safe-bottom md:pb-0 md:pt-3 md:px-6"
+        className="order-3 md:order-2 shrink-0 w-full border-t md:border-t-0 border-[var(--sf-border)] sf-glass-bar md:bg-transparent md:backdrop-blur-none sf-safe-bottom md:pb-0 md:pt-3 md:px-6"
       >
-        <div className="grid grid-cols-5 md:flex md:items-center md:justify-center md:w-fit md:mx-auto md:p-1 md:rounded-2xl md:bg-[var(--sf-surface)] md:border md:border-[var(--sf-border)] md:shadow-sm md:gap-1">
+        <div className="grid grid-cols-5 md:flex md:items-center md:justify-center md:w-fit md:mx-auto md:p-1 md:rounded-2xl md:sf-glass-bar md:border md:border-[var(--sf-border)] md:shadow-sm md:gap-1">
           {primaryTabs.map((tab) => {
             const isActive = activeTab === tab.id;
             const hasUnseen = !isDraining && unseenCounts[tab.id] > 0;

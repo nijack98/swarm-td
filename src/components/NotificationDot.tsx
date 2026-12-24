@@ -89,8 +89,8 @@ export const ReadAllNotificationsButton: React.FC<ReadAllNotificationsButtonProp
       }
       className={`min-h-[48px] px-3.5 rounded-xl border inline-flex items-center justify-center gap-2 text-xs font-extrabold uppercase tracking-wider transition shrink-0 ${
         hasUnseen
-          ? 'bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] active:scale-[0.98] cursor-pointer'
-          : 'bg-[var(--sf-surface-2)]/70 border-[var(--sf-border)] text-[var(--sf-text-muted)] opacity-75 cursor-default'
+          ? 'bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] backdrop-blur-sm active:scale-[0.98] cursor-pointer'
+          : 'sf-glass-subtle border-[var(--sf-border)] text-[var(--sf-text-secondary)] opacity-90 cursor-default'
       } ${className}`}
     >
       {hasUnseen ? (

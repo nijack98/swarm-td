@@ -2856,13 +2856,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.2-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.2-alpha');
-  assert.equal(CHANGELOG.length, 47);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.3-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.3-alpha');
+  assert.equal(CHANGELOG.length, 48);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.3-alpha',
       'v0.12.2-alpha',
       'v0.12.1-alpha',
       'v0.12.0-alpha',
