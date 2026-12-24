@@ -71,6 +71,7 @@ import {
   NotificationDot,
   ReadAllNotificationsButton,
 } from './NotificationDot';
+import { DEFAULT_PC_KEYBINDS, PcKeybindMap } from '../config/hotkeys';
 import { StarGlyph, SwarmfrontEmblem } from './TowerGlyph';
 import { TutorialManualPanel } from './TutorialManualPanel';
 
@@ -84,6 +85,7 @@ interface TitleScreenProps {
   unlockedThemes: ThemeId[];
   adminMode: boolean;
   isPcHoverClear?: boolean;
+  pcKeybinds?: PcKeybindMap;
   activeTab: MainMenuTab;
   selectedLevelId: string;
   selectedMode: GameMode;
@@ -120,6 +122,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   unlockedThemes,
   adminMode,
   isPcHoverClear = false,
+  pcKeybinds = DEFAULT_PC_KEYBINDS,
   activeTab,
   selectedLevelId,
   selectedMode,
@@ -1804,6 +1807,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 seenEnemies={save.seenEnemies}
                 adminMode={adminMode}
                 isPcHoverClear={isPcHoverClear}
+                pcKeybinds={pcKeybinds}
                 jumpTarget={manualJumpTarget}
                 onConsumeJumpTarget={() => setManualJumpTarget(null)}
                 onJumpToArmory={() => handleSelectMainTab('armory')}

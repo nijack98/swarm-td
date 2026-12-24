@@ -121,8 +121,17 @@ import {
   getUpgradeRankCost,
 } from '../config/upgrades';
 import {
+  DEFAULT_PC_KEYBINDS,
+  MOBILE_CONTROL_BINDINGS,
   PC_CONTROL_BINDINGS,
+  PC_KEYBIND_DEFS,
+  buildPcControlBindings,
+  eventToKeybindSpec,
+  findKeybindConflict,
+  formatKeybindLabel,
+  matchesKeybind,
   resolveBuildSlotHotkeyIndex,
+  sanitizePcKeybinds,
   shouldIgnoreGameplayHotkey,
 } from '../config/hotkeys';
 import {
@@ -2826,13 +2835,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.11.11-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.11-alpha');
-  assert.equal(CHANGELOG.length, 43);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.11.12-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.11.12-alpha');
+  assert.equal(CHANGELOG.length, 44);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.12-alpha',
       'v0.11.11-alpha',
       'v0.11.10-alpha',
       'v0.11.9-alpha',
@@ -2934,17 +2944,21 @@ test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.1
     false
   );
 
-  // Dynamic Roadmap groups: Done (7), Up Next (5), Planned (5), Parked (1)
+  // Dynamic Roadmap groups: Done (8), Up Next (4), Planned (5), Parked (1)
   assert.equal(new Set(ROADMAP.map((m) => m.id)).size, ROADMAP.length);
   const groups = getRoadmapStatusGroups(ROADMAP);
   assert.deepEqual(
     groups.map((g) => [g.status, g.items.length]),
     [
-      ['done', 7],
-      ['next', 5],
+      ['done', 8],
+      ['next', 4],
       ['planned', 5],
       ['parked', 1],
     ]
+  );
+  assert.equal(
+    ROADMAP.find((m) => m.id === 'device-controls-keybinds')?.status,
+    'done'
   );
   assert.equal(
     ROADMAP.find((m) => m.id === 'odst-drop-pod-deploy')?.status,
@@ -6305,6 +6319,98 @@ test('v0.11.10-alpha Seen Notifications Overhaul: Fresh-Start Launch Notificatio
     0
   );
 });
+
+test('v0.11.12-alpha Device-Specific Controls & Rebindable PC Keybinds', () => {
+  // 1. Default keybinds cover all 18 actions with zero duplicate defaults
+  assert.equal(PC_KEYBIND_DEFS.length, 18);
+  for (const def of PC_KEYBIND_DEFS) {
+    assert.equal(findKeybindConflict(DEFAULT_PC_KEYBINDS, def.id, DEFAULT_PC_KEYBINDS[def.id]), null);
+  }
+
+  // 2. Corrupted or partial localStorage falls back safely to defaults
+  const sanitizedCorrupt = sanitizePcKeybinds('not-an-object');
+  assert.deepEqual(sanitizedCorrupt, DEFAULT_PC_KEYBINDS);
+
+  const sanitizedPartial = sanitizePcKeybinds({
+    mute: { code: 'KeyN', key: 'n' },
+    pause: { key: 'Shift' }, // bare modifier invalid -> falls back to Space
+    undo: 12345, // invalid type -> falls back to Ctrl+Z
+  });
+  assert.equal(sanitizedPartial.mute.key, 'n');
+  assert.equal(sanitizedPartial.pause.key, ' ');
+  assert.equal(sanitizedPartial.undo.ctrl, true);
+  assert.equal(sanitizedPartial.undo.key, 'z');
+
+  // 3. eventToKeybindSpec ignores bare modifier keys and formats combos cleanly
+  assert.equal(eventToKeybindSpec({ key: 'Shift', shiftKey: true }), null);
+  assert.equal(eventToKeybindSpec({ key: 'Control', ctrlKey: true }), null);
+  const captured = eventToKeybindSpec({ key: 'K', code: 'KeyK', ctrlKey: true });
+  assert.ok(captured);
+  assert.equal(formatKeybindLabel(captured), 'Ctrl + K');
+
+  // 4. Duplicate conflict detection flags matching keybinds accurately
+  const conflict = findKeybindConflict(DEFAULT_PC_KEYBINDS, 'mute', {
+    code: 'KeyW',
+    key: 'w',
+  });
+  assert.equal(conflict?.id, 'call_wave');
+  assert.equal(
+    findKeybindConflict(DEFAULT_PC_KEYBINDS, 'call_wave', { code: 'KeyW', key: 'w' }),
+    null
+  );
+
+  // 5. matchesKeybind distinguishes Ctrl+Z from plain Z and supports Shift+1..8 for xMULTI
+  assert.equal(
+    matchesKeybind({ key: 'z', code: 'KeyZ', ctrlKey: true }, DEFAULT_PC_KEYBINDS.undo),
+    true
+  );
+  assert.equal(
+    matchesKeybind({ key: 'z', code: 'KeyZ', ctrlKey: false }, DEFAULT_PC_KEYBINDS.undo),
+    false
+  );
+  assert.equal(
+    matchesKeybind(
+      { key: '!', code: 'Digit1', shiftKey: true },
+      DEFAULT_PC_KEYBINDS.slot_1,
+      { allowShiftCombo: true }
+    ),
+    true
+  );
+
+  // 6. Manual guide stays strictly device-specific (zero cross-platform leakage) and syncs custom binds
+  const customBinds = {
+    ...DEFAULT_PC_KEYBINDS,
+    mute: { code: 'KeyN', key: 'n' },
+  };
+  const pcGuide = buildDynamicManualGuideSections(
+    createDefaultSave().unlockedTowers,
+    false,
+    'pc',
+    customBinds
+  );
+  const pcPlacement = pcGuide.find((c) => c.id === 'placement');
+  assert.ok(pcPlacement);
+  assert.equal(pcPlacement.highlights?.length, buildPcControlBindings(customBinds).length);
+  const pcText = JSON.stringify(pcPlacement);
+  assert.equal(pcText.includes('Mute (N)'), true);
+  assert.equal(pcText.includes('Pinch / 2-Finger Drag'), false);
+
+  const mobileGuide = buildDynamicManualGuideSections(
+    createDefaultSave().unlockedTowers,
+    false,
+    'mobile',
+    customBinds
+  );
+  const mobilePlacement = mobileGuide.find((c) => c.id === 'placement');
+  assert.ok(mobilePlacement);
+  assert.equal(mobilePlacement.highlights?.length, MOBILE_CONTROL_BINDINGS.length);
+  const mobileText = JSON.stringify(mobilePlacement);
+  assert.equal(mobileText.includes('Pinch / 2-Finger Drag'), true);
+  assert.equal(mobileText.includes('Short-Hold'), true);
+  assert.equal(mobileText.includes('Ctrl + Z'), false);
+  assert.equal(mobileText.includes('Shift + Drag'), false);
+});
+
 
 
 

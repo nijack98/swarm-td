@@ -5,8 +5,12 @@ import { CURRENT_VERSION } from './config/changelog';
 import { sanitizeEquippedCosmetics } from './config/cosmetics';
 import { CosmeticsProvider } from './config/cosmeticsContext';
 import {
+  PC_KEYBIND_SLOT_IDS,
+  PcKeybindMap,
   inspectKeyboardEventTarget,
-  resolveBuildSlotHotkeyIndex,
+  loadPcKeybinds,
+  matchesKeybind,
+  persistPcKeybinds,
   shouldIgnoreGameplayHotkey,
 } from './config/hotkeys';
 import { LEVEL_BY_ID, LEVEL_DEFS } from './config/levels';
@@ -183,6 +187,11 @@ export default function App() {
   const [isPcSingleClick, setIsPcSingleClick] = useState<boolean>(() =>
     detectFinePointerDesktop()
   );
+  const [pcKeybinds, setPcKeybinds] = useState<PcKeybindMap>(() => loadPcKeybinds());
+  const handleUpdatePcKeybinds = useCallback((next: PcKeybindMap) => {
+    setPcKeybinds(next);
+    persistPcKeybinds(next);
+  }, []);
   const [nextWaveExpanded, setNextWaveExpanded] = useState(false);
   const [bootcampTourStage, setBootcampTourStage] = useState<number>(0);
   const [bootcampManualTourStage, setBootcampManualTourStage] = useState<number>(0);
@@ -1135,12 +1144,12 @@ export default function App() {
       // Strict Bootcamp Tutorial Rails: only permit the exact hotkey matching the active step
       if (activeBootcampStep) {
         const stepId = activeBootcampStep.id;
-        if (stepId === 'r1_open_manual' && (e.key === 'b' || e.key === 'B')) {
+        if (stepId === 'r1_open_manual' && matchesKeybind(e, pcKeybinds.manual)) {
           e.preventDefault();
           handleOpenFieldManualInMatch();
           return;
         }
-        if (stepId === 'r1_close_manual' && e.key === 'Escape') {
+        if (stepId === 'r1_close_manual' && (e.key === 'Escape' || matchesKeybind(e, pcKeybinds.cancel))) {
           e.preventDefault();
           getSharedAudio().playMenuModal(false);
           getSharedHaptics().uiTap();
@@ -1149,12 +1158,12 @@ export default function App() {
           engineRef.current?.setPaused(false);
           return;
         }
-        if (stepId === 'r1_open_menu' && e.key === 'Escape') {
+        if (stepId === 'r1_open_menu' && (e.key === 'Escape' || matchesKeybind(e, pcKeybinds.cancel))) {
           e.preventDefault();
           handleOpenMenu();
           return;
         }
-        if (stepId === 'r1_close_settings' && e.key === 'Escape') {
+        if (stepId === 'r1_close_settings' && (e.key === 'Escape' || matchesKeybind(e, pcKeybinds.cancel))) {
           e.preventDefault();
           setActiveOverlay('none');
           setBootcampTourStage((prev) => Math.max(prev, 2));
@@ -1162,7 +1171,9 @@ export default function App() {
           return;
         }
         if (stepId === 'r1_select_vulcan') {
-          const slotIdx = resolveBuildSlotHotkeyIndex(e.key, e.code);
+          const slotIdx = PC_KEYBIND_SLOT_IDS.findIndex((id) =>
+            matchesKeybind(e, pcKeybinds[id], { allowShiftCombo: true })
+          );
           const vulcanIdx = TOWER_DEFS.findIndex((t) => t.id === 'vulcan');
           if (slotIdx === vulcanIdx && slotIdx >= 0) {
             e.preventDefault();
@@ -1172,24 +1183,26 @@ export default function App() {
         }
         if (
           (stepId === 'r1_open_speed_dial' || stepId === 'r1_speed_up') &&
-          e.key === ']'
+          matchesKeybind(e, pcKeybinds.speed_up)
         ) {
           e.preventDefault();
           engineRef.current?.cycleSpeed();
           return;
         }
         if (stepId === 'r1_speed_down') {
-          if (e.key === '[') {
+          if (matchesKeybind(e, pcKeybinds.speed_down)) {
             e.preventDefault();
             engineRef.current?.setSpeed(1);
-          } else if (e.key === '`' || e.key === 'h' || e.key === 'H') {
+          } else if (matchesKeybind(e, pcKeybinds.speed_half)) {
             e.preventDefault();
             engineRef.current?.setSpeed(0.5);
           }
           return;
         }
         if (stepId === 'r4_select_cryo') {
-          const slotIdx = resolveBuildSlotHotkeyIndex(e.key, e.code);
+          const slotIdx = PC_KEYBIND_SLOT_IDS.findIndex((id) =>
+            matchesKeybind(e, pcKeybinds[id], { allowShiftCombo: true })
+          );
           const cryoIdx = TOWER_DEFS.findIndex((t) => t.id === 'cryo');
           if (slotIdx === cryoIdx && slotIdx >= 0) {
             e.preventDefault();
@@ -1211,7 +1224,7 @@ export default function App() {
             stepId === 'r3_start_wave' ||
             stepId === 'r4_start_wave' ||
             stepId === 'r5_start_final') &&
-          (e.key === 'w' || e.key === 'W')
+          matchesKeybind(e, pcKeybinds.call_wave)
         ) {
           e.preventDefault();
           engineRef.current?.callNextWaveEarly();
@@ -1229,7 +1242,7 @@ export default function App() {
       }
 
       if (upgradeSheetOpen) {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' || matchesKeybind(e, pcKeybinds.cancel)) {
           e.preventDefault();
           handleCloseUpgradeSheet();
         }
@@ -1255,7 +1268,7 @@ export default function App() {
       }
 
       if (hud.screen === 'playing' || hud.screen === 'paused') {
-        if (e.key === 'Escape') {
+        if (matchesKeybind(e, pcKeybinds.cancel) || e.key === 'Escape') {
           e.preventDefault();
           const cancelled = engineRef.current?.cancelOrDeselectActiveAction() ?? false;
           if (!cancelled) {
@@ -1264,13 +1277,9 @@ export default function App() {
           return;
         }
 
-        // PC-only Undo shortcut: Ctrl+Z (or Cmd+Z) reverts last reversible action with 100% refund
-        if (
-          isPcSingleClick &&
-          (e.ctrlKey || e.metaKey) &&
-          !e.shiftKey &&
-          !e.altKey &&
-          e.key.toLowerCase() === 'z' &&
+        // PC-only Undo shortcut (default Ctrl+Z / Cmd+Z) reverts last reversible action with 100% refund
+        const isUndoMatch =
+          matchesKeybind(e, pcKeybinds.undo) &&
           !shouldIgnoreGameplayHotkey({
             screen: hud.screen,
             activeOverlay,
@@ -1279,8 +1288,8 @@ export default function App() {
             isBarricadeSetupPhase: Boolean(hud.isBarricadeSetupPhase),
             isResetDraining: Boolean(resetDrain),
             ...targetMeta,
-          })
-        ) {
+          });
+        if (isPcSingleClick && isUndoMatch) {
           e.preventDefault();
           engineRef.current?.undoLastAction();
           return;
@@ -1304,8 +1313,10 @@ export default function App() {
           return;
         }
 
-        // 1–8 Number Hotkeys -> Quick-Select corresponding build-bar slot
-        const slotIdx = resolveBuildSlotHotkeyIndex(e.key, e.code);
+        // 1–8 (or rebound) Loadout Slot Hotkeys -> Quick-Select corresponding build-bar slot
+        const slotIdx = PC_KEYBIND_SLOT_IDS.findIndex((id) =>
+          matchesKeybind(e, pcKeybinds[id], { allowShiftCombo: true })
+        );
         if (slotIdx >= 0 && slotIdx < TOWER_DEFS.length) {
           e.preventDefault();
           const slotTower = TOWER_DEFS[slotIdx];
@@ -1337,22 +1348,22 @@ export default function App() {
         } else if (e.key === 'Enter' && inspectedTower?.reaimingSpotlight) {
           e.preventDefault();
           engineRef.current?.confirmSpotlightReaim();
-        } else if (e.key === 'p' || e.key === 'P' || e.key === ' ') {
+        } else if (matchesKeybind(e, pcKeybinds.pause)) {
           e.preventDefault();
           engineRef.current?.togglePause();
-        } else if (e.key === 'b' || e.key === 'B') {
+        } else if (matchesKeybind(e, pcKeybinds.manual)) {
           handleOpenFieldManualInMatch();
-        } else if (e.key === 'm' || e.key === 'M') {
+        } else if (matchesKeybind(e, pcKeybinds.mute)) {
           engineRef.current?.toggleMute();
-        } else if (e.key === '`' || e.key === 'h' || e.key === 'H') {
+        } else if (matchesKeybind(e, pcKeybinds.speed_half)) {
           engineRef.current?.setSpeed(0.5);
-        } else if (e.key === '[') {
+        } else if (matchesKeybind(e, pcKeybinds.speed_down)) {
           engineRef.current?.setSpeed(1);
-        } else if (e.key === ']') {
+        } else if (matchesKeybind(e, pcKeybinds.speed_up)) {
           engineRef.current?.cycleSpeed();
-        } else if (e.key === 'w' || e.key === 'W') {
+        } else if (matchesKeybind(e, pcKeybinds.call_wave)) {
           engineRef.current?.callNextWaveEarly();
-        } else if (e.key === '0' || e.key === 'r' || e.key === 'R') {
+        } else if (matchesKeybind(e, pcKeybinds.reset_view)) {
           engineRef.current?.resetCameraView();
         }
       }
@@ -1387,6 +1398,7 @@ export default function App() {
     inspectedTower,
     upgradeSheetOpen,
     isPcSingleClick,
+    pcKeybinds,
     resetDrain,
     matchUnlockedTowers,
     showToast,
@@ -1742,6 +1754,7 @@ export default function App() {
           unlockedThemes={effectiveUnlockedThemes}
           adminMode={adminMode}
           isPcHoverClear={isPcSingleClick}
+          pcKeybinds={pcKeybinds}
           activeTab={activeMenuTab}
           selectedLevelId={selectedLevelId}
           selectedMode={selectedMode}
@@ -2004,6 +2017,7 @@ export default function App() {
                 seenEnemies={effectiveSave.seenEnemies}
                 adminMode={adminMode}
                 isPcHoverClear={isPcSingleClick}
+                pcKeybinds={pcKeybinds}
                 notificationSave={save}
                 onMarkNotificationSeen={handleMarkNotificationSeen}
                 onReadAll={() => handleReadAllNotifications('manual')}
@@ -2044,6 +2058,8 @@ export default function App() {
           liveFps={hud.fps}
           adminMode={adminMode}
           isPcDesktop={isPcSingleClick}
+          pcKeybinds={pcKeybinds}
+          onUpdatePcKeybinds={handleUpdatePcKeybinds}
           bootcampTourStep={
             hud.isTutorial && bootcampTourStage < 2
               ? (['audio', 'theme', 'controls', 'close'] as const)[

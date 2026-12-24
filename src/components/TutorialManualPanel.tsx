@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { BARRICADE_BRANCHES, BARRICADE_BRANCH_BY_ID } from '../config/barricades';
 import { ENEMY_DEFS } from '../config/enemies';
+import { DEFAULT_PC_KEYBINDS, PcKeybindMap } from '../config/hotkeys';
 import {
   ManualGuideCardMeta,
   ManualJumpTarget,
@@ -59,6 +60,7 @@ interface TutorialManualPanelProps {
   notificationSave?: SaveData;
   adminMode?: boolean;
   isPcHoverClear?: boolean;
+  pcKeybinds?: PcKeybindMap;
   jumpTarget?: ManualJumpTarget | null;
   onConsumeJumpTarget?: () => void;
   onJumpToArmory?: () => void;
@@ -298,6 +300,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
   notificationSave,
   adminMode = false,
   isPcHoverClear = false,
+  pcKeybinds = DEFAULT_PC_KEYBINDS,
   jumpTarget = null,
   onConsumeJumpTarget,
   onJumpToArmory,
@@ -360,8 +363,14 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
   );
 
   const guideCards = useMemo(
-    () => buildDynamicManualGuideSections(unlockedTowers, adminMode),
-    [unlockedTowers, adminMode]
+    () =>
+      buildDynamicManualGuideSections(
+        unlockedTowers,
+        adminMode,
+        isPcHoverClear ? 'pc' : 'mobile',
+        pcKeybinds
+      ),
+    [unlockedTowers, adminMode, isPcHoverClear, pcKeybinds]
   );
 
   const scrollToManualElement = useCallback(

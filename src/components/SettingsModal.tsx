@@ -9,6 +9,7 @@ import {
   Keyboard,
   Music,
   Palette,
+  RotateCcw,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -19,6 +20,16 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import {
+  DEFAULT_PC_KEYBINDS,
+  MOBILE_CONTROL_BINDINGS,
+  PC_KEYBIND_DEFS,
+  PcKeybindActionId,
+  PcKeybindMap,
+  eventToKeybindSpec,
+  findKeybindConflict,
+  formatKeybindLabel,
+} from '../config/hotkeys';
 import { getThemePalette } from '../config/themes';
 import { FpsCap, GameSettings } from '../config/types';
 import { getSharedAudio } from '../engine/audio';
@@ -33,6 +44,8 @@ interface SettingsModalProps {
   liveFps: number;
   adminMode: boolean;
   isPcDesktop?: boolean;
+  pcKeybinds?: PcKeybindMap;
+  onUpdatePcKeybinds?: (next: PcKeybindMap) => void;
   bootcampTourStep?: BootcampSettingsTourStep | null;
   onAdvanceBootcampSettingsTour?: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
@@ -48,6 +61,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   liveFps,
   adminMode,
   isPcDesktop = false,
+  pcKeybinds = DEFAULT_PC_KEYBINDS,
+  onUpdatePcKeybinds,
   bootcampTourStep = null,
   onAdvanceBootcampSettingsTour,
   onUpdateSettings,
@@ -57,10 +72,59 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
 }) => {
   const [devToolsOpen, setDevToolsOpen] = useState(false);
+  const [capturingActionId, setCapturingActionId] = useState<PcKeybindActionId | null>(null);
+  const [conflictWarning, setConflictWarning] = useState<string | null>(null);
   const gameplayPercent = Math.round(settings.gameplayVolume * 100);
   const uiPercent = Math.round(settings.uiVolume * 100);
   const musicPercent = Math.round(settings.musicVolume * 100);
   const activeThemeMeta = getThemePalette(settings.theme);
+
+  useEffect(() => {
+    if (!capturingActionId || !onUpdatePcKeybinds) return;
+    const onCaptureKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.key === 'Escape' && capturingActionId !== 'cancel' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+        setCapturingActionId(null);
+        setConflictWarning(null);
+        return;
+      }
+
+      const candidate = eventToKeybindSpec(e);
+      if (!candidate) {
+        // Ignore bare modifier presses like Shift/Ctrl/Alt while waiting for the combo key.
+        return;
+      }
+
+      const conflict = findKeybindConflict(pcKeybinds, capturingActionId, candidate);
+      if (conflict) {
+        const audio = getSharedAudio();
+        audio.unlockFromGesture();
+        audio.playError();
+        getSharedHaptics().uiTap();
+        setConflictWarning(
+          `${formatKeybindLabel(candidate)} is already assigned to "${conflict.label}". Pick another key or clear the conflict.`
+        );
+        return;
+      }
+
+      const next: PcKeybindMap = {
+        ...pcKeybinds,
+        [capturingActionId]: candidate,
+      };
+      onUpdatePcKeybinds(next);
+      setCapturingActionId(null);
+      setConflictWarning(null);
+      const audio = getSharedAudio();
+      audio.unlockFromGesture();
+      audio.playMenuToggle(true);
+      getSharedHaptics().uiTap();
+    };
+
+    window.addEventListener('keydown', onCaptureKeyDown, true);
+    return () => window.removeEventListener('keydown', onCaptureKeyDown, true);
+  }, [capturingActionId, onUpdatePcKeybinds, pcKeybinds]);
 
   useEffect(() => {
     if (!bootcampTourStep || bootcampTourStep === 'close') return;
@@ -530,13 +594,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </section>
 
-          {/* 2c. Device-Specific Controls Quick Reference */}
+          {/* 2c. Device-Specific Controls & Rebindable PC Keybinds */}
           <section
             data-testid="settings-section-controls"
-            aria-label="Controls Quick Reference"
-            className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] p-3.5 space-y-2.5"
+            aria-label={isPcDesktop ? 'PC Controls and Keybinds' : 'Touch Controls'}
+            className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] p-3.5 space-y-3"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {isPcDesktop ? (
                   <Keyboard className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />
@@ -544,43 +608,157 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <Smartphone className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />
                 )}
                 <h3 className="font-display text-base font-bold uppercase tracking-wide text-[var(--sf-text)]">
-                  {isPcDesktop ? 'PC Controls' : 'Touch Controls'}
+                  {isPcDesktop ? 'PC Controls & Keybinds' : 'Touch Controls'}
                 </h3>
               </div>
-              <span className="font-mono-num text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[var(--sf-surface)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]">
-                {isPcDesktop ? 'Mouse & Keyboard' : 'Mobile Touch'}
-              </span>
+
+              <div className="flex items-center gap-2">
+                <span className="font-mono-num text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[var(--sf-surface)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]">
+                  {isPcDesktop ? 'Mouse & Keyboard' : 'Mobile Touch'}
+                </span>
+                {isPcDesktop && onUpdatePcKeybinds && (
+                  <button
+                    type="button"
+                    data-testid="keybinds-reset-defaults-btn"
+                    onClick={() => {
+                      setCapturingActionId(null);
+                      setConflictWarning(null);
+                      onUpdatePcKeybinds({ ...DEFAULT_PC_KEYBINDS });
+                      const audio = getSharedAudio();
+                      audio.unlockFromGesture();
+                      audio.playMenuToggle(false);
+                      getSharedHaptics().uiTap();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-xl bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-xs font-bold text-[var(--sf-text-secondary)] transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    <span>Reset to Defaults</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {isPcDesktop ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[var(--sf-text-secondary)]">
-                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
-                  <strong className="font-mono-num text-[var(--sf-accent-text)]">1–8</strong> · Quick-select turret slot
+              <div className="space-y-3">
+                {/* Mouse Gestures (Fixed) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-xs text-[var(--sf-text-secondary)]">
+                  <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                    <strong className="font-mono-num text-[var(--sf-accent-text)]">Hover / Click</strong> · Instant preview &amp; buy
+                  </div>
+                  <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                    <strong className="font-mono-num text-[var(--sf-accent-text)]">Shift + Drag</strong> · Copy upgraded turret
+                  </div>
+                  <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                    <strong className="font-mono-num text-[var(--sf-accent-text)]">Right-Click</strong> · Cancel &amp; deselect
+                  </div>
                 </div>
-                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
-                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Hover / Click</strong> · Instant preview &amp; buy
+
+                {conflictWarning && (
+                  <div
+                    role="alert"
+                    data-testid="keybind-conflict-warning"
+                    className="rounded-xl border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] px-3 py-2.5 text-xs font-semibold text-[var(--sf-danger-text)]"
+                  >
+                    {conflictWarning}
+                  </div>
+                )}
+
+                <p className="text-[11px] text-[var(--sf-text-muted)] leading-snug">
+                  Click any shortcut button below, then press your new key (supports Ctrl / Alt / Shift combos). Esc cancels capture.
+                </p>
+
+                {/* Tactical Shortcuts */}
+                <div className="space-y-1.5">
+                  <div className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)]">
+                    Tactical Shortcuts
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {PC_KEYBIND_DEFS.filter((d) => d.group === 'tactical').map((def) => {
+                      const isCapturing = capturingActionId === def.id;
+                      return (
+                        <div
+                          key={def.id}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-[var(--sf-surface)] border border-[var(--sf-border)] px-3 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[var(--sf-text)] truncate">
+                              {def.label}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            data-testid={`keybind-btn-${def.id}`}
+                            onClick={() => {
+                              setConflictWarning(null);
+                              setCapturingActionId((prev) => (prev === def.id ? null : def.id));
+                              getSharedAudio().playMenuToggle(true);
+                            }}
+                            className={`min-h-[48px] min-w-[96px] px-2.5 rounded-lg border font-mono-num text-xs font-bold transition-colors shrink-0 ${
+                              isCapturing
+                                ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] text-[var(--sf-accent-text)] animate-pulse'
+                                : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)] text-[var(--sf-text)]'
+                            }`}
+                          >
+                            {isCapturing ? 'Press key…' : formatKeybindLabel(pcKeybinds[def.id])}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
-                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Shift + Drag</strong> · Copy upgraded turret
-                </div>
-                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
-                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Ctrl+Z · [ / ]</strong> · Undo · Speed down/up
+
+                {/* Loadout Slots 1–8 */}
+                <div className="space-y-1.5">
+                  <div className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)]">
+                    Loadout Slots (1–8)
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {PC_KEYBIND_DEFS.filter((d) => d.group === 'slots').map((def) => {
+                      const isCapturing = capturingActionId === def.id;
+                      const slotNumber = def.id.slice(5);
+                      return (
+                        <button
+                          key={def.id}
+                          type="button"
+                          data-testid={`keybind-btn-${def.id}`}
+                          onClick={() => {
+                            setConflictWarning(null);
+                            setCapturingActionId((prev) => (prev === def.id ? null : def.id));
+                            getSharedAudio().playMenuToggle(true);
+                          }}
+                          className={`flex flex-col items-center justify-center min-h-[48px] px-2 py-1.5 rounded-xl border transition-colors ${
+                            isCapturing
+                              ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] text-[var(--sf-accent-text)] animate-pulse'
+                              : 'bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)] text-[var(--sf-text)]'
+                          }`}
+                        >
+                          <span className="text-[10px] font-mono-num uppercase text-[var(--sf-text-muted)]">
+                            Slot {slotNumber}
+                          </span>
+                          <span className="font-mono-num text-xs font-extrabold">
+                            {isCapturing ? 'Press…' : formatKeybindLabel(pcKeybinds[def.id])}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[var(--sf-text-secondary)]">
-                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
-                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Tap / Drag</strong> · Place turret &amp; tap Confirm
-                </div>
-                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
-                  <strong className="font-mono-num text-[var(--sf-accent-text)]">2-Tap Buy</strong> · Preview stats, tap Confirm
-                </div>
-                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
-                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Short-Hold</strong> · Copy upgraded turret
-                </div>
-                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
-                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Speed Dial</strong> · Bottom-left 0x–5x dial
-                </div>
+                {MOBILE_CONTROL_BINDINGS.map((binding) => (
+                  <div
+                    key={binding.id}
+                    className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-3 py-2.5 space-y-0.5"
+                  >
+                    <div className="font-mono-num text-[11px] font-extrabold text-[var(--sf-accent-text)]">
+                      {binding.gestureLabel} · {binding.actionTitle}
+                    </div>
+                    <p className="text-[11px] text-[var(--sf-text-muted)] leading-snug">
+                      {binding.description}
+                    </p>
+                  </div>
+                ))}
               </div>
             )}
 

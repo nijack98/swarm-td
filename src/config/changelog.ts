@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.11.11-alpha';
+export const CURRENT_VERSION = 'v0.11.12-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -102,6 +102,13 @@ export const ROADMAP: RoadmapMilestone[] = [
       'Short single-sentence updates with red/blue keyword highlights and live grouped milestone tracking.',
     status: 'done',
   },
+  {
+    id: 'device-controls-keybinds',
+    title: 'Device Controls & Rebindable PC Keys',
+    description:
+      'Dedicated PC/mobile Controls panel with customizable desktop hotkeys.',
+    status: 'done',
+  },
 
   // Up Next (Active Queue)
   {
@@ -109,13 +116,6 @@ export const ROADMAP: RoadmapMilestone[] = [
     title: 'Pre-Level Setup & 8-Slot Loadout',
     description:
       'Choose your 8 turrets before deploying with a quick Mini Armoury right on the prep screen.',
-    status: 'next',
-  },
-  {
-    id: 'device-controls-keybinds',
-    title: 'Device Controls & Rebindable PC Keys',
-    description:
-      'Dedicated PC/mobile Controls panel with customizable desktop hotkeys.',
     status: 'next',
   },
   {
@@ -315,6 +315,9 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Pause',
   'Hotkeys',
   'Hotkey',
+  'Keybinds',
+  'Keybind',
+  'Controls',
   'Escape',
   'Hover',
   'Clone',
@@ -385,6 +388,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.12-alpha',
+    stage: 'Alpha',
+    title: 'Device-Specific Controls & Rebindable PC Keybinds',
+    type: 'Update',
+    changes: [
+      'Split Controls in Settings and Manual so PC shows only desktop actions and mobile shows only touch gestures.',
+      'Added rebindable PC Keybinds for slots 1–8, Undo, Cancel, Pause, speed, wave, Mute, Manual, and Camera Reset.',
+      'Added duplicate Keybind conflict warnings, a Reset to Defaults button, and safe localStorage persistence.',
+    ],
+  },
   {
     version: 'v0.11.11-alpha',
     stage: 'Alpha',
