@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.11.2-alpha';
+export const CURRENT_VERSION = 'v0.11.3-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,17 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.3-alpha',
+    stage: 'Alpha',
+    title: 'Dynamic Soundtrack & Smooth Crossfade Transitions',
+    type: 'Update',
+    changes: [
+      'Wired all 7 Suno soundtrack tracks (/audio/*.mp3) for Command Center menus, Calm Before the Storm (setup & waves 1–3), First Contact (mid-waves), Overrun (late waves, Hardcore & Endless), Heavy Metal (bosses & warnings), plus Victory and Defeat stingers.',
+      'Added smooth equal-power crossfades (~1.15s) between looping tracks, clean duck-out/fade-in (~450ms / ~220ms) into non-looping Victory/Defeat stingers, and ~900ms outro crossfades back into the next track with rapid-click overlap protection.',
+      'Bound music directly to the Music volume slider (0 silences music without muting SFX), unlocked on first user gesture, paused/resumed cleanly on tab visibility change, and kept all procedural Web Audio SFX intact with graceful load-error fallback.',
+    ],
+  },
   {
     version: 'v0.11.2-alpha',
     stage: 'Alpha',

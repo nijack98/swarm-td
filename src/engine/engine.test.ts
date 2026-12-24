@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { CHANGELOG, CURRENT_VERSION, ROADMAP } from '../config/changelog';
 import {
   DEFAULT_THEME_ID,
@@ -319,9 +321,17 @@ import {
   KILL_CHAIN_MAX_MULT,
   KILL_CHAIN_PITCH_STEP,
   KILL_CHAIN_WINDOW_MS,
+  LOOP_CROSSFADE_MS,
   MAX_CONCURRENT_VOICES,
+  MUSIC_TRACKS,
+  STINGER_DUCK_OUT_MS,
+  STINGER_FADE_IN_MS,
+  STINGER_OUTRO_CROSSFADE_MS,
   TacticalAudio,
+  computeEqualPowerGains,
   computeKillChainPitchMult,
+  getMusicTransitionPlan,
+  resolveMusicTrack,
 } from './audio';
 import {
   HAPTIC_COOLDOWNS_MS,
@@ -2775,12 +2785,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.2-alpha');
-  assert.equal(CHANGELOG.length, 34);
+  assert.equal(CURRENT_VERSION, 'v0.11.3-alpha');
+  assert.equal(CHANGELOG.length, 35);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.3-alpha',
       'v0.11.2-alpha',
       'v0.11.1-alpha',
       'v0.11.0-alpha',
@@ -4897,6 +4908,103 @@ test('v0.11.2-alpha P0 Hotfixes: Turret Muzzle Alignment, Single Rotation, Water
   audio.playBossWarning();
   assert.equal(audio.hasContext(), false);
 });
+
+test('v0.11.3-alpha Soundtrack MP3 Wiring: All 7 Assets Exist, Track Routing, Equal-Power Crossfades & Stinger Transitions', () => {
+  // 1. All 7 exact root-relative MP3s exist in public/audio/ with expected loop flags
+  const expectedFiles = {
+    command_center: { src: '/audio/Command_Center.mp3', loop: true },
+    calm_before_storm: { src: '/audio/Calm_Before_the_Storm.mp3', loop: true },
+    first_contact: { src: '/audio/First_Contact.mp3', loop: true },
+    overrun: { src: '/audio/Overrun.mp3', loop: true },
+    heavy_metal: { src: '/audio/Heavy_Metal.mp3', loop: true },
+    victory: { src: '/audio/Victory_Stinger.mp3', loop: false },
+    defeat: { src: '/audio/Defeat_Stinger.mp3', loop: false },
+  } as const;
+
+  for (const [id, spec] of Object.entries(expectedFiles)) {
+    const def = MUSIC_TRACKS[id as keyof typeof MUSIC_TRACKS];
+    assert.equal(def.src, spec.src, `${id} path mismatch`);
+    assert.equal(def.loop, spec.loop, `${id} loop flag mismatch`);
+    const diskPath = path.join(process.cwd(), 'public', spec.src.slice(1));
+    assert.equal(fs.existsSync(diskPath), true, `Missing soundtrack file: ${diskPath}`);
+    assert.ok(fs.statSync(diskPath).size > 50_000, `Soundtrack file looks empty/truncated: ${diskPath}`);
+  }
+
+  // 2. Track routing covers Menu, Setup/Waves 1-3, Mid-Waves, Late Waves, Hardcore, Endless, Bosses, Victory, Defeat
+  const base = {
+    screen: 'playing' as const,
+    mode: 'normal' as const,
+    wave: 1,
+    totalWaves: 8,
+    isPrepPhase: false,
+    isBarricadeSetupPhase: false,
+    hasActiveBoss: false,
+    hasBossWarning: false,
+  };
+  assert.equal(resolveMusicTrack({ ...base, screen: 'title' }), 'command_center');
+  assert.equal(resolveMusicTrack({ ...base, isBarricadeSetupPhase: true, wave: 0 }), 'calm_before_storm');
+  assert.equal(resolveMusicTrack({ ...base, isPrepPhase: true, wave: 0 }), 'calm_before_storm');
+  assert.equal(resolveMusicTrack({ ...base, wave: 1 }), 'calm_before_storm');
+  assert.equal(resolveMusicTrack({ ...base, wave: 3 }), 'calm_before_storm');
+  assert.equal(resolveMusicTrack({ ...base, wave: 4 }), 'first_contact');
+  assert.equal(resolveMusicTrack({ ...base, wave: 5 }), 'first_contact');
+  assert.equal(resolveMusicTrack({ ...base, wave: 6 }), 'overrun');
+  assert.equal(resolveMusicTrack({ ...base, wave: 8 }), 'overrun');
+  assert.equal(resolveMusicTrack({ ...base, mode: 'hardcore', wave: 1 }), 'overrun');
+  assert.equal(resolveMusicTrack({ ...base, mode: 'endless', wave: 2 }), 'overrun');
+  assert.equal(resolveMusicTrack({ ...base, mode: 'hardcore', isPrepPhase: true, wave: 0 }), 'calm_before_storm');
+  assert.equal(resolveMusicTrack({ ...base, wave: 4, hasBossWarning: true }), 'heavy_metal');
+  assert.equal(resolveMusicTrack({ ...base, wave: 7, hasActiveBoss: true }), 'heavy_metal');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'victory', hasActiveBoss: true }), 'victory');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'defeat', wave: 6 }), 'defeat');
+
+  // 3. Equal-power crossfade curve stays constant power (fadeOut^2 + fadeIn^2 === 1)
+  for (const t of [0, 0.15, 0.35, 0.5, 0.75, 1]) {
+    const { fadeOut, fadeIn } = computeEqualPowerGains(t);
+    const power = fadeOut * fadeOut + fadeIn * fadeIn;
+    assert.ok(Math.abs(power - 1) < 1e-6, `Equal-power mismatch at t=${t}: ${power}`);
+  }
+  assert.equal(computeEqualPowerGains(0).fadeOut, 1);
+  assert.equal(computeEqualPowerGains(0).fadeIn, 0);
+  assert.ok(Math.abs(computeEqualPowerGains(1).fadeOut) < 1e-6);
+  assert.equal(computeEqualPowerGains(1).fadeIn, 1);
+
+  // 4. Transition timing windows match spec
+  assert.ok(LOOP_CROSSFADE_MS >= 800 && LOOP_CROSSFADE_MS <= 1500);
+  assert.ok(STINGER_DUCK_OUT_MS >= 350 && STINGER_DUCK_OUT_MS <= 600);
+  assert.ok(STINGER_FADE_IN_MS >= 150 && STINGER_FADE_IN_MS <= 300);
+  assert.ok(STINGER_OUTRO_CROSSFADE_MS >= 600 && STINGER_OUTRO_CROSSFADE_MS <= 1200);
+
+  const loopPlan = getMusicTransitionPlan('calm_before_storm', 'first_contact');
+  assert.equal(loopPlan.fadeOutMs, LOOP_CROSSFADE_MS);
+  assert.equal(loopPlan.fadeInMs, LOOP_CROSSFADE_MS);
+
+  const stingerIn = getMusicTransitionPlan('heavy_metal', 'victory');
+  assert.equal(stingerIn.fadeOutMs, STINGER_DUCK_OUT_MS);
+  assert.equal(stingerIn.fadeInMs, STINGER_FADE_IN_MS);
+  assert.equal(stingerIn.rewindIncoming, true);
+
+  const stingerOut = getMusicTransitionPlan('victory', 'command_center');
+  assert.equal(stingerOut.fadeOutMs, STINGER_OUTRO_CROSSFADE_MS);
+  assert.equal(stingerOut.fadeInMs, STINGER_OUTRO_CROSSFADE_MS);
+
+  // 5. Music volume = 0 never mutes gameplay/UI SFX; headless transitions never crash
+  const audio = new TacticalAudio(false, 0.8, 0.7, 0);
+  assert.equal(audio.getMusicVolume(), 0);
+  assert.equal(audio.getGameplayVolume(), 0.8);
+  assert.equal(audio.getUiVolume(), 0.7);
+  audio.setMusicTrack('command_center');
+  assert.equal(audio.getCurrentMusicTrack(), 'command_center');
+  audio.setMusicTrack('heavy_metal');
+  assert.equal(audio.getCurrentMusicTrack(), 'heavy_metal');
+  audio.playVictory();
+  assert.equal(audio.getCurrentMusicTrack(), 'victory');
+  audio.setMusicTrack('calm_before_storm');
+  assert.equal(audio.getCurrentMusicTrack(), 'calm_before_storm');
+  audio.playDefeat();
+  assert.equal(audio.getCurrentMusicTrack(), 'defeat');
+});
+
 
 
 

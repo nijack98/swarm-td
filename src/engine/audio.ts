@@ -28,6 +28,188 @@ export const KILL_CHAIN_MAX_MULT = 1.35;
 
 export type AudioChannel = 'gameplay' | 'ui' | 'music';
 
+export type MusicTrackId =
+  | 'command_center'
+  | 'calm_before_storm'
+  | 'first_contact'
+  | 'overrun'
+  | 'heavy_metal'
+  | 'victory'
+  | 'defeat';
+
+export interface MusicTrackDef {
+  id: MusicTrackId;
+  src: string;
+  loop: boolean;
+  isStinger: boolean;
+  gainScale: number;
+}
+
+export const MUSIC_TRACKS: Readonly<Record<MusicTrackId, MusicTrackDef>> = {
+  command_center: {
+    id: 'command_center',
+    src: '/audio/Command_Center.mp3',
+    loop: true,
+    isStinger: false,
+    gainScale: 0.62,
+  },
+  calm_before_storm: {
+    id: 'calm_before_storm',
+    src: '/audio/Calm_Before_the_Storm.mp3',
+    loop: true,
+    isStinger: false,
+    gainScale: 0.64,
+  },
+  first_contact: {
+    id: 'first_contact',
+    src: '/audio/First_Contact.mp3',
+    loop: true,
+    isStinger: false,
+    gainScale: 0.66,
+  },
+  overrun: {
+    id: 'overrun',
+    src: '/audio/Overrun.mp3',
+    loop: true,
+    isStinger: false,
+    gainScale: 0.68,
+  },
+  heavy_metal: {
+    id: 'heavy_metal',
+    src: '/audio/Heavy_Metal.mp3',
+    loop: true,
+    isStinger: false,
+    gainScale: 0.72,
+  },
+  victory: {
+    id: 'victory',
+    src: '/audio/Victory_Stinger.mp3',
+    loop: false,
+    isStinger: true,
+    gainScale: 0.8,
+  },
+  defeat: {
+    id: 'defeat',
+    src: '/audio/Defeat_Stinger.mp3',
+    loop: false,
+    isStinger: true,
+    gainScale: 0.8,
+  },
+};
+
+/** Equal-power music transition durations (ms). */
+export const MUSIC_INITIAL_FADE_IN_MS = 650;
+export const LOOP_CROSSFADE_MS = 1150;
+export const STINGER_DUCK_OUT_MS = 450;
+export const STINGER_FADE_IN_MS = 220;
+export const STINGER_OUTRO_CROSSFADE_MS = 900;
+
+export interface MusicTransitionPlan {
+  fadeOutMs: number;
+  fadeInMs: number;
+  rewindIncoming: boolean;
+}
+
+/**
+ * Pure transition planner guaranteeing:
+ * - Loop <-> Loop: ~1.15s equal-power crossfade
+ * - Loop -> Victory/Defeat stinger: ~450ms duck/fade-out + ~220ms stinger fade-in
+ * - Victory/Defeat outro -> next track: ~900ms crossfade
+ * - Cold start: ~650ms smooth fade-in
+ */
+export function getMusicTransitionPlan(
+  fromTrack: MusicTrackId | null,
+  toTrack: MusicTrackId
+): MusicTransitionPlan {
+  const toDef = MUSIC_TRACKS[toTrack];
+  if (toDef.isStinger) {
+    return {
+      fadeOutMs: fromTrack ? STINGER_DUCK_OUT_MS : 0,
+      fadeInMs: STINGER_FADE_IN_MS,
+      rewindIncoming: true,
+    };
+  }
+  if (!fromTrack) {
+    return {
+      fadeOutMs: 0,
+      fadeInMs: MUSIC_INITIAL_FADE_IN_MS,
+      rewindIncoming: false,
+    };
+  }
+  if (MUSIC_TRACKS[fromTrack].isStinger) {
+    return {
+      fadeOutMs: STINGER_OUTRO_CROSSFADE_MS,
+      fadeInMs: STINGER_OUTRO_CROSSFADE_MS,
+      rewindIncoming: true,
+    };
+  }
+  return {
+    fadeOutMs: LOOP_CROSSFADE_MS,
+    fadeInMs: LOOP_CROSSFADE_MS,
+    rewindIncoming: false,
+  };
+}
+
+/**
+ * Equal-power crossfade curve (cos/sin) so combined perceived loudness stays smooth
+ * with zero mid-transition volume dip.
+ */
+export function computeEqualPowerGains(progress: number): {
+  fadeOut: number;
+  fadeIn: number;
+} {
+  const t = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+  const angle = t * (Math.PI * 0.5);
+  return {
+    fadeOut: Math.cos(angle),
+    fadeIn: Math.sin(angle),
+  };
+}
+
+export interface MusicContextState {
+  screen: 'title' | 'playing' | 'paused' | 'victory' | 'defeat';
+  mode: 'normal' | 'hardcore' | 'endless';
+  wave: number;
+  totalWaves: number;
+  isPrepPhase: boolean;
+  isBarricadeSetupPhase: boolean;
+  hasActiveBoss: boolean;
+  hasBossWarning: boolean;
+}
+
+/**
+ * Maps current menu / combat state to the exact soundtrack track:
+ * - Menu / Armory / Manual: Command_Center
+ * - Victory / Defeat modal: Victory_Stinger / Defeat_Stinger (non-looping)
+ * - Active Boss or ~2s Boss Warning: Heavy_Metal
+ * - Setup / Prep / Waves 1–3 (Normal): Calm_Before_the_Storm
+ * - Hardcore & Endless active waves + Late Normal waves: Overrun
+ * - Mid Normal waves: First_Contact
+ */
+export function resolveMusicTrack(state: MusicContextState): MusicTrackId {
+  if (state.screen === 'title') return 'command_center';
+  if (state.screen === 'victory') return 'victory';
+  if (state.screen === 'defeat') return 'defeat';
+
+  if (state.hasActiveBoss || state.hasBossWarning) {
+    return 'heavy_metal';
+  }
+  if (state.isBarricadeSetupPhase || state.isPrepPhase || state.wave <= 0) {
+    return 'calm_before_storm';
+  }
+  if (state.mode === 'hardcore' || state.mode === 'endless') {
+    return 'overrun';
+  }
+  if (state.wave <= 3) {
+    return 'calm_before_storm';
+  }
+  const lateWaveThreshold = Math.max(4, Math.ceil(Math.max(1, state.totalWaves) * 0.65));
+  if (state.wave >= lateWaveThreshold) {
+    return 'overrun';
+  }
+  return 'first_contact';
+}
+
 /**
  * Pure kill-chain pitch multiplier (+2.5% per consecutive kill/combo hit, capped at +35%).
  */
@@ -61,6 +243,19 @@ export function persistMutedPreference(muted: boolean): void {
   }
 }
 
+interface MusicDeck {
+  id: MusicTrackId;
+  el: HTMLAudioElement;
+  currentGain: number;
+  startGain: number;
+  targetGain: number;
+  elapsedMs: number;
+  durationMs: number;
+  curve: 'fade-in' | 'fade-out' | 'instant';
+  stopOnComplete: boolean;
+  rewindOnStop: boolean;
+}
+
 export class TacticalAudio {
   private ctx: AudioContext | null = null;
   private masterMuteGain: GainNode | null = null;
@@ -79,6 +274,17 @@ export class TacticalAudio {
   private lastPlayed: Record<string, number> = {};
   private killChainCount = 0;
   private lastKillChainMs = -Infinity;
+
+  // Streaming MP3 soundtrack state (root-relative /audio/*.mp3)
+  private musicDecks = new Map<MusicTrackId, MusicDeck>();
+  private failedMusicTracks = new Set<MusicTrackId>();
+  private currentMusicTrack: MusicTrackId | null = null;
+  private musicUnlocked = false;
+  private musicPausedByVisibility = false;
+  private musicFadeRafId: number | null = null;
+  private musicFadeTimerId: number | null = null;
+  private lastFadeTickMs = 0;
+  private visibilityListenerBound = false;
 
   constructor(
     initialMuted?: boolean,
@@ -110,6 +316,370 @@ export class TacticalAudio {
 
   private getEffectiveMusicGain(): number {
     return this.musicVolume <= 0 ? 0 : this.musicVolume * 0.7;
+  }
+
+  private getDeckOutputVolume(trackId: MusicTrackId, normalizedGain: number): number {
+    if (this.muted || this.musicVolume <= 0) return 0;
+    const def = MUSIC_TRACKS[trackId];
+    return Math.max(0, Math.min(1, normalizedGain * this.musicVolume * def.gainScale));
+  }
+
+  private applyDeckVolume(deck: MusicDeck): void {
+    try {
+      deck.el.volume = this.getDeckOutputVolume(deck.id, deck.currentGain);
+    } catch {
+      // Ignore environments where volume is read-only (e.g. iOS Safari hardware-locked volume)
+    }
+  }
+
+  private syncAllMusicDeckVolumes(): void {
+    this.musicDecks.forEach((deck) => {
+      this.applyDeckVolume(deck);
+      if (this.muted || this.musicVolume <= 0) {
+        if (!deck.el.paused && deck.id !== this.currentMusicTrack) {
+          deck.el.pause();
+        }
+      } else if (
+        this.musicUnlocked &&
+        !this.musicPausedByVisibility &&
+        deck.id === this.currentMusicTrack &&
+        deck.el.paused &&
+        !(MUSIC_TRACKS[deck.id].isStinger && deck.el.ended)
+      ) {
+        this.safePlayDeck(deck);
+      }
+    });
+  }
+
+  private bindVisibilityListener(): void {
+    if (
+      this.visibilityListenerBound ||
+      typeof document === 'undefined' ||
+      typeof document.addEventListener !== 'function'
+    ) {
+      return;
+    }
+    this.visibilityListenerBound = true;
+    document.addEventListener('visibilitychange', this.handleMusicVisibilityChange);
+  }
+
+  private handleMusicVisibilityChange = (): void => {
+    if (typeof document === 'undefined') return;
+    if (document.hidden) {
+      this.pauseMusicForVisibility();
+    } else {
+      this.resumeMusicFromVisibility();
+    }
+  };
+
+  private pauseMusicForVisibility(): void {
+    this.musicPausedByVisibility = true;
+    this.stopFadeLoop();
+    this.musicDecks.forEach((deck) => {
+      if (!deck.el.paused) {
+        deck.el.pause();
+      }
+    });
+  }
+
+  private resumeMusicFromVisibility(): void {
+    if (!this.musicPausedByVisibility) return;
+    this.musicPausedByVisibility = false;
+    if (this.muted || this.musicVolume <= 0 || !this.musicUnlocked) return;
+    let hasPendingFade = false;
+    this.musicDecks.forEach((deck) => {
+      const def = MUSIC_TRACKS[deck.id];
+      const shouldResume =
+        deck.id === this.currentMusicTrack ||
+        (deck.targetGain === 0 && deck.currentGain > 0.002);
+      if (shouldResume && !(def.isStinger && deck.el.ended)) {
+        this.safePlayDeck(deck);
+      }
+      if (deck.elapsedMs < deck.durationMs) {
+        hasPendingFade = true;
+      }
+    });
+    if (hasPendingFade) {
+      this.startFadeLoop();
+    }
+  }
+
+  private getOrCreateMusicDeck(trackId: MusicTrackId): MusicDeck | null {
+    if (this.failedMusicTracks.has(trackId)) return null;
+    const existing = this.musicDecks.get(trackId);
+    if (existing) return existing;
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      return null;
+    }
+    try {
+      const def = MUSIC_TRACKS[trackId];
+      const el = new Audio(def.src);
+      el.preload = 'auto';
+      el.loop = def.loop;
+      el.volume = 0;
+
+      const deck: MusicDeck = {
+        id: trackId,
+        el,
+        currentGain: 0,
+        startGain: 0,
+        targetGain: 0,
+        elapsedMs: 0,
+        durationMs: 0,
+        curve: 'instant',
+        stopOnComplete: false,
+        rewindOnStop: false,
+      };
+
+      el.addEventListener('error', () => {
+        this.failedMusicTracks.add(trackId);
+        deck.currentGain = 0;
+        deck.targetGain = 0;
+        deck.elapsedMs = deck.durationMs;
+        try {
+          el.pause();
+        } catch {
+          // Ignore pause errors on failed media
+        }
+        this.musicDecks.delete(trackId);
+      });
+
+      el.addEventListener('ended', () => {
+        if (!def.loop) {
+          deck.currentGain = 0;
+          deck.targetGain = 0;
+          deck.elapsedMs = deck.durationMs;
+          this.applyDeckVolume(deck);
+        }
+      });
+
+      this.musicDecks.set(trackId, deck);
+      this.bindVisibilityListener();
+      return deck;
+    } catch {
+      this.failedMusicTracks.add(trackId);
+      return null;
+    }
+  }
+
+  private safePlayDeck(deck: MusicDeck): void {
+    if (this.failedMusicTracks.has(deck.id)) return;
+    try {
+      const result = deck.el.play();
+      if (result && typeof result.catch === 'function') {
+        result.catch(() => {
+          // Autoplay blocked before gesture or transient decode interruption; will retry on unlock
+        });
+      }
+    } catch {
+      // Fail gracefully without throwing
+    }
+  }
+
+  private stopFadeLoop(): void {
+    if (this.musicFadeRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.musicFadeRafId);
+      this.musicFadeRafId = null;
+    }
+    if (this.musicFadeTimerId !== null && typeof clearTimeout === 'function') {
+      clearTimeout(this.musicFadeTimerId);
+      this.musicFadeTimerId = null;
+    }
+  }
+
+  private startFadeLoop(): void {
+    if (this.musicFadeRafId !== null || this.musicFadeTimerId !== null) return;
+    if (this.musicPausedByVisibility) return;
+    this.lastFadeTickMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const tick = () => {
+      this.musicFadeRafId = null;
+      this.musicFadeTimerId = null;
+      if (this.musicPausedByVisibility) return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const dtMs = Math.max(0, Math.min(120, now - this.lastFadeTickMs));
+      this.lastFadeTickMs = now;
+      const stillActive = this.stepMusicFades(dtMs);
+      if (stillActive) {
+        if (typeof requestAnimationFrame === 'function') {
+          this.musicFadeRafId = requestAnimationFrame(tick);
+        } else if (typeof setTimeout === 'function') {
+          this.musicFadeTimerId = setTimeout(tick, 16) as unknown as number;
+        }
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      this.musicFadeRafId = requestAnimationFrame(tick);
+    } else if (typeof setTimeout === 'function') {
+      this.musicFadeTimerId = setTimeout(tick, 16) as unknown as number;
+    }
+  }
+
+  private stepMusicFades(dtMs: number): boolean {
+    let anyActive = false;
+    this.musicDecks.forEach((deck) => {
+      if (deck.elapsedMs >= deck.durationMs) return;
+      deck.elapsedMs = Math.min(deck.durationMs, deck.elapsedMs + dtMs);
+      const t = deck.durationMs > 0 ? deck.elapsedMs / deck.durationMs : 1;
+      const eq = computeEqualPowerGains(t);
+      if (deck.curve === 'fade-out') {
+        deck.currentGain = deck.startGain * eq.fadeOut;
+      } else if (deck.curve === 'fade-in') {
+        deck.currentGain = deck.startGain + (deck.targetGain - deck.startGain) * eq.fadeIn;
+      } else {
+        deck.currentGain = deck.targetGain;
+      }
+      this.applyDeckVolume(deck);
+      if (deck.elapsedMs < deck.durationMs) {
+        anyActive = true;
+      } else {
+        deck.currentGain = deck.targetGain;
+        this.applyDeckVolume(deck);
+        if (deck.stopOnComplete && deck.targetGain <= 0.001) {
+          try {
+            deck.el.pause();
+            if (deck.rewindOnStop) {
+              deck.el.currentTime = 0;
+            }
+          } catch {
+            // Ignore pause/seek errors on torn-down media
+          }
+        }
+      }
+    });
+    return anyActive;
+  }
+
+  getCurrentMusicTrack(): MusicTrackId | null {
+    return this.currentMusicTrack;
+  }
+
+  isMusicTrackPlayable(trackId: MusicTrackId): boolean {
+    return (
+      !this.muted &&
+      this.musicVolume > 0 &&
+      !this.failedMusicTracks.has(trackId) &&
+      typeof window !== 'undefined' &&
+      typeof Audio !== 'undefined'
+    );
+  }
+
+  /**
+   * Transitions smoothly to the requested soundtrack track using equal-power crossfades:
+   * - Cancels pending fades cleanly and snapshots live deck gains on rapid clicks.
+   * - Victory/Defeat stingers duck out the active loop over 450ms and fade in over 220ms.
+   * - Leaving a stinger crossfades its outro tail cleanly over 900ms into the next track.
+   */
+  setMusicTrack(nextTrack: MusicTrackId | null): void {
+    if (nextTrack === this.currentMusicTrack) {
+      if (
+        nextTrack &&
+        this.musicUnlocked &&
+        !this.muted &&
+        this.musicVolume > 0 &&
+        !this.musicPausedByVisibility
+      ) {
+        const deck = this.musicDecks.get(nextTrack);
+        if (
+          deck &&
+          deck.el.paused &&
+          !(MUSIC_TRACKS[nextTrack].isStinger && deck.el.ended)
+        ) {
+          this.safePlayDeck(deck);
+        }
+      }
+      return;
+    }
+
+    const prevTrack = this.currentMusicTrack;
+    this.currentMusicTrack = nextTrack;
+
+    // In headless Node / environments without HTMLAudioElement, track state only
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      return;
+    }
+
+    this.bindVisibilityListener();
+
+    if (!nextTrack) {
+      this.musicDecks.forEach((deck) => {
+        if (deck.currentGain > 0.001 || !deck.el.paused) {
+          deck.startGain = deck.currentGain;
+          deck.targetGain = 0;
+          deck.elapsedMs = 0;
+          deck.durationMs = STINGER_DUCK_OUT_MS;
+          deck.curve = 'fade-out';
+          deck.stopOnComplete = true;
+          deck.rewindOnStop = false;
+        }
+      });
+      this.startFadeLoop();
+      return;
+    }
+
+    const plan = getMusicTransitionPlan(prevTrack, nextTrack);
+    const nextDef = MUSIC_TRACKS[nextTrack];
+
+    // Cancel stale fades on every other active deck and fade smoothly out from current live gain
+    this.musicDecks.forEach((deck, id) => {
+      if (id === nextTrack) return;
+      if (deck.currentGain > 0.001 || !deck.el.paused) {
+        deck.startGain = Math.max(0, deck.currentGain);
+        deck.targetGain = 0;
+        deck.elapsedMs = 0;
+        deck.durationMs = Math.max(1, plan.fadeOutMs);
+        deck.curve = 'fade-out';
+        deck.stopOnComplete = true;
+        deck.rewindOnStop = MUSIC_TRACKS[id].isStinger || nextDef.isStinger;
+        if (plan.fadeOutMs <= 0 || this.muted || this.musicVolume <= 0) {
+          deck.currentGain = 0;
+          deck.elapsedMs = deck.durationMs;
+          this.applyDeckVolume(deck);
+          try {
+            deck.el.pause();
+            if (deck.rewindOnStop) deck.el.currentTime = 0;
+          } catch {
+            // Ignore seek/pause errors
+          }
+        }
+      }
+    });
+
+    const nextDeck = this.getOrCreateMusicDeck(nextTrack);
+    if (!nextDeck) {
+      this.startFadeLoop();
+      return;
+    }
+
+    nextDeck.el.loop = nextDef.loop;
+    if (plan.rewindIncoming || nextDef.isStinger || nextDeck.el.ended) {
+      try {
+        nextDeck.el.currentTime = 0;
+      } catch {
+        // Ignore seek error before metadata loads
+      }
+    }
+
+    nextDeck.startGain =
+      nextDeck.currentGain > 0.001 && !nextDeck.el.paused ? nextDeck.currentGain : 0;
+    nextDeck.targetGain = 1;
+    nextDeck.elapsedMs = 0;
+    nextDeck.durationMs = Math.max(1, plan.fadeInMs);
+    nextDeck.curve = 'fade-in';
+    nextDeck.stopOnComplete = false;
+    nextDeck.rewindOnStop = false;
+    nextDeck.currentGain = nextDeck.startGain;
+    this.applyDeckVolume(nextDeck);
+
+    if (
+      this.musicUnlocked &&
+      !this.muted &&
+      this.musicVolume > 0 &&
+      !this.musicPausedByVisibility
+    ) {
+      this.safePlayDeck(nextDeck);
+    }
+
+    this.startFadeLoop();
   }
 
   private syncAllBusGains(): void {
@@ -179,6 +749,7 @@ export class TacticalAudio {
         this.ctx.currentTime
       );
     }
+    this.syncAllMusicDeckVolumes();
   }
 
   /** Legacy alias kept in sync with Gameplay Volume for backwards compatibility. */
@@ -248,6 +819,7 @@ export class TacticalAudio {
     this.muted = Boolean(muted);
     persistMutedPreference(this.muted);
     this.syncAllBusGains();
+    this.syncAllMusicDeckVolumes();
   }
 
   toggleMute(): boolean {
@@ -256,13 +828,37 @@ export class TacticalAudio {
   }
 
   /**
-   * Safely unlocks/resumes the shared AudioContext on the very first pointer,
-   * touch, or keyboard gesture anywhere on the Main Menu or inside a match.
+   * Safely unlocks/resumes the shared AudioContext and streaming music soundtrack
+   * on the very first pointer, touch, or keyboard gesture anywhere on the Main Menu or in a match.
    */
   unlockFromGesture(): void {
+    this.musicUnlocked = true;
+    this.bindVisibilityListener();
     if (this.muted) return;
-    if (this.gameplayVolume <= 0 && this.uiVolume <= 0) return;
-    this.ensureContext();
+    if (this.gameplayVolume > 0 || this.uiVolume > 0 || this.musicVolume > 0) {
+      this.ensureContext();
+    }
+    if (
+      this.musicVolume > 0 &&
+      this.currentMusicTrack &&
+      !this.musicPausedByVisibility
+    ) {
+      const deck = this.getOrCreateMusicDeck(this.currentMusicTrack);
+      if (
+        deck &&
+        deck.el.paused &&
+        !(MUSIC_TRACKS[this.currentMusicTrack].isStinger && deck.el.ended)
+      ) {
+        if (deck.currentGain <= 0.001 && deck.targetGain >= 1) {
+          deck.startGain = 0;
+          deck.elapsedMs = 0;
+          deck.durationMs = MUSIC_INITIAL_FADE_IN_MS;
+          deck.curve = 'fade-in';
+          this.startFadeLoop();
+        }
+        this.safePlayDeck(deck);
+      }
+    }
   }
 
   private getChannelGain(channel: AudioChannel): GainNode | null {
@@ -717,6 +1313,9 @@ export class TacticalAudio {
   }
 
   playVictory(): void {
+    const useMp3 = this.isMusicTrackPlayable('victory');
+    this.setMusicTrack('victory');
+    if (useMp3) return;
     if (!this.enabled || this.muted || this.gameplayVolume <= 0) return;
     const notes = [440, 554, 659, 880];
     notes.forEach((n, idx) => {
@@ -725,6 +1324,9 @@ export class TacticalAudio {
   }
 
   playDefeat(): void {
+    const useMp3 = this.isMusicTrackPlayable('defeat');
+    this.setMusicTrack('defeat');
+    if (useMp3) return;
     if (!this.enabled || this.muted || this.gameplayVolume <= 0) return;
     const notes = [330, 277, 220, 165];
     notes.forEach((n, idx) => {

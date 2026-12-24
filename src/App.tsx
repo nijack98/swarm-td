@@ -27,7 +27,7 @@ import {
   TowerTrackId,
 } from './config/types';
 import { SwarmEngine } from './engine/SwarmEngine';
-import { getSharedAudio } from './engine/audio';
+import { getSharedAudio, resolveMusicTrack } from './engine/audio';
 import { getSharedHaptics } from './engine/haptics';
 import { buildNextWavePreview } from './engine/wavePreview';
 import {
@@ -188,6 +188,30 @@ export default function App() {
     audio.setMusicVolume(gameSettings.musicVolume);
     getSharedHaptics().setEnabled(gameSettings.hapticsEnabled);
   }, [gameSettings]);
+
+  // Keep streaming MP3 soundtrack smoothly crossfaded with live menu/match/boss/stinger state
+  useEffect(() => {
+    const targetTrack = resolveMusicTrack({
+      screen: hud.screen,
+      mode: hud.mode,
+      wave: hud.wave,
+      totalWaves: hud.totalWaves,
+      isPrepPhase: hud.isPrepPhase,
+      isBarricadeSetupPhase: Boolean(hud.isBarricadeSetupPhase),
+      hasActiveBoss: Boolean(hud.activeBoss),
+      hasBossWarning: Boolean(hud.bossWarning),
+    });
+    getSharedAudio().setMusicTrack(targetTrack);
+  }, [
+    hud.screen,
+    hud.mode,
+    hud.wave,
+    hud.totalWaves,
+    hud.isPrepPhase,
+    hud.isBarricadeSetupPhase,
+    hud.activeBoss,
+    hud.bossWarning,
+  ]);
 
   // Unlock/resume Web Audio on the very first pointer, touch, or keyboard gesture anywhere (Main Menu + Match)
   useEffect(() => {
