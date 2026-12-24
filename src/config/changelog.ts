@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.11.8-alpha';
+export const CURRENT_VERSION = 'v0.11.9-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,17 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.9-alpha',
+    stage: 'Alpha',
+    title: 'Strict-Rails Spotlight Bootcamp & Dynamic Main Menu Seen Dots',
+    type: 'Update',
+    changes: [
+      'Overhauled the 5-round Bootcamp Tutorial into a strict, action-first spotlight flow: a dimmed screen backdrop elevates only the single active button or build pad and blocks all clicks/taps outside it (while keeping Skip Tutorial open at all times).',
+      'Replaced long tutorial text with crisp, one-action prompts that physically guide players to open the Field Manual and Menu → Settings before deploying, upgrading, cloning, and triggering Cryo Shatter — strictly showing only PC controls on desktop and only Mobile controls on touchscreens.',
+      'Added a dynamic, theme-aware Main Menu "Seen" notification dot system across Play, Armory, Cosmetics, Manual, Account, and Update Log that tracks individual unlocks, discoveries, rank-ups, and patch updates so a tab dot only clears once every new item inside that tab has been viewed.',
+    ],
+  },
   {
     version: 'v0.11.8-alpha',
     stage: 'Alpha',

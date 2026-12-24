@@ -28,26 +28,37 @@ import { THEME_LIST } from '../config/themes';
 import {
   AvatarId,
   EquippedCosmetics,
+  MenuNotificationBucketId,
   SaveData,
   ThemeId,
 } from '../config/types';
 import { getEffectiveUnlockedAvatars } from '../engine/adminMode';
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
+import {
+  hasUnseenInSubGroup,
+  isMenuNotificationItemUnseen,
+} from '../engine/seenNotifications';
 import { AvatarBadge } from './AvatarBadge';
 import { EnemyGlyph } from './EnemyGlyph';
+import { NewItemPill, NotificationDot } from './NotificationDot';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
 export type CosmeticsSubTab = 'themes' | 'turrets' | 'effects' | 'enemies' | 'profile';
 
 interface CosmeticsPanelProps {
   save: SaveData;
+  notificationSave?: SaveData;
   activeTheme: ThemeId;
   unlockedThemes: ThemeId[];
   adminMode: boolean;
   onSelectTheme: (themeId: ThemeId) => void;
   onUpdateCosmetics: (patch: Partial<EquippedCosmetics>) => void;
   onUpdateAccount: (patch: { username?: string; avatarId?: AvatarId }) => void;
+  onMarkNotificationSeen?: (
+    bucketId: MenuNotificationBucketId,
+    itemId: string | readonly string[]
+  ) => void;
   onOpenAccountTab: () => void;
   onNotify: (msg: string, tone: 'info' | 'success' | 'error') => void;
 }
@@ -69,15 +80,18 @@ const PREVIEW_ENEMIES = [
  */
 export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
   save,
+  notificationSave,
   activeTheme,
   unlockedThemes,
   adminMode,
   onSelectTheme,
   onUpdateCosmetics,
   onUpdateAccount,
+  onMarkNotificationSeen,
   onOpenAccountTab,
   onNotify,
 }) => {
+  const notifSource = notificationSave ?? save;
   const [subTab, setSubTab] = useState<CosmeticsSubTab>('themes');
   const equipped = sanitizeEquippedCosmetics(save.cosmetics);
   const account = sanitizeAccountProfile(save.account);
@@ -128,6 +142,7 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
       >
         {subTabs.map((tab) => {
           const active = subTab === tab.id;
+          const hasUnseen = hasUnseenInSubGroup(notifSource, 'cosmetics', tab.id);
           return (
             <button
               key={tab.id}
@@ -150,6 +165,12 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
             >
               {tab.icon}
               <span>{tab.label}</span>
+              {hasUnseen && (
+                <NotificationDot
+                  onAccentFill={active}
+                  testId={`cosmetics-subtab-dot-${tab.id}`}
+                />
+              )}
             </button>
           );
         })}
@@ -171,6 +192,13 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
             {THEME_LIST.map((theme) => {
               const unlocked = unlockedThemeSet.has(theme.id);
               const active = activeTheme === theme.id;
+              const unseen =
+                unlocked &&
+                isMenuNotificationItemUnseen(
+                  notifSource,
+                  'cosmetics',
+                  `theme:${theme.id}`
+                );
               const unlockHint =
                 theme.unlockType === 'default'
                   ? 'Starter Theme'
@@ -187,6 +215,7 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                   onClick={() => {
                     if (!unlocked) return;
                     playTap();
+                    onMarkNotificationSeen?.('cosmetics', `theme:${theme.id}`);
                     onSelectTheme(theme.id);
                   }}
                   className={`flex flex-col justify-between gap-2.5 p-3.5 rounded-xl border text-left transition-all min-h-[120px] ${
@@ -194,7 +223,9 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                       ? 'bg-[var(--sf-surface-2)]/60 border-[var(--sf-border)] opacity-75 cursor-not-allowed'
                       : active
                         ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
-                        : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
+                        : unseen
+                          ? 'bg-[var(--sf-surface)] border-[var(--sf-accent)]'
+                          : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
                   }`}
                 >
                   <div className="space-y-2">
@@ -202,21 +233,26 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                       <span className="font-display text-base font-bold text-[var(--sf-text)] truncate">
                         {theme.name}
                       </span>
-                      {!unlocked ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-dim)] font-mono-num text-[10px] font-bold uppercase shrink-0">
-                          <Lock className="w-3 h-3" />
-                          Locked
-                        </span>
-                      ) : active ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[10px] font-extrabold uppercase shrink-0">
-                          <Check className="w-3 h-3 stroke-[2.8]" />
-                          Active
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
-                          Equip
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {unseen && (
+                          <NewItemPill testId={`cosmetics-theme-unseen-${theme.id}`} />
+                        )}
+                        {!unlocked ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-dim)] font-mono-num text-[10px] font-bold uppercase shrink-0">
+                            <Lock className="w-3 h-3" />
+                            Locked
+                          </span>
+                        ) : active ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[10px] font-extrabold uppercase shrink-0">
+                            <Check className="w-3 h-3 stroke-[2.8]" />
+                            Active
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
+                            Equip
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -274,6 +310,11 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {TURRET_SPRITE_PACKS.map((pack) => {
               const active = equipped.turretPack === pack.id;
+              const unseen = isMenuNotificationItemUnseen(
+                notifSource,
+                'cosmetics',
+                `turret_pack:${pack.id}`
+              );
               return (
                 <button
                   key={pack.id}
@@ -282,12 +323,15 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                   aria-pressed={active}
                   onClick={() => {
                     playTap();
+                    onMarkNotificationSeen?.('cosmetics', `turret_pack:${pack.id}`);
                     onUpdateCosmetics({ turretPack: pack.id });
                   }}
                   className={`flex flex-col gap-3 p-4 rounded-2xl border text-left transition-all min-h-[140px] ${
                     active
                       ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
-                      : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
+                      : unseen
+                        ? 'bg-[var(--sf-surface)] border-[var(--sf-accent)]'
+                        : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -299,16 +343,19 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                         {pack.shortDesc}
                       </div>
                     </div>
-                    {active ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[11px] font-extrabold uppercase shrink-0">
-                        <Check className="w-3.5 h-3.5 stroke-[2.8]" />
-                        Active
-                      </span>
-                    ) : (
-                      <span className="text-xs font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
-                        Equip
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {unseen && <NewItemPill />}
+                      {active ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[11px] font-extrabold uppercase shrink-0">
+                          <Check className="w-3.5 h-3.5 stroke-[2.8]" />
+                          Active
+                        </span>
+                      ) : (
+                        <span className="text-xs font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
+                          Equip
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {/* Live Canvas preview row using the shared turret renderer */}
@@ -339,6 +386,11 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {EFFECT_PACKS.map((pack) => {
               const active = equipped.effectPack === pack.id;
+              const unseen = isMenuNotificationItemUnseen(
+                notifSource,
+                'cosmetics',
+                `effect_pack:${pack.id}`
+              );
               return (
                 <button
                   key={pack.id}
@@ -347,12 +399,15 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                   aria-pressed={active}
                   onClick={() => {
                     playTap();
+                    onMarkNotificationSeen?.('cosmetics', `effect_pack:${pack.id}`);
                     onUpdateCosmetics({ effectPack: pack.id });
                   }}
                   className={`flex flex-col justify-between gap-3 p-4 rounded-2xl border text-left transition-all min-h-[150px] ${
                     active
                       ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
-                      : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
+                      : unseen
+                        ? 'bg-[var(--sf-surface)] border-[var(--sf-accent)]'
+                        : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
                   }`}
                 >
                   <div className="space-y-2">
@@ -360,16 +415,19 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                       <span className="font-display text-lg font-extrabold text-[var(--sf-text)] leading-tight">
                         {pack.name}
                       </span>
-                      {active ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[10px] font-extrabold uppercase shrink-0">
-                          <Check className="w-3 h-3 stroke-[2.8]" />
-                          Active
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
-                          Equip
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {unseen && <NewItemPill />}
+                        {active ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[10px] font-extrabold uppercase shrink-0">
+                            <Check className="w-3 h-3 stroke-[2.8]" />
+                            Active
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
+                            Equip
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Visual FX Swatch Preview (Flame Cone + Tracer + Blast Ring) */}
@@ -475,6 +533,11 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {ENEMY_SPRITE_PACKS.map((pack) => {
               const active = equipped.enemyPack === pack.id;
+              const unseen = isMenuNotificationItemUnseen(
+                notifSource,
+                'cosmetics',
+                `enemy_pack:${pack.id}`
+              );
               return (
                 <button
                   key={pack.id}
@@ -483,12 +546,15 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                   aria-pressed={active}
                   onClick={() => {
                     playTap();
+                    onMarkNotificationSeen?.('cosmetics', `enemy_pack:${pack.id}`);
                     onUpdateCosmetics({ enemyPack: pack.id });
                   }}
                   className={`flex flex-col gap-3 p-4 rounded-2xl border text-left transition-all min-h-[140px] ${
                     active
                       ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
-                      : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
+                      : unseen
+                        ? 'bg-[var(--sf-surface)] border-[var(--sf-accent)]'
+                        : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -500,16 +566,19 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                         {pack.shortDesc}
                       </div>
                     </div>
-                    {active ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[11px] font-extrabold uppercase shrink-0">
-                        <Check className="w-3.5 h-3.5 stroke-[2.8]" />
-                        Active
-                      </span>
-                    ) : (
-                      <span className="text-xs font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
-                        Equip
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {unseen && <NewItemPill />}
+                      {active ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[11px] font-extrabold uppercase shrink-0">
+                          <Check className="w-3.5 h-3.5 stroke-[2.8]" />
+                          Active
+                        </span>
+                      ) : (
+                        <span className="text-xs font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
+                          Equip
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {/* Live EnemyGlyph preview row */}
@@ -600,6 +669,13 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
             {AVATAR_DEFS.map((avatar) => {
               const unlocked = unlockedAvatars.has(avatar.id);
               const active = account.avatarId === avatar.id;
+              const unseen =
+                unlocked &&
+                isMenuNotificationItemUnseen(
+                  notifSource,
+                  'cosmetics',
+                  `avatar:${avatar.id}`
+                );
               return (
                 <button
                   key={avatar.id}
@@ -611,15 +687,22 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                       return;
                     }
                     playTap();
+                    onMarkNotificationSeen?.('cosmetics', `avatar:${avatar.id}`);
+                    onMarkNotificationSeen?.('account', `avatar:${avatar.id}`);
                     onUpdateAccount({ avatarId: avatar.id });
                   }}
-                  className={`p-1 rounded-xl border flex items-center justify-center min-h-[48px] transition-all ${
+                  className={`relative p-1 rounded-xl border flex items-center justify-center min-h-[48px] transition-all ${
                     active
                       ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
-                      : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] hover:border-[var(--sf-border-strong)]'
+                      : unseen
+                        ? 'bg-[var(--sf-surface-2)] border-[var(--sf-accent)]'
+                        : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] hover:border-[var(--sf-border-strong)]'
                   }`}
                 >
                   <AvatarBadge avatarId={avatar.id} size={38} locked={!unlocked} />
+                  {unseen && (
+                    <NotificationDot className="absolute -top-1 -right-1" />
+                  )}
                 </button>
               );
             })}

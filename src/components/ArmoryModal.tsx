@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { ManualJumpTarget } from '../config/manualData';
 import { TOWER_DEFS } from '../config/towers';
-import { SaveData } from '../config/types';
+import { MenuNotificationBucketId, SaveData } from '../config/types';
 import {
   SOFT_CAP_LEVEL,
   TURRET_UPGRADES_BY_TOWER,
@@ -44,6 +44,11 @@ import {
   getTurretUpgradeRank,
   getUpgradeRank,
 } from '../engine/progression';
+import {
+  hasUnseenInSubGroup,
+  isMenuNotificationItemUnseen,
+} from '../engine/seenNotifications';
+import { NewItemPill, NotificationDot } from './NotificationDot';
 import { StarGlyph } from './TowerGlyph';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
@@ -56,6 +61,7 @@ export type ArmorySubTab =
 
 interface ArmoryModalProps {
   save: SaveData;
+  notificationSave?: SaveData;
   adminMode?: boolean;
   embedded?: boolean;
   initialSubTab?: ArmorySubTab;
@@ -63,6 +69,10 @@ interface ArmoryModalProps {
   onBuyTurretUpgrade: (upgradeKey: string) => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
+  onMarkNotificationSeen?: (
+    bucketId: MenuNotificationBucketId,
+    itemId: string | readonly string[]
+  ) => void;
   onOpenManualTarget?: (target: ManualJumpTarget) => void;
   onClose?: () => void;
 }
@@ -148,6 +158,7 @@ const MEDAL_RIBBONS = [
  */
 export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   save,
+  notificationSave,
   adminMode = false,
   embedded = false,
   initialSubTab = 'towers',
@@ -155,9 +166,11 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onBuyTurretUpgrade,
   onBuyUpgrade,
   onRespec,
+  onMarkNotificationSeen,
   onOpenManualTarget,
   onClose,
 }) => {
+  const notifSource = notificationSave ?? save;
   const [subTab, setSubTab] = useState<ArmorySubTab>(initialSubTab);
 
   useEffect(() => {
@@ -340,6 +353,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
         >
           {subTabs.map((tab) => {
             const isActive = subTab === tab.id;
+            const hasUnseen = hasUnseenInSubGroup(notifSource, 'armory', tab.id);
             return (
               <button
                 key={tab.id}
@@ -373,6 +387,12 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                     {tab.badge}
                   </span>
                 )}
+                {hasUnseen && (
+                  <NotificationDot
+                    onAccentFill={isActive}
+                    testId={`armory-subtab-dot-${tab.id}`}
+                  />
+                )}
               </button>
             );
           })}
@@ -402,12 +422,29 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               const turretTracks = TURRET_UPGRADES_BY_TOWER[tower.id] ?? [];
 
               if (!unlocked) {
+                const unseenReady = isMenuNotificationItemUnseen(
+                  notifSource,
+                  'armory',
+                  `unlock_ready:${tower.id}`
+                );
                 return (
                   <div
                     key={tower.id}
                     data-testid={`armory-tower-card-${tower.id}`}
                     data-unlocked="false"
-                    className="flex flex-col justify-between gap-3 p-4 rounded-xl border bg-[var(--sf-surface-2)]/75 border-[var(--sf-border)]"
+                    onClick={() => {
+                      if (unseenReady) {
+                        onMarkNotificationSeen?.(
+                          'armory',
+                          `unlock_ready:${tower.id}`
+                        );
+                      }
+                    }}
+                    className={`flex flex-col justify-between gap-3 p-4 rounded-xl border bg-[var(--sf-surface-2)]/75 transition-colors ${
+                      unseenReady
+                        ? 'border-[var(--sf-accent)] cursor-pointer'
+                        : 'border-[var(--sf-border)]'
+                    }`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-3 mb-2">
@@ -432,10 +469,18 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                           </div>
                         </div>
 
-                        <span className="flex items-center gap-1 text-xs font-mono-num font-bold text-[var(--sf-star-text)] shrink-0">
-                          <StarGlyph filled className="w-3.5 h-3.5" />
-                          {tower.starUnlockCost}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {unseenReady && (
+                            <NewItemPill
+                              label="Ready"
+                              testId={`armory-unlock-ready-${tower.id}`}
+                            />
+                          )}
+                          <span className="flex items-center gap-1 text-xs font-mono-num font-bold text-[var(--sf-star-text)]">
+                            <StarGlyph filled className="w-3.5 h-3.5" />
+                            {tower.starUnlockCost}
+                          </span>
+                        </div>
                       </div>
 
                       <p className="text-[13px] text-[var(--sf-text-muted)] leading-relaxed">
@@ -447,7 +492,13 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                       <button
                         type="button"
                         disabled={!affordable}
-                        onClick={() => onUnlockTower(tower.id)}
+                        onClick={() => {
+                          onMarkNotificationSeen?.('armory', [
+                            `unlock_ready:${tower.id}`,
+                            `tower:${tower.id}`,
+                          ]);
+                          onUnlockTower(tower.id);
+                        }}
                         aria-label={`Unlock classified platform for ${tower.starUnlockCost} stars`}
                         className={`w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-[13px] font-bold transition-colors min-h-[48px] ${
                           affordable
@@ -467,12 +518,27 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                 );
               }
 
+              const unseenTower = isMenuNotificationItemUnseen(
+                notifSource,
+                'armory',
+                `tower:${tower.id}`
+              );
+
               return (
                 <div
                   key={tower.id}
                   data-testid={`armory-tower-card-${tower.id}`}
                   data-unlocked="true"
-                  className="flex flex-col justify-between gap-3 p-4 rounded-xl border bg-[var(--sf-surface-2)] border-[var(--sf-border-strong)]"
+                  onClick={() => {
+                    if (unseenTower) {
+                      onMarkNotificationSeen?.('armory', `tower:${tower.id}`);
+                    }
+                  }}
+                  className={`flex flex-col justify-between gap-3 p-4 rounded-xl border bg-[var(--sf-surface-2)] transition-colors ${
+                    unseenTower
+                      ? 'border-[var(--sf-accent)] cursor-pointer'
+                      : 'border-[var(--sf-border-strong)]'
+                  }`}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3 mb-2">
@@ -485,8 +551,13 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                           />
                         </div>
                         <div className="min-w-0">
-                          <div className="font-display text-lg font-bold text-[var(--sf-text)] leading-tight truncate">
-                            {tower.name}
+                          <div className="flex items-center gap-2">
+                            <div className="font-display text-lg font-bold text-[var(--sf-text)] leading-tight truncate">
+                              {tower.name}
+                            </div>
+                            {unseenTower && (
+                              <NewItemPill testId={`armory-tower-unseen-${tower.id}`} />
+                            )}
                           </div>
                           <div className="text-xs text-[var(--sf-text-muted)]">
                             {tower.shortRole} · ${tower.buildCost} build
@@ -696,11 +767,29 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                       ? 'Defense'
                       : 'Logistics';
 
+                const skillsUnseen = isMenuNotificationItemUnseen(
+                  notifSource,
+                  'armory',
+                  'skill_unlock:first_biomass'
+                );
+
                 return (
                   <div
                     key={node.id}
                     data-testid={`armory-skill-card-${node.id}`}
-                    className="flex flex-col justify-between gap-3 p-4 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)]"
+                    onClick={() => {
+                      if (skillsUnseen) {
+                        onMarkNotificationSeen?.(
+                          'armory',
+                          'skill_unlock:first_biomass'
+                        );
+                      }
+                    }}
+                    className={`flex flex-col justify-between gap-3 p-4 rounded-xl bg-[var(--sf-surface-2)] border transition-colors ${
+                      skillsUnseen
+                        ? 'border-[var(--sf-accent)] cursor-pointer'
+                        : 'border-[var(--sf-border-strong)]'
+                    }`}
                   >
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
@@ -709,6 +798,9 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                             <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] font-mono-num text-[10px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)]">
                               {branchLabel}
                             </span>
+                            {skillsUnseen && (
+                              <NewItemPill label="Biomass Ready" />
+                            )}
                             {isSoftCapped && (
                               <span
                                 data-testid={`skill-softcap-badge-${node.id}`}

@@ -6,7 +6,12 @@ import {
   getWaveDefForRun,
 } from '../config/levels';
 import { TOWER_BY_ID } from '../config/towers';
-import { BOOTCAMP_LOANED_TOWERS, BOOTCAMP_PADS } from '../config/tutorial';
+import {
+  BOOTCAMP_LOANED_TOWERS,
+  BOOTCAMP_PADS,
+  BootcampCanvasSpotlight,
+  BootcampStepId,
+} from '../config/tutorial';
 import {
   BARRICADE_BRANCH_BY_ID,
   MAX_BARRICADE_TIER,
@@ -465,6 +470,7 @@ export class SwarmEngine {
   private tutorialActivePadId: string | null = null;
   private tutorialHighlightTurretMode: 'none' | 'first_combat' | 'upgraded_source' = 'none';
   private tutorialShowCloneArrow = false;
+  private tutorialStrictStepId: BootcampStepId | null = null;
 
   // Visual juice & Combined Arms Synergy scratch buffers (zero-GC)
   private baseHitFlash = 0;
@@ -703,6 +709,7 @@ export class SwarmEngine {
     this.tutorialActivePadId = null;
     this.tutorialHighlightTurretMode = 'none';
     this.tutorialShowCloneArrow = false;
+    this.tutorialStrictStepId = null;
     this.cancelPendingPlacement();
     this.clearInspection();
     this.clearCanvasToStaticGround();
@@ -732,6 +739,7 @@ export class SwarmEngine {
     this.tutorialActivePadId = null;
     this.tutorialHighlightTurretMode = 'none';
     this.tutorialShowCloneArrow = false;
+    this.tutorialStrictStepId = null;
     this.audio.setEnabled(true);
     this.loadLevelInternal(levelDef, mode, false);
     const rect = this.canvas.getBoundingClientRect();
@@ -1195,6 +1203,17 @@ export class SwarmEngine {
 
   callNextWaveEarly(): void {
     if (!this.isInteractiveMatch() || this.isBarricadeSetupPhase) return;
+    if (
+      this.level.isTutorial &&
+      this.tutorialStrictStepId !== null &&
+      this.tutorialStrictStepId !== 'r1_start_wave' &&
+      this.tutorialStrictStepId !== 'r2_start_wave' &&
+      this.tutorialStrictStepId !== 'r3_start_wave' &&
+      this.tutorialStrictStepId !== 'r4_start_wave' &&
+      this.tutorialStrictStepId !== 'r5_start_final'
+    ) {
+      return;
+    }
     this.audio.unlockFromGesture();
     const waveDef = getWaveDefForRun(this.level, this.currentWaveIdx, this.mode);
     if (!waveDef) return;
@@ -1544,23 +1563,148 @@ export class SwarmEngine {
   }
 
   /**
-   * Updates Bootcamp canvas highlights (active tile pad, target turret ring, clone arrow).
+   * Updates Bootcamp canvas highlights and strict-rails active step ID.
    */
   setTutorialHighlightState(
     padId: string | null,
     turretMode: 'none' | 'first_combat' | 'upgraded_source',
-    showCloneArrow: boolean
+    showCloneArrow: boolean,
+    strictStepId: BootcampStepId | null = null
   ): void {
     const changed =
       this.tutorialActivePadId !== padId ||
       this.tutorialHighlightTurretMode !== turretMode ||
-      this.tutorialShowCloneArrow !== showCloneArrow;
+      this.tutorialShowCloneArrow !== showCloneArrow ||
+      this.tutorialStrictStepId !== strictStepId;
     this.tutorialActivePadId = padId;
     this.tutorialHighlightTurretMode = turretMode;
     this.tutorialShowCloneArrow = showCloneArrow;
+    this.tutorialStrictStepId = strictStepId;
     if (changed && this.isInteractiveMatch()) {
       this.render();
     }
+  }
+
+  private findTutorialTargetTower(
+    mode: 'first_combat' | 'upgraded_source'
+  ): PlacedTower | null {
+    const combatTowers = this.placedTowers.filter(
+      (t) => t.barricadeSlotId === null
+    );
+    if (combatTowers.length === 0) return null;
+    if (mode === 'upgraded_source') {
+      const upgraded = combatTowers.find((t) => {
+        const r = normalizeTrackRanks(t.trackRanks);
+        return (
+          r.damage > 1 || r.fireRate > 1 || r.coreStat > 1 || r.uniquePerk > 0
+        );
+      });
+      return upgraded ?? combatTowers[0];
+    }
+    return combatTowers[0];
+  }
+
+  private getTutorialRequiredBuildTarget(): {
+    towerId: string;
+    pad: (typeof BOOTCAMP_PADS)[number];
+  } | null {
+    if (!this.level.isTutorial || !this.tutorialStrictStepId) return null;
+    const step = this.tutorialStrictStepId;
+    if (
+      step === 'r1_select_vulcan' ||
+      step === 'r1_place_vulcan' ||
+      step === 'r1_confirm_vulcan'
+    ) {
+      const pad = BOOTCAMP_PADS.find((p) => p.id === 'pad_1');
+      return pad ? { towerId: 'vulcan', pad } : null;
+    }
+    if (
+      step === 'r4_select_cryo' ||
+      step === 'r4_place_cryo' ||
+      step === 'r4_confirm_cryo'
+    ) {
+      const pad = BOOTCAMP_PADS.find((p) => p.id === 'pad_3');
+      return pad ? { towerId: 'cryo', pad } : null;
+    }
+    return null;
+  }
+
+  /**
+   * Projects a Bootcamp canvas spotlight region (tile pad, turret, clone corridor, or playfield)
+   * into exact viewport client coordinates for the dimmed 4-pane spotlight cutout.
+   */
+  getTutorialSpotlightScreenRect(
+    spec: BootcampCanvasSpotlight
+  ): { top: number; left: number; width: number; height: number } | null {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+
+    if (spec.kind === 'playfield') {
+      return {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      };
+    }
+
+    const rWorld = spec.radiusWorld ?? 44;
+    const rPx = Math.max(32, rWorld * this.camera.zoom);
+
+    const clampBox = (
+      minX: number,
+      minY: number,
+      maxX: number,
+      maxY: number
+    ) => {
+      const left = Math.max(rect.left + 2, minX);
+      const top = Math.max(rect.top + 2, minY);
+      const right = Math.min(rect.right - 2, maxX);
+      const bottom = Math.min(rect.bottom - 2, maxY);
+      if (right <= left || bottom <= top) return null;
+      return {
+        top,
+        left,
+        width: right - left,
+        height: bottom - top,
+      };
+    };
+
+    if (spec.kind === 'pad') {
+      const pad = BOOTCAMP_PADS.find((p) => p.id === spec.padId);
+      if (!pad) return null;
+      const pt = this.worldToClient(pad.x, pad.y);
+      return clampBox(pt.x - rPx, pt.y - rPx - 8, pt.x + rPx, pt.y + rPx);
+    }
+
+    if (spec.kind === 'turret') {
+      const tower = this.findTutorialTargetTower(
+        spec.turretMode ?? 'first_combat'
+      );
+      if (!tower) return null;
+      const pt = this.worldToClient(tower.x, tower.y);
+      return clampBox(pt.x - rPx, pt.y - rPx, pt.x + rPx, pt.y + rPx);
+    }
+
+    if (spec.kind === 'clone_pair') {
+      const src =
+        this.findTutorialTargetTower(spec.turretMode ?? 'upgraded_source') ??
+        BOOTCAMP_PADS.find((p) => p.id === (spec.padId ?? 'pad_1'));
+      const dst = BOOTCAMP_PADS.find(
+        (p) => p.id === (spec.secondPadId ?? 'pad_2')
+      );
+      if (!src || !dst) return null;
+      const a = this.worldToClient(src.x, src.y);
+      const b = this.worldToClient(dst.x, dst.y);
+      return clampBox(
+        Math.min(a.x, b.x) - rPx,
+        Math.min(a.y, b.y) - rPx - 14,
+        Math.max(a.x, b.x) + rPx,
+        Math.max(a.y, b.y) + rPx
+      );
+    }
+
+    return null;
   }
 
   private ensureBootcampSupplyStipend(clearedWave: number): void {
@@ -1783,6 +1927,10 @@ export class SwarmEngine {
    */
   beginTrayDrag(towerId: string, clientX: number, clientY: number): void {
     if (!this.isInteractiveMatch() || this.isBarricadeSetupPhase) return;
+    if (this.level.isTutorial && this.tutorialStrictStepId !== null) {
+      const req = this.getTutorialRequiredBuildTarget();
+      if (!req || req.towerId !== towerId) return;
+    }
     const def = TOWER_BY_ID[towerId];
     if (!def || !this.isTowerUnlockedInCurrentMatch(towerId)) return;
 
@@ -2088,6 +2236,48 @@ export class SwarmEngine {
     const def = TOWER_BY_ID[p.towerId];
     const colR = def ? getTowerCollisionHitboxRadius(def.footprintRadius) : 16;
     const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+
+    if (this.level.isTutorial && this.tutorialStrictStepId !== null) {
+      const req = this.getTutorialRequiredBuildTarget();
+      if (!req || req.towerId !== p.towerId) {
+        this.cancelPendingPlacement();
+        return;
+      }
+      const distToPad = Math.hypot(world.x - req.pad.x, world.y - req.pad.y);
+      if (pointerType === 'mouse' && this.pcSingleClickEnabled) {
+        if (distToPad > 56) {
+          this.audio.playError();
+          this.callbacks.onToast(
+            `Place ${def?.name ?? 'turret'} on ${req.pad.shortLabel}`,
+            'info'
+          );
+          this.cancelPendingPlacement();
+          this.render();
+          return;
+        }
+        p.phase = 'locked';
+        p.cursorX = req.pad.x;
+        p.cursorY = req.pad.y;
+        p.worldX = req.pad.x;
+        p.worldY = req.pad.y;
+        this.revalidatePendingPlacement(true);
+        if (p.valid && p.affordable) {
+          this.confirmPendingPlacement();
+          this.render();
+        }
+        return;
+      }
+      // Mobile / Touch: lock ghost directly onto the highlighted target pad ready for Confirm
+      p.phase = 'locked';
+      p.cursorX = req.pad.x;
+      p.cursorY = req.pad.y;
+      p.worldX = req.pad.x;
+      p.worldY = req.pad.y;
+      this.revalidatePendingPlacement(true);
+      this.render();
+      return;
+    }
+
     p.phase = 'locked';
     p.cursorX = Math.max(colR, Math.min(mapW - colR, world.x));
     p.cursorY = Math.max(colR, Math.min(mapH - colR, world.y));
@@ -2108,6 +2298,10 @@ export class SwarmEngine {
    */
   startPendingPlacement(towerId: string): void {
     if (!this.isInteractiveMatch()) return;
+    if (this.level.isTutorial && this.tutorialStrictStepId !== null) {
+      const req = this.getTutorialRequiredBuildTarget();
+      if (!req || req.towerId !== towerId) return;
+    }
     const def = TOWER_BY_ID[towerId];
     if (!def || !this.isTowerUnlockedInCurrentMatch(towerId)) return;
 
@@ -2122,7 +2316,7 @@ export class SwarmEngine {
     const { width: mapW, height: mapH } = getLevelDimensions(this.level);
     const colR = getTowerCollisionHitboxRadius(def.footprintRadius);
 
-    if (this.level.isTutorial && !this.lastHoverWorld) {
+    if (this.level.isTutorial && (!this.lastHoverWorld || !this.pcSingleClickEnabled)) {
       const targetPad =
         BOOTCAMP_PADS.find(
           (pad) => pad.id === this.tutorialActivePadId && pad.towerId === towerId
@@ -2296,6 +2490,13 @@ export class SwarmEngine {
     clientY: number
   ): boolean {
     if (!this.isInteractiveMatch() || this.isBarricadeSetupPhase) return false;
+    if (
+      this.level.isTutorial &&
+      this.tutorialStrictStepId !== null &&
+      this.tutorialStrictStepId !== 'r3_clone_turret'
+    ) {
+      return false;
+    }
     const source = this.findTowerByInstanceId(sourceInstanceId);
     if (!source) return false;
     if (source.barricadeSlotId !== null) {
@@ -2377,6 +2578,43 @@ export class SwarmEngine {
     }
     const def = TOWER_BY_ID[p.towerId];
     if (!def) return false;
+
+    if (this.level.isTutorial && this.tutorialStrictStepId !== null) {
+      this.shiftMultiPlaceActive = false;
+      this.multiPlaceEnabled = false;
+      if (p.cloneSource) {
+        const pad2 = BOOTCAMP_PADS.find((pad) => pad.id === 'pad_2');
+        if (this.tutorialStrictStepId !== 'r3_clone_turret' || !pad2) {
+          return false;
+        }
+        if (Math.hypot(p.worldX - pad2.x, p.worldY - pad2.y) > 58) {
+          this.audio.playError();
+          this.callbacks.onToast('Drop clone onto TILE #2', 'info');
+          return false;
+        }
+        p.cursorX = pad2.x;
+        p.cursorY = pad2.y;
+        p.worldX = pad2.x;
+        p.worldY = pad2.y;
+      } else {
+        const req = this.getTutorialRequiredBuildTarget();
+        if (!req || req.towerId !== p.towerId) {
+          return false;
+        }
+        if (Math.hypot(p.worldX - req.pad.x, p.worldY - req.pad.y) > 58) {
+          this.audio.playError();
+          this.callbacks.onToast(
+            `Place ${def.name} on ${req.pad.shortLabel}`,
+            'info'
+          );
+          return false;
+        }
+        p.cursorX = req.pad.x;
+        p.cursorY = req.pad.y;
+        p.worldX = req.pad.x;
+        p.worldY = req.pad.y;
+      }
+    }
 
     this.revalidatePendingPlacement(true);
     const cloneSrc = p.cloneSource;
@@ -3002,6 +3240,14 @@ export class SwarmEngine {
 
   upgradeInspectedTowerTrack(trackId: TowerTrackId): boolean {
     if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    if (this.level.isTutorial && this.tutorialStrictStepId !== null) {
+      if (
+        this.tutorialStrictStepId !== 'r2_upgrade_damage' ||
+        trackId !== 'damage'
+      ) {
+        return false;
+      }
+    }
     const st = this.findTowerByInstanceId(this.inspectedTowerId);
     if (!st) return false;
     const def = TOWER_BY_ID[st.towerId];
@@ -3044,6 +3290,7 @@ export class SwarmEngine {
 
   sellInspectedTower(): boolean {
     if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    if (this.level.isTutorial) return false;
     const idx = this.placedTowers.findIndex((t) => t.instanceId === this.inspectedTowerId);
     if (idx < 0) return false;
     const st = this.placedTowers[idx];
@@ -3102,6 +3349,7 @@ export class SwarmEngine {
 
   cycleInspectedPriority(): void {
     if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return;
+    if (this.level.isTutorial) return;
     const st = this.findTowerByInstanceId(this.inspectedTowerId);
     if (!st) return;
     if (st.barricadeSlotId !== null) {
@@ -3988,9 +4236,9 @@ export class SwarmEngine {
         return;
       }
 
-      // Auto-Wave Breather when current wave is cleared and AUTO: ON (no early-call bonus on auto-start)
+      // Auto-Wave Breather when current wave is cleared and AUTO: ON (never auto-fires during guided Bootcamp)
       if (this.currentWaveIdx > 0 && hasMoreWaves && this.waitingBetweenWaves) {
-        if (this.autoWave) {
+        if (this.autoWave && !this.level.isTutorial) {
           this.nextWaveCountdown = Math.max(0, this.nextWaveCountdown - dt);
           if (this.nextWaveCountdown <= 0) {
             this.waitingBetweenWaves = false;
@@ -4041,7 +4289,8 @@ export class SwarmEngine {
       if (hasMoreWaves && !this.waitingBetweenWaves) {
         this.waitingBetweenWaves = true;
         this.currentWaveProgressPeak = 1;
-        this.nextWaveCountdown = this.autoWave ? AUTO_WAVE_BREATHER_SECONDS : 0;
+        this.nextWaveCountdown =
+          this.autoWave && !this.level.isTutorial ? AUTO_WAVE_BREATHER_SECONDS : 0;
         this.emitHud(true);
       }
     }
@@ -9429,17 +9678,34 @@ export class SwarmEngine {
 
   private handleContextMenu = (e: MouseEvent): void => {
     e.preventDefault();
-    if (!this.isInteractiveMatch()) return;
+    if (!this.isInteractiveMatch() || this.level.isTutorial) return;
     this.cancelOrDeselectActiveAction();
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
     if (!this.isInteractiveMatch()) return;
+    if (this.level.isTutorial && this.tutorialStrictStepId !== null) {
+      if (e.pointerType === 'mouse' && e.button === 2) {
+        e.preventDefault();
+        return;
+      }
+      const step = this.tutorialStrictStepId;
+      const allowCanvasDown =
+        step === 'r1_place_vulcan' ||
+        step === 'r2_select_turret' ||
+        step === 'r3_clone_turret' ||
+        step === 'r4_place_cryo';
+      if (!allowCanvasDown) {
+        return;
+      }
+    }
     if (e.pointerType === 'mouse') {
       this.lastHoverWorld = this.clientToWorld(e.clientX, e.clientY);
       if (e.button === 2) {
         e.preventDefault();
-        this.cancelOrDeselectActiveAction();
+        if (!this.level.isTutorial) {
+          this.cancelOrDeselectActiveAction();
+        }
         return;
       }
       if (e.button !== 0) return;
@@ -9493,7 +9759,13 @@ export class SwarmEngine {
           cameraZoom: this.camera.zoom,
           isBarricade: def?.placementType === 'barricade',
         });
-      } else if (!this.pendingPlacement && !this.isBarricadeSetupPhase) {
+      } else if (
+        !this.pendingPlacement &&
+        !this.isBarricadeSetupPhase &&
+        (!this.level.isTutorial ||
+          this.tutorialStrictStepId === null ||
+          this.tutorialStrictStepId === 'r3_clone_turret')
+      ) {
         // Turret Copy / Clone candidate:
         // PC: Shift + Click & Drag from an existing combat turret (empty hand).
         // Mobile/Touch: Short-hold (~320ms) on an existing combat turret.
@@ -9723,6 +9995,9 @@ export class SwarmEngine {
     }
 
     if (this.pendingPlacement?.phase === 'locked') {
+      if (this.level.isTutorial) {
+        return;
+      }
       if (this.activePointers.size === 1) {
         if (this.pinchGestureActive) {
           return;
@@ -9769,6 +10044,10 @@ export class SwarmEngine {
         this.lastPinchMidX = midX;
         this.lastPinchMidY = midY;
       }
+      return;
+    }
+
+    if (this.level.isTutorial) {
       return;
     }
 
@@ -9875,6 +10154,35 @@ export class SwarmEngine {
       const dropY = applyTrayDragThumbOffset(e.clientY, pointerType);
       const world = this.clientToWorld(e.clientX, dropY);
       const def = TOWER_BY_ID[p.towerId];
+
+      if (this.level.isTutorial && this.tutorialStrictStepId !== null) {
+        const pad2 = BOOTCAMP_PADS.find((pad) => pad.id === 'pad_2');
+        if (
+          this.tutorialStrictStepId !== 'r3_clone_turret' ||
+          !pad2 ||
+          Math.hypot(world.x - pad2.x, world.y - pad2.y) > 58
+        ) {
+          this.audio.playError();
+          this.callbacks.onToast('Drop clone onto TILE #2', 'info');
+          this.cancelPendingPlacement();
+          this.render();
+          return;
+        }
+        p.phase = 'locked';
+        p.cursorX = pad2.x;
+        p.cursorY = pad2.y;
+        p.worldX = pad2.x;
+        p.worldY = pad2.y;
+        this.revalidatePendingPlacement(true);
+        if (p.valid && p.affordable) {
+          this.confirmPendingPlacement();
+        } else {
+          this.cancelPendingPlacement();
+        }
+        this.render();
+        return;
+      }
+
       const colR = def ? getTowerCollisionHitboxRadius(def.footprintRadius) : 16;
       const { width: mapW, height: mapH } = getLevelDimensions(this.level);
       p.phase = 'locked';
@@ -10012,8 +10320,24 @@ export class SwarmEngine {
     this.canvas.style.cursor = 'grab';
 
     if (wasTracked && remainingBeforeDelete === 1 && !this.gestureDragged && !endedPinch) {
+      if (
+        this.level.isTutorial &&
+        this.tutorialStrictStepId !== null &&
+        this.tutorialStrictStepId !== 'r2_select_turret'
+      ) {
+        return;
+      }
       const { x, y } = this.clientToWorld(e.clientX, e.clientY);
       const tower = this.findTowerAtWorld(x, y);
+      if (this.level.isTutorial) {
+        if (tower && tower.barricadeSlotId === null) {
+          this.inspectedTowerId = tower.instanceId;
+          this.retargetingMortar = false;
+          this.retargetDraftWorld = null;
+          this.emitInspector();
+        }
+        return;
+      }
       if (!tower) {
         this.clearInspection();
       } else if (tower.instanceId === this.inspectedTowerId) {
@@ -10033,7 +10357,7 @@ export class SwarmEngine {
   };
 
   private handleWheel = (e: WheelEvent): void => {
-    if (!this.isInteractiveMatch()) return;
+    if (!this.isInteractiveMatch() || this.level.isTutorial) return;
     e.preventDefault();
     const rect = this.canvas.getBoundingClientRect();
     const factor = Math.exp(-e.deltaY * 0.0014);

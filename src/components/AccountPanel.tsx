@@ -18,17 +18,29 @@ import {
   sanitizeAccountProfile,
   sanitizeUsername,
 } from '../config/account';
-import { AvatarId, CloudAuthProviderId, SaveData } from '../config/types';
+import {
+  AvatarId,
+  CloudAuthProviderId,
+  MenuNotificationBucketId,
+  SaveData,
+} from '../config/types';
 import { getEffectiveUnlockedAvatars } from '../engine/adminMode';
 import { getSharedAudio } from '../engine/audio';
 import { getCloudSaveManager } from '../engine/cloudSave';
 import { getSharedHaptics } from '../engine/haptics';
+import { isMenuNotificationItemUnseen } from '../engine/seenNotifications';
 import { AvatarBadge } from './AvatarBadge';
+import { NewItemPill } from './NotificationDot';
 
 interface AccountPanelProps {
   save: SaveData;
+  notificationSave?: SaveData;
   adminMode: boolean;
   onUpdateAccount: (patch: { username?: string; avatarId?: AvatarId }) => void;
+  onMarkNotificationSeen?: (
+    bucketId: MenuNotificationBucketId,
+    itemId: string | readonly string[]
+  ) => void;
   onNotify: (msg: string, tone: 'info' | 'success' | 'error') => void;
 }
 
@@ -41,10 +53,13 @@ interface AccountPanelProps {
  */
 export const AccountPanel: React.FC<AccountPanelProps> = ({
   save,
+  notificationSave,
   adminMode,
   onUpdateAccount,
+  onMarkNotificationSeen,
   onNotify,
 }) => {
+  const notifSource = notificationSave ?? save;
   const account = sanitizeAccountProfile(save.account);
   const [nameDraft, setNameDraft] = useState(account.username);
   const [copiedId, setCopiedId] = useState(false);
@@ -90,8 +105,17 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
     }
     getSharedAudio().playMenuToggle(true);
     getSharedHaptics().uiTap();
+    onMarkNotificationSeen?.('account', `avatar:${avatarId}`);
+    onMarkNotificationSeen?.('cosmetics', `avatar:${avatarId}`);
     onUpdateAccount({ avatarId });
   };
+
+  const rankItemId = `rank:lv_${levelInfo.level}`;
+  const isRankUnseen = isMenuNotificationItemUnseen(
+    notifSource,
+    'account',
+    rankItemId
+  );
 
   const handleProviderClick = async (providerId: CloudAuthProviderId) => {
     getSharedAudio().playMenuTab();
@@ -177,6 +201,20 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
               <span className="font-mono-num text-[var(--sf-text-muted)]">
                 {levelInfo.totalXp.toLocaleString()} Total XP
               </span>
+              {isRankUnseen && (
+                <button
+                  type="button"
+                  data-testid="account-new-rank-btn"
+                  onClick={() => {
+                    getSharedAudio().playMenuToggle(true);
+                    getSharedHaptics().uiTap();
+                    onMarkNotificationSeen?.('account', rankItemId);
+                  }}
+                  className="inline-flex items-center min-h-[48px] sm:min-h-[32px] px-1"
+                >
+                  <NewItemPill label={`New Rank · Lv ${levelInfo.level}`} />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -265,6 +303,13 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
           {AVATAR_DEFS.map((avatar) => {
             const unlocked = unlockedAvatars.has(avatar.id);
             const active = account.avatarId === avatar.id;
+            const unseen =
+              unlocked &&
+              isMenuNotificationItemUnseen(
+                notifSource,
+                'account',
+                `avatar:${avatar.id}`
+              );
             return (
               <button
                 key={avatar.id}
@@ -278,7 +323,9 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
                     ? 'bg-[var(--sf-surface-2)]/65 border-[var(--sf-border)] opacity-75'
                     : active
                       ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
-                      : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] hover:border-[var(--sf-border-strong)]'
+                      : unseen
+                        ? 'bg-[var(--sf-surface-2)] border-[var(--sf-accent-border)]'
+                        : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] hover:border-[var(--sf-border-strong)]'
                 }`}
               >
                 <AvatarBadge avatarId={avatar.id} size={44} locked={!unlocked} />
@@ -287,7 +334,9 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
                     <span className="font-display text-sm font-bold text-[var(--sf-text)] truncate">
                       {avatar.name}
                     </span>
-                    {active ? (
+                    {unseen ? (
+                      <NewItemPill testId={`account-avatar-unseen-${avatar.id}`} />
+                    ) : active ? (
                       <Check className="w-3.5 h-3.5 text-[var(--sf-accent-text)] shrink-0" />
                     ) : !unlocked ? (
                       <Lock className="w-3 h-3 text-[var(--sf-text-dim)] shrink-0" />

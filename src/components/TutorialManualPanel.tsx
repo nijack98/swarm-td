@@ -23,9 +23,18 @@ import {
   buildDynamicManualGuideSections,
 } from '../config/manualData';
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
-import { BarricadeBranchId, EnemyArchetype } from '../config/types';
+import {
+  BarricadeBranchId,
+  EnemyArchetype,
+  MenuNotificationBucketId,
+  SaveData,
+} from '../config/types';
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
+import {
+  hasUnseenInSubGroup,
+  isMenuNotificationItemUnseen,
+} from '../engine/seenNotifications';
 import {
   COMBINED_ARMS_SYNERGIES,
   getMissingTowerCountForSynergy,
@@ -35,16 +44,22 @@ import {
   isSynergyUnlocked,
 } from '../engine/synergies';
 import { FieldManualModal } from './FieldManualModal';
+import { NewItemPill, NotificationDot } from './NotificationDot';
 import { StarGlyph } from './TowerGlyph';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
 interface TutorialManualPanelProps {
   unlockedTowers: string[];
   seenEnemies: EnemyArchetype[];
+  notificationSave?: SaveData;
   adminMode?: boolean;
   jumpTarget?: ManualJumpTarget | null;
   onConsumeJumpTarget?: () => void;
   onJumpToArmory?: () => void;
+  onMarkNotificationSeen?: (
+    bucketId: MenuNotificationBucketId,
+    itemId: string | readonly string[]
+  ) => void;
   onReplayBootcamp?: () => void;
 }
 
@@ -272,10 +287,12 @@ function renderGuideDiagram(cardId: ManualGuideCardMeta['id']) {
 export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
   unlockedTowers,
   seenEnemies,
+  notificationSave,
   adminMode = false,
   jumpTarget = null,
   onConsumeJumpTarget,
   onJumpToArmory,
+  onMarkNotificationSeen,
   onReplayBootcamp,
 }) => {
   const [subTab, setSubTab] = useState<ManualSubTab>('guide');
@@ -283,6 +300,22 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [highlightedBranchId, setHighlightedBranchId] =
     useState<BarricadeBranchId | null>(null);
+
+  const markManualEntrySeen = useCallback(
+    (tab: ManualSubTab, itemId?: string | null) => {
+      if (!itemId || !onMarkNotificationSeen) return;
+      if (tab === 'turrets') {
+        onMarkNotificationSeen('manual', `turret:${itemId}`);
+      } else if (tab === 'synergies') {
+        onMarkNotificationSeen('manual', `synergy:${itemId}`);
+      } else if (tab === 'roster') {
+        onMarkNotificationSeen('manual', `enemy:${itemId}`);
+      } else if (tab === 'guide') {
+        onMarkNotificationSeen('manual', `guide:${itemId}`);
+      }
+    },
+    [onMarkNotificationSeen]
+  );
 
   const unlockedTowerSet = useMemo(
     () => new Set<string>(unlockedTowers),
@@ -357,9 +390,16 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
       setSubTab(target.tab);
       setHighlightedId(target.itemId ?? null);
       setHighlightedBranchId(target.branchId ?? null);
+      markManualEntrySeen(target.tab, target.itemId);
       scrollToManualElement(target.tab, target.itemId, target.branchId);
     },
-    [highlightedBranchId, highlightedId, scrollToManualElement, subTab]
+    [
+      highlightedBranchId,
+      highlightedId,
+      markManualEntrySeen,
+      scrollToManualElement,
+      subTab,
+    ]
   );
 
   // Consume external jump targets (e.g. "Manual" button on an Armory turret card)
@@ -385,6 +425,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
     setSubTab(jumpTarget.tab);
     setHighlightedId(jumpTarget.itemId ?? null);
     setHighlightedBranchId(jumpTarget.branchId ?? null);
+    markManualEntrySeen(jumpTarget.tab, jumpTarget.itemId);
     scrollToManualElement(
       jumpTarget.tab,
       jumpTarget.itemId,
@@ -484,6 +525,13 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
           >
             <Compass className="w-4 h-4 shrink-0" />
             <span>Basics</span>
+            {notificationSave &&
+              hasUnseenInSubGroup(notificationSave, 'manual', 'guide') && (
+                <NotificationDot
+                  onAccentFill={subTab === 'guide'}
+                  testId="manual-subtab-dot-guide"
+                />
+              )}
           </button>
 
           <button
@@ -502,6 +550,13 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
             <span>
               Turrets ({unlockedTurretCount}/{TOWER_DEFS.length})
             </span>
+            {notificationSave &&
+              hasUnseenInSubGroup(notificationSave, 'manual', 'turrets') && (
+                <NotificationDot
+                  onAccentFill={subTab === 'turrets'}
+                  testId="manual-subtab-dot-turrets"
+                />
+              )}
           </button>
 
           <button
@@ -520,6 +575,13 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
             <span>
               Synergies ({unlockedSynergyCount}/{COMBINED_ARMS_SYNERGIES.length})
             </span>
+            {notificationSave &&
+              hasUnseenInSubGroup(notificationSave, 'manual', 'synergies') && (
+                <NotificationDot
+                  onAccentFill={subTab === 'synergies'}
+                  testId="manual-subtab-dot-synergies"
+                />
+              )}
           </button>
 
           <button
@@ -538,6 +600,13 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
             <span>
               Enemies ({seenEnemyCount}/{ENEMY_DEFS.length})
             </span>
+            {notificationSave &&
+              hasUnseenInSubGroup(notificationSave, 'manual', 'roster') && (
+                <NotificationDot
+                  onAccentFill={subTab === 'roster'}
+                  testId="manual-subtab-dot-roster"
+                />
+              )}
           </button>
         </div>
       </div>
@@ -578,18 +647,38 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
           {guideCards.map((card) => {
             const isWide = card.id === 'missions' || card.id === 'account';
             const diagram = renderGuideDiagram(card.id);
+            const unseen = Boolean(
+              notificationSave &&
+                isMenuNotificationItemUnseen(
+                  notificationSave,
+                  'manual',
+                  `guide:${card.id}`
+                )
+            );
             return (
               <article
                 key={card.id}
                 data-testid={`tutorial-card-${card.id}`}
+                onClick={() => {
+                  if (unseen) {
+                    onMarkNotificationSeen?.('manual', `guide:${card.id}`);
+                  }
+                }}
                 className={`${
                   isWide ? 'md:col-span-2' : ''
-                } bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-4 flex flex-col gap-3`}
+                } bg-[var(--sf-surface)] border rounded-xl p-4 flex flex-col gap-3 transition-colors ${
+                  unseen
+                    ? 'border-[var(--sf-accent)] cursor-pointer'
+                    : 'border-[var(--sf-border)]'
+                }`}
               >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
-                    {card.badge}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
+                      {card.badge}
+                    </span>
+                    {unseen && <NewItemPill />}
+                  </div>
                   <span className="text-[11px] font-mono-num text-[var(--sf-text-muted)]">
                     {card.tag}
                   </span>
@@ -731,16 +820,32 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
             const lockedSynergyCount =
               allSynergies.length - unlockedSynergies.length;
 
+            const unseenTurret = Boolean(
+              notificationSave &&
+                isMenuNotificationItemUnseen(
+                  notificationSave,
+                  'manual',
+                  `turret:${tower.id}`
+                )
+            );
+
             return (
               <article
                 key={tower.id}
                 id={`manual-item-turrets-${tower.id}`}
                 data-testid={`manual-turret-${tower.id}`}
                 data-unlocked="true"
+                onClick={() => {
+                  if (unseenTurret) {
+                    onMarkNotificationSeen?.('manual', `turret:${tower.id}`);
+                  }
+                }}
                 className={`bg-[var(--sf-surface)] rounded-xl p-4 flex flex-col gap-3 transition-shadow ${
                   isHighlighted
                     ? 'border-2 border-[var(--sf-accent)] shadow-lg'
-                    : 'border border-[var(--sf-border-strong)]'
+                    : unseenTurret
+                      ? 'border border-[var(--sf-accent-border)] cursor-pointer'
+                      : 'border border-[var(--sf-border-strong)]'
                 }`}
               >
                 {/* Header */}
@@ -757,6 +862,11 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                         <span className="font-mono-num text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
                           {tower.shortRole}
                         </span>
+                        {unseenTurret && (
+                          <NewItemPill
+                            testId={`manual-turret-unseen-${tower.id}`}
+                          />
+                        )}
                       </div>
                       <div className="text-xs font-mono-num text-[var(--sf-text-muted)] mt-0.5">
                         ${tower.buildCost} ·{' '}
@@ -1089,16 +1199,32 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                 );
               }
 
+              const unseenSynergy = Boolean(
+                notificationSave &&
+                  isMenuNotificationItemUnseen(
+                    notificationSave,
+                    'manual',
+                    `synergy:${syn.id}`
+                  )
+              );
+
               return (
                 <article
                   key={syn.id}
                   id={`manual-item-synergies-${syn.id}`}
                   data-testid={`manual-synergy-${syn.id}`}
                   data-unlocked="true"
+                  onClick={() => {
+                    if (unseenSynergy) {
+                      onMarkNotificationSeen?.('manual', `synergy:${syn.id}`);
+                    }
+                  }}
                   className={`bg-[var(--sf-surface)] rounded-xl p-4 flex flex-col gap-3 transition-shadow ${
                     isHighlighted
                       ? 'border-2 border-[var(--sf-accent)] shadow-lg'
-                      : 'border border-[var(--sf-border-strong)]'
+                      : unseenSynergy
+                        ? 'border border-[var(--sf-accent-border)] cursor-pointer'
+                        : 'border border-[var(--sf-border-strong)]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2 flex-wrap">
@@ -1108,6 +1234,11 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                         <h4 className="font-display text-lg font-extrabold text-[var(--sf-text)] leading-tight">
                           {syn.name}
                         </h4>
+                        {unseenSynergy && (
+                          <NewItemPill
+                            testId={`manual-synergy-unseen-${syn.id}`}
+                          />
+                        )}
                       </div>
                       <div className="font-mono-num text-xs text-[var(--sf-text-muted)]">
                         {syn.formula}
@@ -1216,6 +1347,8 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
           adminMode={adminMode}
           inMatch={false}
           embedded
+          notificationSave={notificationSave}
+          onMarkNotificationSeen={onMarkNotificationSeen}
         />
       )}
     </div>

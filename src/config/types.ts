@@ -605,6 +605,20 @@ export interface GameSettings {
   debugHitboxes?: boolean;
 }
 
+export type MenuNotificationTabId =
+  | 'play'
+  | 'armory'
+  | 'cosmetics'
+  | 'manual'
+  | 'account';
+
+export type MenuNotificationBucketId = MenuNotificationTabId | 'changelog';
+
+/** Persisted per-item seen tracker keyed by bucket/tab ID -> array of seen item IDs. */
+export type SeenMenuNotifications = Partial<
+  Record<MenuNotificationBucketId, string[]>
+>;
+
 export interface SaveData {
   version: number;
   unlockedTowers: string[];
@@ -629,6 +643,8 @@ export interface SaveData {
   cosmetics?: EquippedCosmetics;
   /** True once the player finishes or skips the 5-round Bootcamp tutorial. */
   tutorialCompleted?: boolean;
+  /** Per-item seen state for Main Menu notification dots (tab dots only clear once every item inside is read/viewed). */
+  seenMenuNotifications?: SeenMenuNotifications;
 }
 
 export interface TutorialRuntimeSummary {

@@ -55,6 +55,11 @@ import {
   loadMutedPreference,
 } from './audio';
 import { MAX_HIGH_SCORE_ENTRIES, recordHighScoreInSave } from './scoring';
+import {
+  createBaselineSeenNotifications,
+  markMenuNotificationSeenInSave,
+  sanitizeSeenMenuNotifications,
+} from './seenNotifications';
 
 export const SAVE_STORAGE_KEY = 'swarmfront_td_save_v1';
 export const SAVE_SCHEMA_VERSION = 4;
@@ -167,6 +172,7 @@ export function createDefaultSave(): SaveData {
     account: sanitizeAccountProfile(undefined),
     cosmetics: { ...DEFAULT_EQUIPPED_COSMETICS },
     tutorialCompleted: false,
+    seenMenuNotifications: createBaselineSeenNotifications(),
   };
 }
 
@@ -386,6 +392,9 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       typeof parsed.tutorialCompleted === 'boolean'
         ? parsed.tutorialCompleted
         : hasExistingProgress;
+    const seenMenuNotifications = sanitizeSeenMenuNotifications(
+      parsed.seenMenuNotifications
+    );
 
     const draftSave: SaveData = {
       version: SAVE_SCHEMA_VERSION,
@@ -402,6 +411,7 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       account: sanitizedAccount,
       cosmetics: sanitizedCosmetics,
       tutorialCompleted,
+      seenMenuNotifications,
     };
 
     if (!isAvatarUnlocked(draftSave, sanitizedAccount.avatarId)) {
@@ -832,10 +842,14 @@ export function canUnlockTower(save: SaveData, towerId: string): boolean {
 export function unlockTowerInSave(save: SaveData, towerId: string): SaveData {
   if (!canUnlockTower(save, towerId)) return save;
   const unlocked = Array.isArray(save?.unlockedTowers) ? save.unlockedTowers : [];
-  return {
+  const withTower: SaveData = {
     ...save,
     unlockedTowers: [...unlocked, towerId],
   };
+  return markMenuNotificationSeenInSave(withTower, 'armory', [
+    `unlock_ready:${towerId}`,
+    `tower:${towerId}`,
+  ]);
 }
 
 export function areUpgradePrereqsMet(save: SaveData, nodeId: string): boolean {

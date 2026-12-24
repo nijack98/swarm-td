@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { DEFAULT_AVATAR_ID, isAvatarUnlocked, sanitizeAccountProfile } from './config/account';
+import { CURRENT_VERSION } from './config/changelog';
 import { sanitizeEquippedCosmetics } from './config/cosmetics';
 import { CosmeticsProvider } from './config/cosmeticsContext';
 import {
@@ -13,6 +14,8 @@ import { DEFAULT_THEME_ID, applyThemeToDocument } from './config/themes';
 import { TOWER_DEFS } from './config/towers';
 import {
   BOOTCAMP_LEVEL_DEF,
+  BootcampActiveModal,
+  BootcampCanvasSpotlight,
   getMatchUnlockedTowers,
   resolveBootcampTutorialStep,
 } from './config/tutorial';
@@ -25,6 +28,7 @@ import {
   HudSnapshot,
   InspectedTowerInfo,
   LevelDef,
+  MenuNotificationBucketId,
   PendingPlacementInfo,
   RunOutcome,
   SaveData,
@@ -77,6 +81,7 @@ import {
   ResetDrainSnapshot,
   buildResetDrainSnapshot,
 } from './engine/resetProgress';
+import { markMenuNotificationSeenInSave } from './engine/seenNotifications';
 import { ArmoryModal } from './components/ArmoryModal';
 import { BarricadeSetupBar } from './components/BarricadeSetupBar';
 import { BootcampOverlay } from './components/BootcampOverlay';
@@ -717,38 +722,55 @@ export default function App() {
     engineRef.current?.upgradeInspectedTowerTrack(trackId);
   }, []);
 
+  const handleMarkNotificationSeen = useCallback(
+    (
+      bucketId: MenuNotificationBucketId,
+      itemIds: string | readonly string[]
+    ) => {
+      const nextReal = markMenuNotificationSeenInSave(
+        saveRef.current,
+        bucketId,
+        itemIds
+      );
+      if (nextReal !== saveRef.current) {
+        saveRef.current = nextReal;
+        setSave(nextReal);
+        persistSaveData(nextReal);
+        if (!adminModeRef.current) {
+          engineRef.current?.updateSave(nextReal);
+        }
+      }
+    },
+    []
+  );
+
   const handleOpenFieldManualInMatch = useCallback(() => {
     const audio = getSharedAudio();
     audio.unlockFromGesture();
     audio.playMenuModal(true);
     getSharedHaptics().uiTap();
-    if (hud.isTutorial) {
-      setBootcampTourStage((prev) => Math.max(prev, 1));
-    }
     engineRef.current?.setPaused(true);
     setActiveOverlay('manual');
-  }, [hud.isTutorial]);
+  }, []);
 
   const handleOpenChangelogInMatch = useCallback(() => {
     const audio = getSharedAudio();
     audio.unlockFromGesture();
     audio.playMenuModal(true);
     getSharedHaptics().uiTap();
+    handleMarkNotificationSeen('changelog', `version:${CURRENT_VERSION}`);
     engineRef.current?.setPaused(true);
     setActiveOverlay('changelog');
-  }, []);
+  }, [handleMarkNotificationSeen]);
 
   const handleOpenMenu = useCallback(() => {
     const audio = getSharedAudio();
     audio.unlockFromGesture();
     audio.playMenuModal(true);
     getSharedHaptics().uiTap();
-    if (hud.isTutorial) {
-      setBootcampTourStage((prev) => Math.max(prev, 2));
-    }
     engineRef.current?.setPaused(true);
     setActiveOverlay('menu');
-  }, [hud.isTutorial]);
+  }, []);
 
   const handleAcknowledgeIntel = useCallback(() => {
     // Auto-resume simulation at 1x speed when dismissing the last First-Seen Intel Card
@@ -917,6 +939,15 @@ export default function App() {
     [effectiveSave.unlockedTowers, isBootcampActive]
   );
 
+  const bootcampActiveModal: BootcampActiveModal =
+    activeOverlay === 'manual'
+      ? 'manual'
+      : activeOverlay === 'menu'
+        ? 'menu'
+        : activeOverlay === 'settings'
+          ? 'settings'
+          : 'none';
+
   const activeBootcampStep = useMemo(() => {
     if (!showGameplayHud || !hud.isTutorial) return null;
     return resolveBootcampTutorialStep({
@@ -924,9 +955,12 @@ export default function App() {
       isPrepPhase: hud.isPrepPhase,
       waitingBetweenWaves: hud.waitingBetweenWaves,
       tourStage: bootcampTourStage,
+      activeModal: bootcampActiveModal,
       deviceMode: isPcSingleClick ? 'pc' : 'mobile',
       summary: hud.tutorialSummary,
       hasPendingPlacement: Boolean(pendingPlacement),
+      pendingTowerId: pendingPlacement?.towerId ?? null,
+      pendingPhase: pendingPlacement?.phase ?? null,
       hasInspectedTower: Boolean(inspectedTower),
       upgradeSheetOpen,
     });
@@ -938,9 +972,32 @@ export default function App() {
     hud.waitingBetweenWaves,
     hud.tutorialSummary,
     bootcampTourStage,
+    bootcampActiveModal,
     isPcSingleClick,
     pendingPlacement,
     inspectedTower,
+    upgradeSheetOpen,
+  ]);
+
+  // Auto-close mobile upgrade sheet once Round 2 Damage upgrade completes so Call Wave is ready
+  useEffect(() => {
+    if (
+      hud.isTutorial &&
+      hud.wave === 1 &&
+      hud.waitingBetweenWaves &&
+      hud.tutorialSummary?.hasUpgradedTurret &&
+      upgradeSheetOpen
+    ) {
+      engineRef.current?.setUpgradePreviewTrack(null);
+      setUpgradeSheetOpen(false);
+      engineRef.current?.clearInspection();
+      engineRef.current?.setPaused(false);
+    }
+  }, [
+    hud.isTutorial,
+    hud.wave,
+    hud.waitingBetweenWaves,
+    hud.tutorialSummary?.hasUpgradedTurret,
     upgradeSheetOpen,
   ]);
 
@@ -948,17 +1005,28 @@ export default function App() {
     engineRef.current?.setTutorialHighlightState(
       activeBootcampStep?.highlightPadId ?? null,
       activeBootcampStep?.highlightTurretMode ?? 'none',
-      Boolean(activeBootcampStep?.showCloneArrow)
+      Boolean(activeBootcampStep?.showCloneArrow),
+      activeBootcampStep?.id ?? null
     );
   }, [
+    activeBootcampStep?.id,
     activeBootcampStep?.highlightPadId,
     activeBootcampStep?.highlightTurretMode,
     activeBootcampStep?.showCloneArrow,
   ]);
 
+  const getBootcampCanvasSpotlightRect = useCallback(
+    (spec: BootcampCanvasSpotlight) =>
+      engineRef.current?.getTutorialSpotlightScreenRect(spec) ?? null,
+    []
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Shift') {
+        if (activeBootcampStep && activeBootcampStep.id !== 'r3_clone_turret') {
+          return;
+        }
         if (
           !shouldIgnoreGameplayHotkey({
             screen: hud.screen,
@@ -984,6 +1052,76 @@ export default function App() {
         if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           handleAcknowledgeIntel();
+        }
+        return;
+      }
+
+      // Strict Bootcamp Tutorial Rails: only permit the exact hotkey matching the active step
+      if (activeBootcampStep) {
+        const stepId = activeBootcampStep.id;
+        if (stepId === 'r1_open_manual' && (e.key === 'b' || e.key === 'B')) {
+          e.preventDefault();
+          handleOpenFieldManualInMatch();
+          return;
+        }
+        if (stepId === 'r1_close_manual' && e.key === 'Escape') {
+          e.preventDefault();
+          getSharedAudio().playMenuModal(false);
+          getSharedHaptics().uiTap();
+          setActiveOverlay('none');
+          setBootcampTourStage((prev) => Math.max(prev, 1));
+          engineRef.current?.setPaused(false);
+          return;
+        }
+        if (stepId === 'r1_open_menu' && e.key === 'Escape') {
+          e.preventDefault();
+          handleOpenMenu();
+          return;
+        }
+        if (stepId === 'r1_close_settings' && e.key === 'Escape') {
+          e.preventDefault();
+          setActiveOverlay('none');
+          setBootcampTourStage((prev) => Math.max(prev, 2));
+          engineRef.current?.setPaused(false);
+          return;
+        }
+        if (stepId === 'r1_select_vulcan') {
+          const slotIdx = resolveBuildSlotHotkeyIndex(e.key, e.code);
+          const vulcanIdx = TOWER_DEFS.findIndex((t) => t.id === 'vulcan');
+          if (slotIdx === vulcanIdx && slotIdx >= 0) {
+            e.preventDefault();
+            engineRef.current?.startPendingPlacement('vulcan');
+          }
+          return;
+        }
+        if (stepId === 'r4_select_cryo') {
+          const slotIdx = resolveBuildSlotHotkeyIndex(e.key, e.code);
+          const cryoIdx = TOWER_DEFS.findIndex((t) => t.id === 'cryo');
+          if (slotIdx === cryoIdx && slotIdx >= 0) {
+            e.preventDefault();
+            engineRef.current?.startPendingPlacement('cryo');
+          }
+          return;
+        }
+        if (
+          (stepId === 'r1_confirm_vulcan' || stepId === 'r4_confirm_cryo') &&
+          e.key === 'Enter'
+        ) {
+          e.preventDefault();
+          engineRef.current?.confirmPendingPlacement();
+          return;
+        }
+        if (
+          (stepId === 'r1_start_wave' ||
+            stepId === 'r2_start_wave' ||
+            stepId === 'r3_start_wave' ||
+            stepId === 'r4_start_wave' ||
+            stepId === 'r5_start_final') &&
+          (e.key === 'w' || e.key === 'W')
+        ) {
+          e.preventDefault();
+          engineRef.current?.callNextWaveEarly();
+          return;
         }
         return;
       }
@@ -1150,6 +1288,7 @@ export default function App() {
     activeMenuTab,
     activeOverlay,
     activeIntelEnemy,
+    activeBootcampStep,
     pendingPlacement,
     inspectedTower,
     upgradeSheetOpen,
@@ -1203,6 +1342,9 @@ export default function App() {
           onContextMenu={(e) => {
             if (!showGameplayHud) return;
             e.preventDefault();
+            if (activeBootcampStep) {
+              return;
+            }
             if (upgradeSheetOpen) {
               handleCloseUpgradeSheet();
             } else {
@@ -1311,15 +1453,6 @@ export default function App() {
           {/* Live Boss HP Bar (shifts below top-left Next Wave pill on narrow viewports) */}
           {showGameplayHud && hud.activeBoss && (
             <BossHpBar boss={hud.activeBoss} shiftedDown={true} />
-          )}
-
-          {/* Non-blocking Guided Bootcamp Tutorial Callout & Spotlight Ring */}
-          {activeBootcampStep && activeOverlay === 'none' && !activeIntelEnemy && (
-            <BootcampOverlay
-              step={activeBootcampStep}
-              onAdvanceTour={() => setBootcampTourStage((prev) => Math.min(2, prev + 1))}
-              onSkipTutorial={handleSkipBootcamp}
-            />
           )}
 
           {/* Corner Reset View Button (active during both Playing and Tactical Pause) */}
@@ -1508,6 +1641,7 @@ export default function App() {
       {hud.screen === 'title' && (
         <TitleScreen
           save={effectiveSave}
+          notificationSave={save}
           activeTheme={gameSettings.theme}
           unlockedThemes={effectiveUnlockedThemes}
           adminMode={adminMode}
@@ -1526,6 +1660,7 @@ export default function App() {
           onSelectTheme={(theme: ThemeId) => handleUpdateSettings({ theme })}
           onUpdateCosmetics={handleUpdateCosmetics}
           onUpdateAccount={handleUpdateAccount}
+          onMarkNotificationSeen={handleMarkNotificationSeen}
           onNotify={showToast}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
@@ -1548,6 +1683,7 @@ export default function App() {
             audio.unlockFromGesture();
             audio.playMenuModal(true);
             getSharedHaptics().uiTap();
+            handleMarkNotificationSeen('changelog', `version:${CURRENT_VERSION}`);
             setActiveOverlay('changelog');
           }}
           onOpenMapGenerator={() => setActiveOverlay('map_generator')}
@@ -1695,6 +1831,8 @@ export default function App() {
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
+          notificationSave={save}
+          onMarkNotificationSeen={handleMarkNotificationSeen}
           onClose={() => {
             getSharedAudio().playMenuModal(false);
             getSharedHaptics().uiTap();
@@ -1717,7 +1855,7 @@ export default function App() {
         />
       )}
 
-      {/* Field Manual / Enemy Encyclopedia Modal (closing never auto-unpauses) */}
+      {/* Field Manual / Enemy Encyclopedia Modal (closing never auto-unpauses outside Bootcamp tour) */}
       {activeOverlay === 'manual' && (
         <FieldManualModal
           seenEnemies={effectiveSave.seenEnemies}
@@ -1725,10 +1863,16 @@ export default function App() {
           adminMode={adminMode}
           inMatch={showGameplayHud}
           onReplayBootcamp={handleStartBootcamp}
+          notificationSave={save}
+          onMarkNotificationSeen={handleMarkNotificationSeen}
           onClose={() => {
             getSharedAudio().playMenuModal(false);
             getSharedHaptics().uiTap();
             setActiveOverlay('none');
+            if (hud.isTutorial && bootcampTourStage < 1) {
+              setBootcampTourStage(1);
+              engineRef.current?.setPaused(false);
+            }
           }}
         />
       )}
@@ -1756,7 +1900,13 @@ export default function App() {
           onToggleAdminMode={handleToggleAdminMode}
           onOpenResetProgress={() => setActiveOverlay('reset')}
           onReplayBootcamp={handleStartBootcamp}
-          onClose={() => setActiveOverlay('none')}
+          onClose={() => {
+            setActiveOverlay('none');
+            if (hud.isTutorial && bootcampTourStage < 2) {
+              setBootcampTourStage(2);
+              engineRef.current?.setPaused(false);
+            }
+          }}
         />
       )}
 
@@ -1774,6 +1924,15 @@ export default function App() {
           enemyId={activeIntelEnemy}
           queuedCount={intelQueue.length}
           onAcknowledge={handleAcknowledgeIntel}
+        />
+      )}
+
+      {/* Strict-Rails Dimmed Spotlight Bootcamp Overlay (renders above HUD & active tour modals) */}
+      {activeBootcampStep && !outcome && !activeIntelEnemy && (
+        <BootcampOverlay
+          step={activeBootcampStep}
+          getCanvasSpotlightRect={getBootcampCanvasSpotlightRect}
+          onSkipTutorial={handleSkipBootcamp}
         />
       )}
 

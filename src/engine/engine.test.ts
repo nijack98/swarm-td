@@ -198,6 +198,16 @@ import {
   getMatchUnlockedTowers,
   resolveBootcampTutorialStep,
 } from '../config/tutorial';
+import {
+  MENU_NOTIFICATION_BUCKETS,
+  getUnseenCountsByBucket,
+  getUnseenItemsForBucket,
+  hasUnseenInBucket,
+  hasUnseenInSubGroup,
+  isMenuNotificationItemUnseen,
+  markMenuNotificationSeenInSave,
+  sanitizeSeenMenuNotifications,
+} from './seenNotifications';
 import { buildDynamicManualGuideSections } from '../config/manualData';
 import {
   ARMOR_SHRED_DAMAGE_AMP,
@@ -2809,12 +2819,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.8-alpha');
-  assert.equal(CHANGELOG.length, 40);
+  assert.equal(CURRENT_VERSION, 'v0.11.9-alpha');
+  assert.equal(CHANGELOG.length, 41);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.9-alpha',
       'v0.11.8-alpha',
       'v0.11.7-alpha',
       'v0.11.6-alpha',
@@ -5312,26 +5323,39 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
     });
   }
 
-  // 5. Strict Device-Specific Spotlights & Copy
+  // 5. Strict Device-Specific Spotlights & Concise Action-First Copy
   const mobileForbiddenInPc = [
+    'Short-Hold',
     'Short-hold',
     'short-hold',
     'tap Confirm',
+    'Tap Confirm',
     'bottom tray',
     'On mobile',
   ];
   const pcForbiddenInMobile = [
     'Ctrl+Z',
+    'Shift+',
     'Shift +',
     'Right-Click',
     'hotkey',
     'single-click',
     'docked side panel',
+    'press B',
+    'press Esc',
+    'press W',
+    'press 1',
+    'press 5',
   ];
 
+  assert.equal(ALL_BOOTCAMP_STEP_IDS.length, 25);
   for (const stepId of ALL_BOOTCAMP_STEP_IDS) {
     const pcCopy = getBootcampStepCopy(stepId, 'pc');
     const pcText = `${pcCopy.title} ${pcCopy.body}`;
+    assert.ok(
+      pcCopy.title.length <= 28 && pcCopy.body.length <= 64,
+      `PC prompt for ${stepId} should stay short and action-first: ${pcText}`
+    );
     for (const phrase of mobileForbiddenInPc) {
       assert.equal(
         pcText.includes(phrase),
@@ -5342,6 +5366,10 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
 
     const mobileCopy = getBootcampStepCopy(stepId, 'mobile');
     const mobileText = `${mobileCopy.title} ${mobileCopy.body}`;
+    assert.ok(
+      mobileCopy.title.length <= 28 && mobileCopy.body.length <= 64,
+      `Mobile prompt for ${stepId} should stay short and action-first: ${mobileText}`
+    );
     for (const phrase of pcForbiddenInMobile) {
       assert.equal(
         mobileText.includes(phrase),
@@ -5351,7 +5379,7 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
     }
   }
 
-  // Step resolver progression across Rounds 1 -> 5 for both PC and Mobile
+  // Strict action-driven step resolver progression across Rounds 1 -> 5 for both PC and Mobile
   const emptySummary = {
     placedCombatCount: 0,
     hasVulcan: false,
@@ -5383,34 +5411,83 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
   };
 
   for (const deviceMode of ['pc', 'mobile'] as const) {
-    assert.equal(
-      resolveBootcampTutorialStep({
-        wave: 0,
-        isPrepPhase: true,
-        waitingBetweenWaves: false,
-        tourStage: 0,
-        deviceMode,
-        summary: emptySummary,
-        hasPendingPlacement: false,
-        hasInspectedTower: false,
-        upgradeSheetOpen: false,
-      }).id,
-      'r1_tour_manual'
-    );
-    assert.equal(
-      resolveBootcampTutorialStep({
-        wave: 0,
-        isPrepPhase: true,
-        waitingBetweenWaves: false,
-        tourStage: 1,
-        deviceMode,
-        summary: emptySummary,
-        hasPendingPlacement: false,
-        hasInspectedTower: false,
-        upgradeSheetOpen: false,
-      }).id,
-      'r1_tour_settings'
-    );
+    // Round 1 Interface Tour: Open Manual -> Close Manual -> Open Menu -> Open Settings -> Close Settings
+    const stepOpenManual = resolveBootcampTutorialStep({
+      wave: 0,
+      isPrepPhase: true,
+      waitingBetweenWaves: false,
+      tourStage: 0,
+      activeModal: 'none',
+      deviceMode,
+      summary: emptySummary,
+      hasPendingPlacement: false,
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(stepOpenManual.id, 'r1_open_manual');
+    assert.equal(stepOpenManual.spotlightTestId, 'open-field-manual-btn');
+
+    const stepCloseManual = resolveBootcampTutorialStep({
+      wave: 0,
+      isPrepPhase: true,
+      waitingBetweenWaves: false,
+      tourStage: 0,
+      activeModal: 'manual',
+      deviceMode,
+      summary: emptySummary,
+      hasPendingPlacement: false,
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(stepCloseManual.id, 'r1_close_manual');
+    assert.equal(stepCloseManual.spotlightTestId, 'close-field-manual-btn');
+
+    const stepOpenMenu = resolveBootcampTutorialStep({
+      wave: 0,
+      isPrepPhase: true,
+      waitingBetweenWaves: false,
+      tourStage: 1,
+      activeModal: 'none',
+      deviceMode,
+      summary: emptySummary,
+      hasPendingPlacement: false,
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(stepOpenMenu.id, 'r1_open_menu');
+    assert.equal(stepOpenMenu.spotlightTestId, 'open-sector-menu-btn');
+
+    const stepOpenSettings = resolveBootcampTutorialStep({
+      wave: 0,
+      isPrepPhase: true,
+      waitingBetweenWaves: false,
+      tourStage: 1,
+      activeModal: 'menu',
+      deviceMode,
+      summary: emptySummary,
+      hasPendingPlacement: false,
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(stepOpenSettings.id, 'r1_open_settings');
+    assert.equal(stepOpenSettings.spotlightTestId, 'pause-settings-btn');
+
+    const stepCloseSettings = resolveBootcampTutorialStep({
+      wave: 0,
+      isPrepPhase: true,
+      waitingBetweenWaves: false,
+      tourStage: 1,
+      activeModal: 'settings',
+      deviceMode,
+      summary: emptySummary,
+      hasPendingPlacement: false,
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(stepCloseSettings.id, 'r1_close_settings');
+    assert.equal(stepCloseSettings.spotlightTestId, 'close-settings-btn');
+
+    // Round 1 Vulcan Selection & Placement
     assert.equal(
       resolveBootcampTutorialStep({
         wave: 0,
@@ -5423,8 +5500,43 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
         hasInspectedTower: false,
         upgradeSheetOpen: false,
       }).id,
+      'r1_select_vulcan'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 0,
+        isPrepPhase: true,
+        waitingBetweenWaves: false,
+        tourStage: 2,
+        deviceMode,
+        summary: emptySummary,
+        hasPendingPlacement: true,
+        pendingTowerId: 'vulcan',
+        pendingPhase: 'dragging',
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
       'r1_place_vulcan'
     );
+    if (deviceMode === 'mobile') {
+      assert.equal(
+        resolveBootcampTutorialStep({
+          wave: 0,
+          isPrepPhase: true,
+          waitingBetweenWaves: false,
+          tourStage: 2,
+          deviceMode,
+          summary: emptySummary,
+          hasPendingPlacement: true,
+          pendingTowerId: 'vulcan',
+          pendingPhase: 'locked',
+          hasInspectedTower: false,
+          upgradeSheetOpen: false,
+        }).id,
+        'r1_confirm_vulcan'
+      );
+    }
+
     assert.equal(
       resolveBootcampTutorialStep({
         wave: 0,
@@ -5453,6 +5565,8 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
       }).id,
       'r1_combat'
     );
+
+    // Round 2 Upgrade Sequence
     assert.equal(
       resolveBootcampTutorialStep({
         wave: 1,
@@ -5465,7 +5579,37 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
         hasInspectedTower: false,
         upgradeSheetOpen: false,
       }).id,
-      'r2_upgrade_turret'
+      'r2_select_turret'
+    );
+    if (deviceMode === 'mobile') {
+      assert.equal(
+        resolveBootcampTutorialStep({
+          wave: 1,
+          isPrepPhase: false,
+          waitingBetweenWaves: true,
+          tourStage: 2,
+          deviceMode,
+          summary: oneVulcanSummary,
+          hasPendingPlacement: false,
+          hasInspectedTower: true,
+          upgradeSheetOpen: false,
+        }).id,
+        'r2_open_upgrades'
+      );
+    }
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 1,
+        isPrepPhase: false,
+        waitingBetweenWaves: true,
+        tourStage: 2,
+        deviceMode,
+        summary: oneVulcanSummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: true,
+        upgradeSheetOpen: deviceMode === 'mobile',
+      }).id,
+      'r2_upgrade_damage'
     );
     assert.equal(
       resolveBootcampTutorialStep({
@@ -5481,20 +5625,22 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
       }).id,
       'r2_start_wave'
     );
-    assert.equal(
-      resolveBootcampTutorialStep({
-        wave: 2,
-        isPrepPhase: false,
-        waitingBetweenWaves: true,
-        tourStage: 2,
-        deviceMode,
-        summary: upgradedSummary,
-        hasPendingPlacement: false,
-        hasInspectedTower: false,
-        upgradeSheetOpen: false,
-      }).id,
-      'r3_clone_turret'
-    );
+
+    // Round 3 Clone Sequence
+    const cloneStep = resolveBootcampTutorialStep({
+      wave: 2,
+      isPrepPhase: false,
+      waitingBetweenWaves: true,
+      tourStage: 2,
+      deviceMode,
+      summary: upgradedSummary,
+      hasPendingPlacement: false,
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(cloneStep.id, 'r3_clone_turret');
+    assert.equal(cloneStep.canvasSpotlight?.kind, 'clone_pair');
+
     assert.equal(
       resolveBootcampTutorialStep({
         wave: 2,
@@ -5509,6 +5655,8 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
       }).id,
       'r3_start_wave'
     );
+
+    // Round 4 Cryo Shatter Synergy Sequence
     assert.equal(
       resolveBootcampTutorialStep({
         wave: 3,
@@ -5521,8 +5669,42 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
         hasInspectedTower: false,
         upgradeSheetOpen: false,
       }).id,
-      'r4_place_synergy'
+      'r4_select_cryo'
     );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 3,
+        isPrepPhase: false,
+        waitingBetweenWaves: true,
+        tourStage: 2,
+        deviceMode,
+        summary: clonedSummary,
+        hasPendingPlacement: true,
+        pendingTowerId: 'cryo',
+        pendingPhase: 'dragging',
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r4_place_cryo'
+    );
+    if (deviceMode === 'mobile') {
+      assert.equal(
+        resolveBootcampTutorialStep({
+          wave: 3,
+          isPrepPhase: false,
+          waitingBetweenWaves: true,
+          tourStage: 2,
+          deviceMode,
+          summary: clonedSummary,
+          hasPendingPlacement: true,
+          pendingTowerId: 'cryo',
+          pendingPhase: 'locked',
+          hasInspectedTower: false,
+          upgradeSheetOpen: false,
+        }).id,
+        'r4_confirm_cryo'
+      );
+    }
     assert.equal(
       resolveBootcampTutorialStep({
         wave: 3,
@@ -5537,6 +5719,8 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
       }).id,
       'r4_start_wave'
     );
+
+    // Round 5 Final Swarm
     assert.equal(
       resolveBootcampTutorialStep({
         wave: 4,
@@ -5567,6 +5751,188 @@ test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migr
     );
   }
 });
+
+test('v0.11.9-alpha Dynamic Main Menu Seen Notification Dots: Per-Item Tracking, Non-Clearing Tab Visits, Dynamic Unlocks/Patches & Safe Migration', () => {
+  // 1. Fresh default save starts with zero false-positive notification dots across all 6 buckets
+  const fresh = createDefaultSave();
+  const initialCounts = getUnseenCountsByBucket(fresh, CURRENT_VERSION);
+  for (const bucket of MENU_NOTIFICATION_BUCKETS) {
+    assert.equal(
+      initialCounts[bucket],
+      0,
+      `Expected 0 unseen items in "${bucket}" on fresh save, got ${initialCounts[bucket]}: ${JSON.stringify(
+        getUnseenItemsForBucket(fresh, bucket, CURRENT_VERSION)
+      )}`
+    );
+    assert.equal(hasUnseenInBucket(fresh, bucket, CURRENT_VERSION), false);
+  }
+
+  // 2. Completing Bootcamp unlocks Testing Grounds -> lights up Play tab ('biome:testing_grounds')
+  const afterBootcamp = completeTutorialInSave(fresh);
+  assert.equal(hasUnseenInBucket(afterBootcamp, 'play', CURRENT_VERSION), true);
+  assert.equal(
+    isMenuNotificationItemUnseen(afterBootcamp, 'play', 'biome:testing_grounds'),
+    true
+  );
+
+  // 3. Discovering 2 enemies lights up Manual tab + Enemies sub-tab; viewing ONLY 1 enemy keeps Manual dot lit!
+  let withDiscoveries = markEnemySeenInSave(afterBootcamp, 'shambler');
+  withDiscoveries = markEnemySeenInSave(withDiscoveries, 'sprinter');
+  assert.equal(hasUnseenInBucket(withDiscoveries, 'manual', CURRENT_VERSION), true);
+  assert.equal(
+    hasUnseenInSubGroup(withDiscoveries, 'manual', 'roster', CURRENT_VERSION),
+    true
+  );
+  assert.equal(
+    getUnseenCountsByBucket(withDiscoveries, CURRENT_VERSION).manual,
+    2
+  );
+
+  // Viewing Shambler marks only 'enemy:shambler' seen — Manual tab dot MUST remain lit for Sprinter
+  const afterOneEnemyViewed = markMenuNotificationSeenInSave(
+    withDiscoveries,
+    'manual',
+    'enemy:shambler'
+  );
+  assert.equal(
+    isMenuNotificationItemUnseen(afterOneEnemyViewed, 'manual', 'enemy:shambler'),
+    false
+  );
+  assert.equal(
+    isMenuNotificationItemUnseen(afterOneEnemyViewed, 'manual', 'enemy:sprinter'),
+    true
+  );
+  assert.equal(
+    hasUnseenInBucket(afterOneEnemyViewed, 'manual', CURRENT_VERSION),
+    true
+  );
+
+  // Viewing Sprinter clears the final item inside Manual -> Manual tab dot now clears
+  const afterBothEnemiesViewed = markMenuNotificationSeenInSave(
+    afterOneEnemyViewed,
+    'manual',
+    'enemy:sprinter'
+  );
+  assert.equal(
+    hasUnseenInBucket(afterBothEnemiesViewed, 'manual', CURRENT_VERSION),
+    false
+  );
+
+  // 4. Clearing Sector 1 (3 Stars + Biomass + XP) dynamically lights up Play (Sector 2 + Hardcore),
+  //    Armory (affordable turrets + first Biomass skill), Cosmetics (Amber CRT theme), and Account (Lv 2+)
+  const afterSector1 = recordRunCompletion(afterBothEnemiesViewed, {
+    level: LEVEL_DEFS[0],
+    mode: 'normal',
+    victory: true,
+    baseHp: 20,
+    maxBaseHp: 20,
+    elapsedSeconds: 85,
+    waveReached: LEVEL_DEFS[0].waves.length,
+    kills: 260,
+    biomassEarned: 900,
+    peakSwarm: 100,
+  }).nextSave;
+
+  assert.equal(
+    isMenuNotificationItemUnseen(afterSector1, 'play', 'sector:lvl_2'),
+    true
+  );
+  assert.equal(
+    isMenuNotificationItemUnseen(afterSector1, 'play', 'mode:lvl_1:hardcore'),
+    true
+  );
+  assert.equal(
+    isMenuNotificationItemUnseen(afterSector1, 'cosmetics', 'theme:amber-crt'),
+    true
+  );
+  assert.equal(
+    hasUnseenInSubGroup(afterSector1, 'cosmetics', 'themes', CURRENT_VERSION),
+    true
+  );
+  assert.equal(
+    isMenuNotificationItemUnseen(afterSector1, 'armory', 'unlock_ready:cryo'),
+    true
+  );
+  assert.equal(
+    isMenuNotificationItemUnseen(afterSector1, 'armory', 'skill_unlock:first_biomass'),
+    true
+  );
+  assert.equal(
+    hasUnseenInSubGroup(afterSector1, 'armory', 'towers', CURRENT_VERSION),
+    true
+  );
+  assert.equal(
+    hasUnseenInSubGroup(afterSector1, 'armory', 'skills', CURRENT_VERSION),
+    true
+  );
+  if (getAccountLevelInfo(afterSector1.account?.xp ?? 0).level >= 2) {
+    assert.equal(hasUnseenInBucket(afterSector1, 'account', CURRENT_VERSION), true);
+  }
+
+  // 5. Unlocking Cryo in Armory marks Cryo seen in Armory while lighting up newly declassified Manual turret & synergy dossiers
+  const afterUnlockCryo = unlockTowerInSave(afterSector1, 'cryo');
+  assert.equal(
+    isMenuNotificationItemUnseen(afterUnlockCryo, 'armory', 'unlock_ready:cryo'),
+    false
+  );
+  assert.equal(
+    isMenuNotificationItemUnseen(afterUnlockCryo, 'armory', 'tower:cryo'),
+    false
+  );
+  assert.equal(
+    isMenuNotificationItemUnseen(afterUnlockCryo, 'manual', 'turret:cryo'),
+    true
+  );
+  assert.equal(
+    hasUnseenInSubGroup(afterUnlockCryo, 'manual', 'turrets', CURRENT_VERSION),
+    true
+  );
+  assert.equal(
+    hasUnseenInSubGroup(afterUnlockCryo, 'manual', 'synergies', CURRENT_VERSION),
+    true
+  );
+
+  // 6. Future patch / version bump automatically triggers the Update Log dot until viewed
+  assert.equal(
+    hasUnseenInBucket(afterUnlockCryo, 'changelog', CURRENT_VERSION),
+    false
+  );
+  assert.equal(
+    hasUnseenInBucket(afterUnlockCryo, 'changelog', 'v0.12.0-alpha'),
+    true
+  );
+  const afterViewingNextPatch = markMenuNotificationSeenInSave(
+    afterUnlockCryo,
+    'changelog',
+    'version:v0.12.0-alpha'
+  );
+  assert.equal(
+    hasUnseenInBucket(afterViewingNextPatch, 'changelog', 'v0.12.0-alpha'),
+    false
+  );
+
+  // 7. Safe localStorage migration fallback never crashes on missing or malformed seenMenuNotifications
+  const legacyMigrated = migrateSaveData({
+    version: SAVE_SCHEMA_VERSION,
+    tutorialCompleted: true,
+    seenMenuNotifications: {
+      manual: ['enemy:shambler', 12345, null, ''],
+      play: 'corrupted-not-an-array',
+      cosmetics: null,
+    },
+  });
+  assert.ok(legacyMigrated.seenMenuNotifications);
+  assert.equal(
+    legacyMigrated.seenMenuNotifications?.manual?.includes('enemy:shambler'),
+    true
+  );
+  assert.ok(Array.isArray(legacyMigrated.seenMenuNotifications?.play));
+  assert.equal(
+    sanitizeSeenMenuNotifications('invalid-primitive').changelog?.length,
+    0
+  );
+});
+
 
 
 

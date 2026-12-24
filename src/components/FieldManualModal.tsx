@@ -1,13 +1,19 @@
 import React from 'react';
 import { BookOpen, Check, Flame, GraduationCap, Lock, ShieldAlert, Snowflake, X, Zap } from 'lucide-react';
 import { ENEMY_BY_ID, ENEMY_DEFS } from '../config/enemies';
-import { EnemyArchetype } from '../config/types';
+import {
+  EnemyArchetype,
+  MenuNotificationBucketId,
+  SaveData,
+} from '../config/types';
+import { isMenuNotificationItemUnseen } from '../engine/seenNotifications';
 import {
   COMBINED_ARMS_SYNERGIES,
   getMissingTowerCountForSynergy,
   isSynergyUnlocked,
 } from '../engine/synergies';
 import { EnemyGlyph } from './EnemyGlyph';
+import { NewItemPill } from './NotificationDot';
 
 interface EnemyIntelAlertProps {
   enemyId: EnemyArchetype;
@@ -149,9 +155,14 @@ export const EnemyIntelAlert: React.FC<EnemyIntelAlertProps> = ({
 interface FieldManualModalProps {
   seenEnemies: EnemyArchetype[];
   unlockedTowers?: string[];
+  notificationSave?: SaveData;
   adminMode?: boolean;
   inMatch: boolean;
   embedded?: boolean;
+  onMarkNotificationSeen?: (
+    bucketId: MenuNotificationBucketId,
+    itemId: string | readonly string[]
+  ) => void;
   onReplayBootcamp?: () => void;
   onClose?: () => void;
 }
@@ -173,9 +184,11 @@ function getSynergyIcon(id: string) {
 export const FieldManualModal: React.FC<FieldManualModalProps> = ({
   seenEnemies,
   unlockedTowers = [],
+  notificationSave,
   adminMode = false,
   inMatch,
   embedded = false,
+  onMarkNotificationSeen,
   onReplayBootcamp,
   onClose,
 }) => {
@@ -345,16 +358,32 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
         <div className="space-y-3">
           {ENEMY_DEFS.map((enemy) => {
             const unlocked = seenSet.has(enemy.id);
+            const unseen = Boolean(
+              unlocked &&
+                notificationSave &&
+                isMenuNotificationItemUnseen(
+                  notificationSave,
+                  'manual',
+                  `enemy:${enemy.id}`
+                )
+            );
             return (
               <div
                 key={enemy.id}
                 data-testid={`manual-entry-${enemy.id}`}
                 data-unlocked={unlocked ? 'true' : 'false'}
+                onClick={() => {
+                  if (unseen) {
+                    onMarkNotificationSeen?.('manual', `enemy:${enemy.id}`);
+                  }
+                }}
                 className={`rounded-lg border p-3.5 transition-colors ${
                   unlocked
-                    ? enemy.isBoss
-                      ? 'bg-[var(--sf-surface-2)] border-rose-500/55'
-                      : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)]'
+                    ? unseen
+                      ? 'bg-[var(--sf-surface-2)] border-[var(--sf-accent)] cursor-pointer'
+                      : enemy.isBoss
+                        ? 'bg-[var(--sf-surface-2)] border-rose-500/55'
+                        : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)]'
                     : 'bg-[var(--sf-surface-2)]/60 border-[var(--sf-border)] opacity-80'
                 }`}
               >
@@ -381,7 +410,7 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
                     <div className="flex-1 min-w-0">
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                         <div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <h3 className="font-display text-base font-bold text-[var(--sf-text)] leading-tight">
                               {enemy.name}
                             </h3>
@@ -389,6 +418,9 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
                               <span className="text-[11px] font-mono-num font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]">
                                 BOSS
                               </span>
+                            )}
+                            {unseen && (
+                              <NewItemPill testId={`manual-enemy-unseen-${enemy.id}`} />
                             )}
                           </div>
                           <span className="text-xs text-[var(--sf-text-muted)]">
