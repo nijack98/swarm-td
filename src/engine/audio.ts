@@ -702,6 +702,15 @@ export class TacticalAudio {
     );
   }
 
+  /** Procedural two-pulse low tactical horn played ~2s before a Boss spawns */
+  playBossWarning(): void {
+    if (!this.canPlayChannel('gameplay', 'bossWarning', 900, true)) return;
+    this.playTone(112, 148, 0.24, 0.085, 'sawtooth', 0, 'gameplay');
+    this.playTone(74, 98, 0.26, 0.075, 'triangle', 0, 'gameplay');
+    this.playTone(112, 148, 0.28, 0.095, 'sawtooth', 0.36, 'gameplay');
+    this.playTone(74, 98, 0.30, 0.082, 'triangle', 0.36, 'gameplay');
+  }
+
   playWaveStart(): void {
     if (!this.canPlayChannel('gameplay', 'wave', 180, true)) return;
     this.playTone(360, 540, 0.13, 0.058, 'sine', 0, 'gameplay');

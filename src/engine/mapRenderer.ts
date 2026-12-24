@@ -6,6 +6,7 @@ import {
   WaterZoneDef,
   getLevelDimensions,
 } from '../config/types';
+import { getWaterZoneShorelinePolygon } from './mapGeometry';
 import { CompiledGraph, RouteTable } from './pathfinding';
 
 /**
@@ -164,146 +165,24 @@ function renderProvingGroundFloor(
   g.restore();
 }
 
-function traceClosedSmoothLoop(
+function traceClosedPolyline(
   g: CanvasRenderingContext2D,
   pts: readonly { x: number; y: number }[]
 ): void {
   const n = pts.length;
   if (n < 3) return;
-  const startX = (pts[n - 1].x + pts[0].x) * 0.5;
-  const startY = (pts[n - 1].y + pts[0].y) * 0.5;
   g.beginPath();
-  g.moveTo(startX, startY);
-  for (let i = 0; i < n; i++) {
-    const curr = pts[i];
-    const next = pts[(i + 1) % n];
-    const midX = (curr.x + next.x) * 0.5;
-    const midY = (curr.y + next.y) * 0.5;
-    g.quadraticCurveTo(curr.x, curr.y, midX, midY);
+  g.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < n; i++) {
+    g.lineTo(pts[i].x, pts[i].y);
   }
   g.closePath();
 }
 
-function buildOrganicWaterPoints(
-  wz: WaterZoneDef,
-  inset = 0,
-  mapW = 1000,
-  mapH = 620
-): { pts: { x: number; y: number }[]; kind: 'river' | 'canal' | 'pond' | 'poly' } {
-  const rng = createDeterministicRng(hashMapSeed(wz.id, 41));
-  const shape = wz.shape;
-
-  if (shape.kind === 'circle') {
-    const { x, y, radius } = shape;
-    const baseR = Math.max(8, radius - inset);
-    const count = 14;
-    const pts: { x: number; y: number }[] = [];
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2;
-      const wobble = 0.88 + rng() * 0.16;
-      pts.push({
-        x: x + Math.cos(a) * baseR * wobble,
-        y: y + Math.sin(a) * baseR * wobble,
-      });
-    }
-    return { pts, kind: 'pond' };
-  }
-
-  if (shape.kind === 'rect') {
-    const x = shape.x + inset;
-    const y = shape.y + inset;
-    const w = Math.max(12, shape.width - inset * 2);
-    const h = Math.max(12, shape.height - inset * 2);
-    const aspect = Math.max(w / h, h / w);
-    const isSpanningRiver =
-      shape.width > mapW * 0.68 || shape.height > mapH * 0.68 || aspect >= 3.2;
-
-    if (isSpanningRiver) {
-      const horiz = w >= h;
-      const segs = Math.max(6, Math.min(14, Math.round((horiz ? w : h) / 90)));
-      const amp = Math.min(horiz ? h : w, 46) * 0.13;
-      const pts: { x: number; y: number }[] = [];
-      if (horiz) {
-        // Top bank left -> right
-        for (let i = 0; i <= segs; i++) {
-          const t = i / segs;
-          const wave = i === 0 || i === segs ? 0 : (rng() - 0.5) * 2 * amp;
-          pts.push({ x: x + t * w, y: y + wave });
-        }
-        // Bottom bank right -> left
-        for (let i = segs; i >= 0; i--) {
-          const t = i / segs;
-          const wave = i === 0 || i === segs ? 0 : (rng() - 0.5) * 2 * amp;
-          pts.push({ x: x + t * w, y: y + h + wave });
-        }
-      } else {
-        // Right bank top -> bottom
-        for (let i = 0; i <= segs; i++) {
-          const t = i / segs;
-          const wave = i === 0 || i === segs ? 0 : (rng() - 0.5) * 2 * amp;
-          pts.push({ x: x + w + wave, y: y + t * h });
-        }
-        // Left bank bottom -> top
-        for (let i = segs; i >= 0; i--) {
-          const t = i / segs;
-          const wave = i === 0 || i === segs ? 0 : (rng() - 0.5) * 2 * amp;
-          pts.push({ x: x + wave, y: y + t * h });
-        }
-      }
-      return { pts, kind: 'river' };
-    }
-
-    if (aspect >= 1.9) {
-      // Clean chamfered/rounded canal basin
-      const ch = Math.min(18, Math.min(w, h) * 0.34);
-      const pts = [
-        { x: x + ch, y },
-        { x: x + w - ch, y },
-        { x: x + w, y: y + ch },
-        { x: x + w, y: y + h - ch },
-        { x: x + w - ch, y: y + h },
-        { x: x + ch, y: y + h },
-        { x, y: y + h - ch },
-        { x, y: y + ch },
-      ];
-      return { pts, kind: 'canal' };
-    }
-
-    // Compact pool/pond: rounded irregular lagoon inside exact rect bounds
-    const cx = x + w * 0.5;
-    const cy = y + h * 0.5;
-    const rx = w * 0.5;
-    const ry = h * 0.5;
-    const count = 14;
-    const pts: { x: number; y: number }[] = [];
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2;
-      const wobble = 0.86 + rng() * 0.16;
-      // Slightly squircle factor keeps Gunboat interior usable while killing sharp box corners
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      const px = Math.sign(ca) * Math.pow(Math.abs(ca), 0.78) * rx * wobble;
-      const py = Math.sign(sa) * Math.pow(Math.abs(sa), 0.78) * ry * wobble;
-      pts.push({ x: cx + px, y: cy + py });
-    }
-    return { pts, kind: 'pond' };
-  }
-
-  // Polygon water zone: inset slightly toward centroid
-  const c = getTerrainShapeCenter(shape);
-  const pts = shape.points.map((p) => {
-    const dx = p.x - c.x;
-    const dy = p.y - c.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const s = Math.max(0.35, (len - inset) / len);
-    return { x: c.x + dx * s, y: c.y + dy * s };
-  });
-  return { pts, kind: 'poly' };
-}
-
 /**
  * Traces the stylized organic/chamfered shoreline contour for a WaterZoneDef.
- * Shared between static terrain rendering and live Gunboat placement highlights.
+ * Shared between static terrain rendering, live Gunboat placement highlights,
+ * DEBUG_HITBOXES, and placement collision checks (exact 1:1 geometry parity).
  */
 export function traceStylizedWaterPath(
   g: CanvasRenderingContext2D,
@@ -311,9 +190,9 @@ export function traceStylizedWaterPath(
   mapW = 1000,
   mapH = 620
 ): void {
-  const { pts } = buildOrganicWaterPoints(wz, 0, mapW, mapH);
+  const { pts } = getWaterZoneShorelinePolygon(wz, mapW, mapH, 0);
   if (pts.length >= 3) {
-    traceClosedSmoothLoop(g, pts);
+    traceClosedPolyline(g, pts);
   } else {
     traceTerrainShape(g, wz.shape);
   }
@@ -331,7 +210,7 @@ function renderWaterZones(
   mapH: number
 ): void {
   for (const wz of waterZones) {
-    const { pts, kind } = buildOrganicWaterPoints(wz, 0, mapW, mapH);
+    const { pts, kind } = getWaterZoneShorelinePolygon(wz, mapW, mapH, 0);
     const bounds =
       wz.shape.kind === 'rect'
         ? {
@@ -363,7 +242,7 @@ function renderWaterZones(
     g.lineCap = 'round';
 
     // 1. Soft outer earthen/concrete shoreline bank lip
-    traceClosedSmoothLoop(g, pts);
+    traceClosedPolyline(g, pts);
     g.strokeStyle = pal.waterBankOuter;
     g.lineWidth = 10;
     g.stroke();
@@ -381,7 +260,7 @@ function renderWaterZones(
     g.clip();
 
     // Inner bright shallow shoreline band
-    traceClosedSmoothLoop(g, pts);
+    traceClosedPolyline(g, pts);
     g.strokeStyle = pal.waterBankInner;
     g.lineWidth = 10;
     g.stroke();
@@ -407,10 +286,10 @@ function renderWaterZones(
     ] as const) {
       const inset = maxInset * insetFrac;
       if (inset < 6) continue;
-      const inner = buildOrganicWaterPoints(wz, inset, mapW, mapH);
+      const inner = getWaterZoneShorelinePolygon(wz, mapW, mapH, inset);
       g.save();
       g.globalAlpha = alpha;
-      traceClosedSmoothLoop(g, inner.pts);
+      traceClosedPolyline(g, inner.pts);
       g.fillStyle = pal.waterBankOuter;
       g.fill();
       g.restore();
@@ -419,7 +298,7 @@ function renderWaterZones(
     // Subtle sunlit top-left shoreline glint
     g.save();
     g.globalAlpha = 0.45;
-    traceClosedSmoothLoop(g, pts);
+    traceClosedPolyline(g, pts);
     g.translate(1.5, 1.5);
     g.strokeStyle = pal.waterRipple;
     g.lineWidth = 2.2;

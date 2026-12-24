@@ -758,6 +758,13 @@ export interface HudSnapshot {
   cameraZoom: number; // relative to fit zoom (1.0 = fit all, up to 2.5)
   cameraPanned: boolean;
   activeBoss: ActiveBossHudInfo | null;
+  bossWarning: BossSpawnWarningInfo | null;
+}
+
+export interface BossSpawnWarningInfo {
+  name: string;
+  role: string;
+  remainingSec: number;
 }
 
 export interface RunOutcome {

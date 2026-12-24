@@ -68,6 +68,7 @@ import {
   distSqPointToSegment,
   findNearestOpenBarricadeSlot,
   findNextMultiPlacePosition,
+  getWaterZoneShorelinePolygon,
   hasLineOfSight,
   normalizeBarricadeSlots,
   validateTowerPlacement,
@@ -182,7 +183,7 @@ import {
   sampleMortarImpactPoint,
   validateMortarTargetPoint,
 } from './towerAiming';
-import { renderTowerSilhouette } from './towerRenderer';
+import { getTowerMuzzleTipDist, renderTowerSilhouette } from './towerRenderer';
 import {
   computeSellRefund,
   countPurchasedTrackUpgrades,
@@ -191,6 +192,7 @@ import {
   getMaxTrackUpgrades,
   getNextTrackUpgradeCost,
   normalizeTrackRanks,
+  resolvePyroContactEffect,
   resolveTowerCombatStats,
 } from './towerTracks';
 import { getPreviewTrackRanks } from './upgradePreview';
@@ -245,6 +247,7 @@ interface ActiveSpawnStream {
   killRewardMult: number;
   armorBonus: number;
   isStressTest?: boolean;
+  bossWarningEmitted?: boolean;
 }
 
 interface PendingPlacementInternal {
@@ -386,6 +389,9 @@ export class SwarmEngine {
   private waveClearAwardedForWave = 0;
   private spawningComplete = false;
   private activeStreams: ActiveSpawnStream[] = [];
+  private bossWarningName: string | null = null;
+  private bossWarningRole = '';
+  private bossWarningTimer = 0;
   private nextWaveCountdown = 0;
   private autoWave = false;
   private waitingBetweenWaves = false;
@@ -640,6 +646,9 @@ export class SwarmEngine {
     this.floatingTexts.reset();
     this.spatialGrid.clear();
     this.activeStreams = [];
+    this.bossWarningName = null;
+    this.bossWarningRole = '';
+    this.bossWarningTimer = 0;
     this.isPrepPhase = true;
     this.spawningComplete = false;
     this.waitingBetweenWaves = false;
@@ -811,11 +820,41 @@ export class SwarmEngine {
   }
 
   /**
+   * Clears stuck pointers, pinch gestures, Shift multi-place flags, and any active
+   * mid-drag placement ghost when the window loses focus, tab hides, or pointer cancels.
+   */
+  resetTransientPointerAndDragState(): void {
+    this.activePointers.clear();
+    this.gestureDragged = false;
+    this.pinchGestureActive = false;
+    this.shiftMultiPlaceActive = false;
+    this.shiftStampedCount = 0;
+    if (this.canvas) {
+      this.canvas.style.cursor = 'grab';
+    }
+    if (this.pendingPlacement?.phase === 'dragging') {
+      this.cancelPendingPlacement();
+    } else if (this.pendingPlacement) {
+      this.revalidatePendingPlacement(false);
+    }
+    if (this.isInteractiveMatch()) {
+      this.render();
+    }
+  }
+
+  /**
    * Instant Cancel / Deselect (Right-Click or Escape):
    * Cancels active placement, exits Shift / UI multi-place, cancels Mortar/Spotlight retargeting,
-   * or deselects the currently inspected turret cleanly. Returns true if an active state was cleared.
+   * clears transient drag pointers, or deselects the currently inspected turret cleanly.
+   * Returns true if an active state was cleared.
    */
   cancelOrDeselectActiveAction(): boolean {
+    this.activePointers.clear();
+    this.gestureDragged = false;
+    this.pinchGestureActive = false;
+    if (this.canvas) {
+      this.canvas.style.cursor = 'grab';
+    }
     if (
       this.pendingPlacement !== null ||
       this.multiPlaceEnabled ||
@@ -1492,6 +1531,11 @@ export class SwarmEngine {
     const p = this.pendingPlacement;
     if (!p || p.phase !== 'dragging') return;
 
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY) || clientX < 0 || clientY < 0) {
+      this.cancelPendingPlacement();
+      return;
+    }
+
     const rect = this.canvas.getBoundingClientRect();
     const insideCanvas =
       clientX >= rect.left &&
@@ -1506,11 +1550,11 @@ export class SwarmEngine {
 
     const world = this.clientToWorld(clientX, clientY);
     const def = TOWER_BY_ID[p.towerId];
-    const r = def ? def.footprintRadius : 16;
+    const colR = def ? getTowerCollisionHitboxRadius(def.footprintRadius) : 16;
     const { width: mapW, height: mapH } = getLevelDimensions(this.level);
     p.phase = 'locked';
-    p.cursorX = Math.max(r, Math.min(mapW - r, world.x));
-    p.cursorY = Math.max(r, Math.min(mapH - r, world.y));
+    p.cursorX = Math.max(colR, Math.min(mapW - colR, world.x));
+    p.cursorY = Math.max(colR, Math.min(mapH - colR, world.y));
     p.worldX = p.cursorX;
     p.worldY = p.cursorY;
     this.revalidatePendingPlacement(true);
@@ -2562,27 +2606,35 @@ export class SwarmEngine {
   }
 
   /**
-   * Computes combined external buffs for a combat turret from:
+   * Computes combined external buffs at an arbitrary world position from:
    * - Mounted Turret Platform barricade (High Ground)
    * - Strongest nearby Radar Buff Relay aura (non-stacking per stat)
    */
-  private getTowerExternalBuffs(st: PlacedTower): {
+  private getExternalBuffsAtPosition(
+    x: number,
+    y: number,
+    mountedOnBarricadeId: number | null,
+    excludeInstanceId = -1
+  ): {
     rangeMult: number;
     fireRateMult: number;
     damageMult: number;
     armorPierceBonus: number;
     radarLinked: boolean;
+    platformLinked: boolean;
   } {
     let rangePct = 0;
     let fireRatePct = 0;
     let damagePct = 0;
     let armorPierceBonus = 0;
     let radarLinked = false;
+    let platformLinked = false;
 
-    if (st.mountedOnBarricadeId !== null) {
-      const plat = this.findTowerByInstanceId(st.mountedOnBarricadeId);
+    if (mountedOnBarricadeId !== null) {
+      const plat = this.findTowerByInstanceId(mountedOnBarricadeId);
       if (plat && plat.barricadeBranch === 'turret_platform') {
         const bs = resolveBarricadeBranchStats('turret_platform', plat.barricadeTier);
+        platformLinked = true;
         rangePct += bs.platformRangeBonusPct;
         fireRatePct += bs.platformFireRateBonusPct;
         damagePct += bs.platformDamageBonusPct;
@@ -2595,12 +2647,12 @@ export class SwarmEngine {
     let bestRadarPierce = 0;
     for (let i = 0; i < this.placedTowers.length; i++) {
       const other = this.placedTowers[i];
-      if (other.instanceId === st.instanceId || other.barricadeSlotId !== null) continue;
+      if (other.instanceId === excludeInstanceId || other.barricadeSlotId !== null) continue;
       const oDef = TOWER_BY_ID[other.towerId];
       if (!oDef || oDef.archetype !== 'radar') continue;
       const oStats = resolveTowerCombatStats(oDef, other.trackRanks, this.modifiers);
-      const dx = st.x - other.x;
-      const dy = st.y - other.y;
+      const dx = x - other.x;
+      const dy = y - other.y;
       if (dx * dx + dy * dy <= oStats.range * oStats.range) {
         radarLinked = true;
         if (oStats.radarRangeBonusPct > bestRadarRange) bestRadarRange = oStats.radarRangeBonusPct;
@@ -2621,7 +2673,24 @@ export class SwarmEngine {
       damageMult: 1 + damagePct / 100,
       armorPierceBonus,
       radarLinked,
+      platformLinked,
     };
+  }
+
+  private getTowerExternalBuffs(st: PlacedTower): {
+    rangeMult: number;
+    fireRateMult: number;
+    damageMult: number;
+    armorPierceBonus: number;
+    radarLinked: boolean;
+    platformLinked: boolean;
+  } {
+    return this.getExternalBuffsAtPosition(
+      st.x,
+      st.y,
+      st.mountedOnBarricadeId,
+      st.instanceId
+    );
   }
 
   getEffectiveBuildCost(towerId: string): number {
@@ -2641,10 +2710,12 @@ export class SwarmEngine {
       this.resizeObserver.disconnect();
     }
     window.removeEventListener('orientationchange', this.handleOrientationChange);
+    window.removeEventListener('blur', this.handleWindowBlur);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     this.canvas.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('pointerup', this.handlePointerUp);
-    this.canvas.removeEventListener('pointercancel', this.handlePointerUp);
+    this.canvas.removeEventListener('pointercancel', this.handlePointerCancel);
     this.canvas.removeEventListener('pointerleave', this.handlePointerLeave);
     this.canvas.removeEventListener('wheel', this.handleWheel);
     this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
@@ -2692,6 +2763,9 @@ export class SwarmEngine {
     this.spawningComplete = false;
     this.isPrepPhase = !isAttract;
     this.activeStreams = [];
+    this.bossWarningName = null;
+    this.bossWarningRole = '';
+    this.bossWarningTimer = 0;
     this.nextWaveCountdown = 0;
     this.waitingBetweenWaves = false;
     this.currentWaveTotalEnemies = 0;
@@ -3004,7 +3078,7 @@ export class SwarmEngine {
         enemyType: group.enemyType,
         remaining: totalCount,
         spawnInterval: interval,
-        timer: group.delay,
+        timer: def?.isBoss ? Math.max(group.delay, 2.0) : group.delay,
         spawnNodeIndices: spawnIndices,
         spawnCursor: 0,
         squadOffset: (waveIndex * 3 + groupIdx) & 3,
@@ -3012,6 +3086,7 @@ export class SwarmEngine {
         speedMult: bal.speedMult,
         killRewardMult: bal.killRewardMult,
         armorBonus: bal.armorBonus,
+        bossWarningEmitted: false,
       });
       groupIdx++;
     }
@@ -3067,6 +3142,13 @@ export class SwarmEngine {
     }
 
     if (this.screen === 'playing' || this.attractMode) {
+      if (this.screen === 'playing' && this.bossWarningTimer > 0) {
+        this.bossWarningTimer = Math.max(0, this.bossWarningTimer - rawDt);
+        if (this.bossWarningTimer === 0) {
+          this.bossWarningName = null;
+          this.bossWarningRole = '';
+        }
+      }
       this.floatingTexts.step(rawDt);
       if (this.hitstopTimer > 0 && !this.attractMode) {
         this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
@@ -3137,6 +3219,15 @@ export class SwarmEngine {
       for (let i = this.activeStreams.length - 1; i >= 0; i--) {
         const s = this.activeStreams[i];
         s.timer -= dt;
+        const sDef = ENEMY_BY_ID[s.enemyType];
+        if (sDef?.isBoss && !s.bossWarningEmitted && s.remaining > 0 && s.timer <= 2.0) {
+          s.bossWarningEmitted = true;
+          this.bossWarningName = sDef.name;
+          this.bossWarningRole = sDef.trait;
+          this.bossWarningTimer = 2.2;
+          this.audio.playBossWarning();
+          this.emitHud(true);
+        }
         while (s.timer <= 0 && s.remaining > 0) {
           const spawnNodeIdx =
             s.spawnNodeIndices[s.spawnCursor % s.spawnNodeIndices.length];
@@ -3960,10 +4051,11 @@ export class SwarmEngine {
 
       // Cryo turret pulses radially whenever any visible enemy enters range
       if (def.archetype === 'cryo') {
+        const cryoRadius = Math.max(20, stats.splashRadius * extBuff.rangeMult);
         const hitCount = this.spatialGrid.queryRadius(
           sx,
           sy,
-          effSplash,
+          cryoRadius,
           this.enemies,
           this.queryBuf
         );
@@ -4007,7 +4099,7 @@ export class SwarmEngine {
               this.projectiles.kind[pIdx] = PROJ_CRYO_RING;
               this.projectiles.x[pIdx] = sx;
               this.projectiles.y[pIdx] = sy;
-              this.projectiles.splashRadius[pIdx] = effSplash;
+              this.projectiles.splashRadius[pIdx] = cryoRadius;
               this.projectiles.duration[pIdx] = 0.34;
             }
             st.cooldown = 1 / effFireRate;
@@ -4041,6 +4133,10 @@ export class SwarmEngine {
         st.recoil = 1;
         st.shotCounter += 1;
 
+        const mortarMuzzleDist = getTowerMuzzleTipDist('mortar', st.footprintRadius);
+        const mortarMuzzleX = sx + Math.cos(st.angle) * mortarMuzzleDist;
+        const mortarMuzzleY = sy + Math.sin(st.angle) * mortarMuzzleDist;
+
         const salvoCount = stats.mortarSalvoCount;
         for (let shell = 0; shell < salvoCount; shell++) {
           const pIdx = this.projectiles.allocate();
@@ -4063,10 +4159,10 @@ export class SwarmEngine {
             shell === 0 ? effDamage : effDamage * stats.mortarSecondShellMult;
 
           this.projectiles.kind[pIdx] = PROJ_MORTAR;
-          this.projectiles.startX[pIdx] = sx;
-          this.projectiles.startY[pIdx] = sy;
-          this.projectiles.x[pIdx] = sx;
-          this.projectiles.y[pIdx] = sy;
+          this.projectiles.startX[pIdx] = mortarMuzzleX;
+          this.projectiles.startY[pIdx] = mortarMuzzleY;
+          this.projectiles.x[pIdx] = mortarMuzzleX;
+          this.projectiles.y[pIdx] = mortarMuzzleY;
           this.projectiles.targetX[pIdx] = impact.x;
           this.projectiles.targetY[pIdx] = impact.y;
           this.projectiles.damage[pIdx] = shellDamage;
@@ -4269,11 +4365,12 @@ export class SwarmEngine {
           }
         }
 
+        const railMuzzleDist = getTowerMuzzleTipDist('railgun', st.footprintRadius);
         const pIdx = this.projectiles.allocate();
         if (pIdx !== -1) {
           this.projectiles.kind[pIdx] = PROJ_RAIL;
-          this.projectiles.startX[pIdx] = sx + dirX * 18;
-          this.projectiles.startY[pIdx] = sy + dirY * 18;
+          this.projectiles.startX[pIdx] = sx + dirX * railMuzzleDist;
+          this.projectiles.startY[pIdx] = sy + dirY * railMuzzleDist;
           this.projectiles.targetX[pIdx] = endX;
           this.projectiles.targetY[pIdx] = endY;
           this.projectiles.vx[pIdx] = sx;
@@ -4317,12 +4414,13 @@ export class SwarmEngine {
         const twinBurst = stats.perkRank >= 2 && st.shotCounter % 4 === 0;
         const shrapnelShot = stats.perkRank >= 3 && st.shotCounter % 3 === 0;
         const barrels = twinBurst ? [-3.5, 3.5] : [0];
+        const muzzleDist = getTowerMuzzleTipDist('kinetic', st.footprintRadius);
 
         for (const offset of barrels) {
           const pIdx = this.projectiles.allocate();
           if (pIdx === -1) continue;
-          const muzzleX = sx + ux * 14 + nx * offset;
-          const muzzleY = sy + uy * 14 + ny * offset;
+          const muzzleX = sx + ux * muzzleDist + nx * offset;
+          const muzzleY = sy + uy * muzzleDist + ny * offset;
           this.projectiles.kind[pIdx] = PROJ_BULLET;
           this.projectiles.x[pIdx] = muzzleX;
           this.projectiles.y[pIdx] = muzzleY;
@@ -4353,12 +4451,13 @@ export class SwarmEngine {
         const perShellDmg =
           stats.perkRank >= 2 ? effDamage * 0.48 : effDamage * 0.55;
         const navalSplash = stats.splashRadius > 0 ? stats.splashRadius : 0;
+        const muzzleDist = getTowerMuzzleTipDist('gunboat', st.footprintRadius);
 
         for (const b of offsets) {
           const pIdx = this.projectiles.allocate();
           if (pIdx === -1) continue;
-          const muzzleX = sx + ux * 16 + nx * b;
-          const muzzleY = sy + uy * 16 + ny * b;
+          const muzzleX = sx + ux * muzzleDist + nx * b;
+          const muzzleY = sy + uy * muzzleDist + ny * b;
           this.projectiles.kind[pIdx] = PROJ_NAVAL_BULLET;
           this.projectiles.x[pIdx] = muzzleX;
           this.projectiles.y[pIdx] = muzzleY;
@@ -4400,18 +4499,22 @@ export class SwarmEngine {
             if (needsLos && !hasLineOfSight(sx, sy, ex[eIdx], ey[eIdx], tallObs)) {
               continue;
             }
-            const effBurnDps = computeEffectiveBurnDps(
-              stats.burnDps,
-              this.enemies.burnResistance[eIdx]
-            );
-            if (effBurnDps > 0) {
+            const wasBurning = this.enemies.burnTimer[eIdx] > 0;
+            const contact = resolvePyroContactEffect({
+              wasBurning,
+              initialDamage: effDamage,
+              burnDps: stats.burnDps * extBuff.damageMult,
+              burnDuration: stats.burnDuration,
+              burnResistance: this.enemies.burnResistance[eIdx],
+            });
+            if (contact.applyBurn) {
               this.enemies.burnTimer[eIdx] = Math.max(
                 this.enemies.burnTimer[eIdx],
-                stats.burnDuration
+                contact.burnDuration
               );
               this.enemies.burnDps[eIdx] = Math.max(
                 this.enemies.burnDps[eIdx],
-                effBurnDps
+                contact.effectiveBurnDps
               );
               if (stats.perkRank >= 3) {
                 this.enemies.slowTimer[eIdx] = Math.max(
@@ -4424,13 +4527,15 @@ export class SwarmEngine {
                 );
               }
             }
-            this.applyDamageToEnemy(eIdx, effDamage, effPierce, st, {
-              isFireDamage: true,
-              isAoE: true,
-            });
+            if (contact.directDamage > 0) {
+              this.applyDamageToEnemy(eIdx, contact.directDamage, effPierce, st, {
+                isFireDamage: true,
+                isAoE: true,
+              });
+            }
           }
         }
-        const nozzleDist = 12;
+        const nozzleDist = getTowerMuzzleTipDist('flamethrower', st.footprintRadius);
         for (let f = 0; f < 7; f++) {
           const laneFrac = (f + 0.5) / 7 - 0.5;
           const jitter = (Math.random() - 0.5) * (halfCone * 0.3);
@@ -4577,10 +4682,11 @@ export class SwarmEngine {
         const dist = Math.hypot(dx, dy) || 1;
         const ux = dx / dist;
         const uy = dy / dist;
+        const acidMuzzleDist = getTowerMuzzleTipDist('acid', st.footprintRadius);
         const pIdx = this.projectiles.allocate();
         if (pIdx !== -1) {
-          const muzzleX = sx + ux * 14;
-          const muzzleY = sy + uy * 14;
+          const muzzleX = sx + ux * acidMuzzleDist;
+          const muzzleY = sy + uy * acidMuzzleDist;
           this.projectiles.kind[pIdx] = PROJ_ACID;
           this.projectiles.x[pIdx] = muzzleX;
           this.projectiles.y[pIdx] = muzzleY;
@@ -4633,10 +4739,14 @@ export class SwarmEngine {
         const dist = Math.hypot(dx, dy) || 1;
         const ux = dx / dist;
         const uy = dy / dist;
+        const nx = -uy;
+        const ny = ux;
+        const flakMuzzleDist = getTowerMuzzleTipDist('flak', st.footprintRadius);
+        const barrelLat = [-4.6, 0, 4.6][st.shotCounter % 3];
         const pIdx = this.projectiles.allocate();
         if (pIdx !== -1) {
-          const muzzleX = sx + ux * 16;
-          const muzzleY = sy + uy * 16;
+          const muzzleX = sx + ux * flakMuzzleDist + nx * barrelLat;
+          const muzzleY = sy + uy * flakMuzzleDist + ny * barrelLat;
           this.projectiles.kind[pIdx] = PROJ_FLAK;
           this.projectiles.x[pIdx] = muzzleX;
           this.projectiles.y[pIdx] = muzzleY;
@@ -6042,17 +6152,15 @@ export class SwarmEngine {
         displayRanks,
         activePreviewTrack
       );
-      // Shooting muzzle flash animation tinted by equipped Effect Pack
+      // Shooting muzzle flash animation tinted by equipped Effect Pack (barrel turrets only)
+      const tipDist = def ? getTowerMuzzleTipDist(def.archetype, st.footprintRadius) : 0;
       if (
         st.recoil > 0.35 &&
         def &&
-        def.archetype !== 'radar' &&
-        def.archetype !== 'cryo' &&
-        def.archetype !== 'flamethrower' &&
-        def.archetype !== 'barricade'
+        tipDist > 0 &&
+        def.archetype !== 'flamethrower'
       ) {
         const flashAmt = Math.min(1, (st.recoil - 0.35) / 0.65);
-        const tipDist = st.footprintRadius * 0.96;
         const fx = st.x + Math.cos(st.angle) * tipDist;
         const fy = st.y + Math.sin(st.angle) * tipDist;
         const flashR = 3.2 + flashAmt * 5.2;
@@ -6254,7 +6362,9 @@ export class SwarmEngine {
 
     let x = 0;
     let y = 0;
+    let baseRange = 0;
     let range = 0;
+    let buffSource: 'radar' | 'platform' | 'both' | null = null;
     let previewRange: number | null = null;
     let ignoresLOS = true;
     let accentValid = true;
@@ -6272,11 +6382,25 @@ export class SwarmEngine {
     let railgunOverlay: {
       aimAngle: number;
       coneAngleRad: number;
+      baseRange: number;
       range: number;
+      buffSource: 'radar' | 'platform' | 'both' | null;
       previewConeAngleRad: number | null;
       previewRange: number | null;
       isAiming: boolean;
     } | null = null;
+
+    const resolveBuffSource = (b: {
+      radarLinked: boolean;
+      platformLinked: boolean;
+      rangeMult: number;
+    }): 'radar' | 'platform' | 'both' | null => {
+      if (b.rangeMult <= 1.001) return null;
+      if (b.radarLinked && b.platformLinked) return 'both';
+      if (b.radarLinked) return 'radar';
+      if (b.platformLinked) return 'platform';
+      return null;
+    };
 
     if (this.pendingPlacement) {
       const p = this.pendingPlacement;
@@ -6307,16 +6431,25 @@ export class SwarmEngine {
         };
       } else if (def.archetype === 'railgun') {
         const stats = resolveTowerCombatStats(def, createDefaultTrackRanks(), this.modifiers);
+        const extBuff = this.getExternalBuffsAtPosition(
+          p.worldX,
+          p.worldY,
+          p.snappedPlatformBarricadeId
+        );
         x = p.worldX;
         y = p.worldY;
-        range = stats.range;
+        baseRange = stats.range;
+        range = stats.range * extBuff.rangeMult;
+        buffSource = resolveBuffSource(extBuff);
         ignoresLOS = false;
         accentValid = p.valid && p.affordable;
         if (p.phase === 'aiming') {
           railgunOverlay = {
             aimAngle: p.aimAngle,
             coneAngleRad: stats.coneAngleRad,
-            range: stats.range,
+            baseRange,
+            range,
+            buffSource,
             previewConeAngleRad: null,
             previewRange: null,
             isAiming: true,
@@ -6324,9 +6457,19 @@ export class SwarmEngine {
         }
       } else {
         const stats = resolveTowerCombatStats(def, createDefaultTrackRanks(), this.modifiers);
+        const extBuff =
+          def.archetype === 'radar'
+            ? { rangeMult: 1, radarLinked: false, platformLinked: false }
+            : this.getExternalBuffsAtPosition(
+                p.worldX,
+                p.worldY,
+                p.snappedPlatformBarricadeId
+              );
         x = p.worldX;
         y = p.worldY;
-        range = stats.range;
+        baseRange = stats.range;
+        range = stats.range * extBuff.rangeMult;
+        buffSource = resolveBuffSource(extBuff);
         ignoresLOS = Boolean(def.ignoresLOS);
         accentValid = p.valid && p.affordable;
       }
@@ -6340,6 +6483,10 @@ export class SwarmEngine {
         if (!def) return;
         const normRanks = normalizeTrackRanks(st.trackRanks);
         const stats = resolveTowerCombatStats(def, normRanks, this.modifiers);
+        const extBuff =
+          def.archetype === 'radar'
+            ? { rangeMult: 1, radarLinked: false, platformLinked: false }
+            : this.getTowerExternalBuffs(st);
         const previewStats = this.previewUpgradeTrack
           ? resolveTowerCombatStats(
               def,
@@ -6372,17 +6519,22 @@ export class SwarmEngine {
             targetValid,
           };
         } else if (def.archetype === 'railgun') {
+          const effR = stats.range * extBuff.rangeMult;
           railgunOverlay = {
             aimAngle: st.railgunAimAngle ?? st.angle,
             coneAngleRad: stats.coneAngleRad,
-            range: stats.range,
+            baseRange: stats.range,
+            range: effR,
+            buffSource: resolveBuffSource(extBuff),
             previewConeAngleRad: previewStats ? previewStats.coneAngleRad : null,
-            previewRange: previewStats ? previewStats.range : null,
+            previewRange: previewStats ? previewStats.range * extBuff.rangeMult : null,
             isAiming: false,
           };
         } else {
-          range = stats.range;
-          previewRange = previewStats ? previewStats.range : null;
+          baseRange = stats.range;
+          range = stats.range * extBuff.rangeMult;
+          buffSource = resolveBuffSource(extBuff);
+          previewRange = previewStats ? previewStats.range * extBuff.rangeMult : null;
           ignoresLOS = Boolean(def.ignoresLOS);
         }
       }
@@ -6691,6 +6843,39 @@ export class SwarmEngine {
         ctx.lineTo(tx + perpX * 6, ty + perpY * 6);
         ctx.stroke();
       }
+      if (railgunOverlay.buffSource && coneRange > railgunOverlay.baseRange + 0.5) {
+        const buffColor =
+          railgunOverlay.buffSource === 'platform'
+            ? 'rgba(251, 191, 36, 0.9)'
+            : 'rgba(45, 212, 191, 0.9)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath();
+        ctx.arc(x, y, railgunOverlay.baseRange, aimAngle - halfCone, aimAngle + halfCone);
+        ctx.stroke();
+
+        ctx.strokeStyle = buffColor;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(x, y, coneRange, aimAngle - halfCone, aimAngle + halfCone);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        const buffPct = Math.round((coneRange / railgunOverlay.baseRange - 1) * 100);
+        const tag = `+${buffPct}% BUFFED`;
+        ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(tag).width + 10;
+        const lx = x + cx * Math.min(centerDist, coneRange - 16);
+        const ly = y + cy * Math.min(centerDist, coneRange - 16) - 12;
+        ctx.fillStyle = 'rgba(9, 14, 21, 0.84)';
+        ctx.fillRect(lx - tw * 0.5, ly - 7.5, tw, 15);
+        ctx.fillStyle = railgunOverlay.buffSource === 'platform' ? '#fde047' : '#5eead4';
+        ctx.fillText(tag, lx, ly);
+      }
       ctx.setLineDash([]);
       ctx.restore();
       return;
@@ -6743,14 +6928,56 @@ export class SwarmEngine {
     }
 
     ctx.strokeStyle = accentValid
-      ? 'rgba(56, 189, 248, 0.68)'
+      ? buffSource === 'platform'
+        ? 'rgba(251, 191, 36, 0.88)'
+        : buffSource === 'radar' || buffSource === 'both'
+          ? 'rgba(45, 212, 191, 0.88)'
+          : 'rgba(56, 189, 248, 0.68)'
       : 'rgba(248, 113, 113, 0.72)';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = buffSource ? 1.9 : 1.6;
     ctx.setLineDash([6, 5]);
     ctx.beginPath();
     ctx.arc(x, y, range, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Radar / Turret Platform Buffed Reach: subtle inner dotted base ring + bonus annulus + badge
+    if (buffSource && range > baseRange + 0.5) {
+      const isPlatform = buffSource === 'platform';
+      ctx.beginPath();
+      ctx.arc(x, y, range, 0, Math.PI * 2);
+      ctx.arc(x, y, baseRange, 0, Math.PI * 2, true);
+      ctx.fillStyle = isPlatform
+        ? 'rgba(251, 191, 36, 0.11)'
+        : 'rgba(45, 212, 191, 0.12)';
+      ctx.fill('evenodd');
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.52)';
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.arc(x, y, baseRange, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const buffPct = Math.round((range / baseRange - 1) * 100);
+      const buffSrc =
+        buffSource === 'both'
+          ? 'RADAR+PLAT'
+          : isPlatform
+            ? 'PLATFORM'
+            : 'RADAR';
+      const buffLabel = `+${buffPct}% ${buffSrc}`;
+      ctx.font = 'bold 9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const bw = ctx.measureText(buffLabel).width + 10;
+      const ly = previewRange && previewRange > range + 0.5 ? y + range + 10 : y - range - 10;
+      ctx.fillStyle = 'rgba(9, 14, 21, 0.84)';
+      ctx.fillRect(x - bw * 0.5, ly - 7, bw, 14);
+      ctx.fillStyle = isPlatform ? '#fde047' : '#5eead4';
+      ctx.fillText(buffLabel, x, ly);
+    }
 
     // 2-stage Upgrade Preview: translucent dashed outer range expansion ring
     if (previewRange !== null && previewRange > range + 0.5) {
@@ -6904,7 +7131,23 @@ export class SwarmEngine {
   private renderDebugHitboxesOverlay(ctx: CanvasRenderingContext2D): void {
     ctx.save();
 
-    // 1. Obstacles & Base Core collision bounds
+    // 1. Obstacles, Water Shoreline Polygons & Base Core collision bounds
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([]);
+    for (const wz of this.level.waterZones) {
+      const { pts } = getWaterZoneShorelinePolygon(wz, mapW, mapH, 0);
+      if (pts.length < 3) continue;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+
     ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
     ctx.lineWidth = 1.2;
     ctx.setLineDash([4, 3]);
@@ -7130,12 +7373,15 @@ export class SwarmEngine {
 
   private renderDebugHitboxesLegend(ctx: CanvasRenderingContext2D): void {
     const isLight = this.themePalette.isLight;
+    const isCompact = this.cssWidth < 520;
     ctx.save();
     ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    const text = 'DEBUG_HITBOXES · SOLID: HITBOX (78-80%) · DASHED: SPRITE · DOTTED: 48px+ TAP';
+    const text = isCompact
+      ? 'HITBOXES · SOLID: CORE · DASH: SPRITE · DOT: TAP'
+      : 'DEBUG_HITBOXES · SOLID: HITBOX (78-80%) · DASHED: SPRITE · DOTTED: 48px+ TAP';
     const tw = Math.min(this.cssWidth - 16, ctx.measureText(text).width + 18);
     const x = Math.max(8, this.cssWidth - tw - 10);
-    const y = 8;
+    const y = isCompact ? 44 : 8;
     ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.92)' : 'rgba(9, 14, 22, 0.88)';
     ctx.strokeStyle = '#22d3ee';
     ctx.lineWidth = 1.3;
@@ -7175,15 +7421,21 @@ export class SwarmEngine {
     const hps = pool.hp;
     const maxHps = pool.maxHp;
 
-    // 1. Batched high-contrast silhouette fills for all 9 archetypes (6 standard + 3 bosses)
     const ePack = this.enemyPack;
-    for (let t = 0; t < ENEMY_BY_CODE.length; t++) {
+    const fx = this.effectPalette;
+    const seeds = pool.seed;
+    const emberPhase = this.visualTime * 6.5;
+
+    // =========================================================================
+    // PASS 1: Standard Swarm Enemies (types 0..5) — strictly UNDER all Bosses
+    // =========================================================================
+    for (let t = 0; t < 6 && t < ENEMY_BY_CODE.length; t++) {
       ctx.fillStyle = ePack.colorsByCode[t] ?? ENEMY_BY_CODE[t].color;
       ctx.beginPath();
 
       for (let k = 0; k < count; k++) {
         const idx = activeList[k];
-        if (types[idx] !== t) continue;
+        if (types[idx] !== t || isBossArr[idx] === 1) continue;
         if (koTimer[idx] > 0) continue;
 
         const x = xs[idx];
@@ -7235,38 +7487,6 @@ export class SwarmEngine {
           // Field Medic: crisp circular silhouette
           ctx.moveTo(x + r, y);
           ctx.arc(x, y, r, 0, Math.PI * 2);
-        } else if (t === 6) {
-          // Boss 1 — The Juggernaut: massive reinforced octagon
-          for (let s = 0; s < 8; s++) {
-            const sa = a + (s * Math.PI) / 4;
-            const px = x + Math.cos(sa) * r;
-            const py = y + Math.sin(sa) * r;
-            if (s === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-        } else if (t === 7) {
-          // Boss 2 — Breach Commander: bold spiked command hull
-          for (let s = 0; s < 10; s++) {
-            const sa = a + (s * Math.PI) / 5;
-            const rad = s % 2 === 0 ? r * 1.12 : r * 0.72;
-            const px = x + Math.cos(sa) * rad;
-            const py = y + Math.sin(sa) * rad;
-            if (s === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-        } else {
-          // Boss 3 — Hazmat Siege-Walker: wide armored hex-chassis
-          for (let s = 0; s < 6; s++) {
-            const sa = a + (s * Math.PI) / 3;
-            const rad = s % 3 === 0 ? r * 1.12 : r * 0.98;
-            const px = x + Math.cos(sa) * rad;
-            const py = y + Math.sin(sa) * rad;
-            if (s === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
         }
       }
       ctx.fill();
@@ -7293,7 +7513,6 @@ export class SwarmEngine {
       ctx.fill();
     }
 
-    // 2. Role-distinguishing high-contrast accents (Shield arc, Medic cross, CBRN core, Armor rim)
     // Riot Shielder front ballistic shield arc
     ctx.strokeStyle = ePack.shieldArcColor;
     ctx.lineWidth = 3.2;
@@ -7304,10 +7523,7 @@ export class SwarmEngine {
       if (types[idx] !== 4 || koTimer[idx] > 0) continue;
       const a = angles[idx];
       const sr = radii[idx] * 1.18;
-      ctx.moveTo(
-        xs[idx] + Math.cos(a - 0.85) * sr,
-        ys[idx] + Math.sin(a - 0.85) * sr
-      );
+      ctx.moveTo(xs[idx] + Math.cos(a - 0.85) * sr, ys[idx] + Math.sin(a - 0.85) * sr);
       ctx.arc(xs[idx], ys[idx], sr, a - 0.85, a + 0.85);
     }
     ctx.stroke();
@@ -7339,56 +7555,37 @@ export class SwarmEngine {
     }
     ctx.fill();
 
-    // Armored Brute & Bosses inner armor rim / command core
+    // Armored Brute inner armor rim
     ctx.strokeStyle = ePack.armorRimColor;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (koTimer[idx] > 0) continue;
-      if (types[idx] === 3) {
-        const ir = radii[idx] * 0.54;
-        ctx.moveTo(xs[idx] + ir, ys[idx]);
-        ctx.arc(xs[idx], ys[idx], ir, 0, Math.PI * 2);
-      } else if (isBossArr[idx] === 1) {
-        const ir = radii[idx] * 0.58;
-        ctx.moveTo(xs[idx] + ir, ys[idx]);
-        ctx.arc(xs[idx], ys[idx], ir, 0, Math.PI * 2);
-      }
+      if (koTimer[idx] > 0 || types[idx] !== 3) continue;
+      const ir = radii[idx] * 0.54;
+      ctx.moveTo(xs[idx] + ir, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], ir, 0, Math.PI * 2);
     }
     ctx.stroke();
 
-    // Boss bright tactical core
-    ctx.fillStyle = ePack.bossCoreColor;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
-      const cr = radii[idx] * 0.28;
-      ctx.moveTo(xs[idx] + cr, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], cr, 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    // 3. KO pop (separate from hit-flash) & Subtle Non-Destructive Hit-Flash
-    // KO pop for dying enemies
+    // Non-boss KO pop
     ctx.fillStyle = 'rgba(248, 250, 252, 0.86)';
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (koTimer[idx] <= 0) continue;
+      if (koTimer[idx] <= 0 || isBossArr[idx] === 1) continue;
       const r = radii[idx] * (0.4 + koTimer[idx] * 3.5);
       ctx.moveTo(xs[idx] + r, ys[idx]);
       ctx.arc(xs[idx], ys[idx], Math.max(1.5, r), 0, Math.PI * 2);
     }
     ctx.fill();
 
-    // Hit flash: subtle translucent white tint + crisp outer hit rim (keeps archetype shape & color readable)
+    // Non-boss hit flash
     ctx.fillStyle = 'rgba(248, 250, 252, 0.28)';
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (hitFlash[idx] <= 0 || koTimer[idx] > 0) continue;
+      if (hitFlash[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
       const r = radii[idx] * 0.86;
       ctx.moveTo(xs[idx] + r, ys[idx]);
       ctx.arc(xs[idx], ys[idx], Math.max(1.5, r), 0, Math.PI * 2);
@@ -7400,95 +7597,74 @@ export class SwarmEngine {
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (hitFlash[idx] <= 0 || koTimer[idx] > 0) continue;
+      if (hitFlash[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
       const r = radii[idx] + 1.1;
       ctx.moveTo(xs[idx] + r, ys[idx]);
       ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
     }
     ctx.stroke();
 
-    // 2-frame crisp white hit-flash on Elites/Bosses struck by Railgun, Thermal Detonation, or Cryo Shatter
+    // Non-boss heavy hit flash
     ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (heavyFlash[idx] <= 0 || koTimer[idx] > 0) continue;
+      if (heavyFlash[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
       const r = radii[idx] * 0.96;
       ctx.moveTo(xs[idx] + r, ys[idx]);
       ctx.arc(xs[idx], ys[idx], Math.max(2, r), 0, Math.PI * 2);
     }
     ctx.fill();
 
-    // 4. Minimal Crisp Status Effect Indicators (Zero-GC Batched)
-    const fx = this.effectPalette;
-    // Slow: crisp cyan/themed outline ring
+    // Non-boss status rings
     ctx.strokeStyle = fx.slowRingColor;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (slowTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      if (slowTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
       const r = radii[idx] + 2.4;
       ctx.moveTo(xs[idx] + r, ys[idx]);
       ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
     }
     ctx.stroke();
 
-    // Rally speed boost: crimson outer dash ring
     ctx.strokeStyle = '#fb7185';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (rallyTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      if (rallyTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
       const r = radii[idx] + 4.2;
       ctx.moveTo(xs[idx] + r, ys[idx]);
       ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
     }
     ctx.stroke();
 
-    // Active Bio-Shield dome (Hazmat Siege-Walker)
-    ctx.strokeStyle = '#a3e635';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (bioShieldHp[idx] <= 0 || koTimer[idx] > 0) continue;
-      const r = radii[idx] + 5.5;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-
-    // Burn: outer rim glow + 2 tiny drifting upper-edge ember dots (Effect Pack tinted)
     ctx.strokeStyle = fx.burnRimRgba;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (burnTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      if (burnTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
       const r = radii[idx] + 1.4;
       ctx.moveTo(xs[idx] + r, ys[idx]);
       ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
     }
     ctx.stroke();
 
-    const seeds = pool.seed;
-    const emberPhase = this.visualTime * 6.5;
     ctx.fillStyle = fx.burnEmberColor;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (burnTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      if (burnTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
       const s = seeds[idx] * 0.017;
       const r = radii[idx];
-      // Ember 1 drifting near top-left outer rim
       const lift1 = ((emberPhase + s) % 1) * 4.5;
       const e1x = xs[idx] - r * 0.42 + Math.sin(emberPhase + s) * 1.8;
       const e1y = ys[idx] - r - 1.2 - lift1;
       ctx.moveTo(e1x + 1.4, e1y);
       ctx.arc(e1x, e1y, 1.4, 0, Math.PI * 2);
-      // Ember 2 drifting near top-right outer rim
       const lift2 = ((emberPhase + s + 0.5) % 1) * 4.2;
       const e2x = xs[idx] + r * 0.36 + Math.cos(emberPhase + s * 1.3) * 1.6;
       const e2y = ys[idx] - r - 0.8 - lift2;
@@ -7497,14 +7673,13 @@ export class SwarmEngine {
     }
     ctx.fill();
 
-    // Armor Shred (+20% all incoming damage): cracked outline ring + diamond pip
     ctx.strokeStyle = fx.shredRingColor;
     ctx.lineWidth = 1.8;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (shredTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      if (shredTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
       const r = radii[idx] + 2.6;
       ctx.moveTo(xs[idx] + r, ys[idx]);
       ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
@@ -7516,7 +7691,7 @@ export class SwarmEngine {
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (shredTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      if (shredTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
       const px = xs[idx] + radii[idx] * 0.58;
       const py = ys[idx] - radii[idx] * 0.58;
       const sz = Math.max(2.6, radii[idx] * 0.3);
@@ -7528,13 +7703,12 @@ export class SwarmEngine {
     }
     ctx.fill();
 
-    // Concussion Stun: crisp yellow stun tick above enemy
     ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (stunTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      if (stunTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
       const sx = xs[idx];
       const sy = ys[idx] - radii[idx] - 3.5;
       ctx.moveTo(sx - 4.5, sy);
@@ -7544,27 +7718,223 @@ export class SwarmEngine {
     }
     ctx.stroke();
 
-    // 5. Overhead World Health Bars (mid/heavy damaged units + all active Bosses)
+    // Non-boss overhead health bars
     for (let k = 0; k < count; k++) {
       const idx = activeList[k];
-      if (koTimer[idx] > 0) continue;
-      const isBoss = isBossArr[idx] === 1;
-      if (!isBoss && types[idx] < 2) continue;
+      if (koTimer[idx] > 0 || isBossArr[idx] === 1 || types[idx] < 2) continue;
       const ratio = hps[idx] / maxHps[idx];
-      if (!isBoss && ratio >= 0.99) continue;
-      const w = isBoss ? 36 : 18;
-      const h = isBoss ? 4.5 : 3.2;
+      if (ratio >= 0.99) continue;
+      const w = 18;
+      const h = 3.2;
       const bx = xs[idx] - w * 0.5;
-      const by = ys[idx] - radii[idx] - (isBoss ? 11 : 7);
+      const by = ys[idx] - radii[idx] - 7;
       ctx.fillStyle = 'rgba(9, 13, 18, 0.86)';
       ctx.fillRect(bx, by, w, h);
-      ctx.fillStyle = isBoss ? '#f43f5e' : '#f59e0b';
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(bx, by, w * Math.max(0, Math.min(1, ratio)), h);
+    }
+
+    // =========================================================================
+    // PASS 2: BOSS TOP Z-LAYER — always drawn ABOVE all swarm units & bars
+    // =========================================================================
+    let hasLiveBoss = false;
+    for (let k = 0; k < count; k++) {
+      if (isBossArr[activeList[k]] === 1) {
+        hasLiveBoss = true;
+        break;
+      }
+    }
+    if (!hasLiveBoss) return;
+
+    const traceBossPolygon = (t: number, x: number, y: number, r: number, a: number) => {
+      if (t === 6) {
+        for (let s = 0; s < 8; s++) {
+          const sa = a + (s * Math.PI) / 4;
+          const px = x + Math.cos(sa) * r;
+          const py = y + Math.sin(sa) * r;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      } else if (t === 7) {
+        for (let s = 0; s < 10; s++) {
+          const sa = a + (s * Math.PI) / 5;
+          const rad = s % 2 === 0 ? r * 1.12 : r * 0.72;
+          const px = x + Math.cos(sa) * rad;
+          const py = y + Math.sin(sa) * rad;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      } else {
+        for (let s = 0; s < 6; s++) {
+          const sa = a + (s * Math.PI) / 3;
+          const rad = s % 3 === 0 ? r * 1.12 : r * 0.98;
+          const px = x + Math.cos(sa) * rad;
+          const py = y + Math.sin(sa) * rad;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      }
+    };
+
+    // 2a. Ground contrast dark halo so bosses separate cleanly from dense swarms on all themes
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.46)';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
+      const hr = radii[idx] + 4.5;
+      ctx.moveTo(xs[idx] + hr, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], hr, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // 2b. Double-framed high-contrast silhouette outline + body fill
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
+      const t = types[idx];
+      ctx.beginPath();
+      traceBossPolygon(t, xs[idx], ys[idx], radii[idx], angles[idx]);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 5.2;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.fillStyle = ePack.colorsByCode[t] ?? ENEMY_BY_CODE[t]?.color ?? '#ef4444';
+      ctx.fill();
+    }
+
+    // 2c. Boss inner armor rim & bright tactical core
+    ctx.strokeStyle = ePack.armorRimColor;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
+      const ir = radii[idx] * 0.58;
+      ctx.moveTo(xs[idx] + ir, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], ir, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = ePack.bossCoreColor;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
+      const cr = radii[idx] * 0.3;
+      ctx.moveTo(xs[idx] + cr, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], cr, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // 2d. Boss KO pop, hit flashes & status rings
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.86)';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (koTimer[idx] <= 0 || isBossArr[idx] !== 1) continue;
+      const r = radii[idx] * (0.4 + koTimer[idx] * 3.5);
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], Math.max(2, r), 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.28)';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (hitFlash[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] !== 1) continue;
+      const r = radii[idx] * 0.86;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], Math.max(2, r), 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (heavyFlash[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] !== 1) continue;
+      const r = radii[idx] * 0.96;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], Math.max(2, r), 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    ctx.strokeStyle = '#a3e635';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] !== 1 || bioShieldHp[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] + 6.2;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = fx.slowRingColor;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] !== 1 || slowTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] + 3.2;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = fx.burnRimRgba;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] !== 1 || burnTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] + 2.2;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = fx.shredRingColor;
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] !== 1 || shredTimer[idx] <= 0 || koTimer[idx] > 0) continue;
+      const r = radii[idx] + 4.4;
+      ctx.moveTo(xs[idx] + r, ys[idx]);
+      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 2e. Boss overhead health & bio-shield bars
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
+      const ratio = hps[idx] / maxHps[idx];
+      const w = 38;
+      const h = 5;
+      const bx = xs[idx] - w * 0.5;
+      const by = ys[idx] - radii[idx] - 13;
+      ctx.fillStyle = 'rgba(9, 13, 18, 0.92)';
+      ctx.fillRect(bx - 1, by - 1, w + 2, h + 2);
+      ctx.fillStyle = '#f43f5e';
       ctx.fillRect(bx, by, w * Math.max(0, Math.min(1, ratio)), h);
 
-      if (isBoss && bioShieldHp[idx] > 0 && bioShieldMaxHp[idx] > 0) {
+      if (bioShieldHp[idx] > 0 && bioShieldMaxHp[idx] > 0) {
         const sRatio = Math.max(0, Math.min(1, bioShieldHp[idx] / bioShieldMaxHp[idx]));
         ctx.fillStyle = '#a3e635';
-        ctx.fillRect(bx, by - 3, w * sRatio, 2.2);
+        ctx.fillRect(bx, by - 3.5, w * sRatio, 2.4);
       }
     }
   }
@@ -7865,7 +8235,8 @@ export class SwarmEngine {
       if (!def || def.archetype !== 'flamethrower') continue;
 
       const stats = resolveTowerCombatStats(def, st.trackRanks, this.modifiers);
-      const coneRange = stats.range * this.modifiers.aoeRadiusMult;
+      const extBuff = this.getTowerExternalBuffs(st);
+      const coneRange = stats.range * extBuff.rangeMult * this.modifiers.aoeRadiusMult;
       const halfCone = stats.coneAngleRad * 0.5;
       const needsLos = !def.ignoresLOS && tallObs.length > 0;
       const fireFade = Math.min(1, st.flameVisualTimer / 0.16);
@@ -7874,8 +8245,9 @@ export class SwarmEngine {
       const outerAlpha = 0.05 * overlapScale * fireFade;
       const edgeAlpha = 0.24 * overlapScale * fireFade;
 
-      const nozzleX = st.x + Math.cos(st.angle) * 10;
-      const nozzleY = st.y + Math.sin(st.angle) * 10;
+      const nozzleDist = getTowerMuzzleTipDist('flamethrower', st.footprintRadius);
+      const nozzleX = st.x + Math.cos(st.angle) * nozzleDist;
+      const nozzleY = st.y + Math.sin(st.angle) * nozzleDist;
 
       ctx.save();
 
@@ -8236,11 +8608,40 @@ export class SwarmEngine {
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('pointerup', this.handlePointerUp);
-    this.canvas.addEventListener('pointercancel', this.handlePointerUp);
+    this.canvas.addEventListener('pointercancel', this.handlePointerCancel);
     this.canvas.addEventListener('pointerleave', this.handlePointerLeave);
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
     this.canvas.addEventListener('contextmenu', this.handleContextMenu);
+    window.addEventListener('blur', this.handleWindowBlur);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
+
+  private handleWindowBlur = (): void => {
+    this.resetTransientPointerAndDragState();
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.resetTransientPointerAndDragState();
+    }
+  };
+
+  private handlePointerCancel = (e: PointerEvent): void => {
+    this.activePointers.delete(e.pointerId);
+    try {
+      if (this.canvas.hasPointerCapture?.(e.pointerId)) {
+        this.canvas.releasePointerCapture?.(e.pointerId);
+      }
+    } catch {
+      // Ignore synthetic or already-released pointers
+    }
+    this.gestureDragged = false;
+    this.pinchGestureActive = false;
+    this.canvas.style.cursor = 'grab';
+    if (this.pendingPlacement?.phase === 'dragging') {
+      this.cancelPendingPlacement();
+    }
+  };
 
   private handleContextMenu = (e: MouseEvent): void => {
     e.preventDefault();
@@ -8919,6 +9320,14 @@ export class SwarmEngine {
       cameraZoom: this.camera.getRelativeZoom(),
       cameraPanned: this.camera.isMovedFromDefault(),
       activeBoss: this.computeActiveBossHud(),
+      bossWarning:
+        this.bossWarningName && this.bossWarningTimer > 0
+          ? {
+              name: this.bossWarningName,
+              role: this.bossWarningRole,
+              remainingSec: this.bossWarningTimer,
+            }
+          : null,
     });
   }
 

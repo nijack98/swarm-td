@@ -217,14 +217,209 @@ export function circleInsideShape(
   return circleInsidePolygon(cx, cy, r, shape.points);
 }
 
+function hashWaterZoneSeed(id: string, salt = 0): number {
+  let h = (2166136261 ^ (salt >>> 0)) >>> 0;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function createWaterRng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function sampleClosedSmoothLoop(
+  pts: readonly { x: number; y: number }[],
+  subdivisions = 3
+): { x: number; y: number }[] {
+  const n = pts.length;
+  if (n < 3) return pts.map((p) => ({ x: p.x, y: p.y }));
+  const out: { x: number; y: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i + n - 1) % n];
+    const curr = pts[i];
+    const next = pts[(i + 1) % n];
+    const sx = (prev.x + curr.x) * 0.5;
+    const sy = (prev.y + curr.y) * 0.5;
+    const ex = (curr.x + next.x) * 0.5;
+    const ey = (curr.y + next.y) * 0.5;
+    for (let k = 0; k < subdivisions; k++) {
+      const t = k / subdivisions;
+      const omt = 1 - t;
+      out.push({
+        x: omt * omt * sx + 2 * omt * t * curr.x + t * t * ex,
+        y: omt * omt * sy + 2 * omt * t * curr.y + t * t * ey,
+      });
+    }
+  }
+  return out;
+}
+
+export interface WaterShorelinePolygon {
+  pts: { x: number; y: number }[];
+  kind: 'river' | 'canal' | 'pond' | 'poly';
+}
+
+const shorelineCache = new WeakMap<
+  WaterZoneDef,
+  { mapW: number; mapH: number; poly: WaterShorelinePolygon }
+>();
+
+/**
+ * Single source of truth for stylized water shoreline geometry used identically by
+ * static terrain rendering, live Gunboat highlights, DEBUG_HITBOXES, and placement collision.
+ * Every generated shoreline point stays strictly within `wz.shape` bounds so obstacles/roads
+ * are never encroached and Gunboats always fit cleanly.
+ */
+export function getWaterZoneShorelinePolygon(
+  wz: WaterZoneDef,
+  mapW = 1000,
+  mapH = 620,
+  inset = 0
+): WaterShorelinePolygon {
+  if (inset === 0) {
+    const cached = shorelineCache.get(wz);
+    if (cached && cached.mapW === mapW && cached.mapH === mapH) {
+      return cached.poly;
+    }
+  }
+
+  const rng = createWaterRng(hashWaterZoneSeed(wz.id, 41));
+  const shape = wz.shape;
+  let result: WaterShorelinePolygon;
+
+  if (shape.kind === 'circle') {
+    const { x, y, radius } = shape;
+    const baseR = Math.max(8, radius - inset);
+    const count = 14;
+    const ctrl: { x: number; y: number }[] = [];
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const wobble = 0.94 + rng() * 0.06;
+      ctrl.push({
+        x: x + Math.cos(a) * baseR * wobble,
+        y: y + Math.sin(a) * baseR * wobble,
+      });
+    }
+    result = { pts: sampleClosedSmoothLoop(ctrl, 3), kind: 'pond' };
+  } else if (shape.kind === 'rect') {
+    const x = shape.x + inset;
+    const y = shape.y + inset;
+    const w = Math.max(12, shape.width - inset * 2);
+    const h = Math.max(12, shape.height - inset * 2);
+    const aspect = Math.max(w / h, h / w);
+    const isSpanningRiver =
+      shape.width > mapW * 0.68 || shape.height > mapH * 0.68 || aspect >= 3.2;
+
+    if (isSpanningRiver) {
+      const horiz = w >= h;
+      const segs = Math.max(6, Math.min(14, Math.round((horiz ? w : h) / 90)));
+      const amp = Math.min(3.5, Math.max(0, (Math.min(w, h) - 50) * 0.22));
+      const ctrl: { x: number; y: number }[] = [];
+      if (horiz) {
+        // Top bank left -> right (clamped strictly inward)
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const wave = i === 0 || i === segs ? 0 : rng() * amp;
+          ctrl.push({ x: x + t * w, y: y + wave });
+        }
+        // Bottom bank right -> left (clamped strictly inward)
+        for (let i = segs; i >= 0; i--) {
+          const t = i / segs;
+          const wave = i === 0 || i === segs ? 0 : rng() * amp;
+          ctrl.push({ x: x + t * w, y: y + h - wave });
+        }
+      } else {
+        // Right bank top -> bottom (clamped strictly inward)
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const wave = i === 0 || i === segs ? 0 : rng() * amp;
+          ctrl.push({ x: x + w - wave, y: y + t * h });
+        }
+        // Left bank bottom -> top (clamped strictly inward)
+        for (let i = segs; i >= 0; i--) {
+          const t = i / segs;
+          const wave = i === 0 || i === segs ? 0 : rng() * amp;
+          ctrl.push({ x: x + wave, y: y + t * h });
+        }
+      }
+      result = { pts: sampleClosedSmoothLoop(ctrl, 2), kind: 'river' };
+    } else if (aspect >= 1.9) {
+      const ch = Math.min(14, Math.min(w, h) * 0.28);
+      const ctrl = [
+        { x: x + ch, y },
+        { x: x + w - ch, y },
+        { x: x + w, y: y + ch },
+        { x: x + w, y: y + h - ch },
+        { x: x + w - ch, y: y + h },
+        { x: x + ch, y: y + h },
+        { x, y: y + h - ch },
+        { x, y: y + ch },
+      ];
+      result = { pts: sampleClosedSmoothLoop(ctrl, 2), kind: 'canal' };
+    } else {
+      const cx = x + w * 0.5;
+      const cy = y + h * 0.5;
+      const rx = w * 0.5;
+      const ry = h * 0.5;
+      const count = 14;
+      const ctrl: { x: number; y: number }[] = [];
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2;
+        const wobble = 0.93 + rng() * 0.07;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const px = Math.sign(ca) * Math.pow(Math.abs(ca), 0.68) * rx * wobble;
+        const py = Math.sign(sa) * Math.pow(Math.abs(sa), 0.68) * ry * wobble;
+        ctrl.push({ x: cx + px, y: cy + py });
+      }
+      result = { pts: sampleClosedSmoothLoop(ctrl, 3), kind: 'pond' };
+    }
+  } else {
+    let sx = 0;
+    let sy = 0;
+    for (const pt of shape.points) {
+      sx += pt.x;
+      sy += pt.y;
+    }
+    const n = Math.max(1, shape.points.length);
+    const cx = sx / n;
+    const cy = sy / n;
+    const pts = shape.points.map((p) => {
+      const dx = p.x - cx;
+      const dy = p.y - cy;
+      const len = Math.hypot(dx, dy) || 1;
+      const s = Math.max(0.35, (len - inset) / len);
+      return { x: cx + dx * s, y: cy + dy * s };
+    });
+    result = { pts, kind: 'poly' };
+  }
+
+  if (inset === 0) {
+    shorelineCache.set(wz, { mapW, mapH, poly: result });
+  }
+  return result;
+}
+
 export function isCircleInsideAnyWater(
   cx: number,
   cy: number,
   r: number,
-  waterZones: WaterZoneDef[]
+  waterZones: WaterZoneDef[],
+  mapW = 1000,
+  mapH = 620
 ): boolean {
   for (let i = 0; i < waterZones.length; i++) {
-    if (circleInsideShape(cx, cy, r, waterZones[i].shape)) {
+    const poly = getWaterZoneShorelinePolygon(waterZones[i], mapW, mapH, 0);
+    if (circleInsidePolygon(cx, cy, r, poly.pts)) {
       return true;
     }
   }
@@ -235,10 +430,13 @@ export function doesCircleOverlapAnyWater(
   cx: number,
   cy: number,
   r: number,
-  waterZones: WaterZoneDef[]
+  waterZones: WaterZoneDef[],
+  mapW = 1000,
+  mapH = 620
 ): boolean {
   for (let i = 0; i < waterZones.length; i++) {
-    if (circleIntersectsShape(cx, cy, r, waterZones[i].shape)) {
+    const poly = getWaterZoneShorelinePolygon(waterZones[i], mapW, mapH, 0);
+    if (circleIntersectsPolygon(cx, cy, r, poly.pts)) {
       return true;
     }
   }
@@ -305,13 +503,13 @@ export function validateTowerPlacement(
     }
   }
 
-  // 4. Exact Terrain / Water zone rules
+  // 4. Exact Terrain / Water zone rules (matched 1:1 with rendered shoreline polygon)
   if (placementType === 'water') {
-    if (!isCircleInsideAnyWater(x, y, footprintRadius, level.waterZones)) {
+    if (!isCircleInsideAnyWater(x, y, footprintRadius, level.waterZones, mapW, mapH)) {
       return { valid: false, reason: 'Water placement only' };
     }
   } else if (placementType === 'land') {
-    if (doesCircleOverlapAnyWater(x, y, footprintRadius, level.waterZones)) {
+    if (doesCircleOverlapAnyWater(x, y, footprintRadius, level.waterZones, mapW, mapH)) {
       return { valid: false, reason: 'Land placement only' };
     }
   }

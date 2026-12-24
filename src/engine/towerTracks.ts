@@ -4,6 +4,7 @@ import {
   TowerTrackId,
   TowerTrackRanks,
 } from '../config/types';
+import { computeEffectiveBurnDps } from './combat';
 
 export const MAX_STAT_TRACK_RANK = 5;
 export const MAX_PERK_TRACK_RANK = 3;
@@ -235,7 +236,8 @@ export function resolveTowerCombatStats(
     armorPierce = 0.1 + (perk >= 3 ? 0.35 : perk >= 1 ? 0.2 : 0);
     projectileSpeed = 680 + rateIdx * 35;
   } else if (def.archetype === 'flamethrower') {
-    burnDps = corePrimary * (perk >= 2 ? 1.35 : 1);
+    const trackADamageScale = baseDamage / Math.max(1, t0.damage);
+    burnDps = corePrimary * trackADamageScale * (perk >= 2 ? 1.35 : 1);
     range = coreSecondary > 0 ? coreSecondary : t0.range;
     coneAngleRad = (0.72 + coreIdx * 0.05) * (perk >= 1 ? 1.3 : 1);
     burnDuration = (2.6 + coreIdx * 0.3) * (perk >= 2 ? 1.5 : 1);
@@ -422,4 +424,42 @@ export function formatTrackStatValue(
     return `+${Math.round(primary)}% Ramp · ${Math.round(secondary ?? 175)}u`;
   }
   return `${primary}`;
+}
+
+export interface PyroContactEffect {
+  directDamage: number;
+  applyBurn: boolean;
+  effectiveBurnDps: number;
+  burnDuration: number;
+}
+
+/**
+ * Pyro burn-refresh rework:
+ * - Initial contact on an unburned enemy applies Burn DoT and deals 1 ignition hit.
+ * - Subsequent hits on an already-burning enemy refresh Burn duration / upgrade peak DPS
+ *   with ZERO repeated direct "shotgun" damage.
+ * - Fire-immune enemies (burnResistance >= 1) take no burn or direct ignition damage.
+ */
+export function resolvePyroContactEffect(params: {
+  wasBurning: boolean;
+  initialDamage: number;
+  burnDps: number;
+  burnDuration: number;
+  burnResistance: number;
+}): PyroContactEffect {
+  const effectiveBurnDps = computeEffectiveBurnDps(params.burnDps, params.burnResistance);
+  if (effectiveBurnDps <= 0) {
+    return {
+      directDamage: 0,
+      applyBurn: false,
+      effectiveBurnDps: 0,
+      burnDuration: 0,
+    };
+  }
+  return {
+    directDamage: params.wasBurning ? 0 : params.initialDamage,
+    applyBurn: true,
+    effectiveBurnDps,
+    burnDuration: params.burnDuration,
+  };
 }

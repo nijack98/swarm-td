@@ -32,6 +32,35 @@ export function getMaxFootprintRadius(towerId: string): number {
 }
 
 /**
+ * Shared forward muzzle-tip distance (in world units from turret center along aim angle)
+ * so projectile spawn points, Pyro flame cones, and muzzle flashes stay locked onto every
+ * rendered barrel tip across all 10 turrets. Returns 0 for omni-directional / non-barrel towers.
+ */
+export function getTowerMuzzleTipDist(
+  archetype: TowerArchetype,
+  footprintRadius: number
+): number {
+  switch (archetype) {
+    case 'kinetic':
+      return Math.min(footprintRadius - 1.5, 14.5);
+    case 'flamethrower':
+      return Math.min(footprintRadius - 2.5, 15.2);
+    case 'gunboat':
+      return Math.min(footprintRadius - 4.5, 17.2);
+    case 'railgun':
+      return Math.min(footprintRadius - 2.5, 17.5);
+    case 'mortar':
+      return Math.min(footprintRadius - 6.0, 19.8);
+    case 'acid':
+      return Math.min(footprintRadius - 3.0, 14.8);
+    case 'flak':
+      return Math.min(footprintRadius - 3.0, 17.0);
+    default:
+      return 0;
+  }
+}
+
+/**
  * Returns the maximum radial extent (in world units from tower center) of any drawn
  * geometry for the given archetype & evolution tier. Strictly <= maxFootprintRadius
  * across all archetypes, all 4 perk tiers (0..3), and maxed stat tiers.
@@ -1029,7 +1058,6 @@ export function renderTowerSilhouette(
   } else if (def.archetype === 'acid') {
     const r = maxR * 0.88;
     const kick = recoil * 2.2;
-    ctx.rotate(opts.angle);
 
     // Base chassis
     ctx.fillStyle = '#1a2e05';
@@ -1086,8 +1114,7 @@ export function renderTowerSilhouette(
     ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Rotating dish array
-    ctx.rotate(opts.angle);
+    // Rotating dish array (inherits outer ctx.rotate(opts.angle))
     ctx.strokeStyle = perk >= 3 ? '#fbbf24' : '#99f6e4';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
@@ -1114,7 +1141,6 @@ export function renderTowerSilhouette(
   } else if (def.archetype === 'flak') {
     const r = maxR * 0.9;
     const kick = recoil * 2.8;
-    ctx.rotate(opts.angle);
 
     // Heavy gunshield chassis
     ctx.fillStyle = '#3f0c1b';

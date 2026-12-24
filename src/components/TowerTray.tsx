@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Lock, Waves } from 'lucide-react';
 import { MAX_NUMBER_HOTKEY_SLOTS } from '../config/hotkeys';
 import { TOWER_DEFS } from '../config/towers';
@@ -17,6 +17,7 @@ interface TowerTrayProps {
   onBeginDrag: (towerId: string, clientX: number, clientY: number) => void;
   onUpdateDrag: (clientX: number, clientY: number) => void;
   onEndDrag: (clientX: number, clientY: number) => void;
+  onCancelDrag?: () => void;
   onQuickSelect: (towerId: string) => void;
   onLockedTap: (towerName: string, starCost: number) => void;
 }
@@ -39,10 +40,18 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
   onBeginDrag,
   onUpdateDrag,
   onEndDrag,
+  onCancelDrag,
   onQuickSelect,
   onLockedTap,
 }) => {
   const trayRef = useRef<HTMLDivElement | null>(null);
+  const activeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      activeCleanupRef.current?.();
+    };
+  }, []);
 
   const handleCardPointerDown = (
     e: React.PointerEvent<HTMLButtonElement>,
@@ -58,6 +67,8 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
       return;
     }
 
+    activeCleanupRef.current?.();
+
     const buttonEl = e.currentTarget;
     const pointerId = e.pointerId;
     const pointerType = e.pointerType;
@@ -72,6 +83,9 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
     let captured = false;
 
     const cleanup = () => {
+      if (activeCleanupRef.current === cleanup) {
+        activeCleanupRef.current = null;
+      }
       if (captured) {
         try {
           if (buttonEl.hasPointerCapture?.(pointerId)) {
@@ -85,6 +99,23 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onBlurOrAbort);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('contextmenu', onContextMenu);
+      window.removeEventListener('pointerdown', onSecondaryPointerDown);
+    };
+
+    const abortDrag = () => {
+      const wasDragging = draggingTower;
+      draggingTower = false;
+      cleanup();
+      if (wasDragging) {
+        if (onCancelDrag) {
+          onCancelDrag();
+        } else {
+          onEndDrag(-1, -1);
+        }
+      }
     };
 
     const onMove = (ev: PointerEvent) => {
@@ -130,11 +161,14 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
 
     const onUp = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
+      const wasDragging = draggingTower;
+      const wasScrolling = scrolledTray;
+      draggingTower = false;
       cleanup();
-      if (draggingTower) {
+      if (wasDragging) {
         const ghostY = applyTrayDragThumbOffset(ev.clientY, pointerType);
         onEndDrag(ev.clientX, ghostY);
-      } else if (!scrolledTray) {
+      } else if (!wasScrolling) {
         // Clean tap fallback enters PENDING_PLACEMENT Drop & Lock directly
         onQuickSelect(towerId);
       }
@@ -142,15 +176,42 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
 
     const onCancel = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
-      cleanup();
-      if (draggingTower) {
-        onEndDrag(-1, -1);
+      abortDrag();
+    };
+
+    const onBlurOrAbort = () => {
+      abortDrag();
+    };
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        if (draggingTower) ev.preventDefault();
+        abortDrag();
       }
     };
 
+    const onContextMenu = (ev: MouseEvent) => {
+      if (draggingTower) {
+        ev.preventDefault();
+        abortDrag();
+      }
+    };
+
+    const onSecondaryPointerDown = (ev: PointerEvent) => {
+      if (ev.button === 2 && draggingTower) {
+        ev.preventDefault();
+        abortDrag();
+      }
+    };
+
+    activeCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove, { passive: false });
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onBlurOrAbort);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('contextmenu', onContextMenu);
+    window.addEventListener('pointerdown', onSecondaryPointerDown);
   };
 
   return (

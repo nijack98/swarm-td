@@ -255,9 +255,12 @@ import {
   computeObstacleShadowWedge,
   computePendingDragSensitivity,
   distSqPointToSegment,
+  doesCircleOverlapAnyWater,
   findNearestOpenBarricadeSlot,
   findNextMultiPlacePosition,
+  getWaterZoneShorelinePolygon,
   hasLineOfSight,
+  isCircleInsideAnyWater,
   normalizeBarricadeSlots,
   validateTowerPlacement,
 } from './mapGeometry';
@@ -289,6 +292,7 @@ import {
   getMaxTrackUpgrades,
   getNextTrackUpgradeCost,
   normalizeTrackRanks,
+  resolvePyroContactEffect,
   resolveTowerCombatStats,
 } from './towerTracks';
 import {
@@ -328,7 +332,9 @@ import {
 import {
   MAX_TOWER_FOOTPRINT_RADIUS,
   getMaxFootprintRadius,
+  getTowerMuzzleTipDist,
   getTowerVisualBoundsRadius,
+  renderTowerSilhouette,
 } from './towerRenderer';
 import {
   computeTrackPreviewDelta,
@@ -2769,12 +2775,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.1-alpha');
-  assert.equal(CHANGELOG.length, 33);
+  assert.equal(CURRENT_VERSION, 'v0.11.2-alpha');
+  assert.equal(CHANGELOG.length, 34);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.2-alpha',
       'v0.11.1-alpha',
       'v0.11.0-alpha',
       'v0.10.0-alpha',
@@ -4748,5 +4755,148 @@ test('v0.11.1-alpha Sprint 1: 1-8 Hotkey Guardrails, Manual Controls Sync, Tight
   assert.equal(sanitizeGameSettings({ debugHitboxes: 'invalid' }).debugHitboxes, false);
   assert.equal(sanitizeGameSettings({ debugHitboxes: true }).debugHitboxes, true);
 });
+
+test('v0.11.2-alpha P0 Hotfixes: Turret Muzzle Alignment, Single Rotation, Water Shoreline Parity, Pyro Burn-Refresh & Track A Scaling, Boss Warning Audio', () => {
+  // 1. Muzzle tips: positive inside footprint for all 7 barrel/nozzle turrets, 0 for omni/barricade
+  for (const id of ['vulcan', 'pyro', 'gunboat', 'railgun', 'mortar', 'acid', 'flak'] as const) {
+    const def = TOWER_BY_ID[id];
+    const tip = getTowerMuzzleTipDist(def.archetype, def.footprintRadius);
+    assert.ok(tip > 10 && tip < def.footprintRadius, `${id} muzzle tip ${tip} out of bounds`);
+  }
+  for (const id of ['cryo', 'tesla', 'radar', 'barricade'] as const) {
+    const def = TOWER_BY_ID[id];
+    assert.equal(getTowerMuzzleTipDist(def.archetype, def.footprintRadius), 0, `${id} must have 0 muzzle tip`);
+  }
+
+  // Verify acid, radar, and flak rotate EXACTLY ONCE by opts.angle (no 2x backwards-firing bug)
+  for (const id of ['flak', 'acid', 'radar'] as const) {
+    const rotatedAngles: number[] = [];
+    const mockCtx = {
+      save() {},
+      restore() {},
+      translate() {},
+      rotate(a: number) {
+        rotatedAngles.push(a);
+      },
+      scale() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() {},
+      roundRect() {},
+      fill() {},
+      stroke() {},
+      fillRect() {},
+      strokeRect() {},
+      clip() {},
+      setLineDash() {},
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      globalAlpha: 1,
+    } as unknown as CanvasRenderingContext2D;
+
+    const testAngle = 1.234;
+    renderTowerSilhouette(mockCtx, {
+      x: 0,
+      y: 0,
+      towerId: id,
+      angle: testAngle,
+      visualTime: 0,
+      perkRank: 0,
+    });
+    const totalAimRot = rotatedAngles.reduce((sum, a) => sum + a, 0);
+    assert.ok(
+      Math.abs(totalAimRot - testAngle) < 0.0001,
+      `${id} rotated total ${totalAimRot} rad instead of ${testAngle} rad`
+    );
+  }
+
+  // 2. Water shoreline polygon parity across all 10 sectors
+  const gunboat = TOWER_BY_ID.gunboat;
+  for (const level of LEVEL_DEFS) {
+    for (const wz of level.waterZones) {
+      const poly = getWaterZoneShorelinePolygon(wz, 1000, 620, 0);
+      assert.ok(poly.pts.length >= 6, `${level.id}/${wz.id} shoreline polygon too sparse`);
+      const c =
+        wz.shape.kind === 'rect'
+          ? { x: wz.shape.x + wz.shape.width * 0.5, y: wz.shape.y + wz.shape.height * 0.5 }
+          : wz.shape.kind === 'circle'
+            ? { x: wz.shape.x, y: wz.shape.y }
+            : { x: wz.shape.points[0].x, y: wz.shape.points[0].y };
+      assert.equal(
+        isCircleInsideAnyWater(c.x, c.y, Math.min(gunboat.footprintRadius, 22), [wz], 1000, 620) ||
+          doesCircleOverlapAnyWater(c.x, c.y, 2, [wz], 1000, 620),
+        true,
+        `${level.id}/${wz.id} center must count as water`
+      );
+    }
+  }
+  // Curved pond rect corner outside the shoreline must NOT falsely flag as water for a tiny probe
+  const pondCornerTest = {
+    id: 'test_pond',
+    label: 'Pond',
+    shape: { kind: 'rect' as const, x: 100, y: 100, width: 140, height: 100 },
+  };
+  assert.equal(
+    doesCircleOverlapAnyWater(101, 101, 1, [pondCornerTest], 1000, 620),
+    false,
+    'Rounded pond corner outside painted shoreline must not count as water'
+  );
+  assert.equal(
+    isCircleInsideAnyWater(170, 150, 22, [pondCornerTest], 1000, 620),
+    true,
+    'Rounded pond center must fit a Gunboat'
+  );
+
+  // 3. Pyro Track A Burn DPS scaling + burn-refresh rework (zero repeated direct shotgun hits)
+  const pyroDef = TOWER_BY_ID.pyro;
+  const baseMods = computePlayerModifiers(createDefaultSave());
+  const pyroRank1 = resolveTowerCombatStats(pyroDef, { damage: 1, fireRate: 1, coreStat: 1, uniquePerk: 0 }, baseMods);
+  const pyroRank3A = resolveTowerCombatStats(pyroDef, { damage: 3, fireRate: 1, coreStat: 1, uniquePerk: 0 }, baseMods);
+  assert.ok(
+    pyroRank3A.burnDps > pyroRank1.burnDps * 2.0,
+    `Pyro Track A should scale burnDps (${pyroRank1.burnDps} -> ${pyroRank3A.burnDps})`
+  );
+
+  const firstHit = resolvePyroContactEffect({
+    wasBurning: false,
+    initialDamage: 17,
+    burnDps: 25,
+    burnDuration: 2.6,
+    burnResistance: 0,
+  });
+  assert.equal(firstHit.applyBurn, true);
+  assert.equal(firstHit.directDamage, 17);
+  assert.equal(firstHit.effectiveBurnDps, 25);
+
+  const refreshHit = resolvePyroContactEffect({
+    wasBurning: true,
+    initialDamage: 17,
+    burnDps: 25,
+    burnDuration: 2.6,
+    burnResistance: 0,
+  });
+  assert.equal(refreshHit.applyBurn, true);
+  assert.equal(refreshHit.directDamage, 0, 'Already-burning enemies must not take repeated direct shotgun damage');
+  assert.equal(refreshHit.burnDuration, 2.6);
+
+  const immuneHit = resolvePyroContactEffect({
+    wasBurning: false,
+    initialDamage: 17,
+    burnDps: 25,
+    burnDuration: 2.6,
+    burnResistance: 1,
+  });
+  assert.equal(immuneHit.applyBurn, false);
+  assert.equal(immuneHit.directDamage, 0);
+
+  // 4. Boss warning audio executes cleanly with no AudioContext in headless Node
+  const audio = new TacticalAudio(false);
+  audio.playBossWarning();
+  assert.equal(audio.hasContext(), false);
+});
+
 
 

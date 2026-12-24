@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.11.1-alpha';
+export const CURRENT_VERSION = 'v0.11.2-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,21 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.2-alpha',
+    stage: 'Alpha',
+    title: 'P0 Hotfixes: Barrel Alignment, Water Hitboxes, Bosses & Pyro Burn',
+    type: 'Fix',
+    changes: [
+      'Fixed Flak, Acid Spitter, and Radar double-rotation so every barrel aims and fires straight forward, with shared muzzle-tip alignment across all 10 turrets.',
+      'Unified painted water shorelines and water placement collision into one exact polygon so Gunboat placement matches the visible shoreline edge 1:1 (visible in DEBUG_HITBOXES).',
+      'Hardened drag-and-drop placement cleanup across pointer cancel, window blur, tab switch, Escape, and Right-Click so turrets can never get stuck mid-drag.',
+      'Buffed turrets boosted by Radar or Turret Platform now display their true post-buff range ring with a dotted base reference, tinted bonus reach, and +XX% badge (including Railgun cones and Cryo pulse radius).',
+      'Bosses now always render on the top enemy layer with a dark contrast halo and bright double-framed silhouette outline, plus a ~2s incoming warning banner and two-pulse horn before spawning.',
+      'Reworked Pyro contact to prevent repeated direct shotgun hits on already-burning enemies; initial hits ignite and follow-ups refresh Burn duration while Track A now scales Burn DPS.',
+      'Nudged the mobile DEBUG_HITBOXES legend pill cleanly below the NEXT wave pill on narrow phone screens.',
+    ],
+  },
   {
     version: 'v0.11.1-alpha',
     stage: 'Alpha',

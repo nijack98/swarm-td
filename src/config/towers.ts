@@ -211,7 +211,7 @@ export const TOWER_DEFS: TowerDef[] = [
       placementTip:
         "Anchor directly at lane mouths or sharp U-turns so every zombie walks into the flame cone.",
       strength:
-        "Pierces unlimited packed targets in its cone and applies lingering Burn damage over time.",
+        "Ignites packs in its cone and refreshes lingering Burn DoT; upgrading Track A scales Burn DPS.",
       weakness:
         "Short reach requires forward positioning and clear line-of-sight past tall cover.",
     },

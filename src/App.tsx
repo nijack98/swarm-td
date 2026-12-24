@@ -134,6 +134,7 @@ const INITIAL_HUD: HudSnapshot = {
   cameraZoom: 1,
   cameraPanned: false,
   activeBoss: null,
+  bossWarning: null,
 };
 
 export default function App() {
@@ -923,7 +924,7 @@ export default function App() {
     };
 
     const onWindowBlur = () => {
-      engineRef.current?.setShiftMultiPlaceActive(false);
+      engineRef.current?.resetTransientPointerAndDragState();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -1084,6 +1085,18 @@ export default function App() {
             </div>
           )}
 
+          {/* Live Boss Spawn Warning (~2s before Boss enters the field) */}
+          {showGameplayHud && hud.bossWarning && (
+            <div
+              role="alert"
+              data-testid="boss-spawn-warning"
+              className="pointer-events-none absolute top-14 sm:top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 rounded-lg border bg-[var(--sf-danger-bg)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shadow-xl font-mono-num text-[11px] sm:text-xs font-extrabold uppercase tracking-widest animate-pulse whitespace-nowrap"
+            >
+              <span className="w-2 h-2 rounded-full bg-[var(--sf-danger-text)]" />
+              <span>BOSS INCOMING · {hud.bossWarning.name}</span>
+            </div>
+          )}
+
           {/* Live Boss HP Bar (shifts below top-left Next Wave pill on narrow viewports) */}
           {showGameplayHud && hud.activeBoss && (
             <BossHpBar boss={hud.activeBoss} shiftedDown={true} />
@@ -1163,6 +1176,7 @@ export default function App() {
             onBeginDrag={(id, x, y) => engineRef.current?.beginTrayDrag(id, x, y)}
             onUpdateDrag={(x, y) => engineRef.current?.updateTrayDrag(x, y)}
             onEndDrag={(x, y) => engineRef.current?.endTrayDrag(x, y)}
+            onCancelDrag={() => engineRef.current?.cancelOrDeselectActiveAction()}
             onQuickSelect={(id) => engineRef.current?.startPendingPlacement(id)}
             onLockedTap={(_name, stars) =>
               showToast(`Classified turret — unlock in Armory for ${stars}★`, 'info')
