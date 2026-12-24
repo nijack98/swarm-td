@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BatteryCharging,
   ChevronDown,
+  ChevronRight,
   Crosshair,
   Gauge,
   GraduationCap,
+  Keyboard,
   Music,
+  Palette,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -16,16 +19,22 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { getThemePalette } from '../config/themes';
 import { FpsCap, GameSettings } from '../config/types';
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
 import { FPS_CAP_OPTIONS } from '../engine/simClock';
+
+export type BootcampSettingsTourStep = 'audio' | 'theme' | 'controls' | 'close';
 
 interface SettingsModalProps {
   settings: GameSettings;
   inMatch: boolean;
   liveFps: number;
   adminMode: boolean;
+  isPcDesktop?: boolean;
+  bootcampTourStep?: BootcampSettingsTourStep | null;
+  onAdvanceBootcampSettingsTour?: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onToggleAdminMode: () => void;
   onOpenResetProgress: () => void;
@@ -33,18 +42,14 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-/**
- * Dedicated Settings Modal (`v0.10.0-alpha`).
- * Accessible from both Main Menu and in-match Pause screen; persists live to localStorage.
- * Houses Split Audio Channels, Haptics & Visual Juice, 3-Stage FPS Battery Saver,
- * Bootcamp Replay, and collapsible "Alpha / Dev Tools" (Admin Mode + Reset Progress).
- * Visual themes & cosmetic packs live in the dedicated Cosmetics tab (never switched mid-match).
- */
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   inMatch,
   liveFps,
   adminMode,
+  isPcDesktop = false,
+  bootcampTourStep = null,
+  onAdvanceBootcampSettingsTour,
   onUpdateSettings,
   onToggleAdminMode,
   onOpenResetProgress,
@@ -55,6 +60,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const gameplayPercent = Math.round(settings.gameplayVolume * 100);
   const uiPercent = Math.round(settings.uiVolume * 100);
   const musicPercent = Math.round(settings.musicVolume * 100);
+  const activeThemeMeta = getThemePalette(settings.theme);
+
+  useEffect(() => {
+    if (!bootcampTourStep || bootcampTourStep === 'close') return;
+    const targetTestId =
+      bootcampTourStep === 'audio'
+        ? 'settings-section-audio'
+        : bootcampTourStep === 'theme'
+          ? 'settings-section-themes'
+          : 'settings-section-controls';
+    const el = document.querySelector(`[data-testid="${targetTestId}"]`);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [bootcampTourStep]);
 
   const playToggleFeedback = (active = true) => {
     const audio = getSharedAudio();
@@ -112,6 +132,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         >
           {/* 1. Split Audio Channels */}
           <section
+            data-testid="settings-section-audio"
             aria-label="Audio Settings"
             className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] p-3.5 space-y-3.5"
           >
@@ -318,6 +339,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
             </div>
+
+            {bootcampTourStep === 'audio' && onAdvanceBootcampSettingsTour && (
+              <div className="pt-2 border-t border-[var(--sf-border)] flex justify-end">
+                <button
+                  type="button"
+                  data-testid="settings-tour-audio-next"
+                  onClick={() => {
+                    playToggleFeedback(true);
+                    onAdvanceBootcampSettingsTour();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[48px] rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors"
+                >
+                  <span>Next: Themes</span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </button>
+              </div>
+            )}
           </section>
 
           {/* 2. Tactile Feedback & Visual Juice */}
@@ -447,14 +485,122 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </section>
 
-          {/* Visual Themes & Cosmetic Packs moved to dedicated Cosmetics Tab */}
-          <div
-            data-testid="settings-cosmetics-note"
-            className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)]/70 px-3.5 py-2.5 text-xs text-[var(--sf-text-muted)] leading-snug"
+          {/* 2b. Active Theme & Cosmetics Summary */}
+          <section
+            data-testid="settings-section-themes"
+            aria-label="Active Theme and Cosmetics"
+            className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] p-3.5 space-y-2"
           >
-            Visual themes, turret skins, effect packs &amp; enemy packs live in the{' '}
-            <strong className="text-[var(--sf-text-secondary)]">Cosmetics</strong> tab on the Main Menu and cannot be switched mid-match.
-          </div>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <Palette className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />
+                <h3 className="font-display text-base font-bold uppercase tracking-wide text-[var(--sf-text)]">
+                  Theme &amp; Cosmetics
+                </h3>
+              </div>
+              <span
+                data-testid="settings-active-theme-badge"
+                className="font-mono-num text-xs font-bold px-2.5 py-0.5 rounded-lg bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]"
+              >
+                Active: {activeThemeMeta?.name ?? 'Tactical Dark'}
+              </span>
+            </div>
+            <p
+              data-testid="settings-cosmetics-note"
+              className="text-xs text-[var(--sf-text-muted)] leading-snug"
+            >
+              Visual colour themes, turret skins, effect packs &amp; enemy packs live in the{' '}
+              <strong className="text-[var(--sf-text-secondary)]">Cosmetics</strong> tab on the Main Menu and are swapped between matches.
+            </p>
+            {bootcampTourStep === 'theme' && onAdvanceBootcampSettingsTour && (
+              <div className="pt-2 border-t border-[var(--sf-border)] flex justify-end">
+                <button
+                  type="button"
+                  data-testid="settings-tour-theme-next"
+                  onClick={() => {
+                    playToggleFeedback(true);
+                    onAdvanceBootcampSettingsTour();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[48px] rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors"
+                >
+                  <span>Next: Controls</span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* 2c. Device-Specific Controls Quick Reference */}
+          <section
+            data-testid="settings-section-controls"
+            aria-label="Controls Quick Reference"
+            className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] p-3.5 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {isPcDesktop ? (
+                  <Keyboard className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />
+                ) : (
+                  <Smartphone className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />
+                )}
+                <h3 className="font-display text-base font-bold uppercase tracking-wide text-[var(--sf-text)]">
+                  {isPcDesktop ? 'PC Controls' : 'Touch Controls'}
+                </h3>
+              </div>
+              <span className="font-mono-num text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-[var(--sf-surface)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]">
+                {isPcDesktop ? 'Mouse & Keyboard' : 'Mobile Touch'}
+              </span>
+            </div>
+
+            {isPcDesktop ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[var(--sf-text-secondary)]">
+                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                  <strong className="font-mono-num text-[var(--sf-accent-text)]">1–8</strong> · Quick-select turret slot
+                </div>
+                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Hover / Click</strong> · Instant preview &amp; buy
+                </div>
+                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Shift + Drag</strong> · Copy upgraded turret
+                </div>
+                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Ctrl+Z · [ / ]</strong> · Undo · Speed down/up
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[var(--sf-text-secondary)]">
+                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Tap / Drag</strong> · Place turret &amp; tap Confirm
+                </div>
+                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                  <strong className="font-mono-num text-[var(--sf-accent-text)]">2-Tap Buy</strong> · Preview stats, tap Confirm
+                </div>
+                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Short-Hold</strong> · Copy upgraded turret
+                </div>
+                <div className="rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)] px-2.5 py-2">
+                  <strong className="font-mono-num text-[var(--sf-accent-text)]">Speed Dial</strong> · Bottom-left 0x–5x dial
+                </div>
+              </div>
+            )}
+
+            {bootcampTourStep === 'controls' && onAdvanceBootcampSettingsTour && (
+              <div className="pt-2 border-t border-[var(--sf-border)] flex justify-end">
+                <button
+                  type="button"
+                  data-testid="settings-tour-controls-next"
+                  onClick={() => {
+                    playToggleFeedback(true);
+                    onAdvanceBootcampSettingsTour();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[48px] rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors"
+                >
+                  <span>Got It</span>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </button>
+              </div>
+            )}
+          </section>
 
           {/* 3. 3-Stage FPS Battery Saver */}
           <section

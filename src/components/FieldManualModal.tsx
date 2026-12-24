@@ -159,6 +159,7 @@ interface FieldManualModalProps {
   adminMode?: boolean;
   inMatch: boolean;
   embedded?: boolean;
+  isPcHoverClear?: boolean;
   onMarkNotificationSeen?: (
     bucketId: MenuNotificationBucketId,
     itemId: string | readonly string[]
@@ -188,6 +189,7 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
   adminMode = false,
   inMatch,
   embedded = false,
+  isPcHoverClear = false,
   onMarkNotificationSeen,
   onReplayBootcamp,
   onClose,
@@ -372,6 +374,11 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
                 key={enemy.id}
                 data-testid={`manual-entry-${enemy.id}`}
                 data-unlocked={unlocked ? 'true' : 'false'}
+                onMouseEnter={() => {
+                  if (isPcHoverClear && unseen) {
+                    onMarkNotificationSeen?.('manual', `enemy:${enemy.id}`);
+                  }
+                }}
                 onClick={() => {
                   if (unseen) {
                     onMarkNotificationSeen?.('manual', `enemy:${enemy.id}`);

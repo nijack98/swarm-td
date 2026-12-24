@@ -1203,16 +1203,25 @@ export class SwarmEngine {
 
   callNextWaveEarly(): void {
     if (!this.isInteractiveMatch() || this.isBarricadeSetupPhase) return;
-    if (
-      this.level.isTutorial &&
-      this.tutorialStrictStepId !== null &&
-      this.tutorialStrictStepId !== 'r1_start_wave' &&
-      this.tutorialStrictStepId !== 'r2_start_wave' &&
-      this.tutorialStrictStepId !== 'r3_start_wave' &&
-      this.tutorialStrictStepId !== 'r4_start_wave' &&
-      this.tutorialStrictStepId !== 'r5_start_final'
-    ) {
-      return;
+    if (this.level.isTutorial) {
+      if (
+        !this.isPrepPhase &&
+        (!this.waitingBetweenWaves ||
+          this.enemies.aliveCount > 0 ||
+          this.activeStreams.length > 0)
+      ) {
+        return;
+      }
+      if (
+        this.tutorialStrictStepId !== null &&
+        this.tutorialStrictStepId !== 'r1_start_wave' &&
+        this.tutorialStrictStepId !== 'r2_start_wave' &&
+        this.tutorialStrictStepId !== 'r3_start_wave' &&
+        this.tutorialStrictStepId !== 'r4_start_wave' &&
+        this.tutorialStrictStepId !== 'r5_start_final'
+      ) {
+        return;
+      }
     }
     this.audio.unlockFromGesture();
     const waveDef = getWaveDefForRun(this.level, this.currentWaveIdx, this.mode);
@@ -10581,7 +10590,13 @@ export class SwarmEngine {
       speed: this.speed,
       elapsedSeconds: this.elapsedSeconds,
       nextWaveCountdown: Math.max(0, this.nextWaveCountdown),
-      canCallWave: hasMoreWaves,
+      canCallWave: this.level.isTutorial
+        ? hasMoreWaves &&
+          (this.isPrepPhase ||
+            (this.waitingBetweenWaves &&
+              this.enemies.aliveCount === 0 &&
+              this.activeStreams.length === 0))
+        : hasMoreWaves,
       earlyCallBonus: liveBonus.bonus,
       maxEarlyCallBonus: liveBonus.maxBonus,
       waveProgress: liveBonus.progress,

@@ -139,7 +139,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <button
           type="button"
           onClick={onResume}
-          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider min-h-[46px]"
+          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider min-h-[48px]"
         >
           <Play className="w-4 h-4 fill-current" />
           Resume
@@ -149,7 +149,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             type="button"
             data-testid="retire-endless-btn"
             onClick={onRetireEndless}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)] text-sm font-bold min-h-[44px]"
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)] text-sm font-bold min-h-[48px]"
           >
             <Flag className="w-4 h-4" />
             Retire &amp; Bank Biomass (+{hud.biomassEarned.toLocaleString()})
@@ -159,7 +159,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           type="button"
           data-testid="pause-settings-btn"
           onClick={onOpenSettings}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[44px]"
+          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[48px]"
         >
           <Settings className="w-4 h-4 text-[var(--sf-accent-text)]" />
           Settings
@@ -167,7 +167,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <button
           type="button"
           onClick={onOpenFieldManual}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[44px]"
+          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[48px]"
         >
           <BookOpen className="w-4 h-4 text-[var(--sf-star-text)]" />
           Field Manual
@@ -176,7 +176,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           type="button"
           data-testid="pause-update-log-btn"
           onClick={onOpenChangelog}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-secondary-text)] text-sm font-semibold min-h-[44px]"
+          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-secondary-text)] text-sm font-semibold min-h-[48px]"
         >
           <History className="w-4 h-4" />
           Update Log &amp; Roadmap
@@ -195,7 +195,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <button
           type="button"
           onClick={onRestart}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[44px]"
+          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[48px]"
         >
           <RotateCcw className="w-4 h-4" />
           {hud.isTutorial ? 'Restart Bootcamp' : 'Restart Sector'}
@@ -203,7 +203,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <button
           type="button"
           onClick={onQuitToTitle}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)] text-sm font-semibold min-h-[44px]"
+          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)] text-sm font-semibold min-h-[48px]"
         >
           <Home className="w-4 h-4" />
           Main Menu

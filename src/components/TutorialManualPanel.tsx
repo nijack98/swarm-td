@@ -32,6 +32,7 @@ import {
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
 import {
+  getUnseenItemsForBucket,
   hasUnseenInSubGroup,
   isMenuNotificationItemUnseen,
 } from '../engine/seenNotifications';
@@ -44,7 +45,11 @@ import {
   isSynergyUnlocked,
 } from '../engine/synergies';
 import { FieldManualModal } from './FieldManualModal';
-import { NewItemPill, NotificationDot } from './NotificationDot';
+import {
+  NewItemPill,
+  NotificationDot,
+  ReadAllNotificationsButton,
+} from './NotificationDot';
 import { StarGlyph } from './TowerGlyph';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
@@ -53,13 +58,16 @@ interface TutorialManualPanelProps {
   seenEnemies: EnemyArchetype[];
   notificationSave?: SaveData;
   adminMode?: boolean;
+  isPcHoverClear?: boolean;
   jumpTarget?: ManualJumpTarget | null;
   onConsumeJumpTarget?: () => void;
   onJumpToArmory?: () => void;
+  onSubTabChange?: (tab: ManualSubTab) => void;
   onMarkNotificationSeen?: (
     bucketId: MenuNotificationBucketId,
     itemId: string | readonly string[]
   ) => void;
+  onReadAll?: () => void;
   onReplayBootcamp?: () => void;
 }
 
@@ -289,10 +297,13 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
   seenEnemies,
   notificationSave,
   adminMode = false,
+  isPcHoverClear = false,
   jumpTarget = null,
   onConsumeJumpTarget,
   onJumpToArmory,
+  onSubTabChange,
   onMarkNotificationSeen,
+  onReadAll,
   onReplayBootcamp,
 }) => {
   const [subTab, setSubTab] = useState<ManualSubTab>('guide');
@@ -300,6 +311,9 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [highlightedBranchId, setHighlightedBranchId] =
     useState<BarricadeBranchId | null>(null);
+  const unseenCount = notificationSave
+    ? getUnseenItemsForBucket(notificationSave, 'manual').length
+    : 0;
 
   const markManualEntrySeen = useCallback(
     (tab: ManualSubTab, itemId?: string | null) => {
@@ -388,6 +402,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
       }
 
       setSubTab(target.tab);
+      onSubTabChange?.(target.tab);
       setHighlightedId(target.itemId ?? null);
       setHighlightedBranchId(target.branchId ?? null);
       markManualEntrySeen(target.tab, target.itemId);
@@ -397,6 +412,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
       highlightedBranchId,
       highlightedId,
       markManualEntrySeen,
+      onSubTabChange,
       scrollToManualElement,
       subTab,
     ]
@@ -423,6 +439,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
       ]);
     }
     setSubTab(jumpTarget.tab);
+    onSubTabChange?.(jumpTarget.tab);
     setHighlightedId(jumpTarget.itemId ?? null);
     setHighlightedBranchId(jumpTarget.branchId ?? null);
     markManualEntrySeen(jumpTarget.tab, jumpTarget.itemId);
@@ -449,6 +466,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
       return;
     }
     setSubTab(top.fromTab);
+    onSubTabChange?.(top.fromTab);
     setHighlightedId(top.fromItemId ?? null);
     setHighlightedBranchId(top.fromBranchId ?? null);
     scrollToManualElement(top.fromTab, top.fromItemId, top.fromBranchId);
@@ -462,6 +480,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
     setHighlightedId(null);
     setHighlightedBranchId(null);
     setSubTab(nextTab);
+    onSubTabChange?.(nextTab);
   };
 
   const topBackEntry =
@@ -493,17 +512,26 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
             </p>
           </div>
 
-          {backButtonLabel && (
-            <button
-              type="button"
-              data-testid="manual-back-btn"
-              onClick={handleBack}
-              className="inline-flex items-center gap-1.5 px-3.5 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] text-xs sm:text-[13px] font-bold transition-colors shrink-0"
-            >
-              <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span>{backButtonLabel}</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {backButtonLabel && (
+              <button
+                type="button"
+                data-testid="manual-back-btn"
+                onClick={handleBack}
+                className="inline-flex items-center gap-1.5 px-3.5 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] text-xs sm:text-[13px] font-bold transition-colors shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>{backButtonLabel}</span>
+              </button>
+            )}
+            {onReadAll && (
+              <ReadAllNotificationsButton
+                unseenCount={unseenCount}
+                onReadAll={onReadAll}
+                testId="read-all-manual-btn"
+              />
+            )}
+          </div>
         </div>
 
         <div
@@ -659,6 +687,11 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
               <article
                 key={card.id}
                 data-testid={`tutorial-card-${card.id}`}
+                onMouseEnter={() => {
+                  if (isPcHoverClear && unseen) {
+                    onMarkNotificationSeen?.('manual', `guide:${card.id}`);
+                  }
+                }}
                 onClick={() => {
                   if (unseen) {
                     onMarkNotificationSeen?.('manual', `guide:${card.id}`);
@@ -835,6 +868,11 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                 id={`manual-item-turrets-${tower.id}`}
                 data-testid={`manual-turret-${tower.id}`}
                 data-unlocked="true"
+                onMouseEnter={() => {
+                  if (isPcHoverClear && unseenTurret) {
+                    onMarkNotificationSeen?.('manual', `turret:${tower.id}`);
+                  }
+                }}
                 onClick={() => {
                   if (unseenTurret) {
                     onMarkNotificationSeen?.('manual', `turret:${tower.id}`);
@@ -1214,6 +1252,11 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                   id={`manual-item-synergies-${syn.id}`}
                   data-testid={`manual-synergy-${syn.id}`}
                   data-unlocked="true"
+                  onMouseEnter={() => {
+                    if (isPcHoverClear && unseenSynergy) {
+                      onMarkNotificationSeen?.('manual', `synergy:${syn.id}`);
+                    }
+                  }}
                   onClick={() => {
                     if (unseenSynergy) {
                       onMarkNotificationSeen?.('manual', `synergy:${syn.id}`);
@@ -1347,6 +1390,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
           adminMode={adminMode}
           inMatch={false}
           embedded
+          isPcHoverClear={isPcHoverClear}
           notificationSave={notificationSave}
           onMarkNotificationSeen={onMarkNotificationSeen}
         />

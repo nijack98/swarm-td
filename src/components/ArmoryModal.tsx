@@ -45,10 +45,15 @@ import {
   getUpgradeRank,
 } from '../engine/progression';
 import {
+  getUnseenItemsForBucket,
   hasUnseenInSubGroup,
   isMenuNotificationItemUnseen,
 } from '../engine/seenNotifications';
-import { NewItemPill, NotificationDot } from './NotificationDot';
+import {
+  NewItemPill,
+  NotificationDot,
+  ReadAllNotificationsButton,
+} from './NotificationDot';
 import { StarGlyph } from './TowerGlyph';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
@@ -64,6 +69,7 @@ interface ArmoryModalProps {
   notificationSave?: SaveData;
   adminMode?: boolean;
   embedded?: boolean;
+  isPcHoverClear?: boolean;
   initialSubTab?: ArmorySubTab;
   onUnlockTower: (towerId: string) => void;
   onBuyTurretUpgrade: (upgradeKey: string) => void;
@@ -73,6 +79,7 @@ interface ArmoryModalProps {
     bucketId: MenuNotificationBucketId,
     itemId: string | readonly string[]
   ) => void;
+  onReadAll?: () => void;
   onOpenManualTarget?: (target: ManualJumpTarget) => void;
   onClose?: () => void;
 }
@@ -161,16 +168,19 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   notificationSave,
   adminMode = false,
   embedded = false,
+  isPcHoverClear = false,
   initialSubTab = 'towers',
   onUnlockTower,
   onBuyTurretUpgrade,
   onBuyUpgrade,
   onRespec,
   onMarkNotificationSeen,
+  onReadAll,
   onOpenManualTarget,
   onClose,
 }) => {
   const notifSource = notificationSave ?? save;
+  const unseenCount = getUnseenItemsForBucket(notifSource, 'armory').length;
   const [subTab, setSubTab] = useState<ArmorySubTab>(initialSubTab);
 
   useEffect(() => {
@@ -320,7 +330,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                 disabled={!canRespec}
                 onClick={onRespec}
                 title="Refund 100% of Biomass spent across all turret upgrades and global skills"
-                className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-lg text-xs font-bold border transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-xl text-xs font-bold border transition-colors ${
                   canRespec
                     ? 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)] text-[var(--sf-text)]'
                     : 'bg-[var(--sf-surface-3)]/50 border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
@@ -331,12 +341,20 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               </button>
             )}
 
+            {onReadAll && (
+              <ReadAllNotificationsButton
+                unseenCount={unseenCount}
+                onReadAll={onReadAll}
+                testId="read-all-armory-btn"
+              />
+            )}
+
             {!embedded && onClose && (
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close Armory"
-                className="w-11 h-11 flex items-center justify-center rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)]"
+                className="w-12 h-12 flex items-center justify-center rounded-xl bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)]"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -432,6 +450,14 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                     key={tower.id}
                     data-testid={`armory-tower-card-${tower.id}`}
                     data-unlocked="false"
+                    onMouseEnter={() => {
+                      if (isPcHoverClear && unseenReady) {
+                        onMarkNotificationSeen?.(
+                          'armory',
+                          `unlock_ready:${tower.id}`
+                        );
+                      }
+                    }}
                     onClick={() => {
                       if (unseenReady) {
                         onMarkNotificationSeen?.(
@@ -529,6 +555,11 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                   key={tower.id}
                   data-testid={`armory-tower-card-${tower.id}`}
                   data-unlocked="true"
+                  onMouseEnter={() => {
+                    if (isPcHoverClear && unseenTower) {
+                      onMarkNotificationSeen?.('armory', `tower:${tower.id}`);
+                    }
+                  }}
                   onClick={() => {
                     if (unseenTower) {
                       onMarkNotificationSeen?.('armory', `tower:${tower.id}`);
@@ -777,6 +808,14 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                   <div
                     key={node.id}
                     data-testid={`armory-skill-card-${node.id}`}
+                    onMouseEnter={() => {
+                      if (isPcHoverClear && skillsUnseen) {
+                        onMarkNotificationSeen?.(
+                          'armory',
+                          'skill_unlock:first_biomass'
+                        );
+                      }
+                    }}
                     onClick={() => {
                       if (skillsUnseen) {
                         onMarkNotificationSeen?.(

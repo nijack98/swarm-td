@@ -184,14 +184,23 @@ export const BOOTCAMP_LEVEL_DEF: LevelDef = {
 
 export type BootcampStepId =
   | 'r1_open_manual'
+  | 'r1_manual_turrets'
+  | 'r1_manual_synergies'
+  | 'r1_manual_enemies'
   | 'r1_close_manual'
   | 'r1_open_menu'
   | 'r1_open_settings'
+  | 'r1_settings_audio'
+  | 'r1_settings_theme'
+  | 'r1_settings_controls'
   | 'r1_close_settings'
   | 'r1_select_vulcan'
   | 'r1_place_vulcan'
   | 'r1_confirm_vulcan'
   | 'r1_start_wave'
+  | 'r1_open_speed_dial'
+  | 'r1_speed_up'
+  | 'r1_speed_down'
   | 'r1_combat'
   | 'r2_select_turret'
   | 'r2_open_upgrades'
@@ -211,14 +220,23 @@ export type BootcampStepId =
 
 export const ALL_BOOTCAMP_STEP_IDS: readonly BootcampStepId[] = [
   'r1_open_manual',
+  'r1_manual_turrets',
+  'r1_manual_synergies',
+  'r1_manual_enemies',
   'r1_close_manual',
   'r1_open_menu',
   'r1_open_settings',
+  'r1_settings_audio',
+  'r1_settings_theme',
+  'r1_settings_controls',
   'r1_close_settings',
   'r1_select_vulcan',
   'r1_place_vulcan',
   'r1_confirm_vulcan',
   'r1_start_wave',
+  'r1_open_speed_dial',
+  'r1_speed_up',
+  'r1_speed_down',
   'r1_combat',
   'r2_select_turret',
   'r2_open_upgrades',
@@ -266,10 +284,25 @@ export function getBootcampStepCopy(
           title: 'Click Field Manual',
           body: 'Open Field Manual (or press B).',
         };
+      case 'r1_manual_turrets':
+        return {
+          title: 'Manual: Turrets Tab',
+          body: 'Basics shows controls & maps. Click Turrets.',
+        };
+      case 'r1_manual_synergies':
+        return {
+          title: 'Manual: Synergies Tab',
+          body: 'Turret stats live here. Click Synergies.',
+        };
+      case 'r1_manual_enemies':
+        return {
+          title: 'Manual: Enemies Tab',
+          body: 'Combo guides live here. Click Enemies.',
+        };
       case 'r1_close_manual':
         return {
           title: 'Close Manual',
-          body: 'Enemy intel & combos live here. Click X (or Esc).',
+          body: 'New hostiles log here. Click X (or Esc).',
         };
       case 'r1_open_menu':
         return {
@@ -279,12 +312,27 @@ export function getBootcampStepCopy(
       case 'r1_open_settings':
         return {
           title: 'Click Settings',
-          body: 'Open Settings to view audio & FPS options.',
+          body: 'Open Settings for audio, theme & controls.',
+        };
+      case 'r1_settings_audio':
+        return {
+          title: 'Settings: Audio',
+          body: 'Adjust Music & SFX sliders, then click Next.',
+        };
+      case 'r1_settings_theme':
+        return {
+          title: 'Settings: Themes',
+          body: 'Themes swap in Cosmetics. Click Next.',
+        };
+      case 'r1_settings_controls':
+        return {
+          title: 'Settings: PC Controls',
+          body: 'Review PC shortcuts, then click Got It.',
         };
       case 'r1_close_settings':
         return {
           title: 'Close Settings',
-          body: 'Music & SFX sliders live here. Click X (or Esc).',
+          body: 'Click X (or Esc) to deploy.',
         };
       case 'r1_select_vulcan':
         return {
@@ -302,10 +350,25 @@ export function getBootcampStepCopy(
           title: 'Start Round 1',
           body: 'Click Start Wave 1 (or press W).',
         };
+      case 'r1_open_speed_dial':
+        return {
+          title: 'Open Speed Dial',
+          body: 'Click 1x Speed in the bottom-left.',
+        };
+      case 'r1_speed_up':
+        return {
+          title: 'Speed Up Combat',
+          body: 'Click 2x or 3x on the dial (or press ]).',
+        };
+      case 'r1_speed_down':
+        return {
+          title: 'Speed Back Down',
+          body: 'Click 1x or 0.5x on the dial (or press [).',
+        };
       case 'r1_combat':
         return {
-          title: 'Round 1 Live',
-          body: 'Watch Vulcan sweep the bend.',
+          title: 'Clear Round 1',
+          body: 'Defeat all enemies to unlock Round 2.',
         };
       case 'r2_select_turret':
       case 'r2_open_upgrades':
@@ -321,12 +384,12 @@ export function getBootcampStepCopy(
       case 'r2_start_wave':
         return {
           title: 'Start Round 2',
-          body: 'Click Next Wave (or press W).',
+          body: 'Wave clear! Click Next Wave (or press W).',
         };
       case 'r2_combat':
         return {
-          title: 'Round 2 Live',
-          body: 'Boosted rounds shred faster runners.',
+          title: 'Clear Round 2',
+          body: 'Defeat every runner before Round 3.',
         };
       case 'r3_clone_turret':
         return {
@@ -336,11 +399,11 @@ export function getBootcampStepCopy(
       case 'r3_start_wave':
         return {
           title: 'Start Round 3',
-          body: 'Click Next Wave (or press W).',
+          body: 'Wave clear! Click Next Wave (or press W).',
         };
       case 'r3_combat':
         return {
-          title: 'Round 3 Live',
+          title: 'Clear Round 3',
           body: 'Twin upgraded Vulcans hold the crossfire.',
         };
       case 'r4_select_cryo':
@@ -357,7 +420,7 @@ export function getBootcampStepCopy(
       case 'r4_start_wave':
         return {
           title: 'Start Round 4',
-          body: 'Click Next Wave (or press W).',
+          body: 'Wave clear! Click Next Wave (or press W).',
         };
       case 'r4_combat':
         return {
@@ -367,7 +430,7 @@ export function getBootcampStepCopy(
       case 'r5_start_final':
         return {
           title: 'Start Final Round',
-          body: 'Click Next Wave (or press W).',
+          body: 'Wave clear! Click Next Wave (or press W).',
         };
       case 'r5_final_combat':
         return {
@@ -382,12 +445,27 @@ export function getBootcampStepCopy(
     case 'r1_open_manual':
       return {
         title: 'Tap Field Manual',
-        body: 'Open your enemy & combo guide.',
+        body: 'Open your tactical guide.',
+      };
+    case 'r1_manual_turrets':
+      return {
+        title: 'Tap Turrets Tab',
+        body: 'Basics shows controls. Tap Turrets next.',
+      };
+    case 'r1_manual_synergies':
+      return {
+        title: 'Tap Synergies Tab',
+        body: 'Turret stats live here. Tap Synergies.',
+      };
+    case 'r1_manual_enemies':
+      return {
+        title: 'Tap Enemies Tab',
+        body: 'Combos live here. Tap Enemies.',
       };
     case 'r1_close_manual':
       return {
         title: 'Close Manual',
-        body: 'Tap X to continue.',
+        body: 'New hostiles log here. Tap X.',
       };
     case 'r1_open_menu':
       return {
@@ -397,7 +475,22 @@ export function getBootcampStepCopy(
     case 'r1_open_settings':
       return {
         title: 'Tap Settings',
-        body: 'View Music, SFX & haptics controls.',
+        body: 'Open Settings for audio, theme & controls.',
+      };
+    case 'r1_settings_audio':
+      return {
+        title: 'Settings: Audio',
+        body: 'Test Music & SFX sliders, then tap Next.',
+      };
+    case 'r1_settings_theme':
+      return {
+        title: 'Settings: Themes',
+        body: 'Themes swap in Cosmetics. Tap Next.',
+      };
+    case 'r1_settings_controls':
+      return {
+        title: 'Settings: Touch Controls',
+        body: 'Review touch gestures, then tap Got It.',
       };
     case 'r1_close_settings':
       return {
@@ -424,10 +517,25 @@ export function getBootcampStepCopy(
         title: 'Start Round 1',
         body: 'Tap Start Wave 1.',
       };
+    case 'r1_open_speed_dial':
+      return {
+        title: 'Open Speed Dial',
+        body: 'Tap 1x Speed in the bottom-left.',
+      };
+    case 'r1_speed_up':
+      return {
+        title: 'Speed Up Combat',
+        body: 'Tap 2x or 3x on the speed dial.',
+      };
+    case 'r1_speed_down':
+      return {
+        title: 'Speed Back Down',
+        body: 'Tap 1x or 0.5x on the speed dial.',
+      };
     case 'r1_combat':
       return {
-        title: 'Round 1 Live',
-        body: 'Watch Vulcan guard the bend.',
+        title: 'Clear Round 1',
+        body: 'Defeat all enemies to unlock Round 2.',
       };
     case 'r2_select_turret':
       return {
@@ -447,12 +555,12 @@ export function getBootcampStepCopy(
     case 'r2_start_wave':
       return {
         title: 'Start Round 2',
-        body: 'Tap Next Wave.',
+        body: 'Wave clear! Tap Next Wave.',
       };
     case 'r2_combat':
       return {
-        title: 'Round 2 Live',
-        body: 'Boosted rounds shred faster runners.',
+        title: 'Clear Round 2',
+        body: 'Defeat every runner before Round 3.',
       };
     case 'r3_clone_turret':
       return {
@@ -462,11 +570,11 @@ export function getBootcampStepCopy(
     case 'r3_start_wave':
       return {
         title: 'Start Round 3',
-        body: 'Tap Next Wave.',
+        body: 'Wave clear! Tap Next Wave.',
       };
     case 'r3_combat':
       return {
-        title: 'Round 3 Live',
+        title: 'Clear Round 3',
         body: 'Twin upgraded Vulcans hold the crossfire.',
       };
     case 'r4_select_cryo':
@@ -487,7 +595,7 @@ export function getBootcampStepCopy(
     case 'r4_start_wave':
       return {
         title: 'Start Round 4',
-        body: 'Tap Next Wave.',
+        body: 'Wave clear! Tap Next Wave.',
       };
     case 'r4_combat':
       return {
@@ -497,7 +605,7 @@ export function getBootcampStepCopy(
     case 'r5_start_final':
       return {
         title: 'Start Final Round',
-        body: 'Tap Next Wave.',
+        body: 'Wave clear! Tap Next Wave.',
       };
     case 'r5_final_combat':
       return {
@@ -511,8 +619,20 @@ export interface BootcampStepInput {
   wave: number;
   isPrepPhase: boolean;
   waitingBetweenWaves: boolean;
+  /** Live enemy count on field; Next Wave is never prompted until 0. */
+  activeEnemies?: number;
+  /** Active spawn streams remaining; Next Wave is never prompted until 0. */
+  wavesInProgress?: number;
   /** 0 = Manual tour pending, 1 = Settings tour pending, >=2 = tour done */
   tourStage: number;
+  /** 0 = Turrets tab, 1 = Synergies tab, 2 = Enemies tab, >=3 = Close X */
+  manualTourStage?: number;
+  /** 0 = Audio sliders, 1 = Theme & Cosmetics, 2 = Controls, >=3 = Close X */
+  settingsTourStage?: number;
+  /** 0 = Speed Up (to 2x+), 1 = Speed Down (back to 1x/0.5x), >=2 = Done */
+  speedTourStage?: number;
+  /** Whether the radial Speed Dial popover is currently open */
+  speedDialOpen?: boolean;
   activeModal?: BootcampActiveModal;
   deviceMode: BootcampDeviceMode;
   summary: TutorialRuntimeSummary | null | undefined;
@@ -550,6 +670,14 @@ export function resolveBootcampTutorialStep(
   };
   const isPc = input.deviceMode === 'pc';
   const modal: BootcampActiveModal = input.activeModal ?? 'none';
+  const manualStage = input.manualTourStage ?? 0;
+  const settingsStage = input.settingsTourStage ?? 0;
+  const speedStage = input.speedTourStage ?? 2;
+  const dialOpen = Boolean(input.speedDialOpen);
+  const isWaveCleared =
+    input.waitingBetweenWaves &&
+    (input.activeEnemies ?? 0) === 0 &&
+    (input.wavesInProgress ?? 0) === 0;
 
   const make = (
     id: BootcampStepId,
@@ -576,18 +704,50 @@ export function resolveBootcampTutorialStep(
     };
   };
 
-  // If a tour modal is currently open, always resolve to the active modal action first
+  // Guided Field Manual Mini-Tour: Basics -> Turrets -> Synergies -> Enemies -> Close X
   if (modal === 'manual') {
+    if (manualStage === 0) {
+      return make('r1_manual_turrets', 1, {
+        spotlightTestId: 'manual-subtab-turrets',
+      });
+    }
+    if (manualStage === 1) {
+      return make('r1_manual_synergies', 1, {
+        spotlightTestId: 'manual-subtab-synergies',
+      });
+    }
+    if (manualStage === 2) {
+      return make('r1_manual_enemies', 1, {
+        spotlightTestId: 'manual-subtab-roster',
+      });
+    }
     return make('r1_close_manual', 1, {
       spotlightTestId: 'close-field-manual-btn',
     });
   }
+
+  // Guided Menu -> Settings Mini-Tour: Audio -> Theme -> Controls -> Close X
   if (modal === 'menu') {
     return make('r1_open_settings', 1, {
       spotlightTestId: 'pause-settings-btn',
     });
   }
   if (modal === 'settings') {
+    if (settingsStage === 0) {
+      return make('r1_settings_audio', 1, {
+        spotlightTestId: 'settings-section-audio',
+      });
+    }
+    if (settingsStage === 1) {
+      return make('r1_settings_theme', 1, {
+        spotlightTestId: 'settings-section-themes',
+      });
+    }
+    if (settingsStage === 2) {
+      return make('r1_settings_controls', 1, {
+        spotlightTestId: 'settings-section-controls',
+      });
+    }
     return make('r1_close_settings', 1, {
       spotlightTestId: 'close-settings-btn',
     });
@@ -633,15 +793,32 @@ export function resolveBootcampTutorialStep(
     });
   }
 
-  // Wave 1 active combat
-  if (input.wave === 1 && !input.waitingBetweenWaves) {
+  // Explicit Speed Controls Walkthrough (Speed Dial: Open -> Speed Up -> Speed Down)
+  if (input.wave >= 1 && speedStage < 2) {
+    if (speedStage === 0) {
+      if (!dialOpen) {
+        return make('r1_open_speed_dial', 1, {
+          spotlightTestId: 'speed-control-trigger',
+        });
+      }
+      return make('r1_speed_up', 1, {
+        spotlightTestId: 'speed-dial-popover',
+      });
+    }
+    return make('r1_speed_down', 1, {
+      spotlightTestId: dialOpen ? 'speed-dial-popover' : 'speed-control-trigger',
+    });
+  }
+
+  // Wave 1 active combat — wait until every enemy is defeated
+  if (input.wave === 1 && !isWaveCleared) {
     return make('r1_combat', 1, {
       canvasSpotlight: { kind: 'playfield' },
     });
   }
 
-  // Round 2 — Select Vulcan -> Upgrade Damage -> Launch Wave 2
-  if (input.wave === 1 && input.waitingBetweenWaves) {
+  // Round 2 — Select Vulcan -> Upgrade Damage -> Launch Wave 2 (only after Wave 1 is 100% cleared)
+  if (input.wave === 1 && isWaveCleared) {
     if (!s.hasUpgradedTurret) {
       if (!input.hasInspectedTower) {
         return make('r2_select_turret', 2, {
@@ -667,14 +844,15 @@ export function resolveBootcampTutorialStep(
     });
   }
 
-  if (input.wave === 2 && !input.waitingBetweenWaves) {
+  // Wave 2 active combat — wait until every enemy is defeated
+  if (input.wave === 2 && !isWaveCleared) {
     return make('r2_combat', 2, {
       canvasSpotlight: { kind: 'playfield' },
     });
   }
 
-  // Round 3 — Turret Copy / Clone onto TILE #2 -> Launch Wave 3
-  if (input.wave === 2 && input.waitingBetweenWaves) {
+  // Round 3 — Turret Copy / Clone onto TILE #2 -> Launch Wave 3 (only after Wave 2 is 100% cleared)
+  if (input.wave === 2 && isWaveCleared) {
     if (s.clonesPlacedCount < 1 && s.placedCombatCount < 2) {
       return make('r3_clone_turret', 3, {
         canvasSpotlight: {
@@ -694,14 +872,15 @@ export function resolveBootcampTutorialStep(
     });
   }
 
-  if (input.wave === 3 && !input.waitingBetweenWaves) {
+  // Wave 3 active combat — wait until every enemy is defeated
+  if (input.wave === 3 && !isWaveCleared) {
     return make('r3_combat', 3, {
       canvasSpotlight: { kind: 'playfield' },
     });
   }
 
   // Round 4 — Synergy Showcase (Loaned Cryo on TILE #3 -> Cryo Shatter) -> Launch Wave 4
-  if (input.wave === 3 && input.waitingBetweenWaves) {
+  if (input.wave === 3 && isWaveCleared) {
     if (!s.hasCryo) {
       const hasCryoPending =
         input.hasPendingPlacement &&
@@ -730,14 +909,15 @@ export function resolveBootcampTutorialStep(
     });
   }
 
-  if (input.wave === 4 && !input.waitingBetweenWaves) {
+  // Wave 4 active combat — wait until every enemy is defeated
+  if (input.wave === 4 && !isWaveCleared) {
     return make('r4_combat', 4, {
       canvasSpotlight: { kind: 'playfield' },
     });
   }
 
-  // Round 5 — Final Swarm Clear -> Unlock Testing Grounds
-  if (input.wave === 4 && input.waitingBetweenWaves) {
+  // Round 5 — Final Swarm Clear -> Unlock Testing Grounds (only after Wave 4 is 100% cleared)
+  if (input.wave === 4 && isWaveCleared) {
     return make('r5_start_final', 5, {
       spotlightTestId: 'call-wave-btn',
     });

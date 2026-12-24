@@ -1,4 +1,5 @@
 import React from 'react';
+import { CheckCheck } from 'lucide-react';
 
 interface NotificationDotProps {
   /** True when rendered on top of a filled `--sf-accent` active button so contrast stays sharp across all 12 themes. */
@@ -52,3 +53,52 @@ export const NewItemPill: React.FC<NewItemPillProps> = ({
     <span>{label}</span>
   </span>
 );
+
+interface ReadAllNotificationsButtonProps {
+  unseenCount: number;
+  onReadAll: () => void;
+  testId?: string;
+  className?: string;
+}
+
+/**
+ * Compact, theme-aware 48px+ "Read All" action button placed at the top of each
+ * Main Menu tab section on both PC and Mobile.
+ */
+export const ReadAllNotificationsButton: React.FC<ReadAllNotificationsButtonProps> = ({
+  unseenCount,
+  onReadAll,
+  testId = 'read-all-notifications-btn',
+  className = '',
+}) => {
+  const hasUnseen = unseenCount > 0;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (hasUnseen) {
+          onReadAll();
+        }
+      }}
+      disabled={!hasUnseen}
+      data-testid={testId}
+      aria-label={
+        hasUnseen
+          ? `Mark all ${unseenCount} notifications in this tab as read`
+          : 'All notifications in this tab are read'
+      }
+      className={`min-h-[48px] px-3.5 rounded-xl border inline-flex items-center justify-center gap-2 text-xs font-extrabold uppercase tracking-wider transition shrink-0 ${
+        hasUnseen
+          ? 'bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] active:scale-[0.98] cursor-pointer'
+          : 'bg-[var(--sf-surface-2)]/70 border-[var(--sf-border)] text-[var(--sf-text-muted)] opacity-75 cursor-default'
+      } ${className}`}
+    >
+      {hasUnseen ? (
+        <NotificationDot className="w-2 h-2" />
+      ) : (
+        <CheckCheck className="w-3.5 h-3.5 shrink-0" />
+      )}
+      <span>{hasUnseen ? `Read All (${unseenCount})` : 'All Read'}</span>
+    </button>
+  );
+};

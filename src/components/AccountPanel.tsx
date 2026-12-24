@@ -28,19 +28,24 @@ import { getEffectiveUnlockedAvatars } from '../engine/adminMode';
 import { getSharedAudio } from '../engine/audio';
 import { getCloudSaveManager } from '../engine/cloudSave';
 import { getSharedHaptics } from '../engine/haptics';
-import { isMenuNotificationItemUnseen } from '../engine/seenNotifications';
+import {
+  getUnseenItemsForBucket,
+  isMenuNotificationItemUnseen,
+} from '../engine/seenNotifications';
 import { AvatarBadge } from './AvatarBadge';
-import { NewItemPill } from './NotificationDot';
+import { NewItemPill, ReadAllNotificationsButton } from './NotificationDot';
 
 interface AccountPanelProps {
   save: SaveData;
   notificationSave?: SaveData;
   adminMode: boolean;
+  isPcHoverClear?: boolean;
   onUpdateAccount: (patch: { username?: string; avatarId?: AvatarId }) => void;
   onMarkNotificationSeen?: (
     bucketId: MenuNotificationBucketId,
     itemId: string | readonly string[]
   ) => void;
+  onReadAll?: () => void;
   onNotify: (msg: string, tone: 'info' | 'success' | 'error') => void;
 }
 
@@ -55,11 +60,14 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
   save,
   notificationSave,
   adminMode,
+  isPcHoverClear = false,
   onUpdateAccount,
   onMarkNotificationSeen,
+  onReadAll,
   onNotify,
 }) => {
   const notifSource = notificationSave ?? save;
+  const unseenCount = getUnseenItemsForBucket(notifSource, 'account').length;
   const account = sanitizeAccountProfile(save.account);
   const [nameDraft, setNameDraft] = useState(account.username);
   const [copiedId, setCopiedId] = useState(false);
@@ -152,14 +160,31 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
             Account
           </h1>
         </div>
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] font-mono-num text-[11px] font-bold text-[var(--sf-secondary-text)]">
-          <Sparkles className="w-3.5 h-3.5" />
-          100% Cosmetic Profile
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] font-mono-num text-[11px] font-bold text-[var(--sf-secondary-text)]">
+            <Sparkles className="w-3.5 h-3.5" />
+            100% Cosmetic Profile
+          </span>
+          {onReadAll && (
+            <ReadAllNotificationsButton
+              unseenCount={unseenCount}
+              onReadAll={onReadAll}
+              testId="read-all-account-btn"
+            />
+          )}
+        </div>
       </div>
 
       {/* 1. Profile Identity & Cosmetic XP Card */}
-      <section className="rounded-2xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] p-4 sm:p-5 space-y-4 shadow-sm">
+      <section
+        data-testid="account-rank-card"
+        onMouseEnter={() => {
+          if (isPcHoverClear && isRankUnseen) {
+            onMarkNotificationSeen?.('account', rankItemId);
+          }
+        }}
+        className="rounded-2xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] p-4 sm:p-5 space-y-4 shadow-sm"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center gap-4">
           <AvatarBadge avatarId={account.avatarId} size={76} className="shadow-md" />
           <div className="flex-1 min-w-0 space-y-2">
@@ -205,6 +230,11 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
                 <button
                   type="button"
                   data-testid="account-new-rank-btn"
+                  onMouseEnter={() => {
+                    if (isPcHoverClear) {
+                      onMarkNotificationSeen?.('account', rankItemId);
+                    }
+                  }}
                   onClick={() => {
                     getSharedAudio().playMenuToggle(true);
                     getSharedHaptics().uiTap();
@@ -212,7 +242,7 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
                   }}
                   className="inline-flex items-center min-h-[48px] sm:min-h-[32px] px-1"
                 >
-                  <NewItemPill label={`New Rank · Lv ${levelInfo.level}`} />
+                  <NewItemPill label={`Rank · Lv ${levelInfo.level}`} />
                 </button>
               )}
             </div>
@@ -317,6 +347,11 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
                 data-testid={`avatar-option-${avatar.id}`}
                 data-unlocked={unlocked ? 'true' : 'false'}
                 aria-pressed={active}
+                onMouseEnter={() => {
+                  if (isPcHoverClear && unseen) {
+                    onMarkNotificationSeen?.('account', `avatar:${avatar.id}`);
+                  }
+                }}
                 onClick={() => handleSelectAvatar(avatar.id)}
                 className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all min-h-[64px] ${
                   !unlocked

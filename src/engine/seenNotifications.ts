@@ -1,5 +1,4 @@
 import {
-  AVATAR_DEFS,
   getAccountLevelInfo,
   getUnlockedAvatars,
 } from '../config/account';
@@ -12,8 +11,7 @@ import {
 import { ENEMY_BY_ID } from '../config/enemies';
 import { LEVEL_DEFS } from '../config/levels';
 import { buildDynamicManualGuideSections } from '../config/manualData';
-import { DEFAULT_UNLOCKED_THEMES } from '../config/themes';
-import { DEFAULT_UNLOCKED_TOWERS, TOWER_DEFS } from '../config/towers';
+import { TOWER_DEFS } from '../config/towers';
 import {
   MenuNotificationBucketId,
   MenuNotificationTabId,
@@ -61,68 +59,39 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
 }
 
 /**
- * Baseline starter items pre-seeded as seen on a brand-new save so new players
- * start with zero false-positive notification dots until they actually unlock
- * new sectors/modes/turrets/themes/synergies/avatars, discover enemies, level up,
- * or load a newer game version/patch.
+ * Baseline seen map for a brand-new save.
+ * Every bucket starts empty so all items available at launch (including starter
+ * turrets, manual entries, default themes, sprite/effect packs, and default
+ * avatars) begin with active notifications until viewed/hovered or cleared via
+ * "Read All" (or tab visit on Mobile).
  */
 export function createBaselineSeenNotifications(
-  currentVersion: string = CURRENT_VERSION
+  _currentVersion: string = CURRENT_VERSION
 ): Record<MenuNotificationBucketId, string[]> {
-  const starterGuideIds = buildDynamicManualGuideSections(
-    DEFAULT_UNLOCKED_TOWERS,
-    false
-  ).map((g) => `guide:${g.id}`);
-
-  const starterSynergies = getUnlockedSynergies(
-    [...DEFAULT_UNLOCKED_TOWERS],
-    false
-  ).map((syn) => `synergy:${syn.id}`);
-
-  const defaultAvatars = AVATAR_DEFS.filter(
-    (a) => a.unlockType === 'default'
-  ).map((a) => `avatar:${a.id}`);
-
+  void _currentVersion;
   return {
-    play: ['sector:lvl_1', 'mode:lvl_1:normal'],
-    armory: DEFAULT_UNLOCKED_TOWERS.map((id) => `tower:${id}`),
-    cosmetics: [
-      ...DEFAULT_UNLOCKED_THEMES.map((id) => `theme:${id}`),
-      ...TURRET_SPRITE_PACKS.map((p) => `turret_pack:${p.id}`),
-      ...EFFECT_PACKS.map((p) => `effect_pack:${p.id}`),
-      ...ENEMY_SPRITE_PACKS.map((p) => `enemy_pack:${p.id}`),
-      ...defaultAvatars,
-    ],
-    manual: [
-      ...starterGuideIds,
-      ...DEFAULT_UNLOCKED_TOWERS.map((id) => `turret:${id}`),
-      ...starterSynergies,
-    ],
-    account: [...defaultAvatars],
-    changelog: [`version:${currentVersion}`],
+    play: [],
+    armory: [],
+    cosmetics: [],
+    manual: [],
+    account: [],
+    changelog: [],
   };
 }
 
 /**
  * Safe migration sanitizer for `SaveData.seenMenuNotifications`.
- * - If missing or malformed on legacy saves, seeds baseline starter items (leaving
- *   any earned unlocks, discovered enemies, and current patch notes unseen so dots
- *   surface naturally without crashing).
+ * - If missing or malformed on new or legacy saves, falls back cleanly to empty
+ *   per-bucket arrays without crashing.
  * - Preserves all valid string item IDs per bucket.
  */
 export function sanitizeSeenMenuNotifications(
   raw: unknown,
-  seedVersionForNewField?: string
+  _seedVersionForNewField?: string
 ): SeenMenuNotifications {
+  void _seedVersionForNewField;
   if (!isPlainObject(raw)) {
-    const baseline = createBaselineSeenNotifications(
-      seedVersionForNewField ?? CURRENT_VERSION
-    );
-    // For legacy pre-v0.11.9 saves without a seen map, leave changelog empty if no seedVersion passed
-    if (seedVersionForNewField === undefined) {
-      baseline.changelog = [];
-    }
-    return baseline;
+    return createBaselineSeenNotifications();
   }
 
   const out: SeenMenuNotifications = {};
@@ -156,38 +125,44 @@ export function collectActiveMenuNotifications(
   currentVersion: string = CURRENT_VERSION
 ): Record<MenuNotificationBucketId, MenuNotificationItem[]> {
   const play: MenuNotificationItem[] = [];
-  if (isTutorialCompleted(save)) {
+  if (!isTutorialCompleted(save)) {
+    play.push({
+      bucketId: 'play',
+      itemId: 'bootcamp:first_deployment',
+      subGroup: 'biome',
+    });
+  } else {
     play.push({
       bucketId: 'play',
       itemId: 'biome:testing_grounds',
       subGroup: 'biome',
     });
-  }
-  for (const lvl of LEVEL_DEFS) {
-    if (isLevelUnlocked(save, lvl.index)) {
-      play.push({
-        bucketId: 'play',
-        itemId: `sector:${lvl.id}`,
-        subGroup: 'level',
-      });
-      play.push({
-        bucketId: 'play',
-        itemId: `mode:${lvl.id}:normal`,
-        subGroup: 'mode',
-      });
-      if (isHardcoreUnlocked(save, lvl.id)) {
+    for (const lvl of LEVEL_DEFS) {
+      if (isLevelUnlocked(save, lvl.index)) {
         play.push({
           bucketId: 'play',
-          itemId: `mode:${lvl.id}:hardcore`,
-          subGroup: 'mode',
+          itemId: `sector:${lvl.id}`,
+          subGroup: 'level',
         });
-      }
-      if (isEndlessUnlocked(save, lvl.id)) {
         play.push({
           bucketId: 'play',
-          itemId: `mode:${lvl.id}:endless`,
+          itemId: `mode:${lvl.id}:normal`,
           subGroup: 'mode',
         });
+        if (isHardcoreUnlocked(save, lvl.id)) {
+          play.push({
+            bucketId: 'play',
+            itemId: `mode:${lvl.id}:hardcore`,
+            subGroup: 'mode',
+          });
+        }
+        if (isEndlessUnlocked(save, lvl.id)) {
+          play.push({
+            bucketId: 'play',
+            itemId: `mode:${lvl.id}:endless`,
+            subGroup: 'mode',
+          });
+        }
       }
     }
   }
@@ -249,14 +224,11 @@ export function collectActiveMenuNotifications(
   }
   const unlockedAvatars = getUnlockedAvatars(save);
   for (const avatarId of unlockedAvatars) {
-    const meta = AVATAR_DEFS.find((a) => a.id === avatarId);
-    if (meta && meta.unlockType !== 'default') {
-      cosmetics.push({
-        bucketId: 'cosmetics',
-        itemId: `avatar:${avatarId}`,
-        subGroup: 'profile',
-      });
-    }
+    cosmetics.push({
+      bucketId: 'cosmetics',
+      itemId: `avatar:${avatarId}`,
+      subGroup: 'profile',
+    });
   }
 
   const manual: MenuNotificationItem[] = [];
@@ -299,7 +271,7 @@ export function collectActiveMenuNotifications(
 
   const account: MenuNotificationItem[] = [];
   const levelInfo = getAccountLevelInfo(save.account?.xp ?? 0);
-  if (levelInfo.level >= 2) {
+  if (levelInfo.level >= 1) {
     account.push({
       bucketId: 'account',
       itemId: `rank:lv_${levelInfo.level}`,
@@ -307,14 +279,11 @@ export function collectActiveMenuNotifications(
     });
   }
   for (const avatarId of unlockedAvatars) {
-    const meta = AVATAR_DEFS.find((a) => a.id === avatarId);
-    if (meta && meta.unlockType !== 'default') {
-      account.push({
-        bucketId: 'account',
-        itemId: `avatar:${avatarId}`,
-        subGroup: 'avatars',
-      });
-    }
+    account.push({
+      bucketId: 'account',
+      itemId: `avatar:${avatarId}`,
+      subGroup: 'avatars',
+    });
   }
 
   const changelog: MenuNotificationItem[] = [
@@ -437,4 +406,32 @@ export function markMenuNotificationSeenInSave(
       [bucketId]: [...existingList, ...additions],
     },
   };
+}
+
+/**
+ * Marks every currently-active notification item inside `bucketId` as seen.
+ * Used by the "Read All" button on both PC & Mobile and by tab-visit auto-clear
+ * on Mobile (`390x844` / touch). Never touches other tabs/buckets.
+ */
+export function markAllBucketNotificationsSeenInSave(
+  save: SaveData,
+  bucketId: MenuNotificationBucketId,
+  currentVersion: string = CURRENT_VERSION
+): SaveData {
+  const activeIds = collectActiveMenuNotifications(save, currentVersion)[
+    bucketId
+  ].map((item) => item.itemId);
+  if (activeIds.length === 0) return save;
+  return markMenuNotificationSeenInSave(save, bucketId, activeIds);
+}
+
+/**
+ * Device-specific tab-visit policy:
+ * - Mobile / touch (`isPcDesktop === false`): visiting/opening a tab clears all
+ *   active notifications inside that tab.
+ * - PC / desktop (`isPcDesktop === true`): visiting a tab does NOT auto-clear;
+ *   players hover individual items (or click "Read All") to clear notifications.
+ */
+export function shouldAutoClearTabOnVisit(isPcDesktop: boolean): boolean {
+  return !isPcDesktop;
 }

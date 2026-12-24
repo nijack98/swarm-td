@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import { AlertTriangle, BookOpen, CheckCircle2, Info, X } from 'lucide-react';
 import { DEFAULT_AVATAR_ID, isAvatarUnlocked, sanitizeAccountProfile } from './config/account';
 import { CURRENT_VERSION } from './config/changelog';
 import { sanitizeEquippedCosmetics } from './config/cosmetics';
@@ -81,14 +81,17 @@ import {
   ResetDrainSnapshot,
   buildResetDrainSnapshot,
 } from './engine/resetProgress';
-import { markMenuNotificationSeenInSave } from './engine/seenNotifications';
+import {
+  markAllBucketNotificationsSeenInSave,
+  markMenuNotificationSeenInSave,
+} from './engine/seenNotifications';
 import { ArmoryModal } from './components/ArmoryModal';
 import { BarricadeSetupBar } from './components/BarricadeSetupBar';
 import { BootcampOverlay } from './components/BootcampOverlay';
 import { BossHpBar } from './components/BossHpBar';
 import { ChangelogModal } from './components/ChangelogModal';
 import { OutcomeModal, PauseModal } from './components/EndModal';
-import { EnemyIntelAlert, FieldManualModal } from './components/FieldManualModal';
+import { EnemyIntelAlert } from './components/FieldManualModal';
 import { BottomHudBar, ResetViewButton, TopHudBar } from './components/GameHud';
 import { HighScoreModal } from './components/HighScoreModal';
 import { MapGeneratorModal } from './components/MapGeneratorModal';
@@ -100,6 +103,7 @@ import { MainMenuTab, TitleScreen } from './components/TitleScreen';
 import { TowerRadialWheel } from './components/TowerRadialWheel';
 import { TowerTray } from './components/TowerTray';
 import { TowerUpgradeSheetModal } from './components/TowerUpgradeSheetModal';
+import { TutorialManualPanel } from './components/TutorialManualPanel';
 
 interface ToastMessage {
   id: number;
@@ -181,6 +185,11 @@ export default function App() {
   );
   const [nextWaveExpanded, setNextWaveExpanded] = useState(false);
   const [bootcampTourStage, setBootcampTourStage] = useState<number>(0);
+  const [bootcampManualTourStage, setBootcampManualTourStage] = useState<number>(0);
+  const [bootcampSettingsTourStage, setBootcampSettingsTourStage] =
+    useState<number>(0);
+  const [bootcampSpeedTourStage, setBootcampSpeedTourStage] = useState<number>(0);
+  const [speedDialOpen, setSpeedDialOpen] = useState<boolean>(false);
   const [playfieldSize, setPlayfieldSize] = useState({ width: 960, height: 600 });
   const [pendingPlacement, setPendingPlacement] = useState<PendingPlacementInfo | null>(null);
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
@@ -600,6 +609,14 @@ export default function App() {
     }
   }, [selectedLevelId, selectedMode, showToast]);
 
+  const resetBootcampSubTours = useCallback(() => {
+    setBootcampTourStage(0);
+    setBootcampManualTourStage(0);
+    setBootcampSettingsTourStage(0);
+    setBootcampSpeedTourStage(0);
+    setSpeedDialOpen(false);
+  }, []);
+
   const handleStartBootcamp = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
@@ -608,7 +625,7 @@ export default function App() {
     audio.unlockFromGesture();
     audio.playDeployConfirm();
     getSharedHaptics().deploy();
-    setBootcampTourStage(0);
+    resetBootcampSubTours();
     setActiveCustomLevel(BOOTCAMP_LEVEL_DEF);
     setActiveOverlay('none');
     setUpgradeSheetOpen(false);
@@ -616,7 +633,7 @@ export default function App() {
     setIntelQueue([]);
     setOutcome(null);
     engineRef.current?.startCustomLevel(BOOTCAMP_LEVEL_DEF, 'normal');
-  }, []);
+  }, [resetBootcampSubTours]);
 
   const handleSkipBootcamp = useCallback(() => {
     const audio = getSharedAudio();
@@ -624,6 +641,7 @@ export default function App() {
     audio.playMenuToggle(true);
     getSharedHaptics().uiTap();
     const nextReal = completeTutorialInSave(saveRef.current);
+    saveRef.current = nextReal;
     setSave(nextReal);
     persistSaveData(nextReal);
     if (!adminModeRef.current) {
@@ -636,12 +654,12 @@ export default function App() {
       setNextWaveExpanded(false);
       setActiveOverlay('none');
       setActiveCustomLevel(null);
-      setBootcampTourStage(0);
+      resetBootcampSubTours();
       setActiveMenuTab('play');
       engineRef.current?.startAttractMode();
     }
     showToast('Bootcamp skipped — Testing Grounds unlocked!', 'info');
-  }, [showToast]);
+  }, [resetBootcampSubTours, showToast]);
 
   const handleStart = useCallback(() => {
     if (!areMainSectorsUnlocked(effectiveSave, adminMode)) {
@@ -655,6 +673,7 @@ export default function App() {
     audio.unlockFromGesture();
     audio.playDeployConfirm();
     getSharedHaptics().deploy();
+    setSpeedDialOpen(false);
     setActiveCustomLevel(null);
     setActiveOverlay('none');
     setUpgradeSheetOpen(false);
@@ -668,6 +687,7 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    setSpeedDialOpen(false);
     setActiveCustomLevel(level);
     setActiveOverlay('none');
     setUpgradeSheetOpen(false);
@@ -688,9 +708,9 @@ export default function App() {
     setNextWaveExpanded(false);
     setActiveOverlay('none');
     setActiveCustomLevel(null);
-    setBootcampTourStage(0);
+    resetBootcampSubTours();
     engineRef.current?.startAttractMode();
-  }, []);
+  }, [resetBootcampSubTours]);
 
   const handleOpenUpgradeSheet = useCallback(() => {
     const audio = getSharedAudio();
@@ -731,6 +751,29 @@ export default function App() {
         saveRef.current,
         bucketId,
         itemIds
+      );
+      if (nextReal !== saveRef.current) {
+        saveRef.current = nextReal;
+        setSave(nextReal);
+        persistSaveData(nextReal);
+        if (!adminModeRef.current) {
+          engineRef.current?.updateSave(nextReal);
+        }
+      }
+    },
+    []
+  );
+
+  const handleReadAllNotifications = useCallback(
+    (bucketId: MenuNotificationBucketId) => {
+      const audio = getSharedAudio();
+      audio.unlockFromGesture();
+      audio.playMenuToggle(true);
+      getSharedHaptics().uiTap();
+      const nextReal = markAllBucketNotificationsSeenInSave(
+        saveRef.current,
+        bucketId,
+        CURRENT_VERSION
       );
       if (nextReal !== saveRef.current) {
         saveRef.current = nextReal;
@@ -904,6 +947,7 @@ export default function App() {
       if (p >= 1) {
         drainRafRef.current = null;
         const cleanSave = resetProgressAndPersist(saveRef.current);
+        saveRef.current = cleanSave;
         setSave(cleanSave);
         setAdminSandbox(createEmptyAdminSandbox());
         engineRef.current?.updateSave(cleanSave);
@@ -928,6 +972,22 @@ export default function App() {
       }
     };
   }, []);
+
+  // Advance Bootcamp Speed Dial walkthrough when player speeds up (>= 2x) and back down (1x / 0.5x)
+  useEffect(() => {
+    if (!hud.isTutorial || hud.wave < 1) return;
+    if (bootcampSpeedTourStage === 0 && hud.speed >= 2) {
+      setBootcampSpeedTourStage(1);
+    } else if (
+      bootcampSpeedTourStage === 1 &&
+      hud.speed > 0 &&
+      hud.speed <= 1 &&
+      hud.screen === 'playing'
+    ) {
+      setBootcampSpeedTourStage(2);
+      setSpeedDialOpen(false);
+    }
+  }, [hud.isTutorial, hud.wave, hud.speed, hud.screen, bootcampSpeedTourStage]);
 
   const activeIntelEnemy = intelQueue[0] ?? null;
   const showGameplayHud = hud.screen === 'playing' || hud.screen === 'paused';
@@ -954,7 +1014,13 @@ export default function App() {
       wave: hud.wave,
       isPrepPhase: hud.isPrepPhase,
       waitingBetweenWaves: hud.waitingBetweenWaves,
+      activeEnemies: hud.activeEnemies,
+      wavesInProgress: hud.wavesInProgress,
       tourStage: bootcampTourStage,
+      manualTourStage: bootcampManualTourStage,
+      settingsTourStage: bootcampSettingsTourStage,
+      speedTourStage: bootcampSpeedTourStage,
+      speedDialOpen,
       activeModal: bootcampActiveModal,
       deviceMode: isPcSingleClick ? 'pc' : 'mobile',
       summary: hud.tutorialSummary,
@@ -970,8 +1036,14 @@ export default function App() {
     hud.wave,
     hud.isPrepPhase,
     hud.waitingBetweenWaves,
+    hud.activeEnemies,
+    hud.wavesInProgress,
     hud.tutorialSummary,
     bootcampTourStage,
+    bootcampManualTourStage,
+    bootcampSettingsTourStage,
+    bootcampSpeedTourStage,
+    speedDialOpen,
     bootcampActiveModal,
     isPcSingleClick,
     pendingPlacement,
@@ -985,6 +1057,8 @@ export default function App() {
       hud.isTutorial &&
       hud.wave === 1 &&
       hud.waitingBetweenWaves &&
+      hud.activeEnemies === 0 &&
+      hud.wavesInProgress === 0 &&
       hud.tutorialSummary?.hasUpgradedTurret &&
       upgradeSheetOpen
     ) {
@@ -997,6 +1071,8 @@ export default function App() {
     hud.isTutorial,
     hud.wave,
     hud.waitingBetweenWaves,
+    hud.activeEnemies,
+    hud.wavesInProgress,
     hud.tutorialSummary?.hasUpgradedTurret,
     upgradeSheetOpen,
   ]);
@@ -1091,6 +1167,24 @@ export default function App() {
           if (slotIdx === vulcanIdx && slotIdx >= 0) {
             e.preventDefault();
             engineRef.current?.startPendingPlacement('vulcan');
+          }
+          return;
+        }
+        if (
+          (stepId === 'r1_open_speed_dial' || stepId === 'r1_speed_up') &&
+          e.key === ']'
+        ) {
+          e.preventDefault();
+          engineRef.current?.cycleSpeed();
+          return;
+        }
+        if (stepId === 'r1_speed_down') {
+          if (e.key === '[') {
+            e.preventDefault();
+            engineRef.current?.setSpeed(1);
+          } else if (e.key === '`' || e.key === 'h' || e.key === 'H') {
+            e.preventDefault();
+            engineRef.current?.setSpeed(0.5);
           }
           return;
         }
@@ -1613,6 +1707,8 @@ export default function App() {
       {showGameplayHud && !hud.isBarricadeSetupPhase && (
         <BottomHudBar
           hud={hud}
+          speedDialOpen={speedDialOpen}
+          onSpeedDialOpenChange={setSpeedDialOpen}
           onSetSpeed={(spd) => {
             getSharedAudio().playMenuToggle(true);
             getSharedHaptics().uiTap();
@@ -1645,6 +1741,7 @@ export default function App() {
           activeTheme={gameSettings.theme}
           unlockedThemes={effectiveUnlockedThemes}
           adminMode={adminMode}
+          isPcHoverClear={isPcSingleClick}
           activeTab={activeMenuTab}
           selectedLevelId={selectedLevelId}
           selectedMode={selectedMode}
@@ -1661,6 +1758,7 @@ export default function App() {
           onUpdateCosmetics={handleUpdateCosmetics}
           onUpdateAccount={handleUpdateAccount}
           onMarkNotificationSeen={handleMarkNotificationSeen}
+          onReadAllNotifications={handleReadAllNotifications}
           onNotify={showToast}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
@@ -1724,7 +1822,7 @@ export default function App() {
             setActiveOverlay('none');
             setUpgradeSheetOpen(false);
             setNextWaveExpanded(false);
-            setBootcampTourStage(0);
+            resetBootcampSubTours();
             setIntelQueue([]);
             setOutcome(null);
             engineRef.current?.restartCurrentLevel();
@@ -1785,7 +1883,7 @@ export default function App() {
             setOutcome(null);
             setUpgradeSheetOpen(false);
             setNextWaveExpanded(false);
-            setBootcampTourStage(0);
+            resetBootcampSubTours();
             setIntelQueue([]);
             engineRef.current?.restartCurrentLevel();
           }}
@@ -1826,6 +1924,7 @@ export default function App() {
         <ArmoryModal
           save={effectiveSave}
           adminMode={adminMode}
+          isPcHoverClear={isPcSingleClick}
           initialSubTab={activeOverlay === 'skills' ? 'skills' : 'towers'}
           onUnlockTower={handleUnlockTower}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
@@ -1833,6 +1932,7 @@ export default function App() {
           onRespec={handleRespec}
           notificationSave={save}
           onMarkNotificationSeen={handleMarkNotificationSeen}
+          onReadAll={() => handleReadAllNotifications('armory')}
           onClose={() => {
             getSharedAudio().playMenuModal(false);
             getSharedHaptics().uiTap();
@@ -1855,26 +1955,73 @@ export default function App() {
         />
       )}
 
-      {/* Field Manual / Enemy Encyclopedia Modal (closing never auto-unpauses outside Bootcamp tour) */}
+      {/* Full 4-Tab Field Manual Modal (Basics, Turrets, Synergies, Enemies; closing never auto-unpauses outside Bootcamp tour) */}
       {activeOverlay === 'manual' && (
-        <FieldManualModal
-          seenEnemies={effectiveSave.seenEnemies}
-          unlockedTowers={effectiveSave.unlockedTowers}
-          adminMode={adminMode}
-          inMatch={showGameplayHud}
-          onReplayBootcamp={handleStartBootcamp}
-          notificationSave={save}
-          onMarkNotificationSeen={handleMarkNotificationSeen}
-          onClose={() => {
-            getSharedAudio().playMenuModal(false);
-            getSharedHaptics().uiTap();
-            setActiveOverlay('none');
-            if (hud.isTutorial && bootcampTourStage < 1) {
-              setBootcampTourStage(1);
-              engineRef.current?.setPaused(false);
-            }
-          }}
-        />
+        <div
+          data-testid="field-manual-modal"
+          className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-[var(--sf-backdrop)]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Field Manual"
+        >
+          <div
+            data-testid="field-manual-dialog"
+            className="w-full max-w-4xl max-h-[90dvh] flex flex-col bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-2xl shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 bg-[var(--sf-surface-2)] border-b border-[var(--sf-border)] shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <BookOpen className="w-5 h-5 text-[var(--sf-accent-text)] shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="font-display text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight">
+                    Field Manual
+                  </h2>
+                  <p className="text-xs text-[var(--sf-text-muted)] truncate">
+                    Basics, turrets, combined-arms synergies &amp; enemy intel
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="close-field-manual-btn"
+                onClick={() => {
+                  getSharedAudio().playMenuModal(false);
+                  getSharedHaptics().uiTap();
+                  setActiveOverlay('none');
+                  if (hud.isTutorial && bootcampTourStage < 1) {
+                    setBootcampTourStage(1);
+                    engineRef.current?.setPaused(false);
+                  }
+                }}
+                aria-label="Close Field Manual"
+                className="w-12 h-12 flex items-center justify-center rounded-xl bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5">
+              <TutorialManualPanel
+                unlockedTowers={effectiveSave.unlockedTowers}
+                seenEnemies={effectiveSave.seenEnemies}
+                adminMode={adminMode}
+                isPcHoverClear={isPcSingleClick}
+                notificationSave={save}
+                onMarkNotificationSeen={handleMarkNotificationSeen}
+                onReadAll={() => handleReadAllNotifications('manual')}
+                onReplayBootcamp={hud.isTutorial ? undefined : handleStartBootcamp}
+                onSubTabChange={(tab) => {
+                  if (!hud.isTutorial) return;
+                  if (tab === 'turrets') {
+                    setBootcampManualTourStage((prev) => Math.max(prev, 1));
+                  } else if (tab === 'synergies') {
+                    setBootcampManualTourStage((prev) => Math.max(prev, 2));
+                  } else if (tab === 'roster') {
+                    setBootcampManualTourStage((prev) => Math.max(prev, 3));
+                  }
+                }}
+              />
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Version, Update Log & Visual Roadmap Modal (auto-pauses when opened in-match, never auto-unpauses) */}
@@ -1896,10 +2043,21 @@ export default function App() {
           inMatch={showGameplayHud}
           liveFps={hud.fps}
           adminMode={adminMode}
+          isPcDesktop={isPcSingleClick}
+          bootcampTourStep={
+            hud.isTutorial && bootcampTourStage < 2
+              ? (['audio', 'theme', 'controls', 'close'] as const)[
+                  Math.min(3, bootcampSettingsTourStage)
+                ]
+              : null
+          }
+          onAdvanceBootcampSettingsTour={() => {
+            setBootcampSettingsTourStage((prev) => Math.min(3, prev + 1));
+          }}
           onUpdateSettings={handleUpdateSettings}
           onToggleAdminMode={handleToggleAdminMode}
           onOpenResetProgress={() => setActiveOverlay('reset')}
-          onReplayBootcamp={handleStartBootcamp}
+          onReplayBootcamp={hud.isTutorial ? undefined : handleStartBootcamp}
           onClose={() => {
             setActiveOverlay('none');
             if (hud.isTutorial && bootcampTourStage < 2) {

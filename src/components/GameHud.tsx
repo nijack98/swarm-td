@@ -256,6 +256,8 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
 
 interface BottomHudBarProps {
   hud: HudSnapshot;
+  speedDialOpen?: boolean;
+  onSpeedDialOpenChange?: (open: boolean) => void;
   onSetSpeed: (speed: SimSpeed) => void;
   onToggleEmergencyPause: () => void;
   onToggleAutoWave: () => void;
@@ -264,6 +266,8 @@ interface BottomHudBarProps {
 
 export const BottomHudBar: React.FC<BottomHudBarProps> = ({
   hud,
+  speedDialOpen,
+  onSpeedDialOpenChange,
   onSetSpeed,
   onToggleEmergencyPause,
   onToggleAutoWave,
@@ -271,6 +275,8 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
 }) => {
   const isPaused = hud.screen === 'paused' || hud.speed === 0;
   const hasBonus = hud.earlyCallBonus > 0;
+  const isFinalWaveReached =
+    hud.mode !== 'endless' && hud.wave >= hud.totalWaves;
 
   return (
     <div className="relative z-30 shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 h-12 [@media(max-height:460px)]:h-10 bg-[var(--sf-surface)] border-t border-[var(--sf-border)]">
@@ -279,6 +285,8 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
         <SpeedDial
           speed={hud.speed}
           isPaused={hud.screen === 'paused'}
+          open={speedDialOpen}
+          onOpenChange={onSpeedDialOpenChange}
           onSelectSpeed={onSetSpeed}
         />
 
@@ -359,7 +367,9 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
             hud.isPrepPhase
               ? 'Start Wave 1'
               : !hud.canCallWave
-                ? 'Final Wave'
+                ? isFinalWaveReached
+                  ? 'Final Wave'
+                  : 'Clear current wave first'
                 : `Call next wave, bonus $${hud.earlyCallBonus}`
           }
           className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 h-9 rounded-lg text-xs sm:text-sm font-display font-bold tracking-wide uppercase transition-colors whitespace-nowrap ${
@@ -378,7 +388,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
               <span>Start Wave 1</span>
             </>
           ) : !hud.canCallWave ? (
-            <span>Final Wave</span>
+            <span>{isFinalWaveReached ? 'Final Wave' : 'Wave Active'}</span>
           ) : (
             <>
               <FastForward className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />

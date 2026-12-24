@@ -13,6 +13,8 @@ interface SpeedDialProps {
   speed: SimSpeed;
   isPaused: boolean;
   onSelectSpeed: (speed: SimSpeed) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 interface SpeedTheme {
@@ -134,8 +136,15 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
   speed,
   isPaused,
   onSelectSpeed,
+  open: controlledOpen,
+  onOpenChange,
 }) => {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const updateOpen = (next: boolean) => {
+    setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const dialSurfaceRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
 
@@ -149,11 +158,12 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        setOpen(false);
+        updateOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const applyPointerToDial = (clientX: number, clientY: number) => {
@@ -229,7 +239,7 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
         <div
           data-testid="speed-dial-backdrop"
           aria-hidden="true"
-          onPointerDown={() => setOpen(false)}
+          onPointerDown={() => updateOpen(false)}
           className="fixed inset-0 z-30 bg-transparent"
         />
       )}
@@ -350,7 +360,7 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
                   left: `${pos.x}px`,
                   top: `${pos.y}px`,
                 }}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 w-8 h-6 flex items-center justify-center rounded-md font-mono-num text-[10px] font-bold transition-colors ${
+                className={`absolute -translate-x-1/2 -translate-y-1/2 w-9 h-7 flex items-center justify-center rounded-md font-mono-num text-[10px] font-bold transition-colors ${
                   isSelected
                     ? `${theme.badgeText} bg-[var(--sf-surface-3)] border border-[var(--sf-border-strong)] shadow-sm`
                     : 'text-[var(--sf-text-muted)] hover:text-[var(--sf-text)]'
@@ -369,7 +379,7 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
             onClick={(e) => {
               e.stopPropagation();
               e.currentTarget.blur();
-              setOpen(false);
+              updateOpen(false);
             }}
             aria-label={`Collapse speed dial (${theme.label})`}
             className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[56px] h-[56px] rounded-full bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] flex flex-col items-center justify-center shadow-inner transition-colors"
@@ -412,7 +422,7 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
         data-testid="speed-control-trigger"
         onClick={(e) => {
           e.currentTarget.blur();
-          setOpen((prev) => !prev);
+          updateOpen(!open);
         }}
         aria-label={`Simulation speed control: ${theme.label}`}
         aria-expanded={open}

@@ -36,12 +36,17 @@ import { getEffectiveUnlockedAvatars } from '../engine/adminMode';
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
 import {
+  getUnseenItemsForBucket,
   hasUnseenInSubGroup,
   isMenuNotificationItemUnseen,
 } from '../engine/seenNotifications';
 import { AvatarBadge } from './AvatarBadge';
 import { EnemyGlyph } from './EnemyGlyph';
-import { NewItemPill, NotificationDot } from './NotificationDot';
+import {
+  NewItemPill,
+  NotificationDot,
+  ReadAllNotificationsButton,
+} from './NotificationDot';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
 export type CosmeticsSubTab = 'themes' | 'turrets' | 'effects' | 'enemies' | 'profile';
@@ -52,6 +57,7 @@ interface CosmeticsPanelProps {
   activeTheme: ThemeId;
   unlockedThemes: ThemeId[];
   adminMode: boolean;
+  isPcHoverClear?: boolean;
   onSelectTheme: (themeId: ThemeId) => void;
   onUpdateCosmetics: (patch: Partial<EquippedCosmetics>) => void;
   onUpdateAccount: (patch: { username?: string; avatarId?: AvatarId }) => void;
@@ -59,6 +65,7 @@ interface CosmeticsPanelProps {
     bucketId: MenuNotificationBucketId,
     itemId: string | readonly string[]
   ) => void;
+  onReadAll?: () => void;
   onOpenAccountTab: () => void;
   onNotify: (msg: string, tone: 'info' | 'success' | 'error') => void;
 }
@@ -84,14 +91,17 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
   activeTheme,
   unlockedThemes,
   adminMode,
+  isPcHoverClear = false,
   onSelectTheme,
   onUpdateCosmetics,
   onUpdateAccount,
   onMarkNotificationSeen,
+  onReadAll,
   onOpenAccountTab,
   onNotify,
 }) => {
   const notifSource = notificationSave ?? save;
+  const unseenCount = getUnseenItemsForBucket(notifSource, 'cosmetics').length;
   const [subTab, setSubTab] = useState<CosmeticsSubTab>('themes');
   const equipped = sanitizeEquippedCosmetics(save.cosmetics);
   const account = sanitizeAccountProfile(save.account);
@@ -129,9 +139,18 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
             Cosmetics
           </h1>
         </div>
-        <span className="font-mono-num text-xs font-semibold text-[var(--sf-text-muted)]">
-          Zero gameplay stat changes
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono-num text-xs font-semibold text-[var(--sf-text-muted)]">
+            Zero gameplay stat changes
+          </span>
+          {onReadAll && (
+            <ReadAllNotificationsButton
+              unseenCount={unseenCount}
+              onReadAll={onReadAll}
+              testId="read-all-cosmetics-btn"
+            />
+          )}
+        </div>
       </div>
 
       {/* Sub-tabs */}
@@ -212,6 +231,11 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                   data-unlocked={unlocked ? 'true' : 'false'}
                   aria-pressed={active}
                   disabled={!unlocked}
+                  onMouseEnter={() => {
+                    if (isPcHoverClear && unseen) {
+                      onMarkNotificationSeen?.('cosmetics', `theme:${theme.id}`);
+                    }
+                  }}
                   onClick={() => {
                     if (!unlocked) return;
                     playTap();
@@ -321,6 +345,11 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                   type="button"
                   data-testid={`cosmetics-turret-pack-${pack.id}`}
                   aria-pressed={active}
+                  onMouseEnter={() => {
+                    if (isPcHoverClear && unseen) {
+                      onMarkNotificationSeen?.('cosmetics', `turret_pack:${pack.id}`);
+                    }
+                  }}
                   onClick={() => {
                     playTap();
                     onMarkNotificationSeen?.('cosmetics', `turret_pack:${pack.id}`);
@@ -397,6 +426,11 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                   type="button"
                   data-testid={`cosmetics-effect-pack-${pack.id}`}
                   aria-pressed={active}
+                  onMouseEnter={() => {
+                    if (isPcHoverClear && unseen) {
+                      onMarkNotificationSeen?.('cosmetics', `effect_pack:${pack.id}`);
+                    }
+                  }}
                   onClick={() => {
                     playTap();
                     onMarkNotificationSeen?.('cosmetics', `effect_pack:${pack.id}`);
@@ -544,6 +578,11 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                   type="button"
                   data-testid={`cosmetics-enemy-pack-${pack.id}`}
                   aria-pressed={active}
+                  onMouseEnter={() => {
+                    if (isPcHoverClear && unseen) {
+                      onMarkNotificationSeen?.('cosmetics', `enemy_pack:${pack.id}`);
+                    }
+                  }}
                   onClick={() => {
                     playTap();
                     onMarkNotificationSeen?.('cosmetics', `enemy_pack:${pack.id}`);
@@ -680,7 +719,13 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                 <button
                   key={avatar.id}
                   type="button"
+                  data-testid={`cosmetics-avatar-option-${avatar.id}`}
                   title={unlocked ? avatar.name : `Locked · ${avatar.unlockLabel}`}
+                  onMouseEnter={() => {
+                    if (isPcHoverClear && unseen) {
+                      onMarkNotificationSeen?.('cosmetics', `avatar:${avatar.id}`);
+                    }
+                  }}
                   onClick={() => {
                     if (!unlocked) {
                       onNotify(`Locked — ${avatar.unlockLabel}`, 'info');

@@ -34,6 +34,7 @@ import {
   formatTrackStatValue,
   getNextTrackUpgradeCost,
   normalizeTrackRanks,
+  resolveTowerCombatStats,
 } from '../engine/towerTracks';
 import { computeTrackPreviewDelta } from '../engine/upgradePreview';
 import { TowerPreviewCanvas } from './TowerPreviewCanvas';
@@ -560,6 +561,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   const canAffordPerk = perkCost !== null && cash >= perkCost;
   const isPerkPreviewed = previewTrack === 'uniquePerk';
 
+  const baseRange = resolveTowerCombatStats(def, ranks, modifiers).range;
   const activeDelta = previewTrack
     ? computeTrackPreviewDelta(def, ranks, previewTrack, cash, modifiers)
     : null;
@@ -638,19 +640,24 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                 </span>
               </div>
 
-              {/* Active Preview Status Banner */}
-              <div className="mt-1.5 min-h-[18px]">
+              {/* Active Preview Status Banner (fixed 2-line height on docked PC so hover never shifts rows) */}
+              <div
+                data-testid="sheet-preview-slot"
+                className={`mt-1.5 flex items-center overflow-hidden ${
+                  docked ? 'h-[34px] min-h-[34px]' : 'min-h-[20px]'
+                }`}
+              >
                 {activeDelta ? (
                   <div
                     data-testid="sheet-preview-banner"
-                    className={`inline-flex items-center gap-1.5 text-[11px] font-mono-num font-semibold ${
+                    className={`inline-flex items-center gap-1.5 text-[11px] leading-[16px] font-mono-num font-semibold line-clamp-2 ${
                       activeDelta.trackId === 'uniquePerk'
                         ? 'text-[var(--sf-warning-text)]'
                         : 'text-[var(--sf-secondary-text)]'
                     }`}
                   >
                     <Eye className="w-3 h-3 shrink-0" />
-                    <span>
+                    <span className="line-clamp-2">
                       {activeDelta.trackId === 'uniquePerk'
                         ? `Previewing Perk ${activeDelta.nextRank}/${MAX_PERK_TRACK_RANK}`
                         : `Previewing ${
@@ -664,7 +671,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                     </span>
                   </div>
                 ) : (
-                  <p className="text-[11px] text-[var(--sf-text-muted)]">
+                  <p className="text-[11px] leading-[16px] text-[var(--sf-text-muted)] line-clamp-2">
                     {docked
                       ? pcSingleClick
                         ? 'Hover to preview, click to buy · Shift+Drag to clone.'
@@ -764,8 +771,13 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             </div>
           )}
 
-          {/* Tactical Telemetry Chips with Live Current -> Previewed Delta */}
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
+          {/* Tactical Telemetry Chips with Live Current -> Previewed Delta (fixed height on docked PC) */}
+          <div
+            data-testid="sheet-telemetry-slot"
+            className={`flex flex-wrap items-center content-start gap-1.5 text-[11px] font-mono-num ${
+              docked ? 'h-[48px] min-h-[48px] overflow-hidden' : 'min-h-[24px]'
+            }`}
+          >
             {isMortar ? (
               <>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)]">
@@ -795,32 +807,46 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             ) : isRailgun ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]">
                 <Crosshair className="w-3 h-3 shrink-0" />
-                Locked Cone · 80/20 Taper
+                Locked Cone · {Math.round(baseRange)}u
                 {activeDelta?.rangeExpanded && (
                   <span className="font-bold text-[var(--sf-warning-text)]">
-                    · Range {Math.round(activeDelta.currentStats.range)}u →{' '}
-                    {Math.round(activeDelta.previewStats.range)}u
+                    → {Math.round(activeDelta.previewStats.range)}u
                   </span>
                 )}
               </span>
             ) : def.archetype === 'flamethrower' ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
                 <Flame className="w-3 h-3 shrink-0" />
-                Thermal Cone · Ignores Shields
+                Thermal Cone · {Math.round(baseRange)}u
                 {activeDelta?.rangeExpanded && (
                   <span className="font-bold text-[var(--sf-success-text)]">
-                    · {Math.round(activeDelta.currentStats.range)}u →{' '}
-                    {Math.round(activeDelta.previewStats.range)}u
+                    → {Math.round(activeDelta.previewStats.range)}u
                   </span>
                 )}
               </span>
-            ) : activeDelta?.rangeExpanded ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] font-bold">
+            ) : (
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border ${
+                  activeDelta?.rangeExpanded
+                    ? 'bg-[var(--sf-secondary-soft)] border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] font-bold'
+                    : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] text-[var(--sf-text-secondary)]'
+                }`}
+              >
                 <Crosshair className="w-3 h-3 shrink-0" />
-                Range {Math.round(activeDelta.currentStats.range)}u →{' '}
-                {Math.round(activeDelta.previewStats.range)}u
+                Range{' '}
+                {Math.round(
+                  activeDelta?.rangeExpanded
+                    ? activeDelta.currentStats.range
+                    : baseRange
+                )}
+                u
+                {activeDelta?.rangeExpanded && (
+                  <span className="text-[var(--sf-success-text)]">
+                    → {Math.round(activeDelta.previewStats.range)}u
+                  </span>
+                )}
               </span>
-            ) : null}
+            )}
 
             <span
               data-testid="sheet-invested-readout"
@@ -886,7 +912,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                       </div>
                       <span
                         data-testid={`track-rank-${track.id}`}
-                        className="font-mono-num text-[11px] font-bold text-[var(--sf-text-secondary)] shrink-0"
+                        className="font-mono-num text-[11px] font-bold text-[var(--sf-text-secondary)] whitespace-nowrap shrink-0"
                       >
                         Lv {rank}
                         {isPreviewed && !isMaxed && (
@@ -919,14 +945,17 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                       })}
                     </div>
 
-                    {/* Current -> Next Stat Readout */}
-                    <div className="font-mono-num text-[11px] text-[var(--sf-text)] flex items-center gap-1.5 flex-wrap">
+                    {/* Current -> Next Stat Readout (constant box metrics & reserved 2-line height on docked PC) */}
+                    <div
+                      data-testid={`track-stat-delta-${track.id}`}
+                      className={`font-mono-num text-[11px] leading-[18px] text-[var(--sf-text)] flex items-center content-center gap-1 flex-wrap ${
+                        docked ? 'min-h-[42px]' : 'min-h-[24px]'
+                      }`}
+                    >
                       <span
-                        className={
-                          isPreviewed
-                            ? 'text-[var(--sf-text-muted)]'
-                            : 'font-semibold'
-                        }
+                        className={`font-semibold transition-colors ${
+                          isPreviewed ? 'text-[var(--sf-text-muted)]' : ''
+                        }`}
                       >
                         {currentLabel}
                       </span>
@@ -934,17 +963,17 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                         <>
                           <span className="text-[var(--sf-text-dim)]">→</span>
                           <span
-                            className={`font-bold ${
+                            className={`font-bold px-1.5 py-0.5 rounded border transition-colors ${
                               isPreviewed
-                                ? 'text-[var(--sf-success-text)] bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] px-1.5 py-0.5 rounded'
-                                : 'text-[var(--sf-success-text)]'
+                                ? 'text-[var(--sf-success-text)] bg-[var(--sf-success-soft)] border-[var(--sf-success-border)]'
+                                : 'text-[var(--sf-success-text)] border-transparent'
                             }`}
                           >
                             {nextLabel}
                           </span>
                         </>
                       ) : (
-                        <span className="text-[10px] font-bold uppercase text-[var(--sf-warning-text)]">
+                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border border-transparent text-[var(--sf-warning-text)]">
                           MAXED
                         </span>
                       )}
@@ -1064,7 +1093,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                   </div>
                   <span
                     data-testid="track-rank-uniquePerk"
-                    className="font-mono-num text-[11px] font-bold text-[var(--sf-warning-text)] shrink-0"
+                    className="font-mono-num text-[11px] font-bold text-[var(--sf-warning-text)] whitespace-nowrap shrink-0"
                   >
                     {perkRank}
                     {isPerkPreviewed && nextPerkTier && (
@@ -1110,15 +1139,23 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                 )}
 
                 {nextPerkTier ? (
-                  <p className="text-[11px] text-[var(--sf-text-secondary)] leading-snug">
+                  <p
+                    className={`text-[11px] text-[var(--sf-text-secondary)] leading-[16px] ${
+                      docked ? 'min-h-[48px]' : ''
+                    }`}
+                  >
                     <span className="font-bold text-[var(--sf-warning-text)]">
-                      {isPerkPreviewed ? 'Previewing' : 'Next'} ({nextPerkTier.rank}/
-                      {MAX_PERK_TRACK_RANK}): {nextPerkTier.name}
+                      Next ({nextPerkTier.rank}/{MAX_PERK_TRACK_RANK}):{' '}
+                      {nextPerkTier.name}
                     </span>{' '}
                     — {nextPerkTier.description}
                   </p>
                 ) : (
-                  <p className="text-[11px] font-semibold text-[var(--sf-warning-text)]">
+                  <p
+                    className={`text-[11px] font-semibold text-[var(--sf-warning-text)] flex items-center ${
+                      docked ? 'min-h-[48px]' : ''
+                    }`}
+                  >
                     All Unique Perk evolutions unlocked.
                   </p>
                 )}

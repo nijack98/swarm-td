@@ -57,6 +57,7 @@ import {
 import {
   getUnseenCountsByBucket,
   isMenuNotificationItemUnseen,
+  shouldAutoClearTabOnVisit,
 } from '../engine/seenNotifications';
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
@@ -65,7 +66,11 @@ import { ManualJumpTarget } from '../config/manualData';
 import { AccountPanel } from './AccountPanel';
 import { ArmoryModal } from './ArmoryModal';
 import { CosmeticsPanel } from './CosmeticsPanel';
-import { NewItemPill, NotificationDot } from './NotificationDot';
+import {
+  NewItemPill,
+  NotificationDot,
+  ReadAllNotificationsButton,
+} from './NotificationDot';
 import { StarGlyph, SwarmfrontEmblem } from './TowerGlyph';
 import { TutorialManualPanel } from './TutorialManualPanel';
 
@@ -78,6 +83,7 @@ interface TitleScreenProps {
   activeTheme: ThemeId;
   unlockedThemes: ThemeId[];
   adminMode: boolean;
+  isPcHoverClear?: boolean;
   activeTab: MainMenuTab;
   selectedLevelId: string;
   selectedMode: GameMode;
@@ -97,6 +103,7 @@ interface TitleScreenProps {
     bucketId: MenuNotificationBucketId,
     itemIds: string | readonly string[]
   ) => void;
+  onReadAllNotifications?: (bucketId: MenuNotificationBucketId) => void;
   onNotify: (msg: string, tone: 'info' | 'success' | 'error') => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
@@ -112,6 +119,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   activeTheme,
   unlockedThemes,
   adminMode,
+  isPcHoverClear = false,
   activeTab,
   selectedLevelId,
   selectedMode,
@@ -128,6 +136,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onUpdateCosmetics,
   onUpdateAccount,
   onMarkNotificationSeen,
+  onReadAllNotifications,
   onNotify,
   onBuyUpgrade,
   onRespec,
@@ -142,6 +151,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     useState<ManualJumpTarget | null>(null);
   const swipeStartXRef = useRef<number | null>(null);
   const swipeStartYRef = useRef<number | null>(null);
+
+  const handleSelectMainTab = (nextTab: MainMenuTab) => {
+    if (shouldAutoClearTabOnVisit(isPcHoverClear)) {
+      onReadAllNotifications?.(nextTab);
+    }
+    onChangeTab(nextTab);
+  };
 
   const isDraining = Boolean(resetDrain);
   const drainP = resetDrain?.progress ?? 0;
@@ -535,7 +551,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   audio.unlockFromGesture();
                   audio.playMenuTab();
                   getSharedHaptics().uiTap();
-                  onChangeTab(tab.id);
+                  handleSelectMainTab(tab.id);
                 }}
                 className={`relative flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-2 px-1 md:px-4 min-h-[56px] md:min-h-[48px] md:rounded-xl font-display font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
                   isActive
@@ -591,7 +607,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               data-play-stage="biome"
               className="max-w-2xl mx-auto w-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col gap-4"
             >
-              <div className="flex items-end justify-between gap-2 px-0.5">
+              <div className="flex flex-wrap items-end justify-between gap-2 px-0.5">
                 <div>
                   <div className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]">
                     Step 1 / 3 · Select Biome
@@ -600,57 +616,106 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     Deployment Zones
                   </h1>
                 </div>
-                <span className="font-mono-num text-[11px] font-semibold text-[var(--sf-text-muted)]">
-                  1 / {BIOME_PACKS.length} Active
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono-num text-[11px] font-semibold text-[var(--sf-text-muted)]">
+                    1 / {BIOME_PACKS.length} Active
+                  </span>
+                  {onReadAllNotifications && (
+                    <ReadAllNotificationsButton
+                      unseenCount={isDraining ? 0 : unseenCounts.play}
+                      onReadAll={() => onReadAllNotifications('play')}
+                      testId="read-all-play-btn"
+                    />
+                  )}
+                </div>
               </div>
 
               {/* First-Time Bootcamp Gate Card */}
-              {!mainSectorsUnlocked && (
-                <div
-                  data-testid="bootcamp-gate-card"
-                  className="w-full bg-[var(--sf-surface)] border-2 border-[var(--sf-accent)] rounded-2xl p-4 sm:p-5 shadow-xl space-y-3"
-                >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider">
-                      <GraduationCap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      First Deployment · 5 Guided Rounds
-                    </span>
-                  </div>
-
-                  <div>
-                    <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight">
-                      Bootcamp Training
-                    </h2>
-                    <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] mt-1 leading-snug">
-                      Learn placement, live upgrades, turret cloning, and Cryo Shatter in a quick 5-round unlosable training run — or skip straight to Testing Grounds.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-                    <button
-                      type="button"
-                      data-testid="start-bootcamp-btn"
-                      disabled={isDraining}
-                      onClick={() => onStartBootcamp?.()}
-                      className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider shadow-md transition-colors disabled:opacity-50"
+              {!mainSectorsUnlocked &&
+                (() => {
+                  const isBootcampUnseen =
+                    !isDraining &&
+                    isMenuNotificationItemUnseen(
+                      notifSource,
+                      'play',
+                      'bootcamp:first_deployment'
+                    );
+                  return (
+                    <div
+                      data-testid="bootcamp-gate-card"
+                      onMouseEnter={() => {
+                        if (isPcHoverClear && isBootcampUnseen) {
+                          onMarkNotificationSeen?.(
+                            'play',
+                            'bootcamp:first_deployment'
+                          );
+                        }
+                      }}
+                      className="w-full bg-[var(--sf-surface)] border-2 border-[var(--sf-accent)] rounded-2xl p-4 sm:p-5 shadow-xl space-y-3"
                     >
-                      <GraduationCap className="w-5 h-5 shrink-0" aria-hidden="true" />
-                      <span>Start Bootcamp</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="menu-skip-tutorial-btn"
-                      disabled={isDraining}
-                      onClick={() => onSkipBootcamp?.()}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-3 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs sm:text-sm font-bold whitespace-nowrap transition-colors disabled:opacity-50"
-                    >
-                      <SkipForward className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>Skip Tutorial</span>
-                    </button>
-                  </div>
-                </div>
-              )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider">
+                          <GraduationCap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          First Deployment · 5 Guided Rounds
+                        </span>
+                        {isBootcampUnseen && (
+                          <NewItemPill
+                            label="New"
+                            testId="bootcamp-first-deployment-unseen"
+                          />
+                        )}
+                      </div>
+
+                      <div>
+                        <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight">
+                          Bootcamp Training
+                        </h2>
+                        <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] mt-1 leading-snug">
+                          Learn placement, live upgrades, turret cloning, and Cryo Shatter in a quick 5-round unlosable training run — or skip straight to Testing Grounds.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                        <button
+                          type="button"
+                          data-testid="start-bootcamp-btn"
+                          disabled={isDraining}
+                          onClick={() => {
+                            if (isBootcampUnseen) {
+                              onMarkNotificationSeen?.(
+                                'play',
+                                'bootcamp:first_deployment'
+                              );
+                            }
+                            onStartBootcamp?.();
+                          }}
+                          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider shadow-md transition-colors disabled:opacity-50"
+                        >
+                          <GraduationCap className="w-5 h-5 shrink-0" aria-hidden="true" />
+                          <span>Start Bootcamp</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="menu-skip-tutorial-btn"
+                          disabled={isDraining}
+                          onClick={() => {
+                            if (isBootcampUnseen) {
+                              onMarkNotificationSeen?.(
+                                'play',
+                                'bootcamp:first_deployment'
+                              );
+                            }
+                            onSkipBootcamp?.();
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-3 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs sm:text-sm font-bold whitespace-nowrap transition-colors disabled:opacity-50"
+                        >
+                          <SkipForward className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>Skip Tutorial</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {/* Featured Playable Biome Card: Testing Grounds */}
               {playableBiome &&
@@ -668,6 +733,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         type="button"
                         data-testid={`biome-card-${playableBiome.id}`}
                         disabled={isDraining}
+                        onMouseEnter={() => {
+                          if (isPcHoverClear && isTestingGroundsUnseen) {
+                            onMarkNotificationSeen?.(
+                              'play',
+                              'biome:testing_grounds'
+                            );
+                          }
+                        }}
                         onClick={() => {
                           if (isTestingGroundsUnseen) {
                             onMarkNotificationSeen?.(
@@ -829,14 +902,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                STAGE 2: LEVEL SELECT (10 Sectors inside Testing Grounds)
                ============================================================= */
             (() => {
-              const currentSectorBaseUnseen =
+              const currentSectorUnseen =
                 !isDraining &&
                 currentUnlocked &&
-                (isMenuNotificationItemUnseen(
+                isMenuNotificationItemUnseen(
                   notifSource,
                   'play',
                   `sector:${currentLevel.id}`
-                ) ||
+                );
+              const currentSectorBaseUnseen =
+                !isDraining &&
+                currentUnlocked &&
+                (currentSectorUnseen ||
                   isMenuNotificationItemUnseen(
                     notifSource,
                     'play',
@@ -849,8 +926,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   data-play-stage="level"
                   className="max-w-xl mx-auto w-full min-h-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col justify-between md:justify-center gap-3.5"
                 >
-                  {/* Top Stage Bar: Back to Biomes + Breadcrumb */}
-                  <div className="flex items-center justify-between gap-2">
+                  {/* Top Stage Bar: Back to Biomes + Breadcrumb + Read All */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       data-testid="back-to-biomes-btn"
@@ -861,9 +938,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       <ArrowLeft className="w-4 h-4 shrink-0" />
                       <span>Back to Biomes</span>
                     </button>
-                    <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] text-right truncate">
-                      {playableBiome?.name ?? 'Testing Grounds'} · 2 / 3
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] text-right truncate">
+                        {playableBiome?.name ?? 'Testing Grounds'} · 2 / 3
+                      </span>
+                      {onReadAllNotifications && (
+                        <ReadAllNotificationsButton
+                          unseenCount={isDraining ? 0 : unseenCounts.play}
+                          onReadAll={() => onReadAllNotifications('play')}
+                          testId="read-all-play-btn"
+                        />
+                      )}
+                    </div>
                   </div>
 
                   {/* Single Focused Sector Card with Prev/Next Arrows & Horizontal Touch Swipe */}
@@ -872,6 +958,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     aria-label={`Selected Sector: ${currentLevel.name}`}
                     onTouchStart={handleCardTouchStart}
                     onTouchEnd={handleCardTouchEnd}
+                    onMouseEnter={() => {
+                      if (isPcHoverClear && currentSectorUnseen) {
+                        onMarkNotificationSeen?.(
+                          'play',
+                          `sector:${currentLevel.id}`
+                        );
+                      }
+                    }}
                     onClick={() => {
                       if (currentSectorBaseUnseen) {
                         onMarkNotificationSeen?.('play', [
@@ -881,7 +975,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       }
                     }}
                     className={`w-full bg-[var(--sf-surface)] rounded-2xl p-4 sm:p-6 shadow-xl space-y-4 ${
-                      currentSectorBaseUnseen
+                      currentSectorUnseen
                         ? 'border border-[var(--sf-accent-border)]'
                         : 'border border-[var(--sf-border)]'
                     }`}
@@ -907,7 +1001,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           >
                             SECTOR {currentLevel.index + 1} / {LEVEL_DEFS.length}
                           </span>
-                          {currentSectorBaseUnseen && (
+                          {currentSectorUnseen && (
                             <NewItemPill
                               label="Unlocked"
                               testId={`sector-unseen-pill-${currentLevel.id}`}
@@ -954,14 +1048,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           adminMode
                         );
                         const lvlCleared = getLevelRecord(save, lvl.id).normalClear;
-                        const lvlBaseUnseen =
+                        const lvlSectorUnseen =
                           !isDraining &&
                           lvlUnlocked &&
-                          (isMenuNotificationItemUnseen(
+                          isMenuNotificationItemUnseen(
                             notifSource,
                             'play',
                             `sector:${lvl.id}`
-                          ) ||
+                          );
+                        const lvlBaseUnseen =
+                          !isDraining &&
+                          lvlUnlocked &&
+                          (lvlSectorUnseen ||
                             isMenuNotificationItemUnseen(
                               notifSource,
                               'play',
@@ -991,13 +1089,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             aria-current={isCurrent ? 'true' : undefined}
                             title={`Sector ${lvl.index + 1} — ${lvl.name}${lvlUnlocked ? '' : ' (Locked)'}`}
                             disabled={isDraining}
+                            onMouseEnter={() => {
+                              if (isPcHoverClear && lvlSectorUnseen) {
+                                onMarkNotificationSeen?.(
+                                  'play',
+                                  `sector:${lvl.id}`
+                                );
+                              }
+                            }}
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (lvlBaseUnseen) {
-                                onMarkNotificationSeen?.('play', [
-                                  `sector:${lvl.id}`,
-                                  `mode:${lvl.id}:normal`,
-                                ]);
+                              if (lvlSectorUnseen) {
+                                onMarkNotificationSeen?.(
+                                  'play',
+                                  `sector:${lvl.id}`
+                                );
                               }
                               switchToLevelIndex(idx);
                             }}
@@ -1237,11 +1343,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       data-testid="select-mode-btn"
                       disabled={deployDisabled}
                       onClick={() => {
-                        if (currentSectorBaseUnseen) {
-                          onMarkNotificationSeen?.('play', [
-                            `sector:${currentLevel.id}`,
-                            `mode:${currentLevel.id}:normal`,
-                          ]);
+                        if (currentSectorUnseen) {
+                          onMarkNotificationSeen?.(
+                            'play',
+                            `sector:${currentLevel.id}`
+                          );
                         }
                         goToPlayStage('mode', false);
                       }}
@@ -1266,14 +1372,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             (isMenuNotificationItemUnseen(
                               notifSource,
                               'play',
-                              `mode:${currentLevel.id}:hardcore`
+                              `mode:${currentLevel.id}:normal`
                             ) ||
+                              isMenuNotificationItemUnseen(
+                                notifSource,
+                                'play',
+                                `mode:${currentLevel.id}:hardcore`
+                              ) ||
                               isMenuNotificationItemUnseen(
                                 notifSource,
                                 'play',
                                 `mode:${currentLevel.id}:endless`
                               )) && (
                               <NotificationDot
+                                onAccentFill
                                 testId="select-mode-unseen-dot"
                                 className="absolute top-2.5 right-3"
                               />
@@ -1290,6 +1402,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                STAGE 3: GAME MODE SELECT & DEPLOY
                ============================================================= */
             (() => {
+              const normalUnseen =
+                !isDraining &&
+                currentUnlocked &&
+                isMenuNotificationItemUnseen(
+                  notifSource,
+                  'play',
+                  `mode:${currentLevel.id}:normal`
+                );
               const hardcoreUnseen =
                 !isDraining &&
                 hardcoreReady &&
@@ -1313,8 +1433,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   data-play-stage="mode"
                   className="max-w-xl mx-auto w-full min-h-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col justify-between md:justify-center gap-3.5"
                 >
-                  {/* Top Stage Bar: Back to Levels + Breadcrumb */}
-                  <div className="flex items-center justify-between gap-2">
+                  {/* Top Stage Bar: Back to Levels + Breadcrumb + Read All */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       data-testid="back-to-levels-btn"
@@ -1325,9 +1445,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       <ArrowLeft className="w-4 h-4 shrink-0" />
                       <span>Back to Levels</span>
                     </button>
-                    <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] text-right truncate">
-                      Step 3 / 3 · Game Mode
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] text-right truncate">
+                        Step 3 / 3 · Game Mode
+                      </span>
+                      {onReadAllNotifications && (
+                        <ReadAllNotificationsButton
+                          unseenCount={isDraining ? 0 : unseenCounts.play}
+                          onReadAll={() => onReadAllNotifications('play')}
+                          testId="read-all-play-btn"
+                        />
+                      )}
+                    </div>
                   </div>
 
                   {/* Game Mode Selection Card */}
@@ -1394,20 +1523,41 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           data-testid="mode-normal-btn"
                           aria-pressed={selectedMode === 'normal'}
                           disabled={!currentUnlocked || isDraining}
+                          onMouseEnter={() => {
+                            if (isPcHoverClear && normalUnseen) {
+                              onMarkNotificationSeen?.(
+                                'play',
+                                `mode:${currentLevel.id}:normal`
+                              );
+                            }
+                          }}
                           onClick={() => {
                             const audio = getSharedAudio();
                             audio.unlockFromGesture();
                             audio.playMenuToggle(true);
                             getSharedHaptics().uiTap();
+                            if (normalUnseen) {
+                              onMarkNotificationSeen?.(
+                                'play',
+                                `mode:${currentLevel.id}:normal`
+                              );
+                            }
                             onSelectMode('normal');
                           }}
-                          className={`flex items-center justify-center gap-1.5 px-2 min-h-[52px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
+                          className={`relative flex items-center justify-center gap-1.5 px-2 min-h-[52px] text-[13px] sm:text-sm font-bold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
                             selectedMode === 'normal'
                               ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] shadow-sm'
                               : 'text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)]'
                           }`}
                         >
                           <span>Normal</span>
+                          {normalUnseen && (
+                            <NotificationDot
+                              onAccentFill={selectedMode === 'normal'}
+                              testId="mode-normal-unseen-dot"
+                              className="absolute top-1.5 right-1.5"
+                            />
+                          )}
                         </button>
 
                         <button
@@ -1415,6 +1565,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           data-testid="mode-hardcore-btn"
                           aria-pressed={selectedMode === 'hardcore'}
                           disabled={!hardcoreReady || isDraining}
+                          onMouseEnter={() => {
+                            if (isPcHoverClear && hardcoreUnseen) {
+                              onMarkNotificationSeen?.(
+                                'play',
+                                `mode:${currentLevel.id}:hardcore`
+                              );
+                            }
+                          }}
                           onClick={() => {
                             const audio = getSharedAudio();
                             audio.unlockFromGesture();
@@ -1460,6 +1618,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           data-testid="mode-endless-btn"
                           aria-pressed={selectedMode === 'endless'}
                           disabled={!endlessReady || isDraining}
+                          onMouseEnter={() => {
+                            if (isPcHoverClear && endlessUnseen) {
+                              onMarkNotificationSeen?.(
+                                'play',
+                                `mode:${currentLevel.id}:endless`
+                              );
+                            }
+                          }}
                           onClick={() => {
                             const audio = getSharedAudio();
                             audio.unlockFromGesture();
@@ -1540,7 +1706,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       data-testid="deploy-mission-btn"
                       data-start="true"
                       disabled={deployDisabled}
-                      onClick={onStart}
+                      onClick={() => {
+                        if (selectedMode === 'normal' && normalUnseen) {
+                          onMarkNotificationSeen?.(
+                            'play',
+                            `mode:${currentLevel.id}:normal`
+                          );
+                        } else if (selectedMode === 'hardcore' && hardcoreUnseen) {
+                          onMarkNotificationSeen?.(
+                            'play',
+                            `mode:${currentLevel.id}:hardcore`
+                          );
+                        } else if (selectedMode === 'endless' && endlessUnseen) {
+                          onMarkNotificationSeen?.(
+                            'play',
+                            `mode:${currentLevel.id}:endless`
+                          );
+                        }
+                        onStart();
+                      }}
                       className={`w-full flex items-center justify-center gap-2.5 px-6 min-h-[56px] rounded-2xl active:scale-[0.985] font-display text-2xl font-extrabold tracking-wider uppercase transition-all shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-55 disabled:cursor-not-allowed ${
                         !currentUnlocked
                           ? 'bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] shadow-none'
@@ -1573,16 +1757,22 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 save={save}
                 adminMode={adminMode}
                 embedded
+                isPcHoverClear={isPcHoverClear}
                 onUnlockTower={onUnlockTower}
                 onBuyTurretUpgrade={onBuyTurretUpgrade}
                 onBuyUpgrade={onBuyUpgrade}
                 onRespec={onRespec}
                 onOpenManualTarget={(target) => {
                   setManualJumpTarget(target);
-                  onChangeTab('manual');
+                  handleSelectMainTab('manual');
                 }}
                 notificationSave={notifSource}
                 onMarkNotificationSeen={onMarkNotificationSeen}
+                onReadAll={
+                  onReadAllNotifications
+                    ? () => onReadAllNotifications('armory')
+                    : undefined
+                }
               />
             )}
 
@@ -1592,13 +1782,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 activeTheme={activeTheme}
                 unlockedThemes={unlockedThemes}
                 adminMode={adminMode}
+                isPcHoverClear={isPcHoverClear}
                 onSelectTheme={onSelectTheme}
                 onUpdateCosmetics={onUpdateCosmetics}
                 onUpdateAccount={onUpdateAccount}
-                onOpenAccountTab={() => onChangeTab('account')}
+                onOpenAccountTab={() => handleSelectMainTab('account')}
                 onNotify={onNotify}
                 notificationSave={notifSource}
                 onMarkNotificationSeen={onMarkNotificationSeen}
+                onReadAll={
+                  onReadAllNotifications
+                    ? () => onReadAllNotifications('cosmetics')
+                    : undefined
+                }
               />
             )}
 
@@ -1607,12 +1803,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 unlockedTowers={save.unlockedTowers}
                 seenEnemies={save.seenEnemies}
                 adminMode={adminMode}
+                isPcHoverClear={isPcHoverClear}
                 jumpTarget={manualJumpTarget}
                 onConsumeJumpTarget={() => setManualJumpTarget(null)}
-                onJumpToArmory={() => onChangeTab('armory')}
+                onJumpToArmory={() => handleSelectMainTab('armory')}
                 onReplayBootcamp={onStartBootcamp}
                 notificationSave={notifSource}
                 onMarkNotificationSeen={onMarkNotificationSeen}
+                onReadAll={
+                  onReadAllNotifications
+                    ? () => onReadAllNotifications('manual')
+                    : undefined
+                }
               />
             )}
 
@@ -1620,10 +1822,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <AccountPanel
                 save={save}
                 adminMode={adminMode}
+                isPcHoverClear={isPcHoverClear}
                 onUpdateAccount={onUpdateAccount}
                 onNotify={onNotify}
                 notificationSave={notifSource}
                 onMarkNotificationSeen={onMarkNotificationSeen}
+                onReadAll={
+                  onReadAllNotifications
+                    ? () => onReadAllNotifications('account')
+                    : undefined
+                }
               />
             )}
           </div>

@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.11.9-alpha';
+export const CURRENT_VERSION = 'v0.11.10-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,17 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.10-alpha',
+    stage: 'Alpha',
+    title: 'PC Panel Jitter Fix, Guided Bootcamp Mini-Tours & Seen Notification Overhaul',
+    type: 'Update',
+    changes: [
+      'Fixed vertical button jitter in the docked PC turret upgrade side panel by reserving fixed heights for the 2-line hover preview, stat-delta preview rows, and permanent telemetry range chip.',
+      'Expanded Bootcamp into a complete guided walkthrough: steps through Field Manual tabs (Basics → Turrets → Synergies → Enemies), Settings sections (Audio sliders → Themes → device-specific Controls), and Speed Dial (Speed Up → Speed Down), and waits until every enemy on the current wave is defeated before prompting Next Wave.',
+      'Overhauled the Main Menu "Seen" notification system: fresh saves now start with notifications on everything available at launch (including default Cosmetics & Gamer Pictures), Mobile visits clear that tab automatically, PC requires hovering individual options, and every tab now includes a compact theme-aware "Read All" button.',
+    ],
+  },
   {
     version: 'v0.11.9-alpha',
     stage: 'Alpha',
