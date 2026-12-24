@@ -700,6 +700,7 @@ export interface PendingPlacementInfo {
   snappedBarricadeSlotId: string | null;
   multiPlace: boolean;
   shiftMultiPlace?: boolean;
+  isClone?: boolean;
 }
 
 export interface ActiveBossHudInfo {

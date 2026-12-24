@@ -186,6 +186,7 @@ import {
 import { getTowerMuzzleTipDist, renderTowerSilhouette } from './towerRenderer';
 import {
   computeSellRefund,
+  computeTowerCloneCost,
   countPurchasedTrackUpgrades,
   createDefaultTrackRanks,
   getCheapestAvailableTrackCost,
@@ -195,6 +196,7 @@ import {
   resolvePyroContactEffect,
   resolveTowerCombatStats,
 } from './towerTracks';
+import { applyTrayDragThumbOffset } from './trayGesture';
 import { getPreviewTrackRanks } from './upgradePreview';
 
 interface PlacedTower {
@@ -271,6 +273,15 @@ interface PendingPlacementInternal {
   cost: number;
   invalidReason: string | null;
   lastEmittedKey: string;
+  cloneSource?: {
+    trackRanks: TowerTrackRanks;
+    targetPriority: TargetPriority;
+    cloneCost: number;
+    sourceAngle: number;
+    railgunAimAngle: number | null;
+    mortarTargetX: number | null;
+    mortarTargetY: number | null;
+  };
 }
 
 export interface EngineCallbacks {
@@ -433,6 +444,12 @@ export class SwarmEngine {
   private setupRejectedTimer = 0;
   private setupHoveredEdgeId: string | null = null;
   private lastBlockedToastSlotId: string | null = null;
+  private cloneHoldTimerId: number | null = null;
+  private cloneHoldPointerId: number | null = null;
+  private cloneCandidateTowerId: number | null = null;
+  private cloneCandidatePointerType: string = 'mouse';
+  private cloneCandidateShiftHeld = false;
+  private cloneDragActive = false;
 
   // Visual juice & Combined Arms Synergy scratch buffers (zero-GC)
   private baseHitFlash = 0;
@@ -819,11 +836,23 @@ export class SwarmEngine {
     }
   }
 
+  private clearCloneHoldTimer(): void {
+    if (this.cloneHoldTimerId !== null) {
+      window.clearTimeout(this.cloneHoldTimerId);
+      this.cloneHoldTimerId = null;
+    }
+    this.cloneHoldPointerId = null;
+    this.cloneCandidateTowerId = null;
+    this.cloneCandidateShiftHeld = false;
+  }
+
   /**
-   * Clears stuck pointers, pinch gestures, Shift multi-place flags, and any active
+   * Clears stuck pointers, pinch gestures, Shift multi-place flags, clone holds, and any active
    * mid-drag placement ghost when the window loses focus, tab hides, or pointer cancels.
    */
   resetTransientPointerAndDragState(): void {
+    this.clearCloneHoldTimer();
+    this.cloneDragActive = false;
     this.activePointers.clear();
     this.gestureDragged = false;
     this.pinchGestureActive = false;
@@ -849,6 +878,8 @@ export class SwarmEngine {
    * Returns true if an active state was cleared.
    */
   cancelOrDeselectActiveAction(): boolean {
+    this.clearCloneHoldTimer();
+    this.cloneDragActive = false;
     this.activePointers.clear();
     this.gestureDragged = false;
     this.pinchGestureActive = false;
@@ -1725,7 +1756,80 @@ export class SwarmEngine {
     this.revalidatePendingPlacement(false);
   }
 
+  /**
+   * Starts a Turret Copy / Clone drag ghost from an existing placed combat turret.
+   * Copies exact upgrade track ranks, target priority, facing angle, and exact total cost
+   * (base build cost + all purchased upgrades). Barricades are excluded.
+   */
+  startCloneDrag(
+    sourceInstanceId: number,
+    clientX: number,
+    clientY: number
+  ): boolean {
+    if (!this.isInteractiveMatch() || this.isBarricadeSetupPhase) return false;
+    const source = this.findTowerByInstanceId(sourceInstanceId);
+    if (!source) return false;
+    if (source.barricadeSlotId !== null) {
+      this.callbacks.onToast('Place new barricades from the tray', 'info');
+      return false;
+    }
+    const def = TOWER_BY_ID[source.towerId];
+    if (!def || !this.saveSnapshot.unlockedTowers.includes(source.towerId)) {
+      return false;
+    }
+
+    const normRanks = normalizeTrackRanks(source.trackRanks);
+    const cloneCost = computeTowerCloneCost(
+      def,
+      normRanks,
+      this.getEffectiveBuildCost(def.id)
+    );
+    const world = this.clientToWorld(clientX, clientY);
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    const colR = getTowerCollisionHitboxRadius(def.footprintRadius);
+    const cx = Math.max(colR, Math.min(mapW - colR, world.x));
+    const cy = Math.max(colR, Math.min(mapH - colR, world.y));
+
+    this.clearInspection();
+    this.lastBlockedToastSlotId = null;
+    this.cloneDragActive = true;
+    this.pendingPlacement = {
+      towerId: def.id,
+      phase: 'dragging',
+      worldX: cx,
+      worldY: cy,
+      cursorX: cx,
+      cursorY: cy,
+      aimAngle: source.railgunAimAngle ?? source.angle,
+      targetX: source.mortarTargetX,
+      targetY: source.mortarTargetY,
+      snappedBarricadeSlotId: null,
+      snappedPlatformBarricadeId: null,
+      valid: false,
+      affordable: this.cash >= cloneCost,
+      cost: cloneCost,
+      invalidReason: null,
+      lastEmittedKey: '',
+      cloneSource: {
+        trackRanks: { ...normRanks },
+        targetPriority: source.targetPriority,
+        cloneCost,
+        sourceAngle: source.angle,
+        railgunAimAngle: source.railgunAimAngle,
+        mortarTargetX: source.mortarTargetX,
+        mortarTargetY: source.mortarTargetY,
+      },
+    };
+    this.audio.unlockFromGesture();
+    this.audio.playSelect();
+    this.haptics.uiTap();
+    this.revalidatePendingPlacement(true);
+    this.render();
+    return true;
+  }
+
   cancelPendingPlacement(): void {
+    this.cloneDragActive = false;
     if (this.pendingPlacement) {
       this.pendingPlacement = null;
       this.lastBlockedToastSlotId = null;
@@ -1746,16 +1850,24 @@ export class SwarmEngine {
     if (!def) return false;
 
     this.revalidatePendingPlacement(true);
-    const cost = this.getEffectiveBuildCost(p.towerId);
+    const cloneSrc = p.cloneSource;
+    const cost = cloneSrc ? cloneSrc.cloneCost : this.getEffectiveBuildCost(p.towerId);
 
     if (this.cash < cost) {
       this.audio.playError();
-      this.callbacks.onToast(`Need $${cost} to build ${def.name}`, 'error');
+      this.callbacks.onToast(
+        cloneSrc
+          ? `Insufficient funds — need $${cost} to clone ${def.name}`
+          : `Need $${cost} to build ${def.name}`,
+        'error'
+      );
       return false;
     }
 
     // 2-Stage Placement: Stage 1 ('locked') -> Stage 2 ('aiming') for Railgun & Mortar ($0 spent yet!)
+    // Clones inherit the source turret's facing / target zone and skip Stage 2 aiming.
     if (
+      !cloneSrc &&
       p.phase === 'locked' &&
       (def.archetype === 'railgun' || def.archetype === 'mortar')
     ) {
@@ -1912,27 +2024,45 @@ export class SwarmEngine {
             : 'first';
 
     const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    const mortarMinR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
     const mortarFallback =
       def.archetype === 'mortar'
-        ? computeInitialMortarTargetPoint(
-            p.worldX,
-            p.worldY,
-            def.minRange ?? MORTAR_DEFAULT_MIN_RANGE,
-            mapW,
-            mapH
-          )
+        ? computeInitialMortarTargetPoint(p.worldX, p.worldY, mortarMinR, mapW, mapH)
         : null;
-    const mortarTargetX =
-      def.archetype === 'mortar' ? p.targetX ?? mortarFallback!.x : null;
-    const mortarTargetY =
-      def.archetype === 'mortar' ? p.targetY ?? mortarFallback!.y : null;
-    const railgunAimAngle = def.archetype === 'railgun' ? p.aimAngle : null;
+    let mortarTargetX: number | null = null;
+    let mortarTargetY: number | null = null;
+    if (def.archetype === 'mortar') {
+      if (
+        cloneSrc &&
+        cloneSrc.mortarTargetX !== null &&
+        cloneSrc.mortarTargetY !== null &&
+        validateMortarTargetPoint(
+          p.worldX,
+          p.worldY,
+          cloneSrc.mortarTargetX,
+          cloneSrc.mortarTargetY,
+          mortarMinR
+        ).valid
+      ) {
+        mortarTargetX = cloneSrc.mortarTargetX;
+        mortarTargetY = cloneSrc.mortarTargetY;
+      } else {
+        mortarTargetX = p.targetX ?? mortarFallback!.x;
+        mortarTargetY = p.targetY ?? mortarFallback!.y;
+      }
+    }
+    const railgunAimAngle =
+      def.archetype === 'railgun'
+        ? cloneSrc?.railgunAimAngle ?? p.aimAngle
+        : null;
     const initialAngle =
       def.archetype === 'railgun'
-        ? p.aimAngle
+        ? railgunAimAngle ?? p.aimAngle
         : def.archetype === 'mortar' && mortarTargetX !== null && mortarTargetY !== null
           ? Math.atan2(mortarTargetY - p.worldY, mortarTargetX - p.worldX)
-          : 0;
+          : cloneSrc
+            ? cloneSrc.sourceAngle
+            : 0;
 
     const platformBarricade =
       p.snappedPlatformBarricadeId !== null
@@ -1951,13 +2081,13 @@ export class SwarmEngine {
       y: validPlatform ? validPlatform.y : p.worldY,
       footprintRadius: def.footprintRadius,
       towerId: def.id,
-      trackRanks: createDefaultTrackRanks(),
+      trackRanks: cloneSrc ? { ...cloneSrc.trackRanks } : createDefaultTrackRanks(),
       angle: initialAngle,
       cooldown: 0,
       recoil: 0,
       shotCounter: 0,
       flameVisualTimer: 0,
-      targetPriority: defaultPriority,
+      targetPriority: cloneSrc ? cloneSrc.targetPriority : defaultPriority,
       kills: 0,
       totalInvested: cost,
       barricadeSlotId: null,
@@ -1994,6 +2124,12 @@ export class SwarmEngine {
     );
     this.audio.playBuild();
     this.haptics.place();
+
+    if (cloneSrc) {
+      this.cancelPendingPlacement();
+      this.emitHud(true);
+      return true;
+    }
 
     const nextBuildCost = this.getEffectiveBuildCost(def.id);
     if (this.shiftMultiPlaceActive) {
@@ -2037,7 +2173,7 @@ export class SwarmEngine {
     const def = TOWER_BY_ID[p.towerId];
     if (!def) return;
 
-    const cost = this.getEffectiveBuildCost(p.towerId);
+    const cost = p.cloneSource ? p.cloneSource.cloneCost : this.getEffectiveBuildCost(p.towerId);
     const affordable = this.cash >= cost;
     p.cost = cost;
     p.affordable = affordable;
@@ -2151,7 +2287,8 @@ export class SwarmEngine {
     }
 
     const effectiveMulti = this.isEffectiveMultiPlace();
-    const emitKey = `${p.towerId}|${p.phase}|${p.valid ? 1 : 0}|${p.affordable ? 1 : 0}|${p.cost}|${p.invalidReason ?? ''}|${p.snappedBarricadeSlotId ?? ''}|${p.snappedPlatformBarricadeId ?? ''}|${effectiveMulti ? 1 : 0}|${this.shiftMultiPlaceActive ? 1 : 0}|${p.targetX !== null ? Math.round(p.targetX) : 'n'}|${p.targetY !== null ? Math.round(p.targetY) : 'n'}`;
+    const isClone = Boolean(p.cloneSource);
+    const emitKey = `${p.towerId}|${p.phase}|${p.valid ? 1 : 0}|${p.affordable ? 1 : 0}|${p.cost}|${p.invalidReason ?? ''}|${p.snappedBarricadeSlotId ?? ''}|${p.snappedPlatformBarricadeId ?? ''}|${effectiveMulti ? 1 : 0}|${this.shiftMultiPlaceActive ? 1 : 0}|${isClone ? 1 : 0}|${p.targetX !== null ? Math.round(p.targetX) : 'n'}|${p.targetY !== null ? Math.round(p.targetY) : 'n'}`;
     if (forceEmit || emitKey !== p.lastEmittedKey) {
       p.lastEmittedKey = emitKey;
       this.callbacks.onPendingPlacementChange({
@@ -2170,6 +2307,7 @@ export class SwarmEngine {
         snappedBarricadeSlotId: p.snappedBarricadeSlotId,
         multiPlace: effectiveMulti,
         shiftMultiPlace: this.shiftMultiPlaceActive,
+        isClone,
       });
     }
   }
@@ -7032,6 +7170,38 @@ export class SwarmEngine {
     ctx.restore();
   }
 
+  private renderGhostCloneBadge(
+    ctx: CanvasRenderingContext2D,
+    offsetY: number,
+    cost: number,
+    ok: boolean
+  ): void {
+    const isLight = this.themePalette.isLight;
+    ctx.save();
+    ctx.font = '800 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = `CLONE · $${cost.toLocaleString()}`;
+    const padW = Math.max(76, ctx.measureText(label).width + 16);
+    const padH = 18;
+    ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(11, 18, 28, 0.94)';
+    ctx.strokeStyle = ok ? '#34d399' : '#ef4444';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-padW * 0.5, offsetY - padH * 0.5, padW, padH, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ok
+      ? isLight
+        ? '#047857'
+        : '#6ee7b7'
+      : isLight
+        ? '#b91c1c'
+        : '#fca5a5';
+    ctx.fillText(label, 0, offsetY + 0.5);
+    ctx.restore();
+  }
+
   private renderPendingPlacementGhost(ctx: CanvasRenderingContext2D): void {
     const p = this.pendingPlacement;
     if (!p || !this.isInteractiveMatch()) return;
@@ -7055,20 +7225,26 @@ export class SwarmEngine {
       return;
     }
 
-    const previewAngle = p.phase === 'aiming' ? p.aimAngle : 0;
+    const cloneSrc = p.cloneSource;
+    const previewAngle = cloneSrc
+      ? cloneSrc.railgunAimAngle ?? cloneSrc.sourceAngle
+      : p.phase === 'aiming'
+        ? p.aimAngle
+        : 0;
     this.renderTowerBody(
       ctx,
       p.worldX,
       p.worldY,
       p.towerId,
-      0,
-      0,
+      cloneSrc ? cloneSrc.trackRanks.uniquePerk : 0,
+      cloneSrc ? countPurchasedTrackUpgrades(def, cloneSrc.trackRanks) : 0,
       previewAngle,
       0,
       0,
       p.phase === 'aiming',
       false,
-      p.phase === 'aiming' ? 0.94 : 0.78
+      p.phase === 'aiming' ? 0.94 : 0.78,
+      cloneSrc ? cloneSrc.trackRanks : undefined
     );
 
     const r = def.footprintRadius;
@@ -7118,7 +7294,11 @@ export class SwarmEngine {
       ctx.stroke();
     }
 
-    this.renderGhostMultiBadge(ctx, -r - 14);
+    if (cloneSrc) {
+      this.renderGhostCloneBadge(ctx, -r - 22, p.cost, ok);
+    } else {
+      this.renderGhostMultiBadge(ctx, -r - 14);
+    }
     ctx.restore();
   }
 
@@ -8627,6 +8807,8 @@ export class SwarmEngine {
   };
 
   private handlePointerCancel = (e: PointerEvent): void => {
+    this.clearCloneHoldTimer();
+    this.cloneDragActive = false;
     this.activePointers.delete(e.pointerId);
     try {
       if (this.canvas.hasPointerCapture?.(e.pointerId)) {
@@ -8677,6 +8859,7 @@ export class SwarmEngine {
       this.gestureStartY = e.clientY;
       this.gestureDragged = false;
       this.pinchGestureActive = false;
+      this.clearCloneHoldTimer();
       if (this.pendingPlacement?.phase === 'aiming') {
         const w = this.clientToWorld(e.clientX, e.clientY);
         this.aimPendingTowardWorld(w.x, w.y);
@@ -8708,8 +8891,48 @@ export class SwarmEngine {
           cameraZoom: this.camera.zoom,
           isBarricade: def?.placementType === 'barricade',
         });
+      } else if (!this.pendingPlacement && !this.isBarricadeSetupPhase) {
+        // Turret Copy / Clone candidate:
+        // PC: Shift + Click & Drag from an existing combat turret (empty hand).
+        // Mobile/Touch: Short-hold (~320ms) on an existing combat turret.
+        const w = this.clientToWorld(e.clientX, e.clientY);
+        const tower = this.findTowerAtWorld(w.x, w.y);
+        if (tower && tower.barricadeSlotId === null) {
+          if (e.pointerType === 'mouse' && e.shiftKey) {
+            this.cloneCandidateTowerId = tower.instanceId;
+            this.cloneCandidatePointerType = 'mouse';
+            this.cloneCandidateShiftHeld = true;
+            this.cloneHoldPointerId = e.pointerId;
+          } else if (e.pointerType !== 'mouse') {
+            const towerId = tower.instanceId;
+            const startX = e.clientX;
+            const startY = e.clientY;
+            const pointerType = e.pointerType;
+            this.cloneCandidateTowerId = towerId;
+            this.cloneCandidatePointerType = pointerType;
+            this.cloneCandidateShiftHeld = false;
+            this.cloneHoldPointerId = e.pointerId;
+            this.cloneHoldTimerId = window.setTimeout(() => {
+              this.cloneHoldTimerId = null;
+              if (
+                this.cloneCandidateTowerId !== towerId ||
+                this.activePointers.size !== 1 ||
+                this.gestureDragged ||
+                this.pinchGestureActive ||
+                this.pendingPlacement !== null
+              ) {
+                return;
+              }
+              const offsetY = applyTrayDragThumbOffset(startY, pointerType);
+              this.cloneCandidateTowerId = null;
+              this.gestureDragged = true;
+              this.startCloneDrag(towerId, startX, offsetY);
+            }, 320);
+          }
+        }
       }
     } else if (this.activePointers.size >= 2) {
+      this.clearCloneHoldTimer();
       if (this.pendingPlacement?.phase === 'locked' && !this.pinchGestureActive) {
         const firstPtr = Array.from(this.activePointers.values())[0];
         const prePinchTravel = Math.hypot(
@@ -8764,7 +8987,12 @@ export class SwarmEngine {
       if (this.pendingPlacement?.phase === 'locked') {
         const def = TOWER_BY_ID[this.pendingPlacement.towerId];
         // PC QoL: while holding Shift in Multi-Place, keep the ghost attached directly to the mouse cursor
-        if (e.pointerType === 'mouse' && this.shiftMultiPlaceActive && def) {
+        if (
+          e.pointerType === 'mouse' &&
+          this.shiftMultiPlaceActive &&
+          !this.pendingPlacement.cloneSource &&
+          def
+        ) {
           const w = this.clientToWorld(e.clientX, e.clientY);
           const { width: mapW, height: mapH } = getLevelDimensions(this.level);
           const colR = getTowerCollisionHitboxRadius(def.footprintRadius);
@@ -8805,6 +9033,41 @@ export class SwarmEngine {
     const dy = e.clientY - prev.y;
     prev.x = e.clientX;
     prev.y = e.clientY;
+
+    // Active clone drag ghost tracks pointer 1:1 (with thumb offset on touch/pen)
+    if (this.pendingPlacement?.phase === 'dragging' && this.cloneDragActive) {
+      if (this.activePointers.size === 1) {
+        this.updateTrayDrag(
+          e.clientX,
+          applyTrayDragThumbOffset(e.clientY, this.cloneCandidatePointerType)
+        );
+        this.canvas.style.cursor = 'copy';
+        this.render();
+      }
+      return;
+    }
+
+    // Pending clone trigger check (PC Shift+Drag >= 6px, touch short-hold canceled on >10px pan)
+    if (this.cloneCandidateTowerId !== null && this.cloneHoldPointerId === e.pointerId) {
+      const travel = Math.hypot(
+        e.clientX - this.gestureStartX,
+        e.clientY - this.gestureStartY
+      );
+      if (this.cloneCandidateShiftHeld && e.pointerType === 'mouse') {
+        if (!e.shiftKey) {
+          this.clearCloneHoldTimer();
+        } else if (travel >= 6) {
+          const towerId = this.cloneCandidateTowerId;
+          this.clearCloneHoldTimer();
+          this.gestureDragged = true;
+          this.startCloneDrag(towerId, e.clientX, e.clientY);
+          this.canvas.style.cursor = 'copy';
+          return;
+        }
+      } else if (travel > 10) {
+        this.clearCloneHoldTimer();
+      }
+    }
 
     if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar || this.reaimingSpotlight) {
       if (this.activePointers.size === 1) {
@@ -8895,6 +9158,10 @@ export class SwarmEngine {
 
     if (this.activePointers.size === 1) {
       if (this.pinchGestureActive) return;
+      // Don't pan the map while Shift+Drag is poised to clone a turret
+      if (this.cloneCandidateShiftHeld && this.cloneCandidateTowerId !== null) {
+        return;
+      }
       const totalTravel = Math.hypot(
         e.clientX - this.gestureStartX,
         e.clientY - this.gestureStartY
@@ -8940,6 +9207,7 @@ export class SwarmEngine {
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
+    this.clearCloneHoldTimer();
     const wasTracked = this.activePointers.has(e.pointerId);
     const remainingBeforeDelete = this.activePointers.size;
     this.activePointers.delete(e.pointerId);
@@ -8967,6 +9235,51 @@ export class SwarmEngine {
 
     if (e.pointerType === 'mouse' && e.shiftKey !== this.shiftMultiPlaceActive) {
       this.setShiftMultiPlaceActive(e.shiftKey);
+    }
+
+    // Clone drag release: place immediately if valid & affordable; otherwise lock with clear warning.
+    if (this.pendingPlacement?.phase === 'dragging' && this.cloneDragActive) {
+      const p = this.pendingPlacement;
+      const pointerType = this.cloneCandidatePointerType;
+      this.cloneDragActive = false;
+      this.canvas.style.cursor = 'grab';
+      const rect = this.canvas.getBoundingClientRect();
+      const insideCanvas =
+        Number.isFinite(e.clientX) &&
+        Number.isFinite(e.clientY) &&
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom;
+      if (!insideCanvas) {
+        this.cancelPendingPlacement();
+        this.render();
+        return;
+      }
+      const dropY = applyTrayDragThumbOffset(e.clientY, pointerType);
+      const world = this.clientToWorld(e.clientX, dropY);
+      const def = TOWER_BY_ID[p.towerId];
+      const colR = def ? getTowerCollisionHitboxRadius(def.footprintRadius) : 16;
+      const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+      p.phase = 'locked';
+      p.cursorX = Math.max(colR, Math.min(mapW - colR, world.x));
+      p.cursorY = Math.max(colR, Math.min(mapH - colR, world.y));
+      p.worldX = p.cursorX;
+      p.worldY = p.cursorY;
+      this.revalidatePendingPlacement(true);
+      if (p.valid && p.affordable) {
+        this.confirmPendingPlacement();
+      } else {
+        this.audio.playError();
+        this.callbacks.onToast(
+          !p.affordable
+            ? `Insufficient funds — need $${p.cost} to clone ${def?.name ?? 'turret'}`
+            : p.invalidReason ?? 'Invalid clone spot',
+          'error'
+        );
+      }
+      this.render();
+      return;
     }
 
     if (this.isBarricadeSetupPhase) {
@@ -9026,6 +9339,7 @@ export class SwarmEngine {
         if (
           e.pointerType === 'mouse' &&
           def &&
+          !this.pendingPlacement.cloneSource &&
           (e.shiftKey || this.shiftMultiPlaceActive)
         ) {
           const w = this.clientToWorld(e.clientX, e.clientY);

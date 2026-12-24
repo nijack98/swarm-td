@@ -43,12 +43,18 @@ interface TowerUpgradeSheetModalProps {
   cash: number;
   modifiers: PlayerModifiers;
   themeId?: ThemeId;
+  docked?: boolean;
   onUpgradeTrack: (trackId: TowerTrackId) => void;
   onPreviewTrackChange?: (trackId: TowerTrackId | null) => void;
   onSpecializeBarricade?: (branch: BarricadeBranchId) => void;
   onUpgradeBarricade?: () => void;
   onCyclePriority?: () => void;
+  onBeginMortarRetarget?: () => void;
+  onConfirmMortarRetarget?: () => void;
+  onCancelMortarRetarget?: () => void;
   onBeginSpotlightReaim?: () => void;
+  onConfirmSpotlightReaim?: () => void;
+  onCancelSpotlightReaim?: () => void;
   onSetSpotlightAutoTrack?: () => void;
   onInspectTowerById?: (instanceId: number) => void;
   onSell: () => void;
@@ -92,23 +98,29 @@ function getTrackMeta(trackId: TowerStatTrackDef['id']) {
 }
 
 /**
- * Paused Tower Info & Upgrade Sheet with:
- * - Live DPR-aware mini-canvas turret preview matching current rotation & previewed evolution
- * - 2-stage Tap-to-Preview / Tap-to-Confirm upgrade flow (even insufficient-funds tracks can preview!)
- * - Dedicated 4-Branch Invincible Barricade Specialization Tree (Spike, Slime, Platform, Spotlight)
- * - Fully theme-aware across all 5 visual palettes (including Daylight).
+ * Tower Info & Upgrade Sheet — renders either as:
+ * - Paused modal dialog on mobile/compact viewports
+ * - Non-pausing docked side panel (`docked`) on desktop viewports
+ * Features live DPR-aware mini-canvas turret preview, 2-stage preview->confirm upgrades,
+ * Target Priority / Mortar Retarget / Spotlight Re-aim controls, and 4-branch Barricades.
  */
 export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   inspected,
   cash,
   modifiers,
   themeId,
+  docked = false,
   onUpgradeTrack,
   onPreviewTrackChange,
   onSpecializeBarricade,
   onUpgradeBarricade,
   onCyclePriority,
+  onBeginMortarRetarget,
+  onConfirmMortarRetarget,
+  onCancelMortarRetarget,
   onBeginSpotlightReaim,
+  onConfirmSpotlightReaim,
+  onCancelSpotlightReaim,
   onSetSpotlightAutoTrack,
   onInspectTowerById,
   onSell,
@@ -157,19 +169,16 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
       ? getNextBarricadeUpgradeCost(activeBranch.id, inspected.barricadeTier)
       : null;
 
-    return (
+    const barricadeInner = (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--sf-backdrop)] transition-colors duration-150"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Barricade Specialization and Upgrade Sheet"
-        onClick={onClose}
+        data-testid={docked ? 'docked-barricade-panel' : 'barricade-upgrade-sheet'}
+        className={
+          docked
+            ? 'w-full h-full flex flex-col bg-[var(--sf-surface)] overflow-hidden'
+            : 'w-full max-w-lg max-h-[92vh] flex flex-col bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-2xl shadow-2xl overflow-hidden'
+        }
+        onClick={(e) => e.stopPropagation()}
       >
-        <div
-          data-testid="barricade-upgrade-sheet"
-          className="w-full max-w-lg max-h-[92vh] flex flex-col bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-2xl shadow-2xl overflow-hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
           {/* Header */}
           <div className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-[var(--sf-border)] bg-[var(--sf-surface-2)]">
             <div className="min-w-0">
@@ -305,7 +314,27 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                         ? 'Re-Aim Cone'
                         : 'Lock Cone Aim'}
                     </button>
-                    {inspected.spotlightLockedAngle !== null && (
+                    {inspected.reaimingSpotlight && (
+                      <>
+                        <button
+                          type="button"
+                          data-testid="sheet-spotlight-confirm-aim-btn"
+                          onClick={onConfirmSpotlightReaim}
+                          className="min-h-[48px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+                        >
+                          Save Aim
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="sheet-spotlight-cancel-aim-btn"
+                          onClick={onCancelSpotlightReaim}
+                          className="min-h-[48px] px-3 rounded-xl bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs font-bold"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    )}
+                    {!inspected.reaimingSpotlight && inspected.spotlightLockedAngle !== null && (
                       <button
                         type="button"
                         data-testid="sheet-spotlight-auto-btn"
@@ -439,10 +468,33 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
               onClick={onClose}
               className="min-h-[48px] px-4 py-2 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] font-display text-xs font-extrabold uppercase tracking-wider"
             >
-              Close &amp; Resume
+              {docked ? 'Done' : 'Close & Resume'}
             </button>
           </div>
         </div>
+    );
+
+    if (docked) {
+      return (
+        <aside
+          data-testid="docked-turret-panel"
+          aria-label="Barricade Inspector Panel"
+          className="w-[336px] xl:w-[356px] shrink-0 h-full border-l border-[var(--sf-border-strong)] shadow-xl z-20 overflow-hidden"
+        >
+          {barricadeInner}
+        </aside>
+      );
+    }
+
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--sf-backdrop)] transition-colors duration-150"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Barricade Specialization and Upgrade Sheet"
+        onClick={onClose}
+      >
+        {barricadeInner}
       </div>
     );
   }
@@ -486,19 +538,16 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
     setPreviewTrack(null);
   };
 
-  return (
+  const combatInner = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--sf-backdrop)] transition-colors duration-150"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${def.name} Upgrade and Info Sheet`}
-      onClick={onClose}
+      data-testid={docked ? 'docked-turret-inner' : 'tower-upgrade-sheet'}
+      className={
+        docked
+          ? 'w-full h-full flex flex-col bg-[var(--sf-surface)] overflow-hidden'
+          : 'w-full max-w-lg max-h-[92vh] flex flex-col bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-2xl shadow-2xl overflow-hidden'
+      }
+      onClick={(e) => e.stopPropagation()}
     >
-      <div
-        data-testid="tower-upgrade-sheet"
-        className="w-full max-w-lg max-h-[92vh] flex flex-col bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-2xl shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header with Live Mini-Canvas Turret Preview */}
         <div className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-[var(--sf-border)] bg-[var(--sf-surface-2)]">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -507,7 +556,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
               trackRanks={ranks}
               angle={inspected.angle}
               previewTrack={previewTrack}
-              size={84}
+              size={docked ? 72 : 84}
               themeId={themeId}
             />
             <div className="min-w-0">
@@ -562,7 +611,9 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                   </div>
                 ) : (
                   <p className="text-[11px] text-[var(--sf-text-muted)]">
-                    Tap any track once to preview stats &amp; visual evolution.
+                    {docked
+                      ? 'Live panel · Shift+Drag turret to clone.'
+                      : 'Tap any track once to preview stats & visual evolution.'}
                   </p>
                 )}
               </div>
@@ -573,7 +624,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             type="button"
             data-testid="sheet-close-x-btn"
             onClick={onClose}
-            aria-label="Close upgrade sheet"
+            aria-label={docked ? 'Close turret panel' : 'Close upgrade sheet'}
             className="w-12 h-12 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] flex items-center justify-center shrink-0"
           >
             <X className="w-5 h-5" />
@@ -590,6 +641,72 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
           <p className="text-xs text-[var(--sf-text-secondary)] leading-relaxed">
             {def.description}
           </p>
+
+          {/* Target Priority & Mortar Retarget Controls (shared for Docked PC Panel & Mobile Sheet) */}
+          {def.archetype !== 'radar' && (
+            <div
+              className="flex flex-wrap items-center gap-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {isMortar ? (
+                inspected.retargetingMortar ? (
+                  <div className="w-full space-y-1.5">
+                    {!inspected.retargetValid && inspected.retargetInvalidReason && (
+                      <div className="text-[11px] font-bold text-[var(--sf-danger-text)] bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] rounded-lg px-2.5 py-1.5">
+                        {inspected.retargetInvalidReason}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="sheet-mortar-confirm-retarget-btn"
+                        disabled={!inspected.retargetValid}
+                        onClick={onConfirmMortarRetarget}
+                        className={`flex-1 min-h-[48px] px-3 rounded-xl text-xs font-bold ${
+                          inspected.retargetValid
+                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                            : 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
+                        }`}
+                      >
+                        Confirm Zone
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="sheet-mortar-cancel-retarget-btn"
+                        onClick={onCancelMortarRetarget}
+                        className="min-h-[48px] px-3 rounded-xl bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs font-bold"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="sheet-mortar-retarget-btn"
+                    onClick={onBeginMortarRetarget}
+                    className="flex items-center justify-center gap-1.5 flex-1 min-h-[48px] px-3 rounded-xl bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] text-xs font-bold transition-colors"
+                  >
+                    <Crosshair className="w-4 h-4 shrink-0" />
+                    <span>Retarget Blast Zone</span>
+                  </button>
+                )
+              ) : (
+                onCyclePriority && (
+                  <button
+                    type="button"
+                    data-testid="sheet-priority-btn"
+                    onClick={onCyclePriority}
+                    aria-label={`Target priority: ${PRIORITY_TEXT[inspected.targetPriority]}. Click to cycle.`}
+                    className="flex items-center justify-center gap-1.5 flex-1 min-h-[48px] px-3 rounded-xl bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] text-xs font-bold transition-colors"
+                  >
+                    <Crosshair className="w-4 h-4 shrink-0" />
+                    <span>Target Priority: {PRIORITY_TEXT[inspected.targetPriority]}</span>
+                  </button>
+                )
+              )}
+            </div>
+          )}
 
           {/* Tactical Telemetry Chips with Live Current -> Previewed Delta */}
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
@@ -1005,10 +1122,33 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             onClick={onClose}
             className="min-h-[48px] px-4 py-2 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] font-display text-xs font-extrabold uppercase tracking-wider transition-colors"
           >
-            Close &amp; Resume
+            {docked ? 'Done' : 'Close & Resume'}
           </button>
         </div>
       </div>
+  );
+
+  if (docked) {
+    return (
+      <aside
+        data-testid="docked-turret-panel"
+        aria-label={`${def.name} Inspector Panel`}
+        className="w-[336px] xl:w-[356px] shrink-0 h-full border-l border-[var(--sf-border-strong)] shadow-xl z-20 overflow-hidden"
+      >
+        {combatInner}
+      </aside>
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--sf-backdrop)] transition-colors duration-150"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${def.name} Upgrade and Info Sheet`}
+      onClick={onClose}
+    >
+      {combatInner}
     </div>
   );
 };

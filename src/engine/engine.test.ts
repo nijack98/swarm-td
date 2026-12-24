@@ -287,6 +287,7 @@ import {
   MAX_STAT_TRACK_RANK,
   SELL_REFUND_RATE,
   computeSellRefund,
+  computeTowerCloneCost,
   countPurchasedTrackUpgrades,
   createDefaultTrackRanks,
   formatTrackStatValue,
@@ -2785,12 +2786,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.4-alpha');
-  assert.equal(CHANGELOG.length, 36);
+  assert.equal(CURRENT_VERSION, 'v0.11.5-alpha');
+  assert.equal(CHANGELOG.length, 37);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.5-alpha',
       'v0.11.4-alpha',
       'v0.11.3-alpha',
       'v0.11.2-alpha',
@@ -5050,6 +5052,61 @@ test('v0.11.4-alpha Audio & Settings QoL: Music/SFX/Mute Persistence, playSfx() 
   const audioHeadless = new TacticalAudio(false, 0.9, 0.8, 0.5);
   assert.equal(audioHeadless.playSfx('/audio/loot_open.mp3'), false);
   assert.equal(audioHeadless.playSfx(''), false);
+});
+
+test('v0.11.5-alpha Turret Clone Cost: Base + All Purchased Upgrades, Maxed 15/15, Discounts & Immutability', () => {
+  const vulcan = TOWER_BY_ID.vulcan;
+  const barricade = TOWER_BY_ID.barricade;
+  assert.ok(vulcan && vulcan.tracks);
+  assert.ok(barricade);
+
+  // 1. Level 1 un-upgraded turret equals exact base build cost
+  const baseRanks = createDefaultTrackRanks();
+  assert.equal(computeTowerCloneCost(vulcan, baseRanks), vulcan.buildCost);
+
+  // 2. Partial upgrades sum base + every bought stat tier + bought perk tier
+  const partialRanks = {
+    damage: 3, // tiers 2 & 3 bought (indexes 0, 1)
+    fireRate: 2, // tier 2 bought (index 0)
+    coreStat: 1,
+    uniquePerk: 2, // perk tiers 1 & 2 bought (indexes 0, 1)
+  };
+  const snapshotBefore = { ...partialRanks };
+  const expectedPartial =
+    vulcan.buildCost +
+    vulcan.tracks.damage.upgradeCosts[0] +
+    vulcan.tracks.damage.upgradeCosts[1] +
+    vulcan.tracks.fireRate.upgradeCosts[0] +
+    vulcan.tracks.uniquePerk.tiers[0].cost +
+    vulcan.tracks.uniquePerk.tiers[1].cost;
+  assert.equal(computeTowerCloneCost(vulcan, partialRanks), expectedPartial);
+  // Ensure helper never mutates input rank object
+  assert.deepEqual(partialRanks, snapshotBefore);
+
+  // 3. Maxed 15/15 turret includes all 12 stat upgrades + all 3 perk tiers
+  const maxedRanks = {
+    damage: MAX_STAT_TRACK_RANK,
+    fireRate: MAX_STAT_TRACK_RANK,
+    coreStat: MAX_STAT_TRACK_RANK,
+    uniquePerk: MAX_PERK_TRACK_RANK,
+  };
+  const expectedMax =
+    vulcan.buildCost +
+    vulcan.tracks.damage.upgradeCosts.reduce((s, c) => s + c, 0) +
+    vulcan.tracks.fireRate.upgradeCosts.reduce((s, c) => s + c, 0) +
+    vulcan.tracks.coreStat.upgradeCosts.reduce((s, c) => s + c, 0) +
+    vulcan.tracks.uniquePerk.tiers.reduce((s, t) => s + t.cost, 0);
+  assert.equal(computeTowerCloneCost(vulcan, maxedRanks), expectedMax);
+
+  // 4. Discounted baseBuildCost override applies accurately while preserving full upgrade costs
+  const discountedBase = Math.max(1, vulcan.buildCost - 25);
+  assert.equal(
+    computeTowerCloneCost(vulcan, partialRanks, discountedBase),
+    expectedPartial - (vulcan.buildCost - discountedBase)
+  );
+
+  // 5. Barricades (no combat tracks) return exact base cost safely
+  assert.equal(computeTowerCloneCost(barricade, baseRanks), barricade.buildCost);
 });
 
 

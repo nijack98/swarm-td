@@ -97,6 +97,38 @@ export function computeSellRefund(totalInvested: number): number {
   return Math.max(0, Math.round(totalInvested * SELL_REFUND_RATE));
 }
 
+/**
+ * Computes exact total purchase cost required to clone a combat turret:
+ * base build cost + every purchased upgrade cost across Tracks A, B, C, and D.
+ */
+export function computeTowerCloneCost(
+  def: TowerDef,
+  ranks: Partial<TowerTrackRanks> | null | undefined,
+  baseBuildCost?: number
+): number {
+  const base = Math.max(0, Math.round(baseBuildCost ?? def.buildCost));
+  if (!def.tracks || def.archetype === 'barricade') return base;
+  const norm = normalizeTrackRanks(ranks);
+  let total = base;
+
+  const statTracks: Array<'damage' | 'fireRate' | 'coreStat'> = [
+    'damage',
+    'fireRate',
+    'coreStat',
+  ];
+  for (const id of statTracks) {
+    const purchased = norm[id] - 1;
+    const costs = def.tracks[id].upgradeCosts;
+    for (let i = 0; i < purchased && i < costs.length; i++) {
+      total += costs[i];
+    }
+  }
+  for (let i = 0; i < norm.uniquePerk && i < def.tracks.uniquePerk.tiers.length; i++) {
+    total += def.tracks.uniquePerk.tiers[i].cost;
+  }
+  return total;
+}
+
 export interface ResolvedTowerCombatStats {
   damage: number;
   fireRate: number;

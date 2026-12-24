@@ -54,31 +54,37 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
         : pending.invalidReason ?? 'Invalid placement'
       : null);
 
-  const stageInstruction = isAiming
-    ? isMortar
-      ? 'Drag or tap map to set blast zone'
-      : 'Drag or tap map to aim firing cone'
-    : pending.multiPlace
-      ? def.placementType === 'barricade'
-        ? 'Stamp mode: confirm to chain #'
-        : 'Stamp mode: confirm to chain'
-      : def.placementType === 'barricade'
-        ? 'Drag or tap any open # slot'
-        : isMortar
-          ? 'Step 1/2: Position Mortar · Next: Set Target'
-          : isRailgun
-            ? 'Step 1/2: Position Railgun · Next: Aim Cone'
-            : 'Drag tower 1:1 · drag outside 0.35x';
+  const stageInstruction = pending.isClone
+    ? insufficientFunds
+      ? `Need $${pending.cost} to clone (all upgrades included)`
+      : 'Release or confirm to place identical clone'
+    : isAiming
+      ? isMortar
+        ? 'Drag or tap map to set blast zone'
+        : 'Drag or tap map to aim firing cone'
+      : pending.multiPlace
+        ? def.placementType === 'barricade'
+          ? 'Stamp mode: confirm to chain #'
+          : 'Stamp mode: confirm to chain'
+        : def.placementType === 'barricade'
+          ? 'Drag or tap any open # slot'
+          : isMortar
+            ? 'Step 1/2: Position Mortar · Next: Set Target'
+            : isRailgun
+              ? 'Step 1/2: Position Railgun · Next: Aim Cone'
+              : 'Drag tower 1:1 · drag outside 0.35x';
 
   const confirmLabel = insufficientFunds
     ? 'No Funds'
-    : isAiming
-      ? isMortar
-        ? 'Lock Target'
-        : 'Lock Aim'
-      : isTwoStage
-        ? 'Next: Aim'
-        : 'Confirm';
+    : pending.isClone
+      ? 'Place Clone'
+      : isAiming
+        ? isMortar
+          ? 'Lock Target'
+          : 'Lock Aim'
+        : isTwoStage
+          ? 'Next: Aim'
+          : 'Confirm';
 
   return (
     <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2.5 w-[calc(100%-16px)] max-w-[560px]">
@@ -100,9 +106,11 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
         data-testid="placement-controls"
         role="region"
         aria-label={
-          isAiming
-            ? `Aiming ${def.name}`
-            : `Pending placement for ${def.name}`
+          pending.isClone
+            ? `Cloning ${def.name}`
+            : isAiming
+              ? `Aiming ${def.name}`
+              : `Pending placement for ${def.name}`
         }
         className={`pointer-events-auto flex items-center justify-between gap-1.5 sm:gap-2.5 px-2 sm:px-3 py-2 rounded-xl bg-[var(--sf-surface)]/95 border shadow-2xl max-w-full ${
           isAiming
@@ -119,7 +127,15 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
               <span className="font-display text-xs sm:text-sm font-bold text-[var(--sf-text)] leading-none truncate">
                 {def.name}
               </span>
-              {pending.multiPlace && (
+              {pending.isClone && (
+                <span
+                  data-testid="placement-clone-badge"
+                  className="font-mono-num text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)] shrink-0"
+                >
+                  CLONE
+                </span>
+              )}
+              {!pending.isClone && pending.multiPlace && (
                 <span
                   data-testid="placement-xmulti-badge"
                   className="font-mono-num text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary)] text-[var(--sf-secondary-text)] shrink-0"
@@ -127,7 +143,7 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
                   xMULTI
                 </span>
               )}
-              {isAiming && (
+              {!pending.isClone && isAiming && (
                 <span
                   data-testid="placement-stage-badge"
                   className="font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] shrink-0"
@@ -181,8 +197,8 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {/* Multi-Place ("Stamp Mode") Toggle — hidden during Stage 2 Aiming */}
-          {!isAiming && (
+          {/* Multi-Place ("Stamp Mode") Toggle — hidden during Stage 2 Aiming and Cloning */}
+          {!isAiming && !pending.isClone && (
             <button
               type="button"
               tabIndex={-1}

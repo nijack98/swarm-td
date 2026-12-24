@@ -154,6 +154,11 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [inspectedTower, setInspectedTower] = useState<InspectedTowerInfo | null>(null);
   const [upgradeSheetOpen, setUpgradeSheetOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : false
+  );
   const [nextWaveExpanded, setNextWaveExpanded] = useState(false);
   const [playfieldSize, setPlayfieldSize] = useState({ width: 960, height: 600 });
   const [pendingPlacement, setPendingPlacement] = useState<PendingPlacementInfo | null>(null);
@@ -262,6 +267,22 @@ export default function App() {
     const ro = new ResizeObserver(syncSize);
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const sync = () => {
+      setIsDesktop(mq.matches);
+      if (mq.matches) {
+        setUpgradeSheetOpen(false);
+      }
+    };
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
   }, []);
 
   useEffect(() => {
@@ -1150,8 +1171,9 @@ export default function App() {
             />
           )}
 
-          {/* 3-Button Canvas-Anchored Radial Wheel & Unified Mortar Retarget Bar */}
+          {/* 3-Button Canvas-Anchored Radial Wheel & Unified Mortar Retarget Bar (Mobile / Compact only) */}
           {showGameplayHud &&
+            !isDesktop &&
             !pendingPlacement &&
             inspectedTower &&
             !upgradeSheetOpen && (
@@ -1189,6 +1211,64 @@ export default function App() {
               />
             )}
         </div>
+
+        {/* Non-Pausing Docked Desktop Side Panel (PC >= 1024px) */}
+        {showGameplayHud &&
+          isDesktop &&
+          inspectedTower &&
+          !pendingPlacement &&
+          !hud.isBarricadeSetupPhase && (
+            <TowerUpgradeSheetModal
+              docked
+              inspected={inspectedTower}
+              cash={hud.cash}
+              modifiers={playerModifiers}
+              themeId={gameSettings.theme}
+              onPreviewTrackChange={handlePreviewTrackChange}
+              onUpgradeTrack={handleUpgradeTowerTrack}
+              onSpecializeBarricade={(branch) => {
+                engineRef.current?.specializeInspectedBarricade(branch);
+              }}
+              onUpgradeBarricade={() => {
+                engineRef.current?.upgradeInspectedBarricade();
+              }}
+              onCyclePriority={() => {
+                engineRef.current?.cycleInspectedPriority();
+              }}
+              onBeginMortarRetarget={() => {
+                engineRef.current?.beginMortarRetarget();
+              }}
+              onConfirmMortarRetarget={() => {
+                engineRef.current?.confirmMortarRetarget();
+              }}
+              onCancelMortarRetarget={() => {
+                engineRef.current?.cancelMortarRetarget();
+              }}
+              onBeginSpotlightReaim={() => {
+                engineRef.current?.beginSpotlightReaim();
+              }}
+              onConfirmSpotlightReaim={() => {
+                engineRef.current?.confirmSpotlightReaim();
+              }}
+              onCancelSpotlightReaim={() => {
+                engineRef.current?.cancelSpotlightReaim();
+              }}
+              onSetSpotlightAutoTrack={() => {
+                engineRef.current?.setSpotlightAutoTrack();
+              }}
+              onInspectTowerById={(id) => {
+                engineRef.current?.inspectTowerById(id);
+              }}
+              onSell={() => {
+                engineRef.current?.setUpgradePreviewTrack(null);
+                engineRef.current?.sellInspectedTower();
+              }}
+              onClose={() => {
+                engineRef.current?.setUpgradePreviewTrack(null);
+                engineRef.current?.clearInspection();
+              }}
+            />
+          )}
 
         {/* Scrollable Bloons-style Tower Tray */}
         {showGameplayHud && !hud.isBarricadeSetupPhase && (
@@ -1337,8 +1417,8 @@ export default function App() {
         />
       )}
 
-      {/* Paused Tower Info & Independent 4-Track Upgrade Sheet Modal */}
-      {showGameplayHud && inspectedTower && upgradeSheetOpen && (
+      {/* Paused Tower Info & Independent 4-Track Upgrade Sheet Modal (Mobile / Compact only) */}
+      {showGameplayHud && !isDesktop && inspectedTower && upgradeSheetOpen && (
         <TowerUpgradeSheetModal
           inspected={inspectedTower}
           cash={hud.cash}

@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.11.4-alpha';
+export const CURRENT_VERSION = 'v0.11.5-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,18 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.5-alpha',
+    stage: 'Alpha',
+    title: 'Docked PC Side Panel & Turret Copy / Clone Mechanic',
+    type: 'Update',
+    changes: [
+      'Replaced the desktop radial wheel and paused popup with a clean non-pausing docked side panel on PC viewports containing all upgrade tracks, Target Priority, Mortar Retarget, Spotlight Re-Aim, and Sell — combat continues live while you manage turrets.',
+      'Preserved the compact mobile radial wheel and upgrade sheet flow unchanged on phone viewports.',
+      'Added Turret Copy / Clone: Shift + Click & Drag any placed combat turret on PC (empty hand) or short-hold on mobile to pick up an identical clone ghost displaying the exact total cost (base turret + all purchased upgrades) above its head.',
+      'Releasing a clone ghost over a valid spot with enough cash immediately builds the exact upgraded twin; otherwise placement blocks cleanly with an insufficient-funds warning and full drag-reset safety.',
+    ],
+  },
   {
     version: 'v0.11.4-alpha',
     stage: 'Alpha',
