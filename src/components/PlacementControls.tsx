@@ -119,6 +119,14 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
               <span className="font-display text-xs sm:text-sm font-bold text-[var(--sf-text)] leading-none truncate">
                 {def.name}
               </span>
+              {pending.multiPlace && (
+                <span
+                  data-testid="placement-xmulti-badge"
+                  className="font-mono-num text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary)] text-[var(--sf-secondary-text)] shrink-0"
+                >
+                  xMULTI
+                </span>
+              )}
               {isAiming && (
                 <span
                   data-testid="placement-stage-badge"

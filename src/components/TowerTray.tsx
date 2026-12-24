@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { Lock, Waves } from 'lucide-react';
+import { MAX_NUMBER_HOTKEY_SLOTS } from '../config/hotkeys';
 import { TOWER_DEFS } from '../config/towers';
 import {
   applyTrayDragThumbOffset,
@@ -11,6 +12,7 @@ interface TowerTrayProps {
   cash: number;
   unlockedTowers: string[];
   activeTowerId: string | null;
+  multiPlaceActive?: boolean;
   getEffectiveCost: (towerId: string) => number;
   onBeginDrag: (towerId: string, clientX: number, clientY: number) => void;
   onUpdateDrag: (clientX: number, clientY: number) => void;
@@ -32,6 +34,7 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
   cash,
   unlockedTowers,
   activeTowerId,
+  multiPlaceActive = false,
   getEffectiveCost,
   onBeginDrag,
   onUpdateDrag,
@@ -158,11 +161,12 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
       className="relative z-20 shrink-0 bg-[var(--sf-surface)] border-t border-[var(--sf-border)] [@media(min-aspect-ratio:115/100)]:border-t-0 [@media(min-aspect-ratio:115/100)]:border-l [@media(min-aspect-ratio:115/100)]:w-[92px] sm:[@media(min-aspect-ratio:115/100)]:w-[104px] overflow-x-auto [@media(min-aspect-ratio:115/100)]:overflow-x-hidden [@media(min-aspect-ratio:115/100)]:overflow-y-auto touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y overscroll-contain select-none"
     >
       <div className="flex flex-row [@media(min-aspect-ratio:115/100)]:flex-col gap-1.5 p-1.5 sm:p-2 w-max [@media(min-aspect-ratio:115/100)]:w-full touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y">
-        {TOWER_DEFS.map((tower) => {
+        {TOWER_DEFS.map((tower, idx) => {
           const unlocked = unlockedTowers.includes(tower.id);
           const cost = getEffectiveCost(tower.id);
           const affordable = cash >= cost;
           const isActive = activeTowerId === tower.id;
+          const hotkeyNum = idx < MAX_NUMBER_HOTKEY_SLOTS ? idx + 1 : null;
 
           return (
             <button
@@ -170,6 +174,7 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
               type="button"
               tabIndex={-1}
               data-testid={`tray-tower-${tower.id}`}
+              data-hotkey={hotkeyNum ?? undefined}
               onPointerDown={(e) =>
                 handleCardPointerDown(
                   e,
@@ -181,7 +186,7 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
               }
               aria-label={
                 unlocked
-                  ? `Place ${tower.name} ($${cost}${tower.placementType === 'water' ? ', Water only' : tower.placementType === 'barricade' ? ', Barricade slot' : ''})`
+                  ? `Place ${tower.name} ($${cost}${hotkeyNum ? `, Hotkey ${hotkeyNum}` : ''}${tower.placementType === 'water' ? ', Water only' : tower.placementType === 'barricade' ? ', Barricade slot' : ''})`
                   : `Classified turret locked (${tower.starUnlockCost} Stars in Armory)`
               }
               className={`relative flex flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 w-[68px] [@media(min-aspect-ratio:115/100)]:w-full min-h-[64px] transition-colors shrink-0 touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y ${
@@ -194,6 +199,26 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
                       : 'bg-[var(--sf-surface-2)] border-[var(--sf-border-strong)] opacity-85 cursor-grab'
               }`}
             >
+              {/* PC Hotkey 1-8 indicator (desktop only so mobile cards stay uncluttered) */}
+              {hotkeyNum !== null && !(isActive && multiPlaceActive) && (
+                <span
+                  aria-hidden="true"
+                  className="hidden sm:inline-flex items-center justify-center absolute top-0.5 left-1 px-1 min-w-[14px] h-[14px] rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] font-mono-num text-[9px] font-bold text-[var(--sf-text-muted)] leading-none"
+                >
+                  {hotkeyNum}
+                </span>
+              )}
+
+              {/* Minimal xMULTI indicator on active slot when Shift / Multi-Place is active */}
+              {isActive && multiPlaceActive && (
+                <span
+                  data-testid="tray-xmulti-badge"
+                  className="absolute top-0.5 left-1 px-1 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary)] font-mono-num text-[8px] font-extrabold tracking-tight text-[var(--sf-secondary-text)] leading-none"
+                >
+                  xMULTI
+                </span>
+              )}
+
               {/* Terrain indicator dot */}
               {unlocked && tower.placementType === 'water' && (
                 <span

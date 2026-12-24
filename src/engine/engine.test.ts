@@ -113,10 +113,38 @@ import {
   getUpgradeRankCost,
 } from '../config/upgrades';
 import {
+  PC_CONTROL_BINDINGS,
+  resolveBuildSlotHotkeyIndex,
+  shouldIgnoreGameplayHotkey,
+} from '../config/hotkeys';
+import {
+  BARRICADE_COLLISION_HITBOX_SCALE,
+  ENEMY_COMBAT_HITBOX_SCALE,
+  LANE_HAZARD_CORE_HALF_WIDTH,
+  LANE_HAZARD_VISUAL_HALF_WIDTH,
+  MIN_MOBILE_TOUCH_TARGET_RADIUS_PX,
+  PICKUP_HITBOX_CORE_SCALE,
+  PROJECTILE_HITBOX_CORE_SCALE,
+  TOWER_COLLISION_HITBOX_SCALE,
+  getBarricadeHitboxBounds,
+  getEnemyCombatHitboxRadius,
+  getInteractiveTapRadiusWorld,
+  getPickupCollisionHitboxRadius,
+  getProjectileCollisionRadius,
+  getProjectileVisualRadius,
+  getTowerCollisionHitboxRadius,
+} from './hitboxes';
+import {
   ENEMY_STATS,
   EnemyPool,
   FLOATING_TEXT_POOL_CAPACITY,
   FloatingTextPool,
+  PROJ_ACID,
+  PROJ_BULLET,
+  PROJ_FLAK,
+  PROJ_MORTAR,
+  PROJ_NAVAL_BULLET,
+  PROJ_RAIL,
 } from './pools';
 import {
   DEFAULT_GAME_SETTINGS,
@@ -2398,6 +2426,7 @@ test('Settings, 12 Themes, Audio Master Volume, and Hold-to-Reset Settings Prese
       hapticsEnabled: false,
       theme: 'daylight',
       fpsCap: 30,
+      debugHitboxes: false,
     },
   };
   populated = bankBiomassInSave(populated, 2500);
@@ -2740,12 +2769,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.0-alpha');
-  assert.equal(CHANGELOG.length, 32);
+  assert.equal(CURRENT_VERSION, 'v0.11.1-alpha');
+  assert.equal(CHANGELOG.length, 33);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.1-alpha',
       'v0.11.0-alpha',
       'v0.10.0-alpha',
       'v0.9.9-alpha',
@@ -4608,4 +4638,115 @@ test('Barricade Setup & Dead-End Pruner: zero dead-end stubs, hard-capped slot a
     }
   }
 });
+
+test('v0.11.1-alpha Sprint 1: 1-8 Hotkey Guardrails, Manual Controls Sync, Tightened 70-85% Core Hitboxes, 48px+ Mobile Touch Padding & DEBUG_HITBOXES Migration', () => {
+  // 1. Number hotkeys 1..8 map cleanly (including Shift + Digit1..Digit8) while 0/9/letters return -1
+  for (let s = 1; s <= 8; s++) {
+    assert.equal(resolveBuildSlotHotkeyIndex(String(s), `Digit${s}`), s - 1);
+    assert.equal(resolveBuildSlotHotkeyIndex('!', `Digit${s}`), s - 1);
+  }
+  assert.equal(resolveBuildSlotHotkeyIndex('9', 'Digit9'), -1);
+  assert.equal(resolveBuildSlotHotkeyIndex('0', 'Digit0'), -1);
+  assert.equal(resolveBuildSlotHotkeyIndex('w', 'KeyW'), -1);
+
+  // 2. Strict modal / input / seed / settings guardrail blocks hotkeys whenever typing or a modal is open
+  const activeMatchBase = {
+    screen: 'playing' as const,
+    activeOverlay: 'none',
+    upgradeSheetOpen: false,
+    hasActiveIntelAlert: false,
+    isBarricadeSetupPhase: false,
+    isResetDraining: false,
+    targetTagName: 'BODY',
+    targetRole: null,
+    isTargetContentEditable: false,
+    isInsideModalDialog: false,
+  };
+  assert.equal(shouldIgnoreGameplayHotkey(activeMatchBase), false);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, screen: 'paused' }), false);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, targetTagName: 'INPUT' }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, targetTagName: 'TEXTAREA' }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, targetRole: 'textbox' }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, isTargetContentEditable: true }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, isInsideModalDialog: true }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, activeOverlay: 'settings' }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, activeOverlay: 'map_generator' }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, upgradeSheetOpen: true }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, hasActiveIntelAlert: true }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, isBarricadeSetupPhase: true }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, screen: 'title' }), true);
+  assert.equal(shouldIgnoreGameplayHotkey({ ...activeMatchBase, ctrlKey: true }), true);
+
+  // 3. Field Manual automatically syncs PC_CONTROL_BINDINGS into the 01 Deployment & Controls card
+  const guide = buildDynamicManualGuideSections(createDefaultSave().unlockedTowers, false);
+  const controlsCard = guide.find((c) => c.id === 'placement');
+  assert.ok(controlsCard && controlsCard.highlights);
+  assert.equal(controlsCard!.highlights!.length, PC_CONTROL_BINDINGS.length);
+  const serializedControls = JSON.stringify(controlsCard);
+  assert.ok(serializedControls.includes('1 – 8'));
+  assert.ok(serializedControls.includes('xMULTI'));
+  assert.ok(serializedControls.includes('Right-Click / Esc'));
+
+  // 4. All combat/collision hitboxes sit strictly inside the 70-85% visible sprite core band
+  for (const scale of [
+    ENEMY_COMBAT_HITBOX_SCALE,
+    TOWER_COLLISION_HITBOX_SCALE,
+    BARRICADE_COLLISION_HITBOX_SCALE,
+    PROJECTILE_HITBOX_CORE_SCALE,
+    PICKUP_HITBOX_CORE_SCALE,
+  ]) {
+    assert.ok(scale >= 0.7 && scale <= 0.85, `Hitbox scale ${scale} outside 70-85% band`);
+  }
+
+  for (const enemy of ENEMY_DEFS) {
+    const coreR = getEnemyCombatHitboxRadius(enemy.radius);
+    const ratio = coreR / enemy.radius;
+    assert.ok(ratio >= 0.7 && ratio <= 0.85, `${enemy.id} hitbox ratio ${ratio} outside 70-85%`);
+  }
+
+  for (const tower of TOWER_DEFS) {
+    const coreR = getTowerCollisionHitboxRadius(tower.footprintRadius);
+    const ratio = coreR / tower.footprintRadius;
+    assert.ok(ratio >= 0.7 && ratio <= 0.85, `${tower.id} collision ratio ${ratio} outside 70-85%`);
+  }
+
+  for (const branch of [null, 'spike_strip', 'slime_strip', 'turret_platform', 'spotlight']) {
+    const box = getBarricadeHitboxBounds(branch);
+    assert.ok(box.coreHalfW / box.visualHalfW >= 0.7 && box.coreHalfW / box.visualHalfW <= 0.85);
+    assert.ok(box.coreHalfH / box.visualHalfH >= 0.7 && box.coreHalfH / box.visualHalfH <= 0.85);
+  }
+  assert.ok(
+    LANE_HAZARD_CORE_HALF_WIDTH / LANE_HAZARD_VISUAL_HALF_WIDTH >= 0.7 &&
+      LANE_HAZARD_CORE_HALF_WIDTH / LANE_HAZARD_VISUAL_HALF_WIDTH <= 0.85
+  );
+
+  for (const pKind of [PROJ_BULLET, PROJ_NAVAL_BULLET, PROJ_FLAK, PROJ_ACID, PROJ_MORTAR, PROJ_RAIL]) {
+    const visR = getProjectileVisualRadius(pKind);
+    const colR = getProjectileCollisionRadius(pKind);
+    assert.ok(colR / visR >= 0.7 && colR / visR <= 0.85, `Projectile ${pKind} ratio out of band`);
+  }
+
+  const pickupR = getPickupCollisionHitboxRadius(10);
+  assert.ok(pickupR / 10 >= 0.7 && pickupR / 10 <= 0.85);
+
+  // 5. Mobile touch-tap padding stays generous (>= 48px screen-space diameter across all zooms)
+  assert.equal(MIN_MOBILE_TOUCH_TARGET_RADIUS_PX, 24);
+  for (const zoom of [0.4, 0.75, 1.0, 1.5, 2.2]) {
+    for (const tower of TOWER_DEFS) {
+      const tapWorldR = getInteractiveTapRadiusWorld(tower.footprintRadius, zoom);
+      const tapScreenDiameterPx = tapWorldR * zoom * 2;
+      assert.ok(
+        tapScreenDiameterPx >= 48 - 0.01,
+        `${tower.id} at zoom ${zoom} had screen tap diameter ${tapScreenDiameterPx}px (< 48px)`
+      );
+    }
+  }
+
+  // 6. Safe localStorage migration for debugHitboxes
+  assert.equal(DEFAULT_GAME_SETTINGS.debugHitboxes, false);
+  assert.equal(sanitizeGameSettings({}).debugHitboxes, false);
+  assert.equal(sanitizeGameSettings({ debugHitboxes: 'invalid' }).debugHitboxes, false);
+  assert.equal(sanitizeGameSettings({ debugHitboxes: true }).debugHitboxes, true);
+});
+
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   BatteryCharging,
   ChevronDown,
+  Crosshair,
   Gauge,
   Music,
   Settings,
@@ -525,6 +526,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     · Admin ON
                   </span>
                 )}
+                {settings.debugHitboxes && (
+                  <span className="font-mono-num text-[11px] font-extrabold uppercase text-[var(--sf-secondary-text)]">
+                    · Hitboxes ON
+                  </span>
+                )}
               </div>
               <ChevronDown
                 className={`w-4 h-4 shrink-0 text-[var(--sf-text-muted)] transition-transform duration-200 ${
@@ -580,6 +586,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }`}
                   >
                     {adminMode ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                {/* DEBUG_HITBOXES Wireframe Audit Toggle */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(settings.debugHitboxes)}
+                  aria-label={`DEBUG_HITBOXES Wireframe ${settings.debugHitboxes ? 'ON' : 'OFF'}`}
+                  data-testid="debug-hitboxes-toggle"
+                  onClick={() => {
+                    const next = !settings.debugHitboxes;
+                    playToggleFeedback(next);
+                    onUpdateSettings({ debugHitboxes: next });
+                  }}
+                  className={`w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl border text-left transition-colors min-h-[54px] ${
+                    settings.debugHitboxes
+                      ? 'bg-[var(--sf-secondary-soft)] border-[var(--sf-secondary)]'
+                      : 'bg-[var(--sf-surface)] border-[var(--sf-border)] hover:border-[var(--sf-border-strong)]'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Crosshair
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        settings.debugHitboxes
+                          ? 'text-[var(--sf-secondary-text)]'
+                          : 'text-[var(--sf-text-muted)]'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-mono-num text-[13px] font-bold text-[var(--sf-text)]">
+                        DEBUG_HITBOXES
+                      </div>
+                      <div className="text-xs text-[var(--sf-text-muted)] leading-snug">
+                        Draws real collision hitboxes (solid 78–80% core) vs. outer sprite bounds (dashed) &amp; 48px+ mobile tap rings.
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`font-mono-num text-[11px] font-extrabold uppercase px-2.5 py-1 rounded shrink-0 ${
+                      settings.debugHitboxes
+                        ? 'bg-[var(--sf-secondary)] text-[var(--sf-accent-fg)]'
+                        : 'bg-[var(--sf-surface-3)] text-[var(--sf-text-dim)]'
+                    }`}
+                  >
+                    {settings.debugHitboxes ? 'ON' : 'OFF'}
                   </span>
                 </button>
 

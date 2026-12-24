@@ -1,6 +1,7 @@
 import { AVATAR_DEFS } from './account';
 import { BARRICADE_BRANCHES } from './barricades';
 import { EFFECT_PACKS, ENEMY_SPRITE_PACKS, TURRET_SPRITE_PACKS } from './cosmetics';
+import { PC_CONTROL_BINDINGS } from './hotkeys';
 import { BIOME_PACKS, LEVEL_DEFS } from './levels';
 import { THEME_LIST } from './themes';
 import { TOWER_BY_ID } from './towers';
@@ -31,8 +32,8 @@ export interface ManualGuideCardMeta {
 }
 
 /**
- * Dynamic, data-driven Basics guide builder (`v0.11.0-alpha`).
- * Pulls counts, feature names, barricade branch details, themes, packs, and unlocked
+ * Dynamic, data-driven Basics guide builder (`v0.11.1-alpha`).
+ * Pulls counts, PC hotkeys, feature names, barricade branch details, themes, packs, and unlocked
  * turret quick-links straight from central config files so the Manual never goes stale.
  *
  * Strictly unlock-aware: locked turret names never appear in quick-links or copy.
@@ -69,10 +70,14 @@ export function buildDynamicManualGuideSections(
   return [
     {
       id: 'placement',
-      badge: '01 · Deployment',
-      tag: 'Drop & Lock',
-      title: 'Drag, Lock & 2-Stage Aim',
-      body: 'Drag any unlocked turret from the build tray onto a valid pad to lock its spot. Long-range beam and artillery platforms enter a second aiming stage before confirming placement. Toggle Multi-Place to stamp multiple copies fast.',
+      badge: '01 · Deployment & Controls',
+      tag: 'Touch & PC Hotkeys',
+      title: 'Drag & Lock, Shift Multi-Place & Hotkeys',
+      body: 'Drag or tap any unlocked turret from the tray onto open terrain to lock its spot (long-range beam and artillery platforms add a Stage-2 aim step). On PC, use number keys, Shift-Click xMULTI stamping, and Right-Click / Esc instant cancel:',
+      highlights: PC_CONTROL_BINDINGS.map((binding) => ({
+        title: `[${binding.keysLabel}] · ${binding.actionTitle}`,
+        detail: binding.description,
+      })),
       quickLinks: [
         ...linkIfUnlocked('vulcan'),
         ...linkIfUnlocked('railgun'),

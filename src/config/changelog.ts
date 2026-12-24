@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.11.0-alpha';
+export const CURRENT_VERSION = 'v0.11.1-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,18 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.1-alpha',
+    stage: 'Alpha',
+    title: 'PC QoL Controls & Tightened Core Hitboxes',
+    type: 'Update',
+    changes: [
+      'Added Shift-Click Multi-Place (xMULTI): hold Shift while placing or clicking on the map to stamp multiple copies rapidly until Shift is released, cash runs out, or cancelled — complete with a minimal xMULTI indicator on both the placement ghost and active build-bar slot.',
+      'Added Instant Cancel & Deselect: Right-Click on the battlefield or press Escape to immediately cancel active placement, exit xMULTI stamp mode, or deselect the inspected turret/menu without opening the browser context menu.',
+      'Added 1–8 Number Hotkeys to quick-select build-bar slots 1 through 8 (strictly ignored whenever a modal, settings drawer, or text/seed input is open), automatically synced into the Field Manual controls guide.',
+      'Tightened combat and physical collision hitboxes across zombies, bosses, turrets, barricades, projectiles, and pickups to 78–80% of the visible sprite core while preserving generous 48px+ mobile touch-tap padding — plus a DEBUG_HITBOXES wireframe toggle inside Settings → Alpha / Dev Tools.',
+    ],
+  },
   {
     version: 'v0.11.0-alpha',
     stage: 'Alpha',

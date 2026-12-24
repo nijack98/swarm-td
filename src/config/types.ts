@@ -599,6 +599,8 @@ export interface GameSettings {
   floatingLabels: boolean;
   theme: ThemeId;
   fpsCap: FpsCap;
+  /** Temporary Alpha/Dev Tools wireframe overlay drawing real collision hitboxes vs sprite bounds. */
+  debugHitboxes?: boolean;
 }
 
 export interface SaveData {
@@ -697,6 +699,7 @@ export interface PendingPlacementInfo {
   invalidReason: string | null;
   snappedBarricadeSlotId: string | null;
   multiPlace: boolean;
+  shiftMultiPlace?: boolean;
 }
 
 export interface ActiveBossHudInfo {

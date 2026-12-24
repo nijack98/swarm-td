@@ -58,6 +58,8 @@ import {
 } from './combat';
 import {
   BARRICADE_SNAP_RADIUS,
+  BASE_NODE_RADIUS,
+  ExistingFootprint,
   PATH_HALF_WIDTH,
   circleInsideShape,
   clipRayToTallObstacles,
@@ -70,6 +72,16 @@ import {
   normalizeBarricadeSlots,
   validateTowerPlacement,
 } from './mapGeometry';
+import {
+  LANE_HAZARD_CORE_HALF_WIDTH,
+  LANE_HAZARD_VISUAL_HALF_WIDTH,
+  getBarricadeHitboxBounds,
+  getEnemyCombatHitboxRadius,
+  getInteractiveTapRadiusWorld,
+  getProjectileCollisionRadius,
+  getProjectileVisualRadius,
+  getTowerCollisionHitboxRadius,
+} from './hitboxes';
 import {
   createDeterministicRng,
   hashMapSeed,
@@ -390,9 +402,12 @@ export class SwarmEngine {
   private spawnRngSeed = 1337;
   private seenEnemiesSet = new Set<EnemyArchetype>();
 
-  // Bloons-style Drop & Lock + Multi-Place ("Stamp Mode") + Inspector state
+  // Bloons-style Drop & Lock + Multi-Place ("Stamp Mode") + PC Shift-Multi + Inspector state
   private pendingPlacement: PendingPlacementInternal | null = null;
   private multiPlaceEnabled = false;
+  private shiftMultiPlaceActive = false;
+  private shiftStampedCount = 0;
+  private lastHoverWorld: { x: number; y: number } | null = null;
   private inspectedTowerId: number | null = null;
   private previewUpgradeTrack: TowerTrackId | null = null;
   private retargetingMortar = false;
@@ -550,6 +565,8 @@ export class SwarmEngine {
   applySettings(next: GameSettings): void {
     const sanitized = sanitizeGameSettings(next);
     const themeChanged = sanitized.theme !== this.settings.theme;
+    const debugChanged =
+      Boolean(sanitized.debugHitboxes) !== Boolean(this.settings.debugHitboxes);
     this.settings = sanitized;
     this.audio.setMuted(sanitized.muted);
     this.audio.setGameplayVolume(sanitized.gameplayVolume);
@@ -572,6 +589,8 @@ export class SwarmEngine {
       } else {
         this.render();
       }
+    } else if (debugChanged && this.screen !== 'title') {
+      this.render();
     }
     this.emitHud(true);
   }
@@ -634,6 +653,9 @@ export class SwarmEngine {
     this.peakSwarm = 0;
     this.retargetingMortar = false;
     this.retargetDraftWorld = null;
+    this.multiPlaceEnabled = false;
+    this.shiftMultiPlaceActive = false;
+    this.shiftStampedCount = 0;
     this.cancelPendingPlacement();
     this.clearInspection();
     this.clearCanvasToStaticGround();
@@ -655,6 +677,8 @@ export class SwarmEngine {
     this.speed = 1;
     this.lastNonZeroSpeed = 1;
     this.multiPlaceEnabled = false;
+    this.shiftMultiPlaceActive = false;
+    this.shiftStampedCount = 0;
     this.audio.setEnabled(true);
     this.loadLevelInternal(levelDef, mode, false);
     const rect = this.canvas.getBoundingClientRect();
@@ -746,16 +770,82 @@ export class SwarmEngine {
     this.setSpeed(next);
   }
 
+  private isEffectiveMultiPlace(): boolean {
+    return this.multiPlaceEnabled || this.shiftMultiPlaceActive;
+  }
+
   setMultiPlaceEnabled(enabled: boolean): void {
     if (this.multiPlaceEnabled === enabled) return;
     this.multiPlaceEnabled = enabled;
     if (this.pendingPlacement) {
       this.revalidatePendingPlacement(true);
+      this.render();
     }
   }
 
   toggleMultiPlace(): void {
     this.setMultiPlaceEnabled(!this.multiPlaceEnabled);
+  }
+
+  /**
+   * PC QoL: Holding Shift activates temporary xMULTI stamp mode while placing turrets.
+   * Releasing Shift after stamping >= 1 turret immediately finishes the multi-place chain.
+   */
+  setShiftMultiPlaceActive(held: boolean): void {
+    const next = Boolean(held);
+    if (this.shiftMultiPlaceActive === next) return;
+    this.shiftMultiPlaceActive = next;
+    if (!next) {
+      const stampedDuringShift = this.shiftStampedCount > 0;
+      this.shiftStampedCount = 0;
+      if (stampedDuringShift && !this.multiPlaceEnabled && this.pendingPlacement) {
+        this.cancelPendingPlacement();
+        this.render();
+        return;
+      }
+    }
+    if (this.pendingPlacement) {
+      this.revalidatePendingPlacement(true);
+      this.render();
+    }
+  }
+
+  /**
+   * Instant Cancel / Deselect (Right-Click or Escape):
+   * Cancels active placement, exits Shift / UI multi-place, cancels Mortar/Spotlight retargeting,
+   * or deselects the currently inspected turret cleanly. Returns true if an active state was cleared.
+   */
+  cancelOrDeselectActiveAction(): boolean {
+    if (
+      this.pendingPlacement !== null ||
+      this.multiPlaceEnabled ||
+      this.shiftMultiPlaceActive
+    ) {
+      this.multiPlaceEnabled = false;
+      this.shiftMultiPlaceActive = false;
+      this.shiftStampedCount = 0;
+      this.cancelPendingPlacement();
+      if (this.isInteractiveMatch()) {
+        this.render();
+      }
+      return true;
+    }
+    if (this.retargetingMortar) {
+      this.cancelMortarRetarget();
+      this.render();
+      return true;
+    }
+    if (this.reaimingSpotlight) {
+      this.cancelSpotlightReaim();
+      this.render();
+      return true;
+    }
+    if (this.inspectedTowerId !== null) {
+      this.clearInspection();
+      this.render();
+      return true;
+    }
+    return false;
   }
 
   toggleMute(): boolean {
@@ -926,7 +1016,8 @@ export class SwarmEngine {
             cost: this.pendingPlacement.cost,
             invalidReason: this.pendingPlacement.invalidReason,
             snappedBarricadeSlotId: this.pendingPlacement.snappedBarricadeSlotId,
-            multiPlace: this.multiPlaceEnabled,
+            multiPlace: this.isEffectiveMultiPlace(),
+            shiftMultiPlace: this.shiftMultiPlaceActive,
           }
         : null,
       inspectedId: this.inspectedTowerId,
@@ -1437,10 +1528,14 @@ export class SwarmEngine {
 
     this.clearInspection();
     this.lastBlockedToastSlotId = null;
+    this.shiftStampedCount = 0;
 
-    let initX = this.camera.x;
-    let initY = this.camera.y;
+    const hoverAnchorX = this.lastHoverWorld ? this.lastHoverWorld.x : this.camera.x;
+    const hoverAnchorY = this.lastHoverWorld ? this.lastHoverWorld.y : this.camera.y;
+    let initX = hoverAnchorX;
+    let initY = hoverAnchorY;
     const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    const colR = getTowerCollisionHitboxRadius(def.footprintRadius);
 
     if (def.placementType === 'barricade') {
       const occupied = this.getOccupiedBarricadeSlotIds();
@@ -1452,8 +1547,8 @@ export class SwarmEngine {
       );
       const candidates = validOpen.length > 0 ? validOpen : openSlots;
       const openSlot = findNearestOpenBarricadeSlot(
-        this.camera.x,
-        this.camera.y,
+        hoverAnchorX,
+        hoverAnchorY,
         candidates,
         occupied
       );
@@ -1462,12 +1557,27 @@ export class SwarmEngine {
         initY = openSlot.y;
       }
     } else if (def.placementType === 'water' && this.level.waterZones.length > 0) {
-      const center = this.getShapeCenter(this.level.waterZones[0].shape);
-      initX = center.x;
-      initY = center.y;
+      if (
+        this.lastHoverWorld &&
+        validateTowerPlacement(
+          this.lastHoverWorld.x,
+          this.lastHoverWorld.y,
+          colR,
+          'water',
+          this.level,
+          this.getPlacedCollisionFootprints()
+        ).valid
+      ) {
+        initX = this.lastHoverWorld.x;
+        initY = this.lastHoverWorld.y;
+      } else {
+        const center = this.getShapeCenter(this.level.waterZones[0].shape);
+        initX = center.x;
+        initY = center.y;
+      }
     } else {
-      initX = Math.max(def.footprintRadius, Math.min(mapW - def.footprintRadius, initX));
-      initY = Math.max(def.footprintRadius, Math.min(mapH - def.footprintRadius, initY));
+      initX = Math.max(colR, Math.min(mapW - colR, initX));
+      initY = Math.max(colR, Math.min(mapH - colR, initY));
     }
 
     this.pendingPlacement = {
@@ -1491,6 +1601,17 @@ export class SwarmEngine {
     this.audio.unlockFromGesture();
     this.audio.playSelect();
     this.revalidatePendingPlacement(true);
+    this.render();
+  }
+
+  private getPlacedCollisionFootprints(): ExistingFootprint[] {
+    return this.placedTowers
+      .filter((t) => t.barricadeSlotId === null && t.mountedOnBarricadeId === null)
+      .map((t) => ({
+        x: t.x,
+        y: t.y,
+        footprintRadius: getTowerCollisionHitboxRadius(t.footprintRadius),
+      }));
   }
 
   /**
@@ -1686,31 +1807,42 @@ export class SwarmEngine {
       this.audio.playBuild();
       this.haptics.place();
 
-      if (this.multiPlaceEnabled) {
-        const occupied = this.getOccupiedBarricadeSlotIds();
-        const openSlots = this.barricadeSlots.filter((s) => !occupied.has(s.id));
-        const validOpen = openSlots.filter(
-          (s) =>
-            validateBarricadePlacement(this.graph, this.blockedEdgeIds, s.blocksEdges)
-              .valid
-        );
-        const candidates = validOpen.length > 0 ? validOpen : openSlots;
-        const nextSlot = findNearestOpenBarricadeSlot(
-          slot.x,
-          slot.y,
-          candidates,
-          occupied
-        );
-        if (nextSlot) {
-          p.cursorX = nextSlot.x;
-          p.cursorY = nextSlot.y;
-          p.worldX = nextSlot.x;
-          p.worldY = nextSlot.y;
-          this.lastBlockedToastSlotId = null;
-          this.revalidatePendingPlacement(true);
-        } else {
+      const nextBarricadeCost = this.getEffectiveBuildCost(def.id);
+      if (this.shiftMultiPlaceActive) {
+        this.shiftStampedCount += 1;
+      }
+      if (this.isEffectiveMultiPlace()) {
+        if (this.shiftMultiPlaceActive && !this.multiPlaceEnabled && this.cash < nextBarricadeCost) {
+          this.shiftStampedCount = 0;
           this.cancelPendingPlacement();
-          this.callbacks.onToast('All barricade slots occupied', 'info');
+          this.callbacks.onToast(`Out of cash for another ${def.name}`, 'info');
+        } else {
+          const occupied = this.getOccupiedBarricadeSlotIds();
+          const openSlots = this.barricadeSlots.filter((s) => !occupied.has(s.id));
+          const validOpen = openSlots.filter(
+            (s) =>
+              validateBarricadePlacement(this.graph, this.blockedEdgeIds, s.blocksEdges)
+                .valid
+          );
+          const candidates = validOpen.length > 0 ? validOpen : openSlots;
+          const nextSlot = findNearestOpenBarricadeSlot(
+            slot.x,
+            slot.y,
+            candidates,
+            occupied
+          );
+          if (nextSlot) {
+            p.cursorX = nextSlot.x;
+            p.cursorY = nextSlot.y;
+            p.worldX = nextSlot.x;
+            p.worldY = nextSlot.y;
+            this.lastBlockedToastSlotId = null;
+            this.revalidatePendingPlacement(true);
+          } else {
+            this.shiftStampedCount = 0;
+            this.cancelPendingPlacement();
+            this.callbacks.onToast('All barricade slots occupied', 'info');
+          }
         }
       } else {
         this.cancelPendingPlacement();
@@ -1819,24 +1951,35 @@ export class SwarmEngine {
     this.audio.playBuild();
     this.haptics.place();
 
-    if (this.multiPlaceEnabled) {
-      const nextSpot = findNextMultiPlacePosition(
-        placed.x,
-        placed.y,
-        def.footprintRadius,
-        def.placementType,
-        this.level,
-        this.placedTowers
-      );
-      p.phase = 'locked';
-      p.cursorX = nextSpot.x;
-      p.cursorY = nextSpot.y;
-      p.worldX = nextSpot.x;
-      p.worldY = nextSpot.y;
-      p.targetX = null;
-      p.targetY = null;
-      p.snappedPlatformBarricadeId = null;
-      this.revalidatePendingPlacement(true);
+    const nextBuildCost = this.getEffectiveBuildCost(def.id);
+    if (this.shiftMultiPlaceActive) {
+      this.shiftStampedCount += 1;
+    }
+    if (this.isEffectiveMultiPlace()) {
+      if (this.shiftMultiPlaceActive && !this.multiPlaceEnabled && this.cash < nextBuildCost) {
+        this.shiftStampedCount = 0;
+        this.cancelPendingPlacement();
+        this.callbacks.onToast(`Out of cash for another ${def.name}`, 'info');
+      } else {
+        const colR = getTowerCollisionHitboxRadius(def.footprintRadius);
+        const nextSpot = findNextMultiPlacePosition(
+          placed.x,
+          placed.y,
+          colR,
+          def.placementType,
+          this.level,
+          this.getPlacedCollisionFootprints()
+        );
+        p.phase = 'locked';
+        p.cursorX = nextSpot.x;
+        p.cursorY = nextSpot.y;
+        p.worldX = nextSpot.x;
+        p.worldY = nextSpot.y;
+        p.targetX = null;
+        p.targetY = null;
+        p.snappedPlatformBarricadeId = null;
+        this.revalidatePendingPlacement(true);
+      }
     } else {
       this.cancelPendingPlacement();
     }
@@ -1945,13 +2088,14 @@ export class SwarmEngine {
         p.invalidReason = affordable ? null : `Insufficient funds (Need $${cost})`;
       } else {
         p.snappedPlatformBarricadeId = null;
+        const colR = getTowerCollisionHitboxRadius(def.footprintRadius);
         const res = validateTowerPlacement(
           p.worldX,
           p.worldY,
-          def.footprintRadius,
+          colR,
           def.placementType,
           this.level,
-          this.placedTowers
+          this.getPlacedCollisionFootprints()
         );
         p.valid = res.valid;
         p.invalidReason = !res.valid
@@ -1962,7 +2106,8 @@ export class SwarmEngine {
       }
     }
 
-    const emitKey = `${p.towerId}|${p.phase}|${p.valid ? 1 : 0}|${p.affordable ? 1 : 0}|${p.cost}|${p.invalidReason ?? ''}|${p.snappedBarricadeSlotId ?? ''}|${p.snappedPlatformBarricadeId ?? ''}|${this.multiPlaceEnabled ? 1 : 0}|${p.targetX !== null ? Math.round(p.targetX) : 'n'}|${p.targetY !== null ? Math.round(p.targetY) : 'n'}`;
+    const effectiveMulti = this.isEffectiveMultiPlace();
+    const emitKey = `${p.towerId}|${p.phase}|${p.valid ? 1 : 0}|${p.affordable ? 1 : 0}|${p.cost}|${p.invalidReason ?? ''}|${p.snappedBarricadeSlotId ?? ''}|${p.snappedPlatformBarricadeId ?? ''}|${effectiveMulti ? 1 : 0}|${this.shiftMultiPlaceActive ? 1 : 0}|${p.targetX !== null ? Math.round(p.targetX) : 'n'}|${p.targetY !== null ? Math.round(p.targetY) : 'n'}`;
     if (forceEmit || emitKey !== p.lastEmittedKey) {
       p.lastEmittedKey = emitKey;
       this.callbacks.onPendingPlacementChange({
@@ -1979,7 +2124,8 @@ export class SwarmEngine {
         cost: p.cost,
         invalidReason: p.invalidReason,
         snappedBarricadeSlotId: p.snappedBarricadeSlotId,
-        multiPlace: this.multiPlaceEnabled,
+        multiPlace: effectiveMulti,
+        shiftMultiPlace: this.shiftMultiPlaceActive,
       });
     }
   }
@@ -2501,6 +2647,7 @@ export class SwarmEngine {
     this.canvas.removeEventListener('pointercancel', this.handlePointerUp);
     this.canvas.removeEventListener('pointerleave', this.handlePointerLeave);
     this.canvas.removeEventListener('wheel', this.handleWheel);
+    this.canvas.removeEventListener('contextmenu', this.handleContextMenu);
   }
 
   // -------------------------------------------------------------------------
@@ -3424,7 +3571,11 @@ export class SwarmEngine {
       const hazEdgeIdx = pool.edgeIdx[idx];
       if (hazEdgeIdx >= 0 && hazEdgeIdx < this.edgeHazardKind.length) {
         const hazKind = this.edgeHazardKind[hazEdgeIdx];
-        if (hazKind > 0) {
+        const enemyCoreR = getEnemyCombatHitboxRadius(pool.radius[idx]);
+        if (
+          hazKind > 0 &&
+          Math.abs(pool.laneOffset[idx]) <= LANE_HAZARD_CORE_HALF_WIDTH + enemyCoreR
+        ) {
           const hazTowerId = this.edgeHazardTowerId[hazEdgeIdx];
           const hazTower = hazTowerId > 0 ? this.findTowerByInstanceId(hazTowerId) : null;
           if (hazTower && hazTower.barricadeBranch) {
@@ -3998,6 +4149,7 @@ export class SwarmEngine {
         );
         // Zero-GC near-to-far insertion sort of up to pierceCount enemies along the ray
         const maxHits = Math.min(stats.pierceCount, this.railHitIdx.length);
+        const railCoreHalfW = getProjectileCollisionRadius(PROJ_RAIL);
         let hitCount = 0;
         for (let i = 0; i < beamCand; i++) {
           const eIdx = this.queryBuf[i];
@@ -4006,7 +4158,8 @@ export class SwarmEngine {
           const proj = px * dirX + py * dirY;
           if (proj < 0 || proj > beamLen) continue;
           const perpDist = Math.abs(px * -dirY + py * dirX);
-          if (perpDist > this.enemies.radius[eIdx] + 9) continue;
+          const enemyCoreR = getEnemyCombatHitboxRadius(this.enemies.radius[eIdx]);
+          if (perpDist > enemyCoreR + railCoreHalfW) continue;
 
           if (hitCount < maxHits) {
             let pos = hitCount++;
@@ -4152,8 +4305,10 @@ export class SwarmEngine {
 
       if (def.archetype === 'kinetic') {
         const pSpeed = stats.projectileSpeed || 700;
-        const dx = tx - sx;
-        const dy = ty - sy;
+        const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
+        st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
+        const dx = aimPt.x - sx;
+        const dy = aimPt.y - sy;
         const dist = Math.hypot(dx, dy) || 1;
         const ux = dx / dist;
         const uy = dy / dist;
@@ -4185,8 +4340,10 @@ export class SwarmEngine {
         this.audio.playShot('kinetic');
       } else if (def.archetype === 'gunboat') {
         const pSpeed = stats.projectileSpeed || 760;
-        const dx = tx - sx;
-        const dy = ty - sy;
+        const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
+        st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
+        const dx = aimPt.x - sx;
+        const dy = aimPt.y - sy;
         const dist = Math.hypot(dx, dy) || 1;
         const ux = dx / dist;
         const uy = dy / dist;
@@ -4239,7 +4396,7 @@ export class SwarmEngine {
           const dy = ey[eIdx] - sy;
           const dist = Math.hypot(dx, dy) || 1;
           const dot = (dx * dirX + dy * dirY) / dist;
-          if (dot >= cosThresh || dist < 24) {
+          if (dot >= cosThresh || dist < 20) {
             if (needsLos && !hasLineOfSight(sx, sy, ex[eIdx], ey[eIdx], tallObs)) {
               continue;
             }
@@ -4413,8 +4570,10 @@ export class SwarmEngine {
         this.audio.playShot('tesla');
       } else if (def.archetype === 'acid') {
         const pSpeed = stats.projectileSpeed || 480;
-        const dx = tx - sx;
-        const dy = ty - sy;
+        const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
+        st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
+        const dx = aimPt.x - sx;
+        const dy = aimPt.y - sy;
         const dist = Math.hypot(dx, dy) || 1;
         const ux = dx / dist;
         const uy = dy / dist;
@@ -4427,8 +4586,8 @@ export class SwarmEngine {
           this.projectiles.y[pIdx] = muzzleY;
           this.projectiles.startX[pIdx] = muzzleX;
           this.projectiles.startY[pIdx] = muzzleY;
-          this.projectiles.targetX[pIdx] = tx;
-          this.projectiles.targetY[pIdx] = ty;
+          this.projectiles.targetX[pIdx] = aimPt.x;
+          this.projectiles.targetY[pIdx] = aimPt.y;
           this.projectiles.vx[pIdx] = ux * pSpeed;
           this.projectiles.vy[pIdx] = uy * pSpeed;
           this.projectiles.damage[pIdx] = effDamage;
@@ -4467,8 +4626,10 @@ export class SwarmEngine {
           (critShot ? 1.5 : 1);
 
         const pSpeed = stats.projectileSpeed || 760;
-        const dx = tx - sx;
-        const dy = ty - sy;
+        const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
+        st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
+        const dx = aimPt.x - sx;
+        const dy = aimPt.y - sy;
         const dist = Math.hypot(dx, dy) || 1;
         const ux = dx / dist;
         const uy = dy / dist;
@@ -4496,6 +4657,44 @@ export class SwarmEngine {
     }
   }
 
+  /**
+   * Projects a moving enemy's current position forward by projectile flight time
+   * (clamped to the end of its current road segment) so visible tracers connect cleanly
+   * with the tightened 78% enemy combat hitbox without altering weapon stats.
+   */
+  private computePredictedTargetPoint(
+    eIdx: number,
+    sx: number,
+    sy: number,
+    projectileSpeed: number
+  ): { x: number; y: number } {
+    const pool = this.enemies;
+    const tx = pool.x[eIdx];
+    const ty = pool.y[eIdx];
+    const effSpeed = computeEffectiveMoveSpeed(
+      pool.baseSpeed[eIdx],
+      pool.slowTimer[eIdx],
+      pool.slowFactor[eIdx],
+      pool.stunTimer[eIdx],
+      pool.rallyTimer[eIdx],
+      pool.rallyMult[eIdx]
+    );
+    if (effSpeed <= 1) return { x: tx, y: ty };
+
+    const rawDist = Math.hypot(tx - sx, ty - sy);
+    const flightSec = Math.min(0.24, rawDist / Math.max(240, projectileSpeed)) * 0.88;
+    const edge = this.graph.edges[pool.edgeIdx[eIdx]];
+    const remainingOnEdge = edge
+      ? Math.max(0, edge.length - pool.edgeProgress[eIdx])
+      : 18;
+    const leadDist = Math.min(effSpeed * flightSec, remainingOnEdge + 4);
+    const ang = pool.angle[eIdx];
+    return {
+      x: tx + Math.cos(ang) * leadDist,
+      y: ty + Math.sin(ang) * leadDist,
+    };
+  }
+
   private findTowerByInstanceId(instanceId: number): PlacedTower | null {
     for (let i = 0; i < this.placedTowers.length; i++) {
       if (this.placedTowers[i].instanceId === instanceId) {
@@ -4507,6 +4706,8 @@ export class SwarmEngine {
 
   private stepProjectiles(dt: number): void {
     const p = this.projectiles;
+    // Maximum tightened boss combat hitbox radius (~13.3u) for broadphase spatial query
+    const maxEnemyCoreR = 14.5;
     for (let k = p.activeCount - 1; k >= 0; k--) {
       const idx = p.activeList[k];
       p.elapsed[idx] += dt;
@@ -4527,19 +4728,21 @@ export class SwarmEngine {
         p.x[idx] = nextX;
         p.y[idx] = nextY;
 
-        const hitRadius = 15;
+        const projCoreR = getProjectileCollisionRadius(PROJ_ACID);
         const segHalfLen = Math.hypot(nextX - prevX, nextY - prevY) * 0.5;
         const hitCount = this.spatialGrid.queryRadius(
           (prevX + nextX) * 0.5,
           (prevY + nextY) * 0.5,
-          hitRadius + segHalfLen,
+          maxEnemyCoreR + projCoreR + segHalfLen,
           this.enemies,
           this.queryBuf
         );
         let hitEnemy = -1;
-        let bestSq = hitRadius * hitRadius;
+        let bestSq = Infinity;
         for (let i = 0; i < hitCount; i++) {
           const eIdx = this.queryBuf[i];
+          const contactR =
+            getEnemyCombatHitboxRadius(this.enemies.radius[eIdx]) + projCoreR;
           const dSq = distSqPointToSegment(
             this.enemies.x[eIdx],
             this.enemies.y[eIdx],
@@ -4548,7 +4751,7 @@ export class SwarmEngine {
             nextX,
             nextY
           );
-          if (dSq <= bestSq) {
+          if (dSq <= contactR * contactR && dSq < bestSq) {
             bestSq = dSq;
             hitEnemy = eIdx;
           }
@@ -4602,24 +4805,25 @@ export class SwarmEngine {
         p.x[idx] = nextX;
         p.y[idx] = nextY;
 
-        // Swept segment-vs-circle hit query prevents fast projectiles from tunneling at high speeds
-        const hitRadius = 15;
-        const hitRadiusSq = hitRadius * hitRadius;
+        // Swept segment-vs-circle hit query using tightened 78% enemy & projectile core hitboxes
+        const projCoreR = getProjectileCollisionRadius(kind);
         const segHalfLen = Math.hypot(nextX - prevX, nextY - prevY) * 0.5;
         const midX = (prevX + nextX) * 0.5;
         const midY = (prevY + nextY) * 0.5;
         const hitCount = this.spatialGrid.queryRadius(
           midX,
           midY,
-          hitRadius + segHalfLen,
+          maxEnemyCoreR + projCoreR + segHalfLen,
           this.enemies,
           this.queryBuf
         );
 
         let targetIdx = -1;
-        let bestDistSq = hitRadiusSq;
+        let bestDistSq = Infinity;
         for (let i = 0; i < hitCount; i++) {
           const eIdx = this.queryBuf[i];
+          const contactR =
+            getEnemyCombatHitboxRadius(this.enemies.radius[eIdx]) + projCoreR;
           const dSq = distSqPointToSegment(
             this.enemies.x[eIdx],
             this.enemies.y[eIdx],
@@ -4628,7 +4832,7 @@ export class SwarmEngine {
             nextX,
             nextY
           );
-          if (dSq <= bestDistSq) {
+          if (dSq <= contactR * contactR && dSq < bestDistSq) {
             bestDistSq = dSq;
             targetIdx = eIdx;
           }
@@ -5441,6 +5645,11 @@ export class SwarmEngine {
     // 9. Ghost Tower & exact footprint outline in PENDING_PLACEMENT / tray-drag
     this.renderPendingPlacementGhost(ctx);
 
+    // 9b. Alpha / Dev Tools: DEBUG_HITBOXES wireframe audit overlay (collision core vs sprite bounds)
+    if (this.settings.debugHitboxes) {
+      this.renderDebugHitboxesOverlay(ctx);
+    }
+
     // 10. Peripheral damage flash
     if (this.baseHitFlash > 0) {
       const { width: mapW, height: mapH } = getLevelDimensions(this.level);
@@ -5450,6 +5659,10 @@ export class SwarmEngine {
     }
 
     ctx.restore();
+
+    if (this.settings.debugHitboxes && this.isInteractiveMatch()) {
+      this.renderDebugHitboxesLegend(ctx);
+    }
   }
 
   private renderDangerHeatOverlay(ctx: CanvasRenderingContext2D): void {
@@ -6570,6 +6783,28 @@ export class SwarmEngine {
     ctx.restore();
   }
 
+  private renderGhostMultiBadge(ctx: CanvasRenderingContext2D, offsetY: number): void {
+    if (!this.isEffectiveMultiPlace()) return;
+    const isLight = this.themePalette.isLight;
+    ctx.save();
+    ctx.font = '800 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = 'xMULTI';
+    const padW = 46;
+    const padH = 16;
+    ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(11, 18, 28, 0.92)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-padW * 0.5, offsetY - padH * 0.5, padW, padH, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = isLight ? '#0369a1' : '#7dd3fc';
+    ctx.fillText(label, 0, offsetY + 0.5);
+    ctx.restore();
+  }
+
   private renderPendingPlacementGhost(ctx: CanvasRenderingContext2D): void {
     const p = this.pendingPlacement;
     if (!p || !this.isInteractiveMatch()) return;
@@ -6588,6 +6823,7 @@ export class SwarmEngine {
       ctx.roundRect(-20, -14, 40, 28, 5);
       ctx.fill();
       ctx.stroke();
+      this.renderGhostMultiBadge(ctx, -24);
       ctx.restore();
       return;
     }
@@ -6609,6 +6845,7 @@ export class SwarmEngine {
     );
 
     const r = def.footprintRadius;
+    const colR = getTowerCollisionHitboxRadius(r);
     ctx.save();
     ctx.translate(p.worldX, p.worldY);
 
@@ -6619,39 +6856,297 @@ export class SwarmEngine {
           ? 'rgba(52, 211, 153, 0.16)'
           : 'rgba(239, 68, 68, 0.26)';
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.arc(0, 0, colR, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle =
       p.phase === 'aiming' ? '#38bdf8' : ok ? '#34d399' : '#ef4444';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.arc(0, 0, colR, 0, Math.PI * 2);
     ctx.stroke();
 
     if (ok || p.phase === 'aiming') {
-      ctx.strokeStyle = 'rgba(248, 250, 252, 0.7)';
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
       ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
       ctx.beginPath();
-      ctx.arc(0, 0, r - 2, 0, Math.PI * 2);
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.setLineDash([]);
     }
 
     if (p.phase === 'locked') {
       ctx.strokeStyle = ok ? '#f8fafc' : '#fca5a5';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(-r - 6, 0);
-      ctx.lineTo(-r - 2, 0);
-      ctx.moveTo(r + 2, 0);
-      ctx.lineTo(r + 6, 0);
-      ctx.moveTo(0, -r - 6);
-      ctx.lineTo(0, -r - 2);
-      ctx.moveTo(0, r + 2);
-      ctx.lineTo(0, r + 6);
+      ctx.moveTo(-r - 5, 0);
+      ctx.lineTo(-r - 1, 0);
+      ctx.moveTo(r + 1, 0);
+      ctx.lineTo(r + 5, 0);
+      ctx.moveTo(0, -r - 5);
+      ctx.lineTo(0, -r - 1);
+      ctx.moveTo(0, r + 1);
+      ctx.lineTo(0, r + 5);
       ctx.stroke();
     }
 
+    this.renderGhostMultiBadge(ctx, -r - 14);
+    ctx.restore();
+  }
+
+  /**
+   * Alpha / Dev Tools: `DEBUG_HITBOXES` wireframe overlay.
+   * Renders outer visible sprite bounds (dashed amber) vs. tightened real collision hitboxes
+   * (solid lime for zombies/bosses, cyan for turrets/barricades, magenta for projectiles/beams)
+   * plus generous 48px+ mobile touch-tap rings (faint dotted sky-blue).
+   */
+  private renderDebugHitboxesOverlay(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+
+    // 1. Obstacles & Base Core collision bounds
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 3]);
+    for (const obs of this.level.mapObstacles) {
+      if (!obs.blocksPlacement) continue;
+      if (obs.shape.kind === 'rect') {
+        ctx.strokeRect(obs.shape.x, obs.shape.y, obs.shape.width, obs.shape.height);
+      } else if (obs.shape.kind === 'circle') {
+        ctx.beginPath();
+        ctx.arc(obs.shape.x, obs.shape.y, obs.shape.radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    for (const n of this.level.nodes) {
+      if (n.kind === 'base') {
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, BASE_NODE_RADIUS, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
+
+    // 2. Placed Turrets, Barricades & Lane Hazard Strips
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const st = this.placedTowers[i];
+      if (st.barricadeSlotId !== null) {
+        const box = getBarricadeHitboxBounds(st.barricadeBranch);
+        // Outer visible sprite box (amber dashed)
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 3]);
+        ctx.strokeRect(
+          st.x - box.visualHalfW,
+          st.y - box.visualHalfH,
+          box.visualHalfW * 2,
+          box.visualHalfH * 2
+        );
+        // Tightened 78% collision core box (solid cyan)
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.7;
+        ctx.strokeRect(
+          st.x - box.coreHalfW,
+          st.y - box.coreHalfH,
+          box.coreHalfW * 2,
+          box.coreHalfH * 2
+        );
+
+        // Spike/Slime strip lane hazard bounds
+        if (st.barricadeBranch === 'spike_strip' || st.barricadeBranch === 'slime_strip') {
+          const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
+          if (slot) {
+            for (const eid of slot.blocksEdges) {
+              const eIdx = this.graph.edgeIndexById[eid];
+              if (eIdx === undefined) continue;
+              const edge = this.graph.edges[eIdx];
+              // Outer visual strip half-width (dashed amber)
+              ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+              ctx.lineWidth = 1.1;
+              ctx.setLineDash([4, 4]);
+              for (const sign of [-1, 1]) {
+                ctx.beginPath();
+                ctx.moveTo(
+                  edge.ax + edge.nx * LANE_HAZARD_VISUAL_HALF_WIDTH * sign,
+                  edge.ay + edge.ny * LANE_HAZARD_VISUAL_HALF_WIDTH * sign
+                );
+                ctx.lineTo(
+                  edge.bx + edge.nx * LANE_HAZARD_VISUAL_HALF_WIDTH * sign,
+                  edge.by + edge.ny * LANE_HAZARD_VISUAL_HALF_WIDTH * sign
+                );
+                ctx.stroke();
+              }
+              // Tightened 78% hazard core half-width (solid cyan)
+              ctx.setLineDash([]);
+              ctx.strokeStyle = '#22d3ee';
+              ctx.lineWidth = 1.5;
+              for (const sign of [-1, 1]) {
+                ctx.beginPath();
+                ctx.moveTo(
+                  edge.ax + edge.nx * LANE_HAZARD_CORE_HALF_WIDTH * sign,
+                  edge.ay + edge.ny * LANE_HAZARD_CORE_HALF_WIDTH * sign
+                );
+                ctx.lineTo(
+                  edge.bx + edge.nx * LANE_HAZARD_CORE_HALF_WIDTH * sign,
+                  edge.by + edge.ny * LANE_HAZARD_CORE_HALF_WIDTH * sign
+                );
+                ctx.stroke();
+              }
+            }
+          }
+        }
+      } else {
+        const spriteR = st.footprintRadius;
+        const coreR = getTowerCollisionHitboxRadius(spriteR);
+        const tapR = getInteractiveTapRadiusWorld(spriteR, this.camera.zoom);
+
+        // Generous 48px+ mobile touch-tap padding ring (subtle dotted sky)
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 4]);
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, tapR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Outer visible sprite radius (dashed amber)
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, spriteR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Tightened 80% collision hitbox radius (solid cyan)
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, coreR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // 3. Active Pending Ghost wireframe
+    if (this.pendingPlacement) {
+      const pDef = TOWER_BY_ID[this.pendingPlacement.towerId];
+      if (pDef && pDef.placementType !== 'barricade') {
+        const spriteR = pDef.footprintRadius;
+        const coreR = getTowerCollisionHitboxRadius(spriteR);
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(this.pendingPlacement.worldX, this.pendingPlacement.worldY, spriteR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.arc(this.pendingPlacement.worldX, this.pendingPlacement.worldY, coreR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // 4. Zombies & Bosses (batched outer sprite dashed vs batched 78% combat hitbox solid lime)
+    const ep = this.enemies;
+    if (ep.activeCount > 0) {
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
+      ctx.lineWidth = 1.05;
+      ctx.setLineDash([2.5, 2.5]);
+      ctx.beginPath();
+      for (let k = 0; k < ep.activeCount; k++) {
+        const idx = ep.activeList[k];
+        if (ep.koTimer[idx] > 0) continue;
+        const vr = ep.radius[idx];
+        ctx.moveTo(ep.x[idx] + vr, ep.y[idx]);
+        ctx.arc(ep.x[idx], ep.y[idx], vr, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let k = 0; k < ep.activeCount; k++) {
+        const idx = ep.activeList[k];
+        if (ep.koTimer[idx] > 0) continue;
+        const cr = getEnemyCombatHitboxRadius(ep.radius[idx]);
+        ctx.moveTo(ep.x[idx] + cr, ep.y[idx]);
+        ctx.arc(ep.x[idx], ep.y[idx], cr, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+    }
+
+    // 5. Projectiles & Railgun Beams
+    const pp = this.projectiles;
+    if (pp.activeCount > 0) {
+      for (let k = 0; k < pp.activeCount; k++) {
+        const idx = pp.activeList[k];
+        const kind = pp.kind[idx];
+        if (kind === PROJ_CRYO_RING || kind === PROJ_LIGHTNING) continue;
+        if (kind === PROJ_RAIL) {
+          const sx = pp.startX[idx];
+          const sy = pp.startY[idx];
+          const ex = pp.targetX[idx];
+          const ey = pp.targetY[idx];
+          const len = Math.hypot(ex - sx, ey - sy);
+          if (len > 1) {
+            const nx = -(ey - sy) / len;
+            const ny = (ex - sx) / len;
+            const coreW = getProjectileCollisionRadius(PROJ_RAIL);
+            ctx.setLineDash([]);
+            ctx.strokeStyle = '#f472b6';
+            ctx.lineWidth = 1.3;
+            for (const sign of [-1, 1]) {
+              ctx.beginPath();
+              ctx.moveTo(sx + nx * coreW * sign, sy + ny * coreW * sign);
+              ctx.lineTo(ex + nx * coreW * sign, ey + ny * coreW * sign);
+              ctx.stroke();
+            }
+          }
+          continue;
+        }
+        const visR = getProjectileVisualRadius(kind);
+        const colR = getProjectileCollisionRadius(kind);
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath();
+        ctx.arc(pp.x[idx], pp.y[idx], visR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#f472b6';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(pp.x[idx], pp.y[idx], colR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private renderDebugHitboxesLegend(ctx: CanvasRenderingContext2D): void {
+    const isLight = this.themePalette.isLight;
+    ctx.save();
+    ctx.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const text = 'DEBUG_HITBOXES · SOLID: HITBOX (78-80%) · DASHED: SPRITE · DOTTED: 48px+ TAP';
+    const tw = Math.min(this.cssWidth - 16, ctx.measureText(text).width + 18);
+    const x = Math.max(8, this.cssWidth - tw - 10);
+    const y = 8;
+    ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.92)' : 'rgba(9, 14, 22, 0.88)';
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(x, y, tw, 20, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = isLight ? '#0f172a' : '#e2e8f0';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + 9, y + 10.5, tw - 16);
     ctx.restore();
   }
 
@@ -7674,14 +8169,14 @@ export class SwarmEngine {
   }
 
   private findTowerAtWorld(wx: number, wy: number): PlacedTower | null {
-    const minTouchWorldR = 22 / Math.max(0.25, this.camera.zoom);
     let bestCombat: PlacedTower | null = null;
     let bestCombatDistSq = Infinity;
     let bestBarricade: PlacedTower | null = null;
     let bestBarricadeDistSq = Infinity;
     for (let i = 0; i < this.placedTowers.length; i++) {
       const t = this.placedTowers[i];
-      const hitR = Math.max(t.footprintRadius + 6, minTouchWorldR);
+      // Generous 48px+ screen-space diameter touch-tap padding (unaffected by tightened combat hitboxes)
+      const hitR = getInteractiveTapRadiusWorld(t.footprintRadius, this.camera.zoom);
       const dx = wx - t.x;
       const dy = wy - t.y;
       const dSq = dx * dx + dy * dy;
@@ -7744,11 +8239,29 @@ export class SwarmEngine {
     this.canvas.addEventListener('pointercancel', this.handlePointerUp);
     this.canvas.addEventListener('pointerleave', this.handlePointerLeave);
     this.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
+    this.canvas.addEventListener('contextmenu', this.handleContextMenu);
   }
+
+  private handleContextMenu = (e: MouseEvent): void => {
+    e.preventDefault();
+    if (!this.isInteractiveMatch()) return;
+    this.cancelOrDeselectActiveAction();
+  };
 
   private handlePointerDown = (e: PointerEvent): void => {
     if (!this.isInteractiveMatch()) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'mouse') {
+      this.lastHoverWorld = this.clientToWorld(e.clientX, e.clientY);
+      if (e.button === 2) {
+        e.preventDefault();
+        this.cancelOrDeselectActiveAction();
+        return;
+      }
+      if (e.button !== 0) return;
+      if (e.shiftKey !== this.shiftMultiPlaceActive) {
+        this.setShiftMultiPlaceActive(e.shiftKey);
+      }
+    }
     this.audio.unlockFromGesture();
 
     try {
@@ -7822,6 +8335,13 @@ export class SwarmEngine {
   private handlePointerMove = (e: PointerEvent): void => {
     if (!this.isInteractiveMatch()) return;
 
+    if (e.pointerType === 'mouse') {
+      this.lastHoverWorld = this.clientToWorld(e.clientX, e.clientY);
+      if (e.shiftKey !== this.shiftMultiPlaceActive) {
+        this.setShiftMultiPlaceActive(e.shiftKey);
+      }
+    }
+
     const prev = this.activePointers.get(e.pointerId);
     if (!prev) {
       if (this.isBarricadeSetupPhase) {
@@ -7832,11 +8352,30 @@ export class SwarmEngine {
         return;
       }
       if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar || this.reaimingSpotlight) {
+        if (e.pointerType === 'mouse' && this.pendingPlacement?.phase === 'aiming') {
+          const w = this.clientToWorld(e.clientX, e.clientY);
+          this.aimPendingTowardWorld(w.x, w.y);
+          this.render();
+        }
         this.canvas.style.cursor = 'crosshair';
         return;
       }
       if (this.pendingPlacement?.phase === 'locked') {
         const def = TOWER_BY_ID[this.pendingPlacement.towerId];
+        // PC QoL: while holding Shift in Multi-Place, keep the ghost attached directly to the mouse cursor
+        if (e.pointerType === 'mouse' && this.shiftMultiPlaceActive && def) {
+          const w = this.clientToWorld(e.clientX, e.clientY);
+          const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+          const colR = getTowerCollisionHitboxRadius(def.footprintRadius);
+          this.pendingPlacement.cursorX = Math.max(colR, Math.min(mapW - colR, w.x));
+          this.pendingPlacement.cursorY = Math.max(colR, Math.min(mapH - colR, w.y));
+          this.pendingPlacement.worldX = this.pendingPlacement.cursorX;
+          this.pendingPlacement.worldY = this.pendingPlacement.cursorY;
+          this.revalidatePendingPlacement(false);
+          this.canvas.style.cursor = 'crosshair';
+          this.render();
+          return;
+        }
         const rect = this.canvas.getBoundingClientRect();
         const ghostScreen = this.camera.worldToScreen(
           this.pendingPlacement.worldX,
@@ -8025,6 +8564,10 @@ export class SwarmEngine {
 
     if (!this.isInteractiveMatch()) return;
 
+    if (e.pointerType === 'mouse' && e.shiftKey !== this.shiftMultiPlaceActive) {
+      this.setShiftMultiPlaceActive(e.shiftKey);
+    }
+
     if (this.isBarricadeSetupPhase) {
       if (
         wasTracked &&
@@ -8047,6 +8590,21 @@ export class SwarmEngine {
       this.canvas.style.cursor = 'crosshair';
       if (endedPinch) {
         this.emitHud(true);
+        return;
+      }
+      // PC Shift-Click during Stage 2 Aiming locks aim and stamps immediately
+      if (
+        e.pointerType === 'mouse' &&
+        wasTracked &&
+        remainingBeforeDelete === 1 &&
+        !this.gestureDragged &&
+        this.pendingPlacement?.phase === 'aiming' &&
+        (e.shiftKey || this.shiftMultiPlaceActive)
+      ) {
+        const w = this.clientToWorld(e.clientX, e.clientY);
+        this.aimPendingTowardWorld(w.x, w.y);
+        this.confirmPendingPlacement();
+        this.render();
       }
       return;
     }
@@ -8060,23 +8618,43 @@ export class SwarmEngine {
       if (
         wasTracked &&
         remainingBeforeDelete === 1 &&
-        !this.gestureDragged &&
-        TOWER_BY_ID[this.pendingPlacement.towerId]?.placementType === 'barricade'
+        !this.gestureDragged
       ) {
-        const { x, y } = this.clientToWorld(e.clientX, e.clientY);
-        const tapRadius = Math.max(
-          BARRICADE_SNAP_RADIUS,
-          34 / Math.max(0.25, this.camera.zoom)
-        );
-        const tappedSlot = findNearestOpenBarricadeSlot(
-          x,
-          y,
-          this.barricadeSlots,
-          this.getOccupiedBarricadeSlotIds(),
-          tapRadius
-        );
-        if (tappedSlot) {
-          this.jumpPendingBarricadeToSlot(tappedSlot);
+        const def = TOWER_BY_ID[this.pendingPlacement.towerId];
+        // PC QoL: Shift-Click directly stamps the selected turret at the clicked spot
+        if (
+          e.pointerType === 'mouse' &&
+          def &&
+          (e.shiftKey || this.shiftMultiPlaceActive)
+        ) {
+          const w = this.clientToWorld(e.clientX, e.clientY);
+          const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+          const colR = getTowerCollisionHitboxRadius(def.footprintRadius);
+          this.pendingPlacement.cursorX = Math.max(colR, Math.min(mapW - colR, w.x));
+          this.pendingPlacement.cursorY = Math.max(colR, Math.min(mapH - colR, w.y));
+          this.pendingPlacement.worldX = this.pendingPlacement.cursorX;
+          this.pendingPlacement.worldY = this.pendingPlacement.cursorY;
+          this.revalidatePendingPlacement(true);
+          this.confirmPendingPlacement();
+          this.render();
+          return;
+        }
+        if (def?.placementType === 'barricade') {
+          const { x, y } = this.clientToWorld(e.clientX, e.clientY);
+          const tapRadius = Math.max(
+            BARRICADE_SNAP_RADIUS,
+            34 / Math.max(0.25, this.camera.zoom)
+          );
+          const tappedSlot = findNearestOpenBarricadeSlot(
+            x,
+            y,
+            this.barricadeSlots,
+            this.getOccupiedBarricadeSlotIds(),
+            tapRadius
+          );
+          if (tappedSlot) {
+            this.jumpPendingBarricadeToSlot(tappedSlot);
+          }
         }
       }
       return;
@@ -8123,6 +8701,7 @@ export class SwarmEngine {
 
   private handlePointerLeave = (): void => {
     this.hoveredTowerId = null;
+    this.lastHoverWorld = null;
     if (this.activePointers.size === 0) {
       this.canvas.style.cursor =
         this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar

@@ -3,8 +3,14 @@ import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { DEFAULT_AVATAR_ID, isAvatarUnlocked, sanitizeAccountProfile } from './config/account';
 import { sanitizeEquippedCosmetics } from './config/cosmetics';
 import { CosmeticsProvider } from './config/cosmeticsContext';
+import {
+  inspectKeyboardEventTarget,
+  resolveBuildSlotHotkeyIndex,
+  shouldIgnoreGameplayHotkey,
+} from './config/hotkeys';
 import { LEVEL_BY_ID, LEVEL_DEFS } from './config/levels';
 import { DEFAULT_THEME_ID, applyThemeToDocument } from './config/themes';
+import { TOWER_DEFS } from './config/towers';
 import {
   AvatarId,
   EnemyArchetype,
@@ -764,6 +770,23 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') {
+        if (
+          !shouldIgnoreGameplayHotkey({
+            screen: hud.screen,
+            activeOverlay,
+            upgradeSheetOpen,
+            hasActiveIntelAlert: Boolean(activeIntelEnemy),
+            isBarricadeSetupPhase: Boolean(hud.isBarricadeSetupPhase),
+            isResetDraining: Boolean(resetDrain),
+            ...inspectKeyboardEventTarget(e.target),
+          })
+        ) {
+          engineRef.current?.setShiftMultiPlaceActive(true);
+        }
+        return;
+      }
+
       if (e.repeat) return;
 
       // Keep inputs locked during the post-reset stat-drain animation
@@ -785,14 +808,6 @@ export default function App() {
         return;
       }
 
-      if (hud.screen === 'title') {
-        if (activeMenuTab === 'play' && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          handleStart();
-        }
-        return;
-      }
-
       if (upgradeSheetOpen) {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -801,18 +816,73 @@ export default function App() {
         return;
       }
 
+      const targetMeta = inspectKeyboardEventTarget(e.target);
+
+      if (hud.screen === 'title') {
+        if (
+          !targetMeta.isTargetContentEditable &&
+          targetMeta.targetTagName !== 'INPUT' &&
+          targetMeta.targetTagName !== 'TEXTAREA' &&
+          targetMeta.targetTagName !== 'SELECT' &&
+          !targetMeta.isInsideModalDialog &&
+          activeMenuTab === 'play' &&
+          (e.key === 'Enter' || e.key === ' ')
+        ) {
+          e.preventDefault();
+          handleStart();
+        }
+        return;
+      }
+
       if (hud.screen === 'playing' || hud.screen === 'paused') {
         if (e.key === 'Escape') {
-          if (inspectedTower?.retargetingMortar) {
-            engineRef.current?.cancelMortarRetarget();
-          } else if (pendingPlacement) {
-            engineRef.current?.cancelPendingPlacement();
-          } else if (inspectedTower) {
-            engineRef.current?.clearInspection();
-          } else {
+          e.preventDefault();
+          const cancelled = engineRef.current?.cancelOrDeselectActiveAction() ?? false;
+          if (!cancelled) {
             handleOpenMenu();
           }
-        } else if (
+          return;
+        }
+
+        // Strict guardrail: ignore all gameplay hotkeys whenever any text input, seed field, slider, dialog, or setup bar is active
+        if (
+          shouldIgnoreGameplayHotkey({
+            screen: hud.screen,
+            activeOverlay,
+            upgradeSheetOpen,
+            hasActiveIntelAlert: Boolean(activeIntelEnemy),
+            isBarricadeSetupPhase: Boolean(hud.isBarricadeSetupPhase),
+            isResetDraining: Boolean(resetDrain),
+            ctrlKey: e.ctrlKey,
+            metaKey: e.metaKey,
+            altKey: e.altKey,
+            ...targetMeta,
+          })
+        ) {
+          return;
+        }
+
+        // 1–8 Number Hotkeys -> Quick-Select corresponding build-bar slot
+        const slotIdx = resolveBuildSlotHotkeyIndex(e.key, e.code);
+        if (slotIdx >= 0 && slotIdx < TOWER_DEFS.length) {
+          e.preventDefault();
+          const slotTower = TOWER_DEFS[slotIdx];
+          if (!effectiveSave.unlockedTowers.includes(slotTower.id)) {
+            getSharedAudio().playError();
+            showToast(
+              `Classified turret — unlock in Armory for ${slotTower.starUnlockCost}★`,
+              'info'
+            );
+          } else {
+            if (e.shiftKey) {
+              engineRef.current?.setShiftMultiPlaceActive(true);
+            }
+            engineRef.current?.startPendingPlacement(slotTower.id);
+          }
+          return;
+        }
+
+        if (
           e.key === 'Enter' &&
           (pendingPlacement?.phase === 'locked' ||
             pendingPlacement?.phase === 'aiming')
@@ -822,6 +892,9 @@ export default function App() {
         } else if (e.key === 'Enter' && inspectedTower?.retargetingMortar) {
           e.preventDefault();
           engineRef.current?.confirmMortarRetarget();
+        } else if (e.key === 'Enter' && inspectedTower?.reaimingSpotlight) {
+          e.preventDefault();
+          engineRef.current?.confirmSpotlightReaim();
         } else if (e.key === 'p' || e.key === 'P' || e.key === ' ') {
           e.preventDefault();
           engineRef.current?.togglePause();
@@ -831,16 +904,10 @@ export default function App() {
           engineRef.current?.toggleMute();
         } else if (e.key === '`' || e.key === 'h' || e.key === 'H') {
           engineRef.current?.setSpeed(0.5);
-        } else if (e.key === '1') {
+        } else if (e.key === '[') {
           engineRef.current?.setSpeed(1);
-        } else if (e.key === '2') {
-          engineRef.current?.setSpeed(2);
-        } else if (e.key === '3') {
-          engineRef.current?.setSpeed(3);
-        } else if (e.key === '4') {
-          engineRef.current?.setSpeed(4);
-        } else if (e.key === '5') {
-          engineRef.current?.setSpeed(5);
+        } else if (e.key === ']') {
+          engineRef.current?.cycleSpeed();
         } else if (e.key === 'w' || e.key === 'W') {
           engineRef.current?.callNextWaveEarly();
         } else if (e.key === '0' || e.key === 'r' || e.key === 'R') {
@@ -849,10 +916,27 @@ export default function App() {
       }
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Shift') {
+        engineRef.current?.setShiftMultiPlaceActive(false);
+      }
+    };
+
+    const onWindowBlur = () => {
+      engineRef.current?.setShiftMultiPlaceActive(false);
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
+    };
   }, [
     hud.screen,
+    hud.isBarricadeSetupPhase,
     activeMenuTab,
     activeOverlay,
     activeIntelEnemy,
@@ -860,6 +944,8 @@ export default function App() {
     inspectedTower,
     upgradeSheetOpen,
     resetDrain,
+    effectiveSave.unlockedTowers,
+    showToast,
     handleStart,
     handleAcknowledgeIntel,
     handleOpenMenu,
@@ -902,6 +988,15 @@ export default function App() {
       <div className="relative flex-1 min-h-0 w-full flex flex-col [@media(min-aspect-ratio:115/100)]:flex-row overflow-hidden">
         <div
           ref={playfieldRef}
+          onContextMenu={(e) => {
+            if (!showGameplayHud) return;
+            e.preventDefault();
+            if (upgradeSheetOpen) {
+              handleCloseUpgradeSheet();
+            } else {
+              engineRef.current?.cancelOrDeselectActiveAction();
+            }
+          }}
           className="relative flex-1 min-h-0 min-w-0 overflow-hidden"
         >
           <canvas
@@ -1063,6 +1158,7 @@ export default function App() {
             cash={hud.cash}
             unlockedTowers={effectiveSave.unlockedTowers}
             activeTowerId={pendingPlacement?.towerId ?? null}
+            multiPlaceActive={Boolean(pendingPlacement?.multiPlace)}
             getEffectiveCost={getEffectiveCost}
             onBeginDrag={(id, x, y) => engineRef.current?.beginTrayDrag(id, x, y)}
             onUpdateDrag={(x, y) => engineRef.current?.updateTrayDrag(x, y)}

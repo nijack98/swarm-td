@@ -71,6 +71,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   floatingLabels: true,
   theme: DEFAULT_THEME_ID,
   fpsCap: 60,
+  debugHitboxes: false,
 };
 
 export function isValidFpsCap(val: unknown): val is FpsCap {
@@ -131,6 +132,8 @@ export function sanitizeGameSettings(
     fpsCap: isValidFpsCap(raw.fpsCap)
       ? raw.fpsCap
       : DEFAULT_GAME_SETTINGS.fpsCap,
+    debugHitboxes:
+      typeof raw.debugHitboxes === 'boolean' ? raw.debugHitboxes : false,
   };
 }
 
