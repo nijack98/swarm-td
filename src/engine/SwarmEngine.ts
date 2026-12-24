@@ -140,6 +140,10 @@ import {
   ProjectilePool,
 } from './pools';
 import {
+  DEFAULT_GENERATOR_OPTIONS,
+  generateProceduralMap,
+} from './mapGenerator';
+import {
   awardEndlessStarInSave,
   bankBiomassInSave,
   computePlayerModifiers,
@@ -542,7 +546,7 @@ export class SwarmEngine {
 
     this.setupResize();
     this.setupPointerListeners();
-    this.enterMenuIdle();
+    this.startAttractMode();
   }
 
   private startLoop(): void {
@@ -718,7 +722,47 @@ export class SwarmEngine {
   }
 
   startAttractMode(): void {
-    this.enterMenuIdle();
+    this.bankProgressOnAbandon();
+    this.stopLoop();
+    this.audio.setEnabled(false);
+    this.screen = 'title';
+    this.attractMode = true;
+    this.speed = 1;
+    this.lastNonZeroSpeed = 1;
+    this.multiPlaceEnabled = false;
+    this.shiftMultiPlaceActive = false;
+    this.shiftStampedCount = 0;
+    this.undoStack = [];
+    this.tutorialClonesPlaced = 0;
+    this.tutorialActivePadId = null;
+    this.tutorialHighlightTurretMode = 'none';
+    this.tutorialShowCloneArrow = false;
+    this.tutorialStrictStepId = null;
+    this.cancelPendingPlacement();
+    this.clearInspection();
+
+    const randomSeed =
+      Math.floor((Math.random() * 0xfffffe + Date.now()) % 0xffffff) || 1;
+    const demoLevel = generateProceduralMap({
+      ...DEFAULT_GENERATOR_OPTIONS,
+      size: 'medium',
+      archetype: 'random',
+      spawnCount: 'random',
+      waterStyle: 'random',
+      coverDensity: 'light',
+      twistiness: 'balanced',
+      seed: randomSeed,
+    });
+
+    this.loadLevelInternal(demoLevel, 'normal', true);
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      this.applyCanvasResize(rect.width, rect.height, true);
+    }
+    this.emitHud(true);
+    if (typeof document === 'undefined' || !document.hidden) {
+      this.startLoop();
+    }
   }
 
   startLevel(levelId: string, mode: GameMode): void {
@@ -3798,105 +3842,142 @@ export class SwarmEngine {
   }
 
   private setupAttractDemo(): void {
-    // Seal upper and lower outer lanes on Level 1 to showcase Hard Maze center kill-zone + Gunboat in water!
-    for (const slotId of ['b1', 'b3']) {
-      const slot = this.barricadeSlots.find((s) => s.id === slotId);
-      if (!slot) continue;
-      for (const eid of slot.blocksEdges) this.blockedEdgeIds.add(eid);
-      this.placedTowers.push({
-        instanceId: this.nextTowerInstanceId++,
-        x: slot.x,
-        y: slot.y,
-        footprintRadius: TOWER_BY_ID.barricade.footprintRadius,
-        towerId: 'barricade',
-        trackRanks: createDefaultTrackRanks(),
-        angle: 0,
-        cooldown: 0,
-        recoil: 0,
-        shotCounter: 0,
-        flameVisualTimer: 0,
-        targetPriority: 'first',
-        kills: 0,
-        totalInvested: 35,
-        barricadeSlotId: slot.id,
-        barricadeBranch: null,
-        barricadeTier: 0,
-        mountedTowerId: null,
-        mountedOnBarricadeId: null,
-        spotlightLockedAngle: null,
-        rampTargetIdx: -1,
-        rampStacks: 0,
-        rampDecayTimer: 0,
-        mortarTargetX: null,
-        mortarTargetY: null,
-        railgunAimAngle: null,
-      });
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+
+    // Pick a focal road midpoint near the middle of the map for Mortar/Railgun framing
+    let focusX = mapW * 0.5;
+    let focusY = mapH * 0.5;
+    if (this.graph.edges.length > 0) {
+      let bestDist = Infinity;
+      for (const edge of this.graph.edges) {
+        const mx = (edge.ax + edge.bx) * 0.5;
+        const my = (edge.ay + edge.by) * 0.5;
+        const d = Math.hypot(mx - mapW * 0.5, my - mapH * 0.5);
+        if (d < bestDist) {
+          bestDist = d;
+          focusX = mx;
+          focusY = my;
+        }
+      }
     }
 
-    const demoTowers: {
-      towerId: string;
-      x: number;
-      y: number;
-      ranks: TowerTrackRanks;
-      mortarTarget?: { x: number; y: number };
-      railgunAngle?: number;
-    }[] = [
-      {
-        towerId: 'gunboat',
-        x: 422,
-        y: 179,
-        ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
-      },
-      {
-        towerId: 'pyro',
-        x: 356,
-        y: 318,
-        ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
-      },
-      {
-        towerId: 'vulcan',
-        x: 484,
-        y: 318,
-        ranks: { damage: 3, fireRate: 3, coreStat: 2, uniquePerk: 2 },
-      },
-      {
-        towerId: 'cryo',
-        x: 248,
-        y: 270,
-        ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
-      },
-      {
-        towerId: 'mortar',
-        x: 545,
-        y: 368,
-        ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 2 },
-        mortarTarget: { x: 420, y: 270 },
-      },
-      {
-        towerId: 'railgun',
-        x: 760,
-        y: 128,
-        ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 },
-        railgunAngle: Math.atan2(270 - 128, 420 - 760),
-      },
+    const demoRoster: { towerId: string; ranks: TowerTrackRanks }[] = [
+      { towerId: 'vulcan', ranks: { damage: 3, fireRate: 3, coreStat: 2, uniquePerk: 2 } },
+      { towerId: 'pyro', ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 } },
+      { towerId: 'cryo', ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 } },
+      { towerId: 'tesla', ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 } },
+      { towerId: 'acid', ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 } },
+      { towerId: 'mortar', ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 2 } },
+      { towerId: 'railgun', ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 } },
+      { towerId: 'gunboat', ranks: { damage: 2, fireRate: 2, coreStat: 2, uniquePerk: 1 } },
     ];
 
-    for (const item of demoTowers) {
-      const def = TOWER_BY_ID[item.towerId];
-      if (!def) continue;
+    const isDemoSpotValid = (
+      towerId: string,
+      tx: number,
+      ty: number,
+      radius: number
+    ): boolean => {
+      if (tx < 42 || ty < 42 || tx > mapW - 42 || ty > mapH - 42) return false;
+      for (const t of this.placedTowers) {
+        if (Math.hypot(t.x - tx, t.y - ty) < t.footprintRadius + radius + 12) {
+          return false;
+        }
+      }
+      const def = TOWER_BY_ID[towerId];
+      if (!def) return false;
+      const onWater = this.level.waterZones.some((z) => {
+        const s = z.shape;
+        if (s.kind === 'rect') {
+          return (
+            tx >= s.x - radius * 0.2 &&
+            tx <= s.x + s.width + radius * 0.2 &&
+            ty >= s.y - radius * 0.2 &&
+            ty <= s.y + s.height + radius * 0.2
+          );
+        }
+        if (s.kind === 'circle') {
+          return Math.hypot(tx - s.x, ty - s.y) <= s.radius + radius * 0.2;
+        }
+        return false;
+      });
+      if (def.placementType === 'water') {
+        const inStrictWater = this.level.waterZones.some((z) => {
+          const s = z.shape;
+          if (s.kind === 'rect') {
+            return (
+              tx >= s.x + radius * 0.5 &&
+              tx <= s.x + s.width - radius * 0.5 &&
+              ty >= s.y + radius * 0.5 &&
+              ty <= s.y + s.height - radius * 0.5
+            );
+          }
+          if (s.kind === 'circle') {
+            return Math.hypot(tx - s.x, ty - s.y) <= Math.max(4, s.radius - radius * 0.5);
+          }
+          return false;
+        });
+        return inStrictWater;
+      }
+      if (onWater) return false;
+      const inObstacle = this.level.mapObstacles.some((o) => {
+        const s = o.shape;
+        if (s.kind === 'rect') {
+          return (
+            tx >= s.x - radius &&
+            tx <= s.x + s.width + radius &&
+            ty >= s.y - radius &&
+            ty <= s.y + s.height + radius
+          );
+        }
+        return Math.hypot(tx - s.x, ty - s.y) <= s.radius + radius;
+      });
+      if (inObstacle) return false;
+      // Keep turrets neatly off road centerlines
+      for (const e of this.graph.edges) {
+        const vx = e.bx - e.ax;
+        const vy = e.by - e.ay;
+        const lenSq = vx * vx + vy * vy || 1;
+        const proj = Math.max(0, Math.min(1, ((tx - e.ax) * vx + (ty - e.ay) * vy) / lenSq));
+        const cx = e.ax + proj * vx;
+        const cy = e.ay + proj * vy;
+        if (Math.hypot(tx - cx, ty - cy) < radius + 24) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const pushDemoTower = (
+      towerId: string,
+      ranks: TowerTrackRanks,
+      tx: number,
+      ty: number
+    ) => {
+      const def = TOWER_BY_ID[towerId];
+      if (!def) return;
+      const isMortar = towerId === 'mortar';
+      const isRailgun = towerId === 'railgun';
+      const mortarTarget = isMortar
+        ? Math.hypot(focusX - tx, focusY - ty) >= (def.minRange ?? 72) + 12
+          ? { x: focusX, y: focusY }
+          : computeInitialMortarTargetPoint(tx, ty, def.minRange ?? 72, mapW, mapH)
+        : null;
+      const railgunAngle = isRailgun ? Math.atan2(focusY - ty, focusX - tx) : null;
+
       this.placedTowers.push({
         instanceId: this.nextTowerInstanceId++,
-        x: item.x,
-        y: item.y,
+        x: tx,
+        y: ty,
         footprintRadius: def.footprintRadius,
-        towerId: item.towerId,
-        trackRanks: normalizeTrackRanks(item.ranks),
-        angle: item.railgunAngle ?? 0,
+        towerId,
+        trackRanks: normalizeTrackRanks(ranks),
+        angle: railgunAngle ?? 0,
         cooldown: 0,
         recoil: 0,
         shotCounter: 0,
         flameVisualTimer: 0,
-        targetPriority: item.towerId === 'railgun' ? 'strongest' : 'first',
+        targetPriority: isRailgun ? 'strongest' : 'first',
         kills: 0,
         totalInvested: 100,
         barricadeSlotId: null,
@@ -3908,10 +3989,41 @@ export class SwarmEngine {
         rampTargetIdx: -1,
         rampStacks: 0,
         rampDecayTimer: 0,
-        mortarTargetX: item.mortarTarget?.x ?? null,
-        mortarTargetY: item.mortarTarget?.y ?? null,
-        railgunAimAngle: item.railgunAngle ?? null,
+        mortarTargetX: mortarTarget?.x ?? null,
+        mortarTargetY: mortarTarget?.y ?? null,
+        railgunAimAngle: railgunAngle,
       });
+    };
+
+    for (const item of demoRoster) {
+      const def = TOWER_BY_ID[item.towerId];
+      if (!def) continue;
+      if (item.towerId === 'gunboat') {
+        const zone = this.level.waterZones[0];
+        if (zone) {
+          const center = this.getShapeCenter(zone.shape);
+          if (isDemoSpotValid(item.towerId, center.x, center.y, def.footprintRadius)) {
+            pushDemoTower(item.towerId, item.ranks, center.x, center.y);
+          }
+        }
+        continue;
+      }
+
+      // Sample concentric rings around the map focus so turrets always cover live roads
+      let placed = false;
+      for (const ringRadius of [72, 112, 154, 198, 245, 300]) {
+        for (let step = 0; step < 16; step++) {
+          const angle = (step / 16) * Math.PI * 2 + Math.random() * 0.2;
+          const tx = focusX + Math.cos(angle) * ringRadius;
+          const ty = focusY + Math.sin(angle) * ringRadius;
+          if (isDemoSpotValid(item.towerId, tx, ty, def.footprintRadius)) {
+            pushDemoTower(item.towerId, item.ranks, tx, ty);
+            placed = true;
+            break;
+          }
+        }
+        if (placed) break;
+      }
     }
 
     this.routeTable = computeRouteTable(this.graph, this.blockedEdgeIds);
@@ -9685,6 +9797,11 @@ export class SwarmEngine {
   private handleVisibilityChange = (): void => {
     if (document.hidden) {
       this.resetTransientPointerAndDragState();
+      if (this.attractMode) {
+        this.stopLoop();
+      }
+    } else if (this.attractMode && this.screen === 'title' && !this.destroyed) {
+      this.startLoop();
     }
   };
 

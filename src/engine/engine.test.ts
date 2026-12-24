@@ -73,6 +73,7 @@ import {
   generateMapFromSeedCode,
   generateProceduralMap,
   parseMapSeedCode,
+  DEFAULT_GENERATOR_OPTIONS,
   renderGeneratedMapPreview,
   validateGeneratedLevel,
 } from './mapGenerator';
@@ -2855,13 +2856,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.1-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.1-alpha');
-  assert.equal(CHANGELOG.length, 46);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.2-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.2-alpha');
+  assert.equal(CHANGELOG.length, 47);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.2-alpha',
       'v0.12.1-alpha',
       'v0.12.0-alpha',
       'v0.11.12-alpha',
@@ -2966,14 +2968,14 @@ test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.1
     false
   );
 
-  // Dynamic Roadmap groups: Done (10), Up Next (2), Planned (5), Parked (1)
+  // Dynamic Roadmap groups: Done (12), Up Next (0), Planned (5), Parked (1)
   assert.equal(new Set(ROADMAP.map((m) => m.id)).size, ROADMAP.length);
   const groups = getRoadmapStatusGroups(ROADMAP);
   assert.deepEqual(
     groups.map((g) => [g.status, g.items.length]),
     [
-      ['done', 10],
-      ['next', 2],
+      ['done', 12],
+      ['next', 0],
       ['planned', 5],
       ['parked', 1],
     ]
@@ -2996,7 +2998,11 @@ test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.1
   );
   assert.equal(
     ROADMAP.find((m) => m.id === 'bootcamp-soundtrack-track')?.status,
-    'next'
+    'done'
+  );
+  assert.equal(
+    ROADMAP.find((m) => m.id === 'live-menu-background')?.status,
+    'done'
   );
 });
 
@@ -6650,6 +6656,62 @@ test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout Sys
     'gunboat',
     'barricade',
   ]);
+});
+
+test('v0.12.2-alpha Bootcamp Soundtrack Wiring & Randomized Procedural Menu Background', () => {
+  // 1. Bootcamp track points to exact root-relative /audio/Bootcamp.mp3 and loops seamlessly
+  assert.equal(MUSIC_TRACKS.bootcamp.src, '/audio/Bootcamp.mp3');
+  assert.equal(MUSIC_TRACKS.bootcamp.loop, true);
+  assert.equal(MUSIC_TRACKS.bootcamp.isStinger, false);
+
+  // 2. Bootcamp plays exclusively during the 5-round tutorial (never overrides menu, victory, or defeat)
+  const base = {
+    screen: 'playing' as const,
+    mode: 'normal' as const,
+    wave: 2,
+    totalWaves: 5,
+    isPrepPhase: false,
+    isBarricadeSetupPhase: false,
+    hasActiveBoss: false,
+    hasBossWarning: false,
+    isTutorial: true,
+  };
+  assert.equal(resolveMusicTrack(base), 'bootcamp');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'paused' }), 'bootcamp');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'title' }), 'command_center');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'victory' }), 'victory');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'defeat' }), 'defeat');
+  assert.equal(resolveMusicTrack({ ...base, isTutorial: false }), 'calm_before_storm');
+
+  // 3. Crossfade transition uses standard equal-power loop crossfade
+  const toBootcamp = getMusicTransitionPlan('command_center', 'bootcamp');
+  assert.equal(toBootcamp.fadeOutMs, LOOP_CROSSFADE_MS);
+  assert.equal(toBootcamp.fadeInMs, LOOP_CROSSFADE_MS);
+
+  // 4. Procedural generator produces valid distinct maps for randomized menu background seeds
+  const menuMapA = generateProceduralMap({
+    ...DEFAULT_GENERATOR_OPTIONS,
+    size: 'medium',
+    archetype: 'random',
+    spawnCount: 'random',
+    waterStyle: 'random',
+    coverDensity: 'light',
+    twistiness: 'balanced',
+    seed: 10101,
+  });
+  const menuMapB = generateProceduralMap({
+    ...DEFAULT_GENERATOR_OPTIONS,
+    size: 'medium',
+    archetype: 'random',
+    spawnCount: 'random',
+    waterStyle: 'random',
+    coverDensity: 'light',
+    twistiness: 'balanced',
+    seed: 987654,
+  });
+  assert.ok(menuMapA.nodes.length > 0 && menuMapA.edges.length > 0);
+  assert.ok(menuMapB.nodes.length > 0 && menuMapB.edges.length > 0);
+  assert.notEqual(menuMapA.generatorSeedCode, menuMapB.generatorSeedCode);
 });
 
 

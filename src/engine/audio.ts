@@ -30,6 +30,7 @@ export type AudioChannel = 'gameplay' | 'ui' | 'music';
 
 export type MusicTrackId =
   | 'command_center'
+  | 'bootcamp'
   | 'calm_before_storm'
   | 'first_contact'
   | 'overrun'
@@ -52,6 +53,13 @@ export const MUSIC_TRACKS: Readonly<Record<MusicTrackId, MusicTrackDef>> = {
     loop: true,
     isStinger: false,
     gainScale: 0.62,
+  },
+  bootcamp: {
+    id: 'bootcamp',
+    src: '/audio/Bootcamp.mp3',
+    loop: true,
+    isStinger: false,
+    gainScale: 0.64,
   },
   calm_before_storm: {
     id: 'calm_before_storm',
@@ -175,12 +183,14 @@ export interface MusicContextState {
   isBarricadeSetupPhase: boolean;
   hasActiveBoss: boolean;
   hasBossWarning: boolean;
+  isTutorial?: boolean;
 }
 
 /**
  * Maps current menu / combat state to the exact soundtrack track:
  * - Menu / Armory / Manual: Command_Center
  * - Victory / Defeat modal: Victory_Stinger / Defeat_Stinger (non-looping)
+ * - 5-Round Bootcamp Tutorial: Bootcamp (falls back to Calm_Before_the_Storm if MP3 missing)
  * - Active Boss or ~2s Boss Warning: Heavy_Metal
  * - Setup / Prep / Waves 1–3 (Normal): Calm_Before_the_Storm
  * - Hardcore & Endless active waves + Late Normal waves: Overrun
@@ -190,6 +200,7 @@ export function resolveMusicTrack(state: MusicContextState): MusicTrackId {
   if (state.screen === 'title') return 'command_center';
   if (state.screen === 'victory') return 'victory';
   if (state.screen === 'defeat') return 'defeat';
+  if (state.isTutorial) return 'bootcamp';
 
   if (state.hasActiveBoss || state.hasBossWarning) {
     return 'heavy_metal';
@@ -570,19 +581,23 @@ export class TacticalAudio {
    * - Leaving a stinger crossfades its outro tail cleanly over 900ms into the next track.
    */
   setMusicTrack(nextTrack: MusicTrackId | null): void {
-    if (nextTrack === this.currentMusicTrack) {
+    const resolvedTrack: MusicTrackId | null =
+      nextTrack === 'bootcamp' && this.failedMusicTracks.has('bootcamp')
+        ? 'calm_before_storm'
+        : nextTrack;
+    if (resolvedTrack === this.currentMusicTrack) {
       if (
-        nextTrack &&
+        resolvedTrack &&
         this.musicUnlocked &&
         !this.muted &&
         this.musicVolume > 0 &&
         !this.musicPausedByVisibility
       ) {
-        const deck = this.musicDecks.get(nextTrack);
+        const deck = this.musicDecks.get(resolvedTrack);
         if (
           deck &&
           deck.el.paused &&
-          !(MUSIC_TRACKS[nextTrack].isStinger && deck.el.ended)
+          !(MUSIC_TRACKS[resolvedTrack].isStinger && deck.el.ended)
         ) {
           this.safePlayDeck(deck);
         }
@@ -591,7 +606,8 @@ export class TacticalAudio {
     }
 
     const prevTrack = this.currentMusicTrack;
-    this.currentMusicTrack = nextTrack;
+    this.currentMusicTrack = resolvedTrack;
+    nextTrack = resolvedTrack;
 
     // In headless Node / environments without HTMLAudioElement, track state only
     if (typeof window === 'undefined' || typeof Audio === 'undefined') {

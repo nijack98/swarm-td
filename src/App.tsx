@@ -258,6 +258,7 @@ export default function App() {
       isBarricadeSetupPhase: Boolean(hud.isBarricadeSetupPhase),
       hasActiveBoss: Boolean(hud.activeBoss),
       hasBossWarning: Boolean(hud.bossWarning),
+      isTutorial: Boolean(hud.isTutorial),
     });
     getSharedAudio().setMusicTrack(targetTrack);
   }, [
@@ -269,6 +270,7 @@ export default function App() {
     hud.isBarricadeSetupPhase,
     hud.activeBoss,
     hud.bossWarning,
+    hud.isTutorial,
   ]);
 
   // Unlock/resume Web Audio on the very first pointer, touch, or keyboard gesture anywhere (Main Menu + Match)
@@ -1562,7 +1564,9 @@ export default function App() {
           <canvas
             ref={canvasRef}
             data-testid="swarm-canvas"
-            className="block w-full h-full touch-none"
+            className={`block w-full h-full touch-none ${
+              showGameplayHud ? '' : 'pointer-events-none'
+            }`}
           />
 
           {/* Non-blocking Tactical Pause visual frame */}

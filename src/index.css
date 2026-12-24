@@ -652,10 +652,10 @@
 }
 
 .sf-menu-backdrop {
-  background-color: var(--sf-bg);
+  background-color: color-mix(in srgb, var(--sf-bg) 74%, transparent);
   background-image:
-    radial-gradient(circle at 50% 0%, var(--sf-accent-soft), transparent 52%),
-    radial-gradient(circle at 50% 100%, var(--sf-vignette), transparent 68%),
+    radial-gradient(circle at 50% 0%, var(--sf-accent-soft), transparent 56%),
+    radial-gradient(circle at 50% 100%, var(--sf-vignette), transparent 70%),
     linear-gradient(to right, var(--sf-grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--sf-grid-line) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;

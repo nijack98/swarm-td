@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.1-alpha';
+export const CURRENT_VERSION = 'v0.12.2-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -123,21 +123,19 @@ export const ROADMAP: RoadmapMilestone[] = [
       'Tighter blasts up close and wider shell spread at long range.',
     status: 'done',
   },
-
-  // Up Next (Active Queue)
   {
     id: 'bootcamp-soundtrack-track',
     title: 'Bootcamp Soundtrack Track',
     description:
       'Wire Bootcamp.mp3 smoothly into the 5-round training yard.',
-    status: 'next',
+    status: 'done',
   },
   {
     id: 'live-menu-background',
     title: 'Animated Live-Mission Menu Background',
     description:
       'Randomized silent skirmish running softly behind the Main Menu.',
-    status: 'next',
+    status: 'done',
   },
 
   // Future / Expansion
@@ -278,6 +276,7 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Cloud Save',
   'localStorage',
   'Side Panel',
+  'Main Menu',
   'Pre-Level',
   'Read All',
   'Speed Dial',
@@ -392,6 +391,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.2-alpha',
+    stage: 'Alpha',
+    title: 'Live-Mission Main Menu Background & Bootcamp Audio',
+    type: 'Update',
+    changes: [
+      'Added a fresh randomized live battle behind the Main Menu scrim with zero Save, XP, or Audio impact.',
+      'The Main Menu background pauses automatically when the tab is hidden or when you launch a match.',
+      'Wired Bootcamp.mp3 exclusively into the 5-round Bootcamp Tutorial with a smooth fallback to the calm track.',
+    ],
+  },
   {
     version: 'v0.12.1-alpha',
     stage: 'Alpha',
