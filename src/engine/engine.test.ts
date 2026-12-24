@@ -154,6 +154,7 @@ import {
   bankBiomassInSave,
   buyTurretUpgradeInSave,
   buyUpgradeInSave,
+  completeTutorialInSave,
   computePlayerModifiers,
   countLevelStars,
   createDefaultSave,
@@ -166,6 +167,7 @@ import {
   getNextTurretUpgradeCost,
   getNextUpgradeCost,
   getTotalBiomassSpent,
+  getTotalEarnedStars,
   getTurretUpgradeRank,
   getUnlockedThemes,
   getUpgradeRank,
@@ -173,6 +175,7 @@ import {
   isHardcoreUnlocked,
   isLevelUnlocked,
   isThemeUnlocked,
+  isTutorialCompleted,
   isValidFpsCap,
   markEnemySeenInSave,
   migrateSaveData,
@@ -185,6 +188,16 @@ import {
   updateAccountProfileInSave,
   updateCosmeticsInSave,
 } from './progression';
+import {
+  ALL_BOOTCAMP_STEP_IDS,
+  BOOTCAMP_LEVEL_DEF,
+  BOOTCAMP_LEVEL_ID,
+  BOOTCAMP_LOANED_TOWERS,
+  BOOTCAMP_PADS,
+  getBootcampStepCopy,
+  getMatchUnlockedTowers,
+  resolveBootcampTutorialStep,
+} from '../config/tutorial';
 import { buildDynamicManualGuideSections } from '../config/manualData';
 import {
   ARMOR_SHRED_DAMAGE_AMP,
@@ -210,6 +223,7 @@ import {
 } from './synergies';
 import {
   ADMIN_MODE_STORAGE_KEY,
+  areMainSectorsUnlocked,
   buyTurretUpgradeInAdminSandbox,
   buyUpgradeInAdminSandbox,
   canEffectivePurchaseTurretUpgrade,
@@ -2795,12 +2809,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.7-alpha');
-  assert.equal(CHANGELOG.length, 39);
+  assert.equal(CURRENT_VERSION, 'v0.11.8-alpha');
+  assert.equal(CHANGELOG.length, 40);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.8-alpha',
       'v0.11.7-alpha',
       'v0.11.6-alpha',
       'v0.11.5-alpha',
@@ -5191,6 +5206,366 @@ test('v0.11.7-alpha PC-Only Undo Stack: Max 2 Actions, Oldest Dropped, LIFO Pop 
 
   // 4. Pruning with unrelated IDs leaves stack intact
   assert.deepEqual(pruneUndoStackForRemovedTowers(stack, [999]), stack);
+});
+
+test('v0.11.8-alpha Guided 5-Round Bootcamp Tutorial: First-Time Gate, Safe Migration, Unlosable 5-Wave Map & Strict PC/Mobile Copy', () => {
+  // 1. First-Time Gate & Admin Override
+  const fresh = createDefaultSave();
+  assert.equal(fresh.tutorialCompleted, false);
+  assert.equal(isTutorialCompleted(fresh), false);
+  assert.equal(areMainSectorsUnlocked(fresh, false), false);
+  assert.equal(areMainSectorsUnlocked(fresh, true), true);
+
+  const completed = completeTutorialInSave(fresh);
+  assert.equal(completed.tutorialCompleted, true);
+  assert.equal(isTutorialCompleted(completed), true);
+  assert.equal(areMainSectorsUnlocked(completed, false), true);
+
+  // 2. Safe localStorage Migration
+  const migratedWithProgress = migrateSaveData({
+    version: SAVE_SCHEMA_VERSION,
+    biomassBank: 120,
+  });
+  assert.equal(migratedWithProgress.tutorialCompleted, true);
+
+  const migratedEmpty = migrateSaveData({ version: SAVE_SCHEMA_VERSION });
+  assert.equal(migratedEmpty.tutorialCompleted, false);
+
+  const migratedExplicitFalse = migrateSaveData({
+    version: SAVE_SCHEMA_VERSION,
+    biomassBank: 120,
+    tutorialCompleted: false,
+  });
+  assert.equal(migratedExplicitFalse.tutorialCompleted, false);
+
+  const customCompleted = {
+    ...completed,
+    settings: {
+      ...sanitizeGameSettings(completed.settings),
+      musicVolume: 0.35,
+    },
+  };
+  const resetAfterComplete = resetProgressPreservingSettings(customCompleted);
+  assert.equal(resetAfterComplete.tutorialCompleted, false);
+  assert.equal(resetAfterComplete.settings?.musicVolume, 0.35);
+
+  // 3. Loaned Turrets & Bootcamp Run Completion
+  const bootcampUnlocked = getMatchUnlockedTowers(fresh.unlockedTowers, true);
+  for (const loanedId of BOOTCAMP_LOANED_TOWERS) {
+    assert.ok(bootcampUnlocked.includes(loanedId));
+  }
+  assert.equal(fresh.unlockedTowers.includes('cryo'), false);
+  assert.equal(
+    getMatchUnlockedTowers(fresh.unlockedTowers, false).includes('cryo'),
+    false
+  );
+
+  const runResult = recordRunCompletion(fresh, {
+    level: BOOTCAMP_LEVEL_DEF,
+    mode: 'normal',
+    victory: true,
+    baseHp: 20,
+    maxBaseHp: 20,
+    elapsedSeconds: 95,
+    waveReached: 5,
+    kills: 167,
+    biomassEarned: 140,
+    peakSwarm: 28,
+  });
+  assert.equal(runResult.nextSave.tutorialCompleted, true);
+  assert.ok(runResult.nextSave.biomassBank >= 140);
+  assert.ok(runResult.xpEarned > 0);
+  assert.equal(getTotalEarnedStars(runResult.nextSave), 0);
+  assert.equal(LEVEL_DEFS.length, 10);
+
+  // 4. 5-Wave Map & Pad Geometry
+  assert.equal(BOOTCAMP_LEVEL_DEF.id, BOOTCAMP_LEVEL_ID);
+  assert.equal(BOOTCAMP_LEVEL_DEF.isTutorial, true);
+  assert.equal(BOOTCAMP_LEVEL_DEF.waves.length, 5);
+  assert.equal(BOOTCAMP_LEVEL_DEF.barricadeSlots.length, 0);
+
+  const graph = compileLevelGraph(BOOTCAMP_LEVEL_DEF);
+  const route = computeRouteTable(graph, new Set());
+  assert.equal(route.allSpawnsConnected, true);
+
+  const placedFootprints: Array<{ x: number; y: number; footprintRadius: number }> = [];
+  for (const pad of BOOTCAMP_PADS) {
+    const def = TOWER_BY_ID[pad.towerId];
+    assert.ok(def, `Missing tower def for Bootcamp pad ${pad.id}`);
+    const check = validateTowerPlacement(
+      pad.x,
+      pad.y,
+      def.footprintRadius,
+      def.placementType,
+      BOOTCAMP_LEVEL_DEF,
+      placedFootprints
+    );
+    assert.equal(
+      check.valid,
+      true,
+      `Bootcamp pad ${pad.id} invalid: ${check.reason ?? 'unknown'}`
+    );
+    placedFootprints.push({
+      x: pad.x,
+      y: pad.y,
+      footprintRadius: def.footprintRadius,
+    });
+  }
+
+  // 5. Strict Device-Specific Spotlights & Copy
+  const mobileForbiddenInPc = [
+    'Short-hold',
+    'short-hold',
+    'tap Confirm',
+    'bottom tray',
+    'On mobile',
+  ];
+  const pcForbiddenInMobile = [
+    'Ctrl+Z',
+    'Shift +',
+    'Right-Click',
+    'hotkey',
+    'single-click',
+    'docked side panel',
+  ];
+
+  for (const stepId of ALL_BOOTCAMP_STEP_IDS) {
+    const pcCopy = getBootcampStepCopy(stepId, 'pc');
+    const pcText = `${pcCopy.title} ${pcCopy.body}`;
+    for (const phrase of mobileForbiddenInPc) {
+      assert.equal(
+        pcText.includes(phrase),
+        false,
+        `PC copy for ${stepId} leaked mobile term "${phrase}": ${pcText}`
+      );
+    }
+
+    const mobileCopy = getBootcampStepCopy(stepId, 'mobile');
+    const mobileText = `${mobileCopy.title} ${mobileCopy.body}`;
+    for (const phrase of pcForbiddenInMobile) {
+      assert.equal(
+        mobileText.includes(phrase),
+        false,
+        `Mobile copy for ${stepId} leaked PC term "${phrase}": ${mobileText}`
+      );
+    }
+  }
+
+  // Step resolver progression across Rounds 1 -> 5 for both PC and Mobile
+  const emptySummary = {
+    placedCombatCount: 0,
+    hasVulcan: false,
+    hasUpgradedTurret: false,
+    upgradedTurretCount: 0,
+    clonesPlacedCount: 0,
+    hasCryo: false,
+  };
+  const oneVulcanSummary = {
+    ...emptySummary,
+    placedCombatCount: 1,
+    hasVulcan: true,
+  };
+  const upgradedSummary = {
+    ...oneVulcanSummary,
+    hasUpgradedTurret: true,
+    upgradedTurretCount: 1,
+  };
+  const clonedSummary = {
+    ...upgradedSummary,
+    placedCombatCount: 2,
+    upgradedTurretCount: 2,
+    clonesPlacedCount: 1,
+  };
+  const synergySummary = {
+    ...clonedSummary,
+    placedCombatCount: 3,
+    hasCryo: true,
+  };
+
+  for (const deviceMode of ['pc', 'mobile'] as const) {
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 0,
+        isPrepPhase: true,
+        waitingBetweenWaves: false,
+        tourStage: 0,
+        deviceMode,
+        summary: emptySummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r1_tour_manual'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 0,
+        isPrepPhase: true,
+        waitingBetweenWaves: false,
+        tourStage: 1,
+        deviceMode,
+        summary: emptySummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r1_tour_settings'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 0,
+        isPrepPhase: true,
+        waitingBetweenWaves: false,
+        tourStage: 2,
+        deviceMode,
+        summary: emptySummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r1_place_vulcan'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 0,
+        isPrepPhase: true,
+        waitingBetweenWaves: false,
+        tourStage: 2,
+        deviceMode,
+        summary: oneVulcanSummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r1_start_wave'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 1,
+        isPrepPhase: false,
+        waitingBetweenWaves: false,
+        tourStage: 2,
+        deviceMode,
+        summary: oneVulcanSummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r1_combat'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 1,
+        isPrepPhase: false,
+        waitingBetweenWaves: true,
+        tourStage: 2,
+        deviceMode,
+        summary: oneVulcanSummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r2_upgrade_turret'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 1,
+        isPrepPhase: false,
+        waitingBetweenWaves: true,
+        tourStage: 2,
+        deviceMode,
+        summary: upgradedSummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: true,
+        upgradeSheetOpen: deviceMode === 'mobile',
+      }).id,
+      'r2_start_wave'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 2,
+        isPrepPhase: false,
+        waitingBetweenWaves: true,
+        tourStage: 2,
+        deviceMode,
+        summary: upgradedSummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r3_clone_turret'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 2,
+        isPrepPhase: false,
+        waitingBetweenWaves: true,
+        tourStage: 2,
+        deviceMode,
+        summary: clonedSummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r3_start_wave'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 3,
+        isPrepPhase: false,
+        waitingBetweenWaves: true,
+        tourStage: 2,
+        deviceMode,
+        summary: clonedSummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r4_place_synergy'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 3,
+        isPrepPhase: false,
+        waitingBetweenWaves: true,
+        tourStage: 2,
+        deviceMode,
+        summary: synergySummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r4_start_wave'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 4,
+        isPrepPhase: false,
+        waitingBetweenWaves: true,
+        tourStage: 2,
+        deviceMode,
+        summary: synergySummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r5_start_final'
+    );
+    assert.equal(
+      resolveBootcampTutorialStep({
+        wave: 5,
+        isPrepPhase: false,
+        waitingBetweenWaves: false,
+        tourStage: 2,
+        deviceMode,
+        summary: synergySummary,
+        hasPendingPlacement: false,
+        hasInspectedTower: false,
+        upgradeSheetOpen: false,
+      }).id,
+      'r5_final_combat'
+    );
+  }
 });
 
 

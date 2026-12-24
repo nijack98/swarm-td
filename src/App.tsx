@@ -12,6 +12,11 @@ import { LEVEL_BY_ID, LEVEL_DEFS } from './config/levels';
 import { DEFAULT_THEME_ID, applyThemeToDocument } from './config/themes';
 import { TOWER_DEFS } from './config/towers';
 import {
+  BOOTCAMP_LEVEL_DEF,
+  getMatchUnlockedTowers,
+  resolveBootcampTutorialStep,
+} from './config/tutorial';
+import {
   AvatarId,
   EnemyArchetype,
   EquippedCosmetics,
@@ -36,6 +41,7 @@ import {
 import { buildNextWavePreview } from './engine/wavePreview';
 import {
   AdminSandboxOverrides,
+  areMainSectorsUnlocked,
   buyTurretUpgradeInAdminSandbox,
   buyUpgradeInAdminSandbox,
   createEmptyAdminSandbox,
@@ -50,6 +56,7 @@ import {
 import {
   buyTurretUpgradeInSave,
   buyUpgradeInSave,
+  completeTutorialInSave,
   computePlayerModifiers,
   getUnlockedThemes,
   isEndlessUnlocked,
@@ -72,6 +79,7 @@ import {
 } from './engine/resetProgress';
 import { ArmoryModal } from './components/ArmoryModal';
 import { BarricadeSetupBar } from './components/BarricadeSetupBar';
+import { BootcampOverlay } from './components/BootcampOverlay';
 import { BossHpBar } from './components/BossHpBar';
 import { ChangelogModal } from './components/ChangelogModal';
 import { OutcomeModal, PauseModal } from './components/EndModal';
@@ -167,6 +175,7 @@ export default function App() {
     detectFinePointerDesktop()
   );
   const [nextWaveExpanded, setNextWaveExpanded] = useState(false);
+  const [bootcampTourStage, setBootcampTourStage] = useState<number>(0);
   const [playfieldSize, setPlayfieldSize] = useState({ width: 960, height: 600 });
   const [pendingPlacement, setPendingPlacement] = useState<PendingPlacementInfo | null>(null);
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
@@ -364,6 +373,15 @@ export default function App() {
           setSave(nextSave);
           persistSaveData(nextSave);
         } else {
+          if (
+            runOutcome.victory &&
+            nextSave.tutorialCompleted &&
+            !saveRef.current.tutorialCompleted
+          ) {
+            const patched = completeTutorialInSave(saveRef.current);
+            setSave(patched);
+            persistSaveData(patched);
+          }
           engineRef.current?.updateSave(effectiveSaveRef.current);
         }
         setIntelQueue([]);
@@ -577,7 +595,54 @@ export default function App() {
     }
   }, [selectedLevelId, selectedMode, showToast]);
 
+  const handleStartBootcamp = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playDeployConfirm();
+    getSharedHaptics().deploy();
+    setBootcampTourStage(0);
+    setActiveCustomLevel(BOOTCAMP_LEVEL_DEF);
+    setActiveOverlay('none');
+    setUpgradeSheetOpen(false);
+    setNextWaveExpanded(false);
+    setIntelQueue([]);
+    setOutcome(null);
+    engineRef.current?.startCustomLevel(BOOTCAMP_LEVEL_DEF, 'normal');
+  }, []);
+
+  const handleSkipBootcamp = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuToggle(true);
+    getSharedHaptics().uiTap();
+    const nextReal = completeTutorialInSave(saveRef.current);
+    setSave(nextReal);
+    persistSaveData(nextReal);
+    if (!adminModeRef.current) {
+      engineRef.current?.updateSave(nextReal);
+    }
+    if (hudScreenRef.current !== 'title') {
+      setOutcome(null);
+      setIntelQueue([]);
+      setUpgradeSheetOpen(false);
+      setNextWaveExpanded(false);
+      setActiveOverlay('none');
+      setActiveCustomLevel(null);
+      setBootcampTourStage(0);
+      setActiveMenuTab('play');
+      engineRef.current?.startAttractMode();
+    }
+    showToast('Bootcamp skipped — Testing Grounds unlocked!', 'info');
+  }, [showToast]);
+
   const handleStart = useCallback(() => {
+    if (!areMainSectorsUnlocked(effectiveSave, adminMode)) {
+      handleStartBootcamp();
+      return;
+    }
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -592,7 +657,7 @@ export default function App() {
     setIntelQueue([]);
     setOutcome(null);
     engineRef.current?.startLevel(selectedLevelId, selectedMode);
-  }, [selectedLevelId, selectedMode]);
+  }, [effectiveSave, adminMode, handleStartBootcamp, selectedLevelId, selectedMode]);
 
   const handleDeployGeneratedMap = useCallback((level: LevelDef, mode: GameMode) => {
     if (document.activeElement instanceof HTMLElement) {
@@ -617,6 +682,8 @@ export default function App() {
     setUpgradeSheetOpen(false);
     setNextWaveExpanded(false);
     setActiveOverlay('none');
+    setActiveCustomLevel(null);
+    setBootcampTourStage(0);
     engineRef.current?.startAttractMode();
   }, []);
 
@@ -655,9 +722,12 @@ export default function App() {
     audio.unlockFromGesture();
     audio.playMenuModal(true);
     getSharedHaptics().uiTap();
+    if (hud.isTutorial) {
+      setBootcampTourStage((prev) => Math.max(prev, 1));
+    }
     engineRef.current?.setPaused(true);
     setActiveOverlay('manual');
-  }, []);
+  }, [hud.isTutorial]);
 
   const handleOpenChangelogInMatch = useCallback(() => {
     const audio = getSharedAudio();
@@ -673,9 +743,12 @@ export default function App() {
     audio.unlockFromGesture();
     audio.playMenuModal(true);
     getSharedHaptics().uiTap();
+    if (hud.isTutorial) {
+      setBootcampTourStage((prev) => Math.max(prev, 2));
+    }
     engineRef.current?.setPaused(true);
     setActiveOverlay('menu');
-  }, []);
+  }, [hud.isTutorial]);
 
   const handleAcknowledgeIntel = useCallback(() => {
     // Auto-resume simulation at 1x speed when dismissing the last First-Seen Intel Card
@@ -835,6 +908,53 @@ export default function App() {
   }, []);
 
   const activeIntelEnemy = intelQueue[0] ?? null;
+  const showGameplayHud = hud.screen === 'playing' || hud.screen === 'paused';
+  const isBootcampActive = Boolean(
+    showGameplayHud && (hud.isTutorial || activeCustomLevel?.isTutorial)
+  );
+  const matchUnlockedTowers = useMemo(
+    () => getMatchUnlockedTowers(effectiveSave.unlockedTowers, isBootcampActive),
+    [effectiveSave.unlockedTowers, isBootcampActive]
+  );
+
+  const activeBootcampStep = useMemo(() => {
+    if (!showGameplayHud || !hud.isTutorial) return null;
+    return resolveBootcampTutorialStep({
+      wave: hud.wave,
+      isPrepPhase: hud.isPrepPhase,
+      waitingBetweenWaves: hud.waitingBetweenWaves,
+      tourStage: bootcampTourStage,
+      deviceMode: isPcSingleClick ? 'pc' : 'mobile',
+      summary: hud.tutorialSummary,
+      hasPendingPlacement: Boolean(pendingPlacement),
+      hasInspectedTower: Boolean(inspectedTower),
+      upgradeSheetOpen,
+    });
+  }, [
+    showGameplayHud,
+    hud.isTutorial,
+    hud.wave,
+    hud.isPrepPhase,
+    hud.waitingBetweenWaves,
+    hud.tutorialSummary,
+    bootcampTourStage,
+    isPcSingleClick,
+    pendingPlacement,
+    inspectedTower,
+    upgradeSheetOpen,
+  ]);
+
+  useEffect(() => {
+    engineRef.current?.setTutorialHighlightState(
+      activeBootcampStep?.highlightPadId ?? null,
+      activeBootcampStep?.highlightTurretMode ?? 'none',
+      Boolean(activeBootcampStep?.showCloneArrow)
+    );
+  }, [
+    activeBootcampStep?.highlightPadId,
+    activeBootcampStep?.highlightTurretMode,
+    activeBootcampStep?.showCloneArrow,
+  ]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -957,7 +1077,7 @@ export default function App() {
         if (slotIdx >= 0 && slotIdx < TOWER_DEFS.length) {
           e.preventDefault();
           const slotTower = TOWER_DEFS[slotIdx];
-          if (!effectiveSave.unlockedTowers.includes(slotTower.id)) {
+          if (!matchUnlockedTowers.includes(slotTower.id)) {
             getSharedAudio().playError();
             showToast(
               `Classified turret — unlock in Armory for ${slotTower.starUnlockCost}★`,
@@ -1035,7 +1155,7 @@ export default function App() {
     upgradeSheetOpen,
     isPcSingleClick,
     resetDrain,
-    effectiveSave.unlockedTowers,
+    matchUnlockedTowers,
     showToast,
     handleStart,
     handleAcknowledgeIntel,
@@ -1049,7 +1169,6 @@ export default function App() {
     []
   );
 
-  const showGameplayHud = hud.screen === 'playing' || hud.screen === 'paused';
   const showPlacementBar =
     pendingPlacement?.phase === 'locked' || pendingPlacement?.phase === 'aiming';
 
@@ -1194,6 +1313,15 @@ export default function App() {
             <BossHpBar boss={hud.activeBoss} shiftedDown={true} />
           )}
 
+          {/* Non-blocking Guided Bootcamp Tutorial Callout & Spotlight Ring */}
+          {activeBootcampStep && activeOverlay === 'none' && !activeIntelEnemy && (
+            <BootcampOverlay
+              step={activeBootcampStep}
+              onAdvanceTour={() => setBootcampTourStage((prev) => Math.min(2, prev + 1))}
+              onSkipTutorial={handleSkipBootcamp}
+            />
+          )}
+
           {/* Corner Reset View Button (active during both Playing and Tactical Pause) */}
           {showGameplayHud && (
             <ResetViewButton
@@ -1322,7 +1450,7 @@ export default function App() {
         {showGameplayHud && !hud.isBarricadeSetupPhase && (
           <TowerTray
             cash={hud.cash}
-            unlockedTowers={effectiveSave.unlockedTowers}
+            unlockedTowers={matchUnlockedTowers}
             activeTowerId={pendingPlacement?.towerId ?? null}
             multiPlaceActive={Boolean(pendingPlacement?.multiPlace)}
             getEffectiveCost={getEffectiveCost}
@@ -1391,6 +1519,8 @@ export default function App() {
           onSelectLevel={setSelectedLevelId}
           onSelectMode={setSelectedMode}
           onStart={handleStart}
+          onStartBootcamp={handleStartBootcamp}
+          onSkipBootcamp={handleSkipBootcamp}
           onUnlockTower={handleUnlockTower}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
           onSelectTheme={(theme: ThemeId) => handleUpdateSettings({ theme })}
@@ -1450,6 +1580,7 @@ export default function App() {
             setActiveOverlay('none');
             engineRef.current?.retireEndlessRun();
           }}
+          onSkipTutorial={handleSkipBootcamp}
           onRestart={() => {
             const now = performance.now();
             if (now - lastAudioNavMsRef.current < 250) return;
@@ -1457,6 +1588,7 @@ export default function App() {
             setActiveOverlay('none');
             setUpgradeSheetOpen(false);
             setNextWaveExpanded(false);
+            setBootcampTourStage(0);
             setIntelQueue([]);
             setOutcome(null);
             engineRef.current?.restartCurrentLevel();
@@ -1517,6 +1649,7 @@ export default function App() {
             setOutcome(null);
             setUpgradeSheetOpen(false);
             setNextWaveExpanded(false);
+            setBootcampTourStage(0);
             setIntelQueue([]);
             engineRef.current?.restartCurrentLevel();
           }}
@@ -1591,6 +1724,7 @@ export default function App() {
           unlockedTowers={effectiveSave.unlockedTowers}
           adminMode={adminMode}
           inMatch={showGameplayHud}
+          onReplayBootcamp={handleStartBootcamp}
           onClose={() => {
             getSharedAudio().playMenuModal(false);
             getSharedHaptics().uiTap();
@@ -1621,6 +1755,7 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
           onToggleAdminMode={handleToggleAdminMode}
           onOpenResetProgress={() => setActiveOverlay('reset')}
+          onReplayBootcamp={handleStartBootcamp}
           onClose={() => setActiveOverlay('none')}
         />
       )}

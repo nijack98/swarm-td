@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Compass,
   Dna,
+  GraduationCap,
   History,
   Infinity as InfinityIcon,
   Lock,
@@ -14,6 +15,7 @@ import {
   Play,
   Settings,
   ShieldAlert,
+  SkipForward,
   Sparkles,
   Trophy,
   User,
@@ -33,6 +35,7 @@ import {
 } from '../config/types';
 import { formatCompactBiomass } from '../config/upgrades';
 import {
+  areMainSectorsUnlocked,
   isEffectiveEndlessUnlocked,
   isEffectiveHardcoreUnlocked,
   isEffectiveLevelUnlocked,
@@ -74,6 +77,8 @@ interface TitleScreenProps {
   onSelectLevel: (levelId: string) => void;
   onSelectMode: (mode: GameMode) => void;
   onStart: () => void;
+  onStartBootcamp?: () => void;
+  onSkipBootcamp?: () => void;
   onUnlockTower: (towerId: string) => void;
   onBuyTurretUpgrade: (upgradeKey: string) => void;
   onSelectTheme: (themeId: ThemeId) => void;
@@ -101,6 +106,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onSelectLevel,
   onSelectMode,
   onStart,
+  onStartBootcamp,
+  onSkipBootcamp,
   onUnlockTower,
   onBuyTurretUpgrade,
   onSelectTheme,
@@ -193,8 +200,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     modeTopEntry || (snap && (snap.bestBiomassByKey[modeBoardKey] ?? 0) > 0)
   );
   const showAdminInfinity = adminMode && !isDraining;
-  const effectivePlayStage: PlayStage =
-    playStage === 'mode' && !currentUnlocked ? 'level' : playStage;
+  const mainSectorsUnlocked = areMainSectorsUnlocked(save, adminMode);
+  const effectivePlayStage: PlayStage = !mainSectorsUnlocked
+    ? 'biome'
+    : playStage === 'mode' && !currentUnlocked
+      ? 'level'
+      : playStage;
 
   const playableBiome =
     BIOME_PACKS.find((pack) => pack.playable) ?? BIOME_PACKS[0];
@@ -548,55 +559,160 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </span>
               </div>
 
-              {/* Featured Playable Biome Card: Testing Grounds */}
-              {playableBiome && (
-                <button
-                  type="button"
-                  data-testid={`biome-card-${playableBiome.id}`}
-                  disabled={isDraining}
-                  onClick={() => goToPlayStage('level', false)}
-                  className="group w-full text-left bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-2)] border-2 border-[var(--sf-accent-border)] hover:border-[var(--sf-accent)] rounded-2xl p-4 sm:p-5 shadow-xl transition-all active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50"
+              {/* First-Time Bootcamp Gate Card */}
+              {!mainSectorsUnlocked && (
+                <div
+                  data-testid="bootcamp-gate-card"
+                  className="w-full bg-[var(--sf-surface)] border-2 border-[var(--sf-accent)] rounded-2xl p-4 sm:p-5 shadow-xl space-y-3"
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider">
-                          <Compass className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          Playable
-                        </span>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)] font-mono-num text-[10px] font-bold uppercase tracking-wider">
-                          {playableBiome.levelIds.length} Sectors
-                        </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider">
+                      <GraduationCap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      First Deployment · 5 Guided Rounds
+                    </span>
+                  </div>
+
+                  <div>
+                    <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight">
+                      Bootcamp Training
+                    </h2>
+                    <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] mt-1 leading-snug">
+                      Learn placement, live upgrades, turret cloning, and Cryo Shatter in a quick 5-round unlosable training run — or skip straight to Testing Grounds.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      data-testid="start-bootcamp-btn"
+                      disabled={isDraining}
+                      onClick={() => onStartBootcamp?.()}
+                      className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider shadow-md transition-colors disabled:opacity-50"
+                    >
+                      <GraduationCap className="w-5 h-5 shrink-0" aria-hidden="true" />
+                      <span>Start Bootcamp</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="menu-skip-tutorial-btn"
+                      disabled={isDraining}
+                      onClick={() => onSkipBootcamp?.()}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-3 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs sm:text-sm font-bold whitespace-nowrap transition-colors disabled:opacity-50"
+                    >
+                      <SkipForward className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Skip Tutorial</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Featured Playable Biome Card: Testing Grounds */}
+              {playableBiome &&
+                (mainSectorsUnlocked ? (
+                  <button
+                    type="button"
+                    data-testid={`biome-card-${playableBiome.id}`}
+                    disabled={isDraining}
+                    onClick={() => goToPlayStage('level', false)}
+                    className="group w-full text-left bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-2)] border-2 border-[var(--sf-accent-border)] hover:border-[var(--sf-accent)] rounded-2xl p-4 sm:p-5 shadow-xl transition-all active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider">
+                            <Compass className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            Playable
+                          </span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)] font-mono-num text-[10px] font-bold uppercase tracking-wider">
+                            {playableBiome.levelIds.length} Sectors
+                          </span>
+                        </div>
+
+                        <div>
+                          <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight">
+                            {playableBiome.name}
+                          </h2>
+                          <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] mt-0.5 leading-snug">
+                            {playableBiome.description}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs font-mono-num font-bold text-[var(--sf-text-muted)]">
+                          <span className="inline-flex items-center gap-1 text-[var(--sf-star-text)]">
+                            <StarGlyph filled className="w-3.5 h-3.5 shrink-0" />
+                            {totalStars}/{maxCampaignStars} Stars
+                          </span>
+                          <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                            ·
+                          </span>
+                          <span className="text-[var(--sf-text-secondary)]">
+                            {clearedSectorsCount}/{LEVEL_DEFS.length} Cleared
+                          </span>
+                        </div>
                       </div>
 
-                      <div>
-                        <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight">
+                      <div className="w-12 h-12 rounded-xl bg-[var(--sf-accent)] group-hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] flex items-center justify-center shrink-0 shadow-md transition-colors">
+                        <ChevronRight className="w-6 h-6" />
+                      </div>
+                    </div>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid={`biome-card-${playableBiome.id}`}
+                    disabled
+                    aria-disabled="true"
+                    className="w-full text-left bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-2xl p-4 sm:p-5 opacity-70 cursor-not-allowed select-none"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-muted)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider">
+                            <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            Locked — Complete or Skip Bootcamp First
+                          </span>
+                        </div>
+                        <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text-secondary)] leading-tight">
                           {playableBiome.name}
                         </h2>
-                        <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] mt-0.5 leading-snug">
+                        <p className="text-[13px] sm:text-sm text-[var(--sf-text-muted)] leading-snug">
                           {playableBiome.description}
                         </p>
                       </div>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs font-mono-num font-bold text-[var(--sf-text-muted)]">
-                        <span className="inline-flex items-center gap-1 text-[var(--sf-star-text)]">
-                          <StarGlyph filled className="w-3.5 h-3.5 shrink-0" />
-                          {totalStars}/{maxCampaignStars} Stars
-                        </span>
-                        <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
-                          ·
-                        </span>
-                        <span className="text-[var(--sf-text-secondary)]">
-                          {clearedSectorsCount}/{LEVEL_DEFS.length} Cleared
-                        </span>
+                      <div className="w-12 h-12 rounded-xl bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-muted)] flex items-center justify-center shrink-0">
+                        <Lock className="w-5 h-5" />
                       </div>
                     </div>
+                  </button>
+                ))}
 
-                    <div className="w-12 h-12 rounded-xl bg-[var(--sf-accent)] group-hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] flex items-center justify-center shrink-0 shadow-md transition-colors">
-                      <ChevronRight className="w-6 h-6" />
+              {/* Compact Replay Bootcamp Card (when unlocked) */}
+              {mainSectorsUnlocked && onStartBootcamp && (
+                <div className="w-full rounded-xl bg-[var(--sf-surface)] border border-[var(--sf-border)] px-3.5 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex items-center gap-2.5">
+                    <div className="w-10 h-10 rounded-lg bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] flex items-center justify-center shrink-0">
+                      <GraduationCap className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-display text-base font-bold text-[var(--sf-text)] leading-tight truncate">
+                        Bootcamp Training
+                      </div>
+                      <div className="text-xs text-[var(--sf-text-muted)] leading-tight truncate">
+                        5 guided rounds · Practice core controls anytime
+                      </div>
                     </div>
                   </div>
-                </button>
+                  <button
+                    type="button"
+                    data-testid="play-replay-bootcamp-btn"
+                    disabled={isDraining}
+                    onClick={onStartBootcamp}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs font-bold whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+                  >
+                    <GraduationCap className="w-4 h-4 shrink-0 text-[var(--sf-accent-text)]" aria-hidden="true" />
+                    <span>Replay Bootcamp</span>
+                  </button>
+                </div>
               )}
 
               {/* Locked Non-Clickable Coming Soon Biome Pack Cards */}
@@ -1266,6 +1382,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 jumpTarget={manualJumpTarget}
                 onConsumeJumpTarget={() => setManualJumpTarget(null)}
                 onJumpToArmory={() => onChangeTab('armory')}
+                onReplayBootcamp={onStartBootcamp}
               />
             )}
 

@@ -6,6 +6,7 @@ import {
   Compass,
   Crosshair,
   Flame,
+  GraduationCap,
   Lock,
   ShieldAlert,
   Snowflake,
@@ -44,6 +45,7 @@ interface TutorialManualPanelProps {
   jumpTarget?: ManualJumpTarget | null;
   onConsumeJumpTarget?: () => void;
   onJumpToArmory?: () => void;
+  onReplayBootcamp?: () => void;
 }
 
 interface ManualBackState {
@@ -274,6 +276,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
   jumpTarget = null,
   onConsumeJumpTarget,
   onJumpToArmory,
+  onReplayBootcamp,
 }) => {
   const [subTab, setSubTab] = useState<ManualSubTab>('guide');
   const [backStack, setBackStack] = useState<ManualBackState[]>([]);
@@ -547,6 +550,31 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
           data-testid="illustrated-tactical-guide"
           className="grid grid-cols-1 md:grid-cols-2 gap-3.5"
         >
+          {onReplayBootcamp && (
+            <div className="md:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)]">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <GraduationCap className="w-5 h-5 text-[var(--sf-accent-text)] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="font-display text-base font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
+                    Guided 5-Round Bootcamp
+                  </div>
+                  <p className="text-xs text-[var(--sf-text-secondary)] leading-snug">
+                    Practice placement, upgrades, turret cloning, and synergy combos anytime in an unlosable training yard.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="manual-replay-bootcamp-btn"
+                onClick={onReplayBootcamp}
+                className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[48px] rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] text-xs font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors"
+              >
+                <GraduationCap className="w-4 h-4 shrink-0" />
+                <span>Replay Bootcamp</span>
+              </button>
+            </div>
+          )}
+
           {guideCards.map((card) => {
             const isWide = card.id === 'missions' || card.id === 'account';
             const diagram = renderGuideDiagram(card.id);

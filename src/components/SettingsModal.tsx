@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Crosshair,
   Gauge,
+  GraduationCap,
   Music,
   Settings,
   ShieldCheck,
@@ -28,6 +29,7 @@ interface SettingsModalProps {
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
   onToggleAdminMode: () => void;
   onOpenResetProgress: () => void;
+  onReplayBootcamp?: () => void;
   onClose: () => void;
 }
 
@@ -35,7 +37,7 @@ interface SettingsModalProps {
  * Dedicated Settings Modal (`v0.10.0-alpha`).
  * Accessible from both Main Menu and in-match Pause screen; persists live to localStorage.
  * Houses Split Audio Channels, Haptics & Visual Juice, 3-Stage FPS Battery Saver,
- * and collapsible "Alpha / Dev Tools" (Admin Mode + Reset Progress).
+ * Bootcamp Replay, and collapsible "Alpha / Dev Tools" (Admin Mode + Reset Progress).
  * Visual themes & cosmetic packs live in the dedicated Cosmetics tab (never switched mid-match).
  */
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -46,6 +48,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateSettings,
   onToggleAdminMode,
   onOpenResetProgress,
+  onReplayBootcamp,
   onClose,
 }) => {
   const [devToolsOpen, setDevToolsOpen] = useState(false);
@@ -521,6 +524,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Caps canvas render rate to save battery on mobile without changing simulation speed, turret DPS, or wave pacing.
             </p>
           </section>
+
+          {/* 4b. Guided Bootcamp Tutorial Replay */}
+          {onReplayBootcamp && (
+            <section
+              aria-label="Bootcamp Tutorial"
+              className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <GraduationCap className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="font-display text-base font-bold uppercase tracking-wide text-[var(--sf-text)]">
+                    Bootcamp Tutorial
+                  </div>
+                  <p className="text-xs text-[var(--sf-text-muted)] leading-snug">
+                    Replay the guided 5-round training yard covering placement, upgrades, turret cloning, and synergy combos.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="settings-replay-bootcamp-btn"
+                onClick={() => {
+                  playToggleFeedback(true);
+                  onReplayBootcamp();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[48px] rounded-xl bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] text-xs font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors"
+              >
+                <GraduationCap className="w-4 h-4 shrink-0" />
+                <span>Replay Bootcamp</span>
+              </button>
+            </section>
+          )}
 
           {/* 5. Collapsible Alpha / Dev Tools (Admin Mode + Hold-to-Reset Progress) */}
           <section

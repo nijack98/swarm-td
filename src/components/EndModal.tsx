@@ -5,12 +5,14 @@ import {
   BookOpen,
   Dna,
   Flag,
+  GraduationCap,
   History,
   Home,
   Palette,
   Play,
   RotateCcw,
   Settings,
+  SkipForward,
   Skull,
   Sliders,
   Sparkles,
@@ -37,6 +39,7 @@ interface PauseModalProps {
   onOpenFieldManual: () => void;
   onOpenChangelog: () => void;
   onRetireEndless?: () => void;
+  onSkipTutorial?: () => void;
   onRestart: () => void;
   onQuitToTitle: () => void;
 }
@@ -49,6 +52,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onOpenFieldManual,
   onOpenChangelog,
   onRetireEndless,
+  onSkipTutorial,
   onRestart,
   onQuitToTitle,
 }) => (
@@ -177,13 +181,24 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           <History className="w-4 h-4" />
           Update Log &amp; Roadmap
         </button>
+        {hud.isTutorial && onSkipTutorial && (
+          <button
+            type="button"
+            data-testid="pause-skip-tutorial-btn"
+            onClick={onSkipTutorial}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] text-sm font-bold min-h-[48px]"
+          >
+            <SkipForward className="w-4 h-4 shrink-0" />
+            <span>Skip Tutorial &amp; Unlock Sectors</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onRestart}
           className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[44px]"
         >
           <RotateCcw className="w-4 h-4" />
-          Restart Sector
+          {hud.isTutorial ? 'Restart Bootcamp' : 'Restart Sector'}
         </button>
         <button
           type="button"
@@ -220,11 +235,15 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
   const isGenerated = Boolean(
     activeLevel && activeLevel.id === outcome.levelId && activeLevel.isGenerated
   );
+  const isTutorial = Boolean(
+    activeLevel && activeLevel.id === outcome.levelId && activeLevel.isTutorial
+  );
   const levelDef =
     activeLevel && activeLevel.id === outcome.levelId
       ? activeLevel
       : LEVEL_BY_ID[outcome.levelId] ?? LEVEL_DEFS[0];
-  const nextLevel = isGenerated ? null : LEVEL_DEFS[levelDef.index + 1] ?? null;
+  const nextLevel =
+    isGenerated || isTutorial ? null : LEVEL_DEFS[levelDef.index + 1] ?? null;
 
   const mins = Math.floor(outcome.elapsedSeconds / 60);
   const secs = Math.floor(outcome.elapsedSeconds % 60);
@@ -417,7 +436,7 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
       <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[var(--sf-surface)] border-2 border-[var(--sf-success-border)] rounded-xl p-5 sm:p-6 shadow-2xl">
         <div className="flex items-center justify-between gap-2 mb-1">
           <h2 className="font-display text-3xl font-extrabold tracking-wide text-[var(--sf-success-text)]">
-            Sector Cleared
+            {isTutorial ? 'Tutorial Complete!' : 'Sector Cleared'}
           </h2>
           <div className="flex items-center gap-1.5 shrink-0">
             {outcome.isPersonalBest && (
@@ -544,8 +563,23 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
           </div>
         </div>
 
-        {/* 5-Star Challenge Breakdown (campaign) or Generated Skirmish Banner */}
-        {isGenerated ? (
+        {/* 5-Star Challenge Breakdown (campaign), Bootcamp Complete, or Generated Skirmish Banner */}
+        {isTutorial ? (
+          <div
+            data-testid="victory-tutorial-complete-banner"
+            className="bg-[var(--sf-accent-soft)] border-2 border-[var(--sf-accent)] rounded-xl p-3.5 mb-5 flex items-start gap-3 text-xs"
+          >
+            <GraduationCap className="w-5 h-5 text-[var(--sf-accent-text)] shrink-0 mt-0.5" />
+            <div>
+              <div className="font-mono-num font-extrabold uppercase tracking-wider text-[var(--sf-accent-text)]">
+                Testing Grounds Unlocked
+              </div>
+              <p className="text-[var(--sf-text-secondary)] mt-0.5 leading-snug">
+                All 10 Testing Grounds sectors, Armory unlocks, and custom Map Generator skirmishes are now open! Replay Bootcamp anytime from Settings or the Manual.
+              </p>
+            </div>
+          </div>
+        ) : isGenerated ? (
           <div
             data-testid="victory-generated-banner"
             className="bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] rounded-lg p-3 mb-5 flex items-center gap-2.5 text-xs"
@@ -603,7 +637,18 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
 
         {/* Primary Actions */}
         <div className="flex flex-col gap-2.5">
-          {nextLevel ? (
+          {isTutorial ? (
+            <button
+              type="button"
+              data-testid="tutorial-enter-testing-grounds-btn"
+              data-start="true"
+              onClick={onQuitToTitle}
+              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-lg font-extrabold uppercase tracking-wider min-h-[48px]"
+            >
+              <span>Enter Testing Grounds</span>
+              <ArrowRight className="w-5 h-5" />
+            </button>
+          ) : nextLevel ? (
             <button
               type="button"
               data-start="true"

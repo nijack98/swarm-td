@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.11.7-alpha';
+export const CURRENT_VERSION = 'v0.11.8-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,18 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.8-alpha',
+    stage: 'Alpha',
+    title: 'Guided 5-Round Bootcamp Tutorial & Device-Aware Spotlights',
+    type: 'Major',
+    changes: [
+      'Added a Guided 5-Round Bootcamp Tutorial as the first playable experience for new players, unlocking all 10 Testing Grounds sectors on completion (existing saves with progress automatically stay unlocked).',
+      'Added an always-visible Skip Tutorial button (48px+ touch target) during Bootcamp, on the Main Menu gate, and in Pause so players can jump straight to Testing Grounds anytime, plus Replay Bootcamp buttons inside Play, Settings, and the Field Manual.',
+      'Built a compact, unlosable 5-round Bootcamp map (Base HP clamped to at least 1 with training supply drops) teaching: interface tour + starter Vulcan placement (Round 1), turret upgrading (Round 2), Turret Copy/Clone with full upgraded cost preview (Round 3), loaned Cryo + Cryo Shatter synergy (Round 4), and final swarm clear unlocking Testing Grounds (Round 5).',
+      'Added strict device-specific spotlights and callouts: PC players see only desktop controls (docked non-pausing side panel, hover preview, single-click, Shift + Click & Drag copy, Ctrl+Z Undo, hotkeys), and mobile players see only touch controls (tap/drag from tray, two-stage tap-to-preview/confirm, compact upgrade sheet, short-hold copy).',
+    ],
+  },
   {
     version: 'v0.11.7-alpha',
     stage: 'Alpha',

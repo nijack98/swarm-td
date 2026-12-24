@@ -34,6 +34,20 @@ export const PC_CONTROL_BINDINGS: readonly PcControlBindingDef[] = [
       'Immediately cancels active placement, exits xMULTI stamp mode, or deselects the inspected turret/menu without opening the browser context menu.',
   },
   {
+    id: 'clone_turret',
+    keysLabel: 'Shift + Drag',
+    actionTitle: 'Copy & Clone Placed Turret',
+    description:
+      'With no build slot selected, Shift + Click & Drag a placed combat turret to lift a clone ghost showing the full upgraded cost.',
+  },
+  {
+    id: 'pc_undo',
+    keysLabel: 'Ctrl + Z',
+    actionTitle: 'Undo Last 2 Actions (100% Refund)',
+    description:
+      'Reverts your last 2 reversible single-click placements, clones, or upgrades with a full cash refund (PC only).',
+  },
+  {
     id: 'tactical_shortcuts',
     keysLabel: 'Space / P · W · R · B',
     actionTitle: 'Pause, Wave, Camera & Manual',

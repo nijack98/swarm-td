@@ -444,6 +444,8 @@ export interface LevelDef {
   blockingFreedomLabel: string;
   /** True when created by the procedural map generator instead of the campaign. */
   isGenerated?: boolean;
+  /** True for the guided 5-round Bootcamp tutorial level. */
+  isTutorial?: boolean;
   /** Deterministic seed used to generate this map (when isGenerated is true). */
   generatorSeed?: number;
   /** Self-contained shareable seed code encoding options + seed (SF2-XXXXXXXX-YYYYYY). */
@@ -625,6 +627,17 @@ export interface SaveData {
   account?: AccountProfile;
   /** Equipped visual packs (turrets, effects, enemies). */
   cosmetics?: EquippedCosmetics;
+  /** True once the player finishes or skips the 5-round Bootcamp tutorial. */
+  tutorialCompleted?: boolean;
+}
+
+export interface TutorialRuntimeSummary {
+  placedCombatCount: number;
+  hasVulcan: boolean;
+  hasUpgradedTurret: boolean;
+  upgradedTurretCount: number;
+  clonesPlacedCount: number;
+  hasCryo: boolean;
 }
 
 export interface InspectedTowerInfo {
@@ -764,6 +777,10 @@ export interface HudSnapshot {
   undoCount?: number;
   /** Short human-readable label describing the top Undo entry for desktop tooltips. */
   undoLabel?: string | null;
+  /** True when currently running the guided 5-round Bootcamp tutorial. */
+  isTutorial?: boolean;
+  /** Live tutorial completion counters pushed to the Bootcamp overlay. */
+  tutorialSummary?: TutorialRuntimeSummary | null;
 }
 
 export interface BossSpawnWarningInfo {

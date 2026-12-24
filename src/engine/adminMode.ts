@@ -15,6 +15,7 @@ import {
   isHardcoreUnlocked,
   isLevelUnlocked,
   isThemeUnlocked,
+  isTutorialCompleted,
 } from './progression';
 
 /** Separate localStorage key isolated from player progression SaveData. */
@@ -139,6 +140,13 @@ export function isEffectiveLevelUnlocked(
   adminMode: boolean
 ): boolean {
   return adminMode ? true : isLevelUnlocked(save, levelIndex);
+}
+
+export function areMainSectorsUnlocked(
+  save: SaveData,
+  adminMode: boolean
+): boolean {
+  return adminMode ? true : isTutorialCompleted(save);
 }
 
 export function isEffectiveHardcoreUnlocked(

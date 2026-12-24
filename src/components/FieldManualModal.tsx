@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Check, Flame, Lock, ShieldAlert, Snowflake, X, Zap } from 'lucide-react';
+import { BookOpen, Check, Flame, GraduationCap, Lock, ShieldAlert, Snowflake, X, Zap } from 'lucide-react';
 import { ENEMY_BY_ID, ENEMY_DEFS } from '../config/enemies';
 import { EnemyArchetype } from '../config/types';
 import {
@@ -152,6 +152,7 @@ interface FieldManualModalProps {
   adminMode?: boolean;
   inMatch: boolean;
   embedded?: boolean;
+  onReplayBootcamp?: () => void;
   onClose?: () => void;
 }
 
@@ -175,6 +176,7 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
   adminMode = false,
   inMatch,
   embedded = false,
+  onReplayBootcamp,
   onClose,
 }) => {
   const seenSet = new Set<EnemyArchetype>(seenEnemies);
@@ -237,6 +239,31 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
             : 'flex-1 overflow-y-auto p-4 sm:p-5 space-y-4'
         }
       >
+        {!embedded && onReplayBootcamp && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3.5 rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)]">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <GraduationCap className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="font-display text-sm font-bold uppercase tracking-wide text-[var(--sf-text)]">
+                  Guided Bootcamp Tutorial
+                </div>
+                <div className="text-xs text-[var(--sf-text-secondary)]">
+                  Replay the 5-round unlosable training yard anytime.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="manual-modal-replay-bootcamp-btn"
+              onClick={onReplayBootcamp}
+              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[48px] rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] text-xs font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors"
+            >
+              <GraduationCap className="w-4 h-4 shrink-0" />
+              <span>Replay Bootcamp</span>
+            </button>
+          </div>
+        )}
+
         {/* Combined Arms Synergies (only shown in standalone in-match pause modal; Main Menu has dedicated Synergies tab) */}
         {!embedded && (
           <section

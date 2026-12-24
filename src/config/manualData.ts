@@ -126,6 +126,10 @@ export function buildDynamicManualGuideSections(
       body: `Deploy across ${LEVEL_DEFS.length} sectors inside ${playableBiomes} active biome (${BIOME_PACKS[0]?.name ?? 'Testing Grounds'}) with Small, Medium, and Large arenas. Later sectors tighten Barricade slot freedom to reward multi-lane crossfire.`,
       highlights: [
         {
+          title: 'Bootcamp Tutorial (5 Guided Rounds)',
+          detail: 'First-time unlosable training yard covering interface basics, turret placement, upgrades, cloning, and synergy combos. Can be skipped immediately or replayed anytime from Settings or the Manual.',
+        },
+        {
           title: '3-Stage Play Flow',
           detail: 'Pick a Biome pack, choose a Sector (with 1–10 quick-jump pills & size badges), then select Normal, Hardcore, or Endless.',
         },

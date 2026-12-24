@@ -166,6 +166,7 @@ export function createDefaultSave(): SaveData {
     settings: { ...DEFAULT_GAME_SETTINGS },
     account: sanitizeAccountProfile(undefined),
     cosmetics: { ...DEFAULT_EQUIPPED_COSMETICS },
+    tutorialCompleted: false,
   };
 }
 
@@ -373,6 +374,18 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
 
     const sanitizedCosmetics = sanitizeEquippedCosmetics(parsed.cosmetics);
     const sanitizedAccount = sanitizeAccountProfile(parsed.account);
+    const hasExistingProgress =
+      Object.keys(levelStars).length > 0 ||
+      biomassBank > 0 ||
+      unlockedSet.size > DEFAULT_UNLOCKED_TOWERS.length ||
+      Object.keys(upgradeRanks).length > 0 ||
+      Object.keys(turretUpgradeRanks).length > 0 ||
+      seenEnemies.length > 0 ||
+      sanitizedAccount.xp > 0;
+    const tutorialCompleted =
+      typeof parsed.tutorialCompleted === 'boolean'
+        ? parsed.tutorialCompleted
+        : hasExistingProgress;
 
     const draftSave: SaveData = {
       version: SAVE_SCHEMA_VERSION,
@@ -388,6 +401,7 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       settings: sanitizedSettings,
       account: sanitizedAccount,
       cosmetics: sanitizedCosmetics,
+      tutorialCompleted,
     };
 
     if (!isAvatarUnlocked(draftSave, sanitizedAccount.avatarId)) {
@@ -717,6 +731,18 @@ export function bankBiomassInSave(save: SaveData, amount: number): SaveData {
   return {
     ...save,
     biomassBank: getAvailableBiomass(save) + safeAdd,
+  };
+}
+
+export function isTutorialCompleted(save: SaveData): boolean {
+  return Boolean(save?.tutorialCompleted);
+}
+
+export function completeTutorialInSave(save: SaveData): SaveData {
+  if (save?.tutorialCompleted) return save;
+  return {
+    ...save,
+    tutorialCompleted: true,
   };
 }
 
@@ -1173,7 +1199,10 @@ export function recordRunCompletion(
   let newStarsCount = 0;
   let newlyUnlockedThemes: ThemeId[] = [];
 
-  if (params.level.isGenerated) {
+  if (params.level.isGenerated || params.level.isTutorial) {
+    if (params.level.isTutorial && params.victory) {
+      workingSave = completeTutorialInSave(workingSave);
+    }
     const xpEarned = computeRunXpReward({
       victory: params.victory,
       mode: params.mode,
