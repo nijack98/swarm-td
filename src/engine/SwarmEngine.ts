@@ -450,6 +450,7 @@ export class SwarmEngine {
   private cloneCandidatePointerType: string = 'mouse';
   private cloneCandidateShiftHeld = false;
   private cloneDragActive = false;
+  private pcSingleClickEnabled = false;
 
   // Visual juice & Combined Arms Synergy scratch buffers (zero-GC)
   private baseHitFlash = 0;
@@ -1555,10 +1556,20 @@ export class SwarmEngine {
   }
 
   /**
-   * Releases initial tray drag: if over the canvas, locks into `PENDING_PLACEMENT`
-   * (does NOT buy yet!). If released outside the canvas (back over tray), cancels.
+   * Configures desktop hover-preview + single-click placement/retargeting.
+   * Always kept false on mobile/touchscreens so Drop & Lock stays intact.
    */
-  endTrayDrag(clientX: number, clientY: number): void {
+  setPcSingleClickEnabled(enabled: boolean): void {
+    this.pcSingleClickEnabled = Boolean(enabled);
+  }
+
+  /**
+   * Releases initial tray drag: if over the canvas, locks into `PENDING_PLACEMENT`
+   * on touchscreens (does NOT buy yet!). On desktop fine-pointer mouse drag,
+   * places immediately when valid & affordable (or advances Railgun/Mortar to aiming).
+   * If released outside the canvas (back over tray), cancels.
+   */
+  endTrayDrag(clientX: number, clientY: number, pointerType?: string): void {
     const p = this.pendingPlacement;
     if (!p || p.phase !== 'dragging') return;
 
@@ -1589,6 +1600,11 @@ export class SwarmEngine {
     p.worldX = p.cursorX;
     p.worldY = p.cursorY;
     this.revalidatePendingPlacement(true);
+
+    if (pointerType === 'mouse' && this.pcSingleClickEnabled && p.valid && p.affordable) {
+      this.confirmPendingPlacement();
+      this.render();
+    }
   }
 
   /**
@@ -8976,20 +8992,34 @@ export class SwarmEngine {
         return;
       }
       if (this.pendingPlacement?.phase === 'aiming' || this.retargetingMortar || this.reaimingSpotlight) {
-        if (e.pointerType === 'mouse' && this.pendingPlacement?.phase === 'aiming') {
+        if (e.pointerType === 'mouse') {
           const w = this.clientToWorld(e.clientX, e.clientY);
-          this.aimPendingTowardWorld(w.x, w.y);
-          this.render();
+          if (this.pendingPlacement?.phase === 'aiming') {
+            this.aimPendingTowardWorld(w.x, w.y);
+            this.render();
+          } else if (this.pcSingleClickEnabled && this.retargetingMortar) {
+            this.setMortarRetargetDraft(w.x, w.y);
+          } else if (
+            this.pcSingleClickEnabled &&
+            this.reaimingSpotlight &&
+            this.inspectedTowerId !== null
+          ) {
+            const st = this.findTowerByInstanceId(this.inspectedTowerId);
+            if (st) {
+              this.spotlightDraftAngle = Math.atan2(w.y - st.y, w.x - st.x);
+              this.render();
+            }
+          }
         }
         this.canvas.style.cursor = 'crosshair';
         return;
       }
       if (this.pendingPlacement?.phase === 'locked') {
         const def = TOWER_BY_ID[this.pendingPlacement.towerId];
-        // PC QoL: while holding Shift in Multi-Place, keep the ghost attached directly to the mouse cursor
+        // PC QoL: on desktop fine-pointer (or while holding Shift in Multi-Place), keep ghost attached to cursor
         if (
           e.pointerType === 'mouse' &&
-          this.shiftMultiPlaceActive &&
+          (this.pcSingleClickEnabled || this.shiftMultiPlaceActive) &&
           !this.pendingPlacement.cloneSource &&
           def
         ) {
@@ -9306,19 +9336,37 @@ export class SwarmEngine {
         this.emitHud(true);
         return;
       }
-      // PC Shift-Click during Stage 2 Aiming locks aim and stamps immediately
+      // PC Single-Click (or Shift-Click) confirms Stage 2 Aiming, Mortar Retarget, or Spotlight Re-Aim immediately
       if (
         e.pointerType === 'mouse' &&
         wasTracked &&
         remainingBeforeDelete === 1 &&
-        !this.gestureDragged &&
-        this.pendingPlacement?.phase === 'aiming' &&
-        (e.shiftKey || this.shiftMultiPlaceActive)
+        !this.gestureDragged
       ) {
         const w = this.clientToWorld(e.clientX, e.clientY);
-        this.aimPendingTowardWorld(w.x, w.y);
-        this.confirmPendingPlacement();
-        this.render();
+        if (
+          this.pendingPlacement?.phase === 'aiming' &&
+          (this.pcSingleClickEnabled || e.shiftKey || this.shiftMultiPlaceActive)
+        ) {
+          this.aimPendingTowardWorld(w.x, w.y);
+          this.confirmPendingPlacement();
+          this.render();
+        } else if (this.pcSingleClickEnabled && this.retargetingMortar) {
+          this.setMortarRetargetDraft(w.x, w.y);
+          this.confirmMortarRetarget();
+          this.render();
+        } else if (
+          this.pcSingleClickEnabled &&
+          this.reaimingSpotlight &&
+          this.inspectedTowerId !== null
+        ) {
+          const st = this.findTowerByInstanceId(this.inspectedTowerId);
+          if (st) {
+            this.spotlightDraftAngle = Math.atan2(w.y - st.y, w.x - st.x);
+            this.confirmSpotlightReaim();
+            this.render();
+          }
+        }
       }
       return;
     }
@@ -9335,12 +9383,12 @@ export class SwarmEngine {
         !this.gestureDragged
       ) {
         const def = TOWER_BY_ID[this.pendingPlacement.towerId];
-        // PC QoL: Shift-Click directly stamps the selected turret at the clicked spot
+        // PC QoL: Single-Click on desktop fine-pointer (or Shift-Click) places immediately at the clicked spot
         if (
           e.pointerType === 'mouse' &&
           def &&
           !this.pendingPlacement.cloneSource &&
-          (e.shiftKey || this.shiftMultiPlaceActive)
+          (this.pcSingleClickEnabled || e.shiftKey || this.shiftMultiPlaceActive)
         ) {
           const w = this.clientToWorld(e.clientX, e.clientY);
           const { width: mapW, height: mapH } = getLevelDimensions(this.level);

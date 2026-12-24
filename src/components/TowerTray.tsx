@@ -16,7 +16,7 @@ interface TowerTrayProps {
   getEffectiveCost: (towerId: string) => number;
   onBeginDrag: (towerId: string, clientX: number, clientY: number) => void;
   onUpdateDrag: (clientX: number, clientY: number) => void;
-  onEndDrag: (clientX: number, clientY: number) => void;
+  onEndDrag: (clientX: number, clientY: number, pointerType?: string) => void;
   onCancelDrag?: () => void;
   onQuickSelect: (towerId: string) => void;
   onLockedTap: (towerName: string, starCost: number) => void;
@@ -167,7 +167,7 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
       cleanup();
       if (wasDragging) {
         const ghostY = applyTrayDragThumbOffset(ev.clientY, pointerType);
-        onEndDrag(ev.clientX, ghostY);
+        onEndDrag(ev.clientX, ghostY, pointerType);
       } else if (!wasScrolling) {
         // Clean tap fallback enters PENDING_PLACEMENT Drop & Lock directly
         onQuickSelect(towerId);

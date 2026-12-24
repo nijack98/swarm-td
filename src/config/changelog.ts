@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.11.5-alpha';
+export const CURRENT_VERSION = 'v0.11.6-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,18 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.6-alpha',
+    stage: 'Alpha',
+    title: 'PC Hover Preview & Single-Click Actions (Mobile Protected)',
+    type: 'Update',
+    changes: [
+      'Removed the two-stage click-to-preview / click-to-confirm gate on desktop (mouse / fine pointer): hovering a turret upgrade, perk, or barricade branch previews it live, and a single click buys or builds immediately.',
+      'Enabled live hover placement ghosts and single-click placement on PC (including single-click drag drops from the tray, one-click Mortar blast zone retargeting, and one-click Spotlight cone re-aiming). Railgun and Mortar still preview aim direction live between placing and locking aim.',
+      'Kept mobile tap-to-preview and tap-to-confirm completely intact on touchscreens, and kept Hold-to-Reset inside Settings → Alpha/Dev Tools guarded as before.',
+      'Builds directly on v0.11.5-alpha (docked non-pausing PC side panel and Turret Copy / Clone mechanic).',
+    ],
+  },
   {
     version: 'v0.11.5-alpha',
     stage: 'Alpha',

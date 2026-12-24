@@ -281,6 +281,8 @@ import {
   TOUCH_THUMB_OFFSET_PX,
   applyTrayDragThumbOffset,
   classifyTrayGesture,
+  shouldUsePcSingleClick,
+  detectFinePointerDesktop,
 } from './trayGesture';
 import {
   MAX_PERK_TRACK_RANK,
@@ -2786,12 +2788,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.5-alpha');
-  assert.equal(CHANGELOG.length, 37);
+  assert.equal(CURRENT_VERSION, 'v0.11.6-alpha');
+  assert.equal(CHANGELOG.length, 38);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.6-alpha',
       'v0.11.5-alpha',
       'v0.11.4-alpha',
       'v0.11.3-alpha',
@@ -5107,6 +5110,17 @@ test('v0.11.5-alpha Turret Clone Cost: Base + All Purchased Upgrades, Maxed 15/1
 
   // 5. Barricades (no combat tracks) return exact base cost safely
   assert.equal(computeTowerCloneCost(barricade, baseRanks), barricade.buildCost);
+});
+
+test('v0.11.6-alpha PC Single-Click Bypass: Strictly Desktop + Fine Pointer Only (Mobile Protected)', () => {
+  // Only true when BOTH viewport is desktop AND pointer is fine (mouse / trackpad)
+  assert.equal(shouldUsePcSingleClick(true, true), true);
+  // Mobile touchscreens, tablets with coarse touch, and narrow viewports always keep two-stage confirm
+  assert.equal(shouldUsePcSingleClick(false, false), false);
+  assert.equal(shouldUsePcSingleClick(true, false), false);
+  assert.equal(shouldUsePcSingleClick(false, true), false);
+  // Headless / non-DOM environment safely defaults to false
+  assert.equal(detectFinePointerDesktop(), false);
 });
 
 

@@ -74,3 +74,29 @@ export function applyTrayDragThumbOffset(
   }
   return clientY - TOUCH_THUMB_OFFSET_PX;
 }
+
+/**
+ * Pure decision helper for desktop hover-preview + single-click bypass of
+ * two-stage confirmation gates. Strictly false on touchscreens / compact viewports
+ * so mobile keeps tap-to-preview -> tap-to-confirm protection.
+ */
+export function shouldUsePcSingleClick(
+  isDesktopViewport: boolean,
+  hasFinePointer: boolean
+): boolean {
+  return Boolean(isDesktopViewport && hasFinePointer);
+}
+
+/**
+ * Browser-safe detection of a desktop viewport with a fine mouse/trackpad pointer.
+ * Safely returns false in headless/non-DOM environments.
+ */
+export function detectFinePointerDesktop(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return shouldUsePcSingleClick(
+    window.matchMedia('(min-width: 1024px)').matches,
+    window.matchMedia('(pointer: fine)').matches
+  );
+}

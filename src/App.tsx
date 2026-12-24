@@ -29,6 +29,10 @@ import {
 import { SwarmEngine } from './engine/SwarmEngine';
 import { getSharedAudio, resolveMusicTrack } from './engine/audio';
 import { getSharedHaptics } from './engine/haptics';
+import {
+  detectFinePointerDesktop,
+  shouldUsePcSingleClick,
+} from './engine/trayGesture';
 import { buildNextWavePreview } from './engine/wavePreview';
 import {
   AdminSandboxOverrides,
@@ -159,6 +163,9 @@ export default function App() {
       ? window.matchMedia('(min-width: 1024px)').matches
       : false
   );
+  const [isPcSingleClick, setIsPcSingleClick] = useState<boolean>(() =>
+    detectFinePointerDesktop()
+  );
   const [nextWaveExpanded, setNextWaveExpanded] = useState(false);
   const [playfieldSize, setPlayfieldSize] = useState({ width: 960, height: 600 });
   const [pendingPlacement, setPendingPlacement] = useState<PendingPlacementInfo | null>(null);
@@ -273,17 +280,30 @@ export default function App() {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return;
     }
-    const mq = window.matchMedia('(min-width: 1024px)');
+    const mqDesktop = window.matchMedia('(min-width: 1024px)');
+    const mqFine = window.matchMedia('(pointer: fine)');
     const sync = () => {
-      setIsDesktop(mq.matches);
-      if (mq.matches) {
+      const desktop = mqDesktop.matches;
+      const pcSingle = shouldUsePcSingleClick(desktop, mqFine.matches);
+      setIsDesktop(desktop);
+      setIsPcSingleClick(pcSingle);
+      engineRef.current?.setPcSingleClickEnabled(pcSingle);
+      if (desktop) {
         setUpgradeSheetOpen(false);
       }
     };
     sync();
-    mq.addEventListener?.('change', sync);
-    return () => mq.removeEventListener?.('change', sync);
+    mqDesktop.addEventListener?.('change', sync);
+    mqFine.addEventListener?.('change', sync);
+    return () => {
+      mqDesktop.removeEventListener?.('change', sync);
+      mqFine.removeEventListener?.('change', sync);
+    };
   }, []);
+
+  useEffect(() => {
+    engineRef.current?.setPcSingleClickEnabled(isPcSingleClick);
+  }, [isPcSingleClick]);
 
   useEffect(() => {
     if (!inspectedTower && upgradeSheetOpen) {
@@ -380,6 +400,7 @@ export default function App() {
     });
 
     engineRef.current = engine;
+    engine.setPcSingleClickEnabled(detectFinePointerDesktop());
     (window as unknown as { __SWARM_ENGINE__?: SwarmEngine }).__SWARM_ENGINE__ = engine;
 
     const params = new URLSearchParams(window.location.search);
@@ -1165,6 +1186,7 @@ export default function App() {
             <PlacementControls
               pending={pendingPlacement}
               warningToast={toast?.tone === 'error' ? toast.text : null}
+              pcSingleClick={isPcSingleClick}
               onConfirm={() => engineRef.current?.confirmPendingPlacement()}
               onCancel={() => engineRef.current?.cancelPendingPlacement()}
               onToggleMultiPlace={() => engineRef.current?.toggleMultiPlace()}
@@ -1220,6 +1242,7 @@ export default function App() {
           !hud.isBarricadeSetupPhase && (
             <TowerUpgradeSheetModal
               docked
+              pcSingleClick={isPcSingleClick}
               inspected={inspectedTower}
               cash={hud.cash}
               modifiers={playerModifiers}
@@ -1280,7 +1303,7 @@ export default function App() {
             getEffectiveCost={getEffectiveCost}
             onBeginDrag={(id, x, y) => engineRef.current?.beginTrayDrag(id, x, y)}
             onUpdateDrag={(x, y) => engineRef.current?.updateTrayDrag(x, y)}
-            onEndDrag={(x, y) => engineRef.current?.endTrayDrag(x, y)}
+            onEndDrag={(x, y, pt) => engineRef.current?.endTrayDrag(x, y, pt)}
             onCancelDrag={() => engineRef.current?.cancelOrDeselectActiveAction()}
             onQuickSelect={(id) => engineRef.current?.startPendingPlacement(id)}
             onLockedTap={(_name, stars) =>

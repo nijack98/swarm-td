@@ -15,6 +15,7 @@ import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 interface PlacementControlsProps {
   pending: PendingPlacementInfo;
   warningToast?: string | null;
+  pcSingleClick?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   onToggleMultiPlace: () => void;
@@ -24,11 +25,12 @@ interface PlacementControlsProps {
  * Non-blocking Drop & Lock + 2-Stage Aim HUD controls shown during
  * PENDING_PLACEMENT (Stage 1 `locked`) and Stage 2 Aim Mode (`aiming` for
  * Railgun cone & Mortar target zone). Warnings render cleanly ABOVE the action
- * bar with `pointer-events-none`. Fully theme-aware across all 5 palettes.
+ * bar with `pointer-events-none`. Fully theme-aware across all palettes.
  */
 export const PlacementControls: React.FC<PlacementControlsProps> = ({
   pending,
   warningToast,
+  pcSingleClick = false,
   onConfirm,
   onCancel,
   onToggleMultiPlace,
@@ -59,20 +61,36 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
       ? `Need $${pending.cost} to clone (all upgrades included)`
       : 'Release or confirm to place identical clone'
     : isAiming
-      ? isMortar
-        ? 'Drag or tap map to set blast zone'
-        : 'Drag or tap map to aim firing cone'
+      ? pcSingleClick
+        ? isMortar
+          ? 'Click map to set blast zone · Right-Click / Esc cancel'
+          : 'Click map to lock firing cone · Right-Click / Esc cancel'
+        : isMortar
+          ? 'Drag or tap map to set blast zone'
+          : 'Drag or tap map to aim firing cone'
       : pending.multiPlace
         ? def.placementType === 'barricade'
-          ? 'Stamp mode: confirm to chain #'
-          : 'Stamp mode: confirm to chain'
+          ? pcSingleClick
+            ? 'Click open # slots to chain · Esc cancel'
+            : 'Stamp mode: confirm to chain #'
+          : pcSingleClick
+            ? 'Click map to chain · Esc cancel'
+            : 'Stamp mode: confirm to chain'
         : def.placementType === 'barricade'
-          ? 'Drag or tap any open # slot'
+          ? pcSingleClick
+            ? 'Click an open # slot to place · Esc cancel'
+            : 'Drag or tap any open # slot'
           : isMortar
-            ? 'Step 1/2: Position Mortar · Next: Set Target'
+            ? pcSingleClick
+              ? 'Click to place Mortar · Next: click target'
+              : 'Step 1/2: Position Mortar · Next: Set Target'
             : isRailgun
-              ? 'Step 1/2: Position Railgun · Next: Aim Cone'
-              : 'Drag tower 1:1 · drag outside 0.35x';
+              ? pcSingleClick
+                ? 'Click to place Railgun · Next: click aim'
+                : 'Step 1/2: Position Railgun · Next: Aim Cone'
+              : pcSingleClick
+                ? 'Click map to place · Right-Click / Esc cancel'
+                : 'Drag tower 1:1 · drag outside 0.35x';
 
   const confirmLabel = insufficientFunds
     ? 'No Funds'

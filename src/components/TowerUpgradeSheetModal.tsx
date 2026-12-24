@@ -44,6 +44,7 @@ interface TowerUpgradeSheetModalProps {
   modifiers: PlayerModifiers;
   themeId?: ThemeId;
   docked?: boolean;
+  pcSingleClick?: boolean;
   onUpgradeTrack: (trackId: TowerTrackId) => void;
   onPreviewTrackChange?: (trackId: TowerTrackId | null) => void;
   onSpecializeBarricade?: (branch: BarricadeBranchId) => void;
@@ -101,8 +102,9 @@ function getTrackMeta(trackId: TowerStatTrackDef['id']) {
  * Tower Info & Upgrade Sheet — renders either as:
  * - Paused modal dialog on mobile/compact viewports
  * - Non-pausing docked side panel (`docked`) on desktop viewports
- * Features live DPR-aware mini-canvas turret preview, 2-stage preview->confirm upgrades,
- * Target Priority / Mortar Retarget / Spotlight Re-aim controls, and 4-branch Barricades.
+ * Features live DPR-aware mini-canvas turret preview, 2-stage preview->confirm upgrades
+ * on mobile (hover preview + single-click instant upgrade on PC), Target Priority /
+ * Mortar Retarget / Spotlight Re-aim controls, and 4-branch Barricades.
  */
 export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   inspected,
@@ -110,6 +112,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   modifiers,
   themeId,
   docked = false,
+  pcSingleClick = false,
   onUpgradeTrack,
   onPreviewTrackChange,
   onSpecializeBarricade,
@@ -218,7 +221,10 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             {!activeBranch ? (
               <>
                 <div className="text-xs text-[var(--sf-text-secondary)] leading-relaxed">
-                  Choose <strong className="text-[var(--sf-text)]">1 permanent branch</strong> for this indestructible barricade. Tap once to preview, tap again to confirm.
+                  Choose <strong className="text-[var(--sf-text)]">1 permanent branch</strong> for this indestructible barricade.{' '}
+                  {pcSingleClick
+                    ? 'Hover to preview, click to build immediately.'
+                    : 'Tap once to preview, tap again to confirm.'}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {BARRICADE_BRANCHES.map((branch) => {
@@ -229,7 +235,22 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                         key={branch.id}
                         type="button"
                         data-testid={`barricade-branch-${branch.id}`}
+                        disabled={pcSingleClick && !canAfford}
+                        onMouseEnter={() => {
+                          if (pcSingleClick) setSelectedBranchPreview(branch.id);
+                        }}
+                        onMouseLeave={() => {
+                          if (pcSingleClick && selectedBranchPreview === branch.id) {
+                            setSelectedBranchPreview(null);
+                          }
+                        }}
                         onClick={() => {
+                          if (pcSingleClick) {
+                            if (!canAfford) return;
+                            setSelectedBranchPreview(null);
+                            onSpecializeBarricade?.(branch.id);
+                            return;
+                          }
                           if (!isPreview) {
                             setSelectedBranchPreview(branch.id);
                             return;
@@ -241,7 +262,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                           isPreview
                             ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent-border)] ring-2 ring-[var(--sf-accent-border)]'
                             : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)]'
-                        }`}
+                        } ${pcSingleClick && !canAfford ? 'opacity-65 cursor-not-allowed' : ''}`}
                       >
                         <div className="space-y-1">
                           <div className="flex items-center justify-between gap-2">
@@ -267,20 +288,28 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                         </div>
                         <div
                           className={`min-h-[36px] px-2.5 py-1.5 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center ${
-                            isPreview
+                            pcSingleClick
                               ? canAfford
                                 ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
                                 : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
-                              : canAfford
-                                ? 'bg-[var(--sf-surface-3)] text-[var(--sf-text)] border border-[var(--sf-border-strong)]'
-                                : 'bg-[var(--sf-surface-3)] text-[var(--sf-text-muted)] border border-[var(--sf-border)]'
+                              : isPreview
+                                ? canAfford
+                                  ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
+                                  : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
+                                : canAfford
+                                  ? 'bg-[var(--sf-surface-3)] text-[var(--sf-text)] border border-[var(--sf-border-strong)]'
+                                  : 'bg-[var(--sf-surface-3)] text-[var(--sf-text-muted)] border border-[var(--sf-border)]'
                           }`}
                         >
-                          {isPreview
+                          {pcSingleClick
                             ? canAfford
-                              ? `Confirm ($${branch.chooseCost})`
+                              ? `Build · $${branch.chooseCost}`
                               : `Need $${branch.chooseCost}`
-                            : `Select · $${branch.chooseCost}`}
+                            : isPreview
+                              ? canAfford
+                                ? `Confirm ($${branch.chooseCost})`
+                                : `Need $${branch.chooseCost}`
+                              : `Select · $${branch.chooseCost}`}
                         </div>
                       </button>
                     );
@@ -408,7 +437,14 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                           <button
                             type="button"
                             data-testid="barricade-upgrade-next-btn"
+                            disabled={pcSingleClick && !canAfford}
                             onClick={() => {
+                              if (pcSingleClick) {
+                                if (!canAfford) return;
+                                setConfirmingBarricadeUpgrade(false);
+                                onUpgradeBarricade?.();
+                                return;
+                              }
                               if (!confirmingBarricadeUpgrade) {
                                 setConfirmingBarricadeUpgrade(true);
                                 return;
@@ -418,20 +454,28 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                               setConfirmingBarricadeUpgrade(false);
                             }}
                             className={`min-w-[112px] min-h-[48px] px-3 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 ${
-                              confirmingBarricadeUpgrade
+                              pcSingleClick
                                 ? canAfford
-                                  ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] ring-2 ring-[var(--sf-accent-border)]'
+                                  ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
                                   : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
-                                : canAfford
-                                  ? 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
-                                  : 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]'
+                                : confirmingBarricadeUpgrade
+                                  ? canAfford
+                                    ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] ring-2 ring-[var(--sf-accent-border)]'
+                                    : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
+                                  : canAfford
+                                    ? 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
+                                    : 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]'
                             }`}
                           >
-                            {confirmingBarricadeUpgrade
+                            {pcSingleClick
                               ? canAfford
-                                ? `Confirm ($${upg.cost})`
+                                ? `Upgrade · $${upg.cost}`
                                 : `Need $${upg.cost}`
-                              : `$${upg.cost}`}
+                              : confirmingBarricadeUpgrade
+                                ? canAfford
+                                  ? `Confirm ($${upg.cost})`
+                                  : `Need $${upg.cost}`
+                                : `$${upg.cost}`}
                           </button>
                         ) : (
                           <span className="font-mono-num text-xs font-bold text-[var(--sf-text-muted)] px-2.5 shrink-0">
@@ -529,6 +573,12 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
     canAfford: boolean
   ) => {
     if (isMaxed) return;
+    if (pcSingleClick) {
+      if (!canAfford) return;
+      onUpgradeTrack(trackId);
+      setPreviewTrack(null);
+      return;
+    }
     if (previewTrack !== trackId) {
       setPreviewTrack(trackId);
       return;
@@ -606,13 +656,19 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                         : `Previewing ${
                             def.tracks[activeDelta.trackId].name
                           } Lv ${activeDelta.nextRank}/${MAX_STAT_TRACK_RANK}`}
-                      {!activeDelta.canAfford ? ' (Need Cash)' : ' — Tap Confirm'}
+                      {!activeDelta.canAfford
+                        ? ' (Need Cash)'
+                        : pcSingleClick
+                          ? ' — Click to Buy'
+                          : ' — Tap Confirm'}
                     </span>
                   </div>
                 ) : (
                   <p className="text-[11px] text-[var(--sf-text-muted)]">
                     {docked
-                      ? 'Live panel · Shift+Drag turret to clone.'
+                      ? pcSingleClick
+                        ? 'Hover to preview, click to buy · Shift+Drag to clone.'
+                        : 'Live panel · Shift+Drag turret to clone.'
                       : 'Tap any track once to preview stats & visual evolution.'}
                   </p>
                 )}
@@ -793,17 +849,29 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                   key={track.id}
                   data-testid={`track-row-${track.id}`}
                   data-previewing={isPreviewed ? 'true' : 'false'}
+                  onMouseEnter={() => {
+                    if (pcSingleClick && !isMaxed) setPreviewTrack(track.id);
+                  }}
+                  onMouseLeave={() => {
+                    if (pcSingleClick && previewTrack === track.id) setPreviewTrack(null);
+                  }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (!isMaxed) {
-                      setPreviewTrack(isPreviewed ? null : track.id);
+                    if (isMaxed) return;
+                    if (pcSingleClick) {
+                      if (canAfford) {
+                        onUpgradeTrack(track.id);
+                        setPreviewTrack(null);
+                      }
+                      return;
                     }
+                    setPreviewTrack(isPreviewed ? null : track.id);
                   }}
                   className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border transition-colors ${
                     isPreviewed
                       ? meta.activeRowBorder
                       : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] hover:border-[var(--sf-border-strong)]'
-                  } ${!isMaxed ? 'cursor-pointer' : ''}`}
+                  } ${!isMaxed ? (pcSingleClick && !canAfford ? 'cursor-not-allowed' : 'cursor-pointer') : ''}`}
                 >
                   <div className="flex-1 min-w-[160px]">
                     <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -883,12 +951,12 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                     </div>
                   </div>
 
-                  {/* 2-Stage Action Controls: Tap 1 Preview -> Tap 2 Confirm ($Cost) */}
+                  {/* Mobile 2-Stage (Preview -> Confirm) / PC Single-Click Action Controls */}
                   <div
                     className="flex items-center gap-1.5 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {isPreviewed && !isMaxed && (
+                    {!pcSingleClick && isPreviewed && !isMaxed && (
                       <button
                         type="button"
                         data-testid={`cancel-preview-${track.id}-btn`}
@@ -903,34 +971,42 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                     <button
                       type="button"
                       data-testid={`upgrade-track-${track.id}-btn`}
-                      disabled={isMaxed || (isPreviewed && !canAfford)}
+                      disabled={isMaxed || (pcSingleClick ? !canAfford : isPreviewed && !canAfford)}
                       onClick={() =>
                         handleTrackPrimaryAction(track.id, isMaxed, canAfford)
                       }
                       aria-label={
                         isMaxed
                           ? `${track.name} maxed`
-                          : isPreviewed
+                          : pcSingleClick
                             ? canAfford
-                              ? `Confirm upgrade ${track.name} for $${nextCost}`
+                              ? `Upgrade ${track.name} for $${nextCost}`
                               : `Insufficient cash for ${track.name} ($${nextCost})`
-                            : `Preview ${track.name} level ${rank + 1} for $${nextCost}`
+                            : isPreviewed
+                              ? canAfford
+                                ? `Confirm upgrade ${track.name} for $${nextCost}`
+                                : `Insufficient cash for ${track.name} ($${nextCost})`
+                              : `Preview ${track.name} level ${rank + 1} for $${nextCost}`
                       }
                       className={`min-w-[104px] min-h-[48px] px-3 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 transition-colors ${
                         isMaxed
                           ? 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-warning-text)] cursor-default'
-                          : isPreviewed
+                          : pcSingleClick
                             ? canAfford
-                              ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white ring-2 ring-emerald-400/70'
+                              ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white'
                               : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
-                            : canAfford
-                              ? 'bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)]'
-                              : 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]'
+                            : isPreviewed
+                              ? canAfford
+                                ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white ring-2 ring-emerald-400/70'
+                                : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
+                              : canAfford
+                                ? 'bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)]'
+                                : 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]'
                       }`}
                     >
                       {isMaxed ? (
                         <span>MAX</span>
-                      ) : isPreviewed ? (
+                      ) : !pcSingleClick && isPreviewed ? (
                         <>
                           {canAfford && <Check className="w-3.5 h-3.5 stroke-[2.8]" />}
                           <span>Confirm (${nextCost?.toLocaleString()})</span>
@@ -951,17 +1027,29 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             <div
               data-testid="track-row-uniquePerk"
               data-previewing={isPerkPreviewed ? 'true' : 'false'}
+              onMouseEnter={() => {
+                if (pcSingleClick && nextPerkTier) setPreviewTrack('uniquePerk');
+              }}
+              onMouseLeave={() => {
+                if (pcSingleClick && previewTrack === 'uniquePerk') setPreviewTrack(null);
+              }}
               onClick={(e) => {
                 e.stopPropagation();
-                if (nextPerkTier) {
-                  setPreviewTrack(isPerkPreviewed ? null : 'uniquePerk');
+                if (!nextPerkTier) return;
+                if (pcSingleClick) {
+                  if (canAffordPerk) {
+                    onUpgradeTrack('uniquePerk');
+                    setPreviewTrack(null);
+                  }
+                  return;
                 }
+                setPreviewTrack(isPerkPreviewed ? null : 'uniquePerk');
               }}
               className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 px-3 py-3 rounded-xl border transition-colors ${
                 isPerkPreviewed
                   ? 'bg-[var(--sf-warning-soft)] border-[var(--sf-accent)]'
                   : 'bg-[var(--sf-surface-2)] border-[var(--sf-warning-border)] hover:border-[var(--sf-accent)]'
-              } ${nextPerkTier ? 'cursor-pointer' : ''}`}
+              } ${nextPerkTier ? (pcSingleClick && !canAffordPerk ? 'cursor-not-allowed' : 'cursor-pointer') : ''}`}
             >
               <div className="flex-1 min-w-[160px]">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -1040,7 +1128,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                 className="flex items-center gap-1.5 shrink-0"
                 onClick={(e) => e.stopPropagation()}
               >
-                {isPerkPreviewed && nextPerkTier && (
+                {!pcSingleClick && isPerkPreviewed && nextPerkTier && (
                   <button
                     type="button"
                     data-testid="cancel-preview-uniquePerk-btn"
@@ -1055,7 +1143,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                 <button
                   type="button"
                   data-testid="upgrade-track-uniquePerk-btn"
-                  disabled={!nextPerkTier || (isPerkPreviewed && !canAffordPerk)}
+                  disabled={!nextPerkTier || (pcSingleClick ? !canAffordPerk : isPerkPreviewed && !canAffordPerk)}
                   onClick={() =>
                     handleTrackPrimaryAction(
                       'uniquePerk',
@@ -1066,27 +1154,35 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                   aria-label={
                     !nextPerkTier
                       ? `${perkConfig.name} maxed`
-                      : isPerkPreviewed
+                      : pcSingleClick
                         ? canAffordPerk
-                          ? `Confirm unlock ${nextPerkTier.name} for $${perkCost}`
+                          ? `Unlock ${nextPerkTier.name} for $${perkCost}`
                           : `Insufficient cash for ${nextPerkTier.name} ($${perkCost})`
-                        : `Preview ${nextPerkTier.name} for $${perkCost}`
+                        : isPerkPreviewed
+                          ? canAffordPerk
+                            ? `Confirm unlock ${nextPerkTier.name} for $${perkCost}`
+                            : `Insufficient cash for ${nextPerkTier.name} ($${perkCost})`
+                          : `Preview ${nextPerkTier.name} for $${perkCost}`
                   }
                   className={`min-w-[104px] min-h-[48px] px-3 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 transition-colors ${
                     !nextPerkTier
                       ? 'bg-[var(--sf-surface-3)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] cursor-default'
-                      : isPerkPreviewed
+                      : pcSingleClick
                         ? canAffordPerk
-                          ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.98] text-[var(--sf-accent-fg)] ring-2 ring-[var(--sf-accent-border)]'
+                          ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.98] text-[var(--sf-accent-fg)]'
                           : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
-                        : canAffordPerk
-                          ? 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
-                          : 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]'
+                        : isPerkPreviewed
+                          ? canAffordPerk
+                            ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.98] text-[var(--sf-accent-fg)] ring-2 ring-[var(--sf-accent-border)]'
+                            : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
+                          : canAffordPerk
+                            ? 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
+                            : 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]'
                   }`}
                 >
                   {!nextPerkTier ? (
                     <span>MAXED</span>
-                  ) : isPerkPreviewed ? (
+                  ) : !pcSingleClick && isPerkPreviewed ? (
                     <>
                       {canAffordPerk && <Check className="w-3.5 h-3.5 stroke-[2.8]" />}
                       <span>Confirm (${perkCost?.toLocaleString()})</span>
