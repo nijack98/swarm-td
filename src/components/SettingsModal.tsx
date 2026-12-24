@@ -168,7 +168,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     htmlFor="settings-gameplay-volume"
                     className="font-semibold text-[var(--sf-text-secondary)]"
                   >
-                    Gameplay Volume
+                    SFX Volume
                     <span className="hidden sm:inline text-xs font-normal text-[var(--sf-text-muted)] ml-1.5">
                       · Weapons, kills, synergies &amp; bosses
                     </span>
@@ -259,22 +259,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
 
-              {/* Music Volume — Coming Soon (Disabled / Grayed Out) */}
+              {/* Music Volume (Streaming Soundtrack MP3s) */}
               <div
                 data-testid="settings-music-volume-row"
-                aria-disabled="true"
-                className="space-y-1 pt-2 border-t border-[var(--sf-border)]/70 opacity-50 select-none"
+                className="space-y-1 pt-2 border-t border-[var(--sf-border)]/70"
               >
                 <div className="flex items-center justify-between text-[13px] gap-2">
                   <label
                     htmlFor="settings-music-volume"
-                    className="inline-flex items-center gap-1.5 font-semibold text-[var(--sf-text-muted)]"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[var(--sf-text-secondary)]"
                   >
-                    <Music className="w-3.5 h-3.5 shrink-0" />
-                    <span>Music — Coming Soon</span>
+                    <Music className="w-3.5 h-3.5 shrink-0 text-[var(--sf-accent-text)]" />
+                    <span>Music Volume</span>
+                    <span className="hidden sm:inline text-xs font-normal text-[var(--sf-text-muted)] ml-0.5">
+                      · Soundtrack &amp; victory/defeat stingers
+                    </span>
                   </label>
-                  <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-dim)]">
-                    Coming Soon
+                  <span
+                    data-testid="settings-music-volume-value"
+                    className={`font-mono-num font-bold ${
+                      settings.muted
+                        ? 'text-[var(--sf-text-dim)]'
+                        : 'text-[var(--sf-accent-text)]'
+                    }`}
+                  >
+                    {musicPercent}%
                   </span>
                 </div>
                 <input
@@ -285,11 +294,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   max={100}
                   step={5}
                   value={musicPercent}
-                  disabled
-                  readOnly
-                  tabIndex={-1}
-                  aria-label="Music Volume (Coming Soon)"
-                  className="w-full h-6 accent-[var(--sf-text-dim)] cursor-not-allowed"
+                  aria-label="Music Volume"
+                  onChange={(e) => {
+                    const pct = Number(e.target.value);
+                    const normalized = Math.max(0, Math.min(1, pct / 100));
+                    onUpdateSettings({
+                      musicVolume: normalized,
+                      muted: settings.muted && pct > 0 ? false : settings.muted,
+                    });
+                    const audio = getSharedAudio();
+                    audio.setMusicVolume(normalized);
+                    if (pct > 0) {
+                      if (settings.muted) audio.setMuted(false);
+                      audio.unlockFromGesture();
+                    }
+                  }}
+                  className={`w-full h-6 accent-[var(--sf-accent)] cursor-pointer ${
+                    settings.muted ? 'opacity-55' : ''
+                  }`}
                 />
               </div>
             </div>

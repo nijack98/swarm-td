@@ -14,6 +14,8 @@ import {
   Skull,
   Sliders,
   Sparkles,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { CURRENT_VERSION } from '../config/changelog';
 import { LEVEL_BY_ID, LEVEL_DEFS } from '../config/levels';
@@ -30,6 +32,7 @@ function formatModeLabel(mode: HudSnapshot['mode']): string {
 interface PauseModalProps {
   hud: HudSnapshot;
   onResume: () => void;
+  onToggleMute?: () => void;
   onOpenSettings: () => void;
   onOpenFieldManual: () => void;
   onOpenChangelog: () => void;
@@ -41,6 +44,7 @@ interface PauseModalProps {
 export const PauseModal: React.FC<PauseModalProps> = ({
   hud,
   onResume,
+  onToggleMute,
   onOpenSettings,
   onOpenFieldManual,
   onOpenChangelog,
@@ -60,16 +64,39 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <h2 className="font-display text-2xl font-bold tracking-wide text-[var(--sf-text)]">
           Paused
         </h2>
-        <button
-          type="button"
-          data-testid="pause-version-badge"
-          onClick={onOpenChangelog}
-          aria-label={`Version ${CURRENT_VERSION} — Open Update Log`}
-          title="View Update Log & Roadmap"
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] font-mono-num text-[11px] font-semibold text-[var(--sf-secondary-text)] transition-colors"
-        >
-          <span>{CURRENT_VERSION}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onToggleMute && (
+            <button
+              type="button"
+              data-testid="pause-mute-toggle"
+              aria-pressed={hud.muted}
+              aria-label={hud.muted ? 'Unmute all audio' : 'Mute all audio'}
+              title={hud.muted ? 'Unmute all audio (M)' : 'Mute all audio (M)'}
+              onClick={onToggleMute}
+              className={`min-w-[48px] min-h-[48px] flex items-center justify-center rounded-xl border transition-colors ${
+                hud.muted
+                  ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
+                  : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)] text-[var(--sf-text)]'
+              }`}
+            >
+              {hud.muted ? (
+                <VolumeX className="w-4 h-4" />
+              ) : (
+                <Volume2 className="w-4 h-4" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="pause-version-badge"
+            onClick={onOpenChangelog}
+            aria-label={`Version ${CURRENT_VERSION} — Open Update Log`}
+            title="View Update Log & Roadmap"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] font-mono-num text-[11px] font-semibold text-[var(--sf-secondary-text)] transition-colors"
+          >
+            <span>{CURRENT_VERSION}</span>
+          </button>
+        </div>
       </div>
       <p className="text-xs text-[var(--sf-text-muted)] mb-4">
         {hud.levelName}

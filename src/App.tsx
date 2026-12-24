@@ -247,6 +247,7 @@ export default function App() {
   const toastIdRef = useRef(0);
   const drainRafRef = useRef<number | null>(null);
   const wasPausedBeforeSheetRef = useRef(false);
+  const lastAudioNavMsRef = useRef(0);
 
   useEffect(() => {
     const el = playfieldRef.current;
@@ -1238,7 +1239,12 @@ export default function App() {
             getSharedHaptics().uiTap();
             engineRef.current?.toggleAutoWave();
           }}
-          onCallWave={() => engineRef.current?.callNextWaveEarly()}
+          onCallWave={() => {
+            const now = performance.now();
+            if (now - lastAudioNavMsRef.current < 200) return;
+            lastAudioNavMsRef.current = now;
+            engineRef.current?.callNextWaveEarly();
+          }}
         />
       )}
 
@@ -1300,6 +1306,7 @@ export default function App() {
             setActiveOverlay('none');
             engineRef.current?.setPaused(false);
           }}
+          onToggleMute={() => engineRef.current?.toggleMute()}
           onOpenSettings={() => {
             getSharedAudio().playMenuModal(true);
             getSharedHaptics().uiTap();
@@ -1316,6 +1323,9 @@ export default function App() {
             engineRef.current?.retireEndlessRun();
           }}
           onRestart={() => {
+            const now = performance.now();
+            if (now - lastAudioNavMsRef.current < 250) return;
+            lastAudioNavMsRef.current = now;
             setActiveOverlay('none');
             setUpgradeSheetOpen(false);
             setNextWaveExpanded(false);
@@ -1373,6 +1383,9 @@ export default function App() {
           outcome={outcome}
           activeLevel={activeCustomLevel}
           onReplay={() => {
+            const now = performance.now();
+            if (now - lastAudioNavMsRef.current < 250) return;
+            lastAudioNavMsRef.current = now;
             setOutcome(null);
             setUpgradeSheetOpen(false);
             setNextWaveExpanded(false);
@@ -1380,6 +1393,9 @@ export default function App() {
             engineRef.current?.restartCurrentLevel();
           }}
           onNextLevel={(nextLevelId) => {
+            const now = performance.now();
+            if (now - lastAudioNavMsRef.current < 250) return;
+            lastAudioNavMsRef.current = now;
             setActiveCustomLevel(null);
             setSelectedLevelId(nextLevelId);
             setSelectedMode('normal');

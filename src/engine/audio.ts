@@ -619,10 +619,32 @@ export class TacticalAudio {
     const plan = getMusicTransitionPlan(prevTrack, nextTrack);
     const nextDef = MUSIC_TRACKS[nextTrack];
 
-    // Cancel stale fades on every other active deck and fade smoothly out from current live gain
+    // Cancel stale fades on every other active deck so at most ONE outgoing track crossfades with incoming
     this.musicDecks.forEach((deck, id) => {
       if (id === nextTrack) return;
-      if (deck.currentGain > 0.001 || !deck.el.paused) {
+      const shouldStopImmediately =
+        id !== prevTrack ||
+        deck.currentGain <= 0.005 ||
+        plan.fadeOutMs <= 0 ||
+        this.muted ||
+        this.musicVolume <= 0;
+      if (shouldStopImmediately) {
+        deck.startGain = 0;
+        deck.currentGain = 0;
+        deck.targetGain = 0;
+        deck.elapsedMs = deck.durationMs;
+        deck.stopOnComplete = true;
+        deck.rewindOnStop = MUSIC_TRACKS[id].isStinger || nextDef.isStinger;
+        this.applyDeckVolume(deck);
+        try {
+          if (!deck.el.paused) deck.el.pause();
+          if (deck.rewindOnStop) deck.el.currentTime = 0;
+        } catch {
+          // Ignore seek/pause errors
+        }
+        return;
+      }
+      if (deck.currentGain > 0.005 || !deck.el.paused) {
         deck.startGain = Math.max(0, deck.currentGain);
         deck.targetGain = 0;
         deck.elapsedMs = 0;
@@ -630,17 +652,6 @@ export class TacticalAudio {
         deck.curve = 'fade-out';
         deck.stopOnComplete = true;
         deck.rewindOnStop = MUSIC_TRACKS[id].isStinger || nextDef.isStinger;
-        if (plan.fadeOutMs <= 0 || this.muted || this.musicVolume <= 0) {
-          deck.currentGain = 0;
-          deck.elapsedMs = deck.durationMs;
-          this.applyDeckVolume(deck);
-          try {
-            deck.el.pause();
-            if (deck.rewindOnStop) deck.el.currentTime = 0;
-          } catch {
-            // Ignore seek/pause errors
-          }
-        }
       }
     });
 
@@ -1450,6 +1461,38 @@ export class TacticalAudio {
   playError(): void {
     if (!this.canPlayChannel('ui', 'err', 130, true)) return;
     this.playTone(230, 155, 0.09, 0.065, 'sawtooth', 0, 'ui');
+  }
+
+  /**
+   * Reusable one-shot SFX player routed strictly through the SFX/Gameplay volume bus
+   * (independent of Music Volume). Ready for future external Loot Box / reward MP3 assets.
+   * Fails gracefully in headless Node or on load errors.
+   */
+  playSfx(
+    src: string,
+    options?: { volume?: number; channel?: 'gameplay' | 'ui' }
+  ): boolean {
+    const channel = options?.channel ?? 'gameplay';
+    const baseVol = channel === 'ui' ? this.uiVolume : this.gameplayVolume;
+    if (this.muted || baseVol <= 0 || !src) return false;
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      return false;
+    }
+    try {
+      const scale = Math.max(0, Math.min(1, options?.volume ?? 1));
+      const el = new Audio(src);
+      el.loop = false;
+      el.volume = Math.max(0, Math.min(1, baseVol * scale));
+      const playRes = el.play();
+      if (playRes && typeof playRes.catch === 'function') {
+        playRes.catch(() => {
+          // Ignore autoplay/decode rejections gracefully
+        });
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 

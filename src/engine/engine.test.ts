@@ -2785,12 +2785,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.3-alpha');
-  assert.equal(CHANGELOG.length, 35);
+  assert.equal(CURRENT_VERSION, 'v0.11.4-alpha');
+  assert.equal(CHANGELOG.length, 36);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.4-alpha',
       'v0.11.3-alpha',
       'v0.11.2-alpha',
       'v0.11.1-alpha',
@@ -5004,6 +5005,53 @@ test('v0.11.3-alpha Soundtrack MP3 Wiring: All 7 Assets Exist, Track Routing, Eq
   audio.playDefeat();
   assert.equal(audio.getCurrentMusicTrack(), 'defeat');
 });
+
+test('v0.11.4-alpha Audio & Settings QoL: Music/SFX/Mute Persistence, playSfx() Routing & Channel Independence', () => {
+  // 1. 0% Music or 0% SFX and mute state persist faithfully through sanitizeGameSettings
+  const musicZero = sanitizeGameSettings({
+    musicVolume: 0,
+    gameplayVolume: 0.75,
+    uiVolume: 0.6,
+    muted: false,
+  });
+  assert.equal(musicZero.musicVolume, 0);
+  assert.equal(musicZero.gameplayVolume, 0.75);
+  assert.equal(musicZero.uiVolume, 0.6);
+  assert.equal(musicZero.muted, false);
+
+  const sfxZero = sanitizeGameSettings({
+    musicVolume: 0.85,
+    gameplayVolume: 0,
+    uiVolume: 0,
+    muted: true,
+  });
+  assert.equal(sfxZero.musicVolume, 0.85);
+  assert.equal(sfxZero.gameplayVolume, 0);
+  assert.equal(sfxZero.uiVolume, 0);
+  assert.equal(sfxZero.muted, true);
+
+  // 2. Music=0 keeps SFX playable & SFX=0 keeps Music track playable (strict independence)
+  const audioMusicOff = new TacticalAudio(false, 0.8, 0.7, 0);
+  assert.equal(audioMusicOff.isMusicTrackPlayable('command_center'), false);
+  assert.equal(audioMusicOff.getGameplayVolume(), 0.8);
+  assert.equal(audioMusicOff.getUiVolume(), 0.7);
+
+  const audioSfxOff = new TacticalAudio(false, 0, 0, 0.65);
+  assert.equal(audioSfxOff.getMusicVolume(), 0.65);
+  assert.equal(audioSfxOff.getGameplayVolume(), 0);
+  assert.equal(audioSfxOff.playSfx('/audio/loot_open.mp3'), false);
+
+  // 3. Mute silences playSfx() cleanly and fails safely in headless Node
+  const audioMuted = new TacticalAudio(true, 1, 1, 1);
+  assert.equal(audioMuted.playSfx('/audio/loot_open.mp3'), false);
+  assert.equal(audioMuted.isMusicTrackPlayable('victory'), false);
+
+  // 4. Headless playSfx returns false safely when Audio constructor is absent
+  const audioHeadless = new TacticalAudio(false, 0.9, 0.8, 0.5);
+  assert.equal(audioHeadless.playSfx('/audio/loot_open.mp3'), false);
+  assert.equal(audioHeadless.playSfx(''), false);
+});
+
 
 
 

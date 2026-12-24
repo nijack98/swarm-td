@@ -177,17 +177,24 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
         <button
           type="button"
           tabIndex={-1}
+          data-testid="hud-mute-toggle"
+          aria-pressed={hud.muted}
           onClick={(e) => {
             e.currentTarget.blur();
             onToggleMute();
           }}
-          aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
-          className="w-8 h-8 flex items-center justify-center rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors"
+          title={hud.muted ? 'Unmute all audio (M)' : 'Mute all audio (M)'}
+          aria-label={hud.muted ? 'Unmute all audio' : 'Mute all audio'}
+          className={`w-8 h-8 flex items-center justify-center rounded-md border transition-colors ${
+            hud.muted
+              ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
+              : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)] text-[var(--sf-text)]'
+          }`}
         >
           {hud.muted ? (
-            <VolumeX className="w-4 h-4 text-[var(--sf-text-muted)]" />
+            <VolumeX className="w-4 h-4" />
           ) : (
-            <Volume2 className="w-4 h-4 text-[var(--sf-text)]" />
+            <Volume2 className="w-4 h-4" />
           )}
         </button>
 

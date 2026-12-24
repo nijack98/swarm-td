@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.11.3-alpha';
+export const CURRENT_VERSION = 'v0.11.4-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,17 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.4-alpha',
+    stage: 'Alpha',
+    title: 'Audio & Settings QoL: Music Slider, Quick Mute & Overlap Guard',
+    type: 'Update',
+    changes: [
+      'Enabled the dedicated Music Volume slider (0–100%) in Settings alongside SFX Volume and UI Volume, with live adjustment and full localStorage persistence (0% silences music without muting SFX, and vice versa).',
+      'Added a crisp 48px+ one-tap Mute/Unmute speaker toggle inside the Pause menu alongside the existing HUD quick-mute button so players can silence all audio without opening Settings.',
+      'Added lightweight rapid-click debouncing on Retry, Next Level, and Next Wave buttons plus single-outgoing-track fade cancellation so soundtrack tracks never overlap, and added a reusable playSfx() helper ready for future Loot Box audio.',
+    ],
+  },
   {
     version: 'v0.11.3-alpha',
     stage: 'Alpha',
