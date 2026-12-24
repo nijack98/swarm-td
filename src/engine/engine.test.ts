@@ -285,6 +285,13 @@ import {
   detectFinePointerDesktop,
 } from './trayGesture';
 import {
+  MAX_UNDO_STACK_SIZE,
+  UndoActionEntry,
+  popUndoAction,
+  pruneUndoStackForRemovedTowers,
+  pushUndoAction,
+} from './undoStack';
+import {
   MAX_PERK_TRACK_RANK,
   MAX_STAT_TRACK_RANK,
   SELL_REFUND_RATE,
@@ -2788,12 +2795,13 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
 });
 
 test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.6-alpha');
-  assert.equal(CHANGELOG.length, 38);
+  assert.equal(CURRENT_VERSION, 'v0.11.7-alpha');
+  assert.equal(CHANGELOG.length, 39);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.7-alpha',
       'v0.11.6-alpha',
       'v0.11.5-alpha',
       'v0.11.4-alpha',
@@ -5121,6 +5129,68 @@ test('v0.11.6-alpha PC Single-Click Bypass: Strictly Desktop + Fine Pointer Only
   assert.equal(shouldUsePcSingleClick(false, true), false);
   // Headless / non-DOM environment safely defaults to false
   assert.equal(detectFinePointerDesktop(), false);
+});
+
+test('v0.11.7-alpha PC-Only Undo Stack: Max 2 Actions, Oldest Dropped, LIFO Pop & Sold-Turret Pruning', () => {
+  assert.equal(MAX_UNDO_STACK_SIZE, 2);
+
+  const a1: UndoActionEntry = {
+    kind: 'place_tower',
+    towerInstanceId: 1,
+    towerName: 'Vulcan',
+    cost: 60,
+    isClone: false,
+    mountedOnBarricadeId: null,
+  };
+  const a2: UndoActionEntry = {
+    kind: 'upgrade_track',
+    towerInstanceId: 1,
+    towerName: 'Vulcan',
+    cost: 45,
+    trackId: 'damage',
+    prevRank: 1,
+    prevTotalInvested: 60,
+  };
+  const a3: UndoActionEntry = {
+    kind: 'place_tower',
+    towerInstanceId: 2,
+    towerName: 'Cryo',
+    cost: 120,
+    isClone: true,
+    mountedOnBarricadeId: null,
+  };
+
+  // 1. Pushing 3 actions strictly caps at 2 (oldest action dropped)
+  let stack: UndoActionEntry[] = [];
+  stack = pushUndoAction(stack, a1);
+  assert.equal(stack.length, 1);
+  stack = pushUndoAction(stack, a2);
+  assert.equal(stack.length, 2);
+  stack = pushUndoAction(stack, a3);
+  assert.equal(stack.length, 2);
+  assert.deepEqual(
+    stack.map((e) => `${e.kind}:${e.towerInstanceId}`),
+    ['upgrade_track:1', 'place_tower:2']
+  );
+
+  // 2. Pruning a sold turret drops only matching entries and never crashes
+  const pruned = pruneUndoStackForRemovedTowers(stack, [1]);
+  assert.equal(pruned.length, 1);
+  assert.equal(pruned[0].towerInstanceId, 2);
+  assert.equal(pruned[0].cost, 120);
+
+  // 3. LIFO pop returns most recent entry first and safely handles empty stack
+  const pop1 = popUndoAction(pruned);
+  assert.equal(pop1.entry?.towerInstanceId, 2);
+  assert.equal(pop1.entry?.cost, 120);
+  assert.equal(pop1.remaining.length, 0);
+
+  const popEmpty = popUndoAction(pop1.remaining);
+  assert.equal(popEmpty.entry, null);
+  assert.deepEqual(popEmpty.remaining, []);
+
+  // 4. Pruning with unrelated IDs leaves stack intact
+  assert.deepEqual(pruneUndoStackForRemovedTowers(stack, [999]), stack);
 });
 
 

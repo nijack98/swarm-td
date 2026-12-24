@@ -912,6 +912,28 @@ export default function App() {
           return;
         }
 
+        // PC-only Undo shortcut: Ctrl+Z (or Cmd+Z) reverts last reversible action with 100% refund
+        if (
+          isPcSingleClick &&
+          (e.ctrlKey || e.metaKey) &&
+          !e.shiftKey &&
+          !e.altKey &&
+          e.key.toLowerCase() === 'z' &&
+          !shouldIgnoreGameplayHotkey({
+            screen: hud.screen,
+            activeOverlay,
+            upgradeSheetOpen,
+            hasActiveIntelAlert: Boolean(activeIntelEnemy),
+            isBarricadeSetupPhase: Boolean(hud.isBarricadeSetupPhase),
+            isResetDraining: Boolean(resetDrain),
+            ...targetMeta,
+          })
+        ) {
+          e.preventDefault();
+          engineRef.current?.undoLastAction();
+          return;
+        }
+
         // Strict guardrail: ignore all gameplay hotkeys whenever any text input, seed field, slider, dialog, or setup bar is active
         if (
           shouldIgnoreGameplayHotkey({
@@ -1011,6 +1033,7 @@ export default function App() {
     pendingPlacement,
     inspectedTower,
     upgradeSheetOpen,
+    isPcSingleClick,
     resetDrain,
     effectiveSave.unlockedTowers,
     showToast,
@@ -1046,6 +1069,8 @@ export default function App() {
         <TopHudBar
           hud={hud}
           adminMode={adminMode}
+          showUndo={isPcSingleClick}
+          onUndo={() => engineRef.current?.undoLastAction()}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onOpenFieldManual={handleOpenFieldManualInMatch}
           onOpenMenu={handleOpenMenu}

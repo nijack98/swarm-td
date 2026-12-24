@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   Shield,
+  Undo2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -17,6 +18,8 @@ import { SpeedDial } from './SpeedDial';
 interface TopHudBarProps {
   hud: HudSnapshot;
   adminMode?: boolean;
+  showUndo?: boolean;
+  onUndo?: () => void;
   onToggleMute: () => void;
   onOpenFieldManual: () => void;
   onOpenMenu: () => void;
@@ -25,6 +28,8 @@ interface TopHudBarProps {
 export const TopHudBar: React.FC<TopHudBarProps> = ({
   hud,
   adminMode = false,
+  showUndo = false,
+  onUndo,
   onToggleMute,
   onOpenFieldManual,
   onOpenMenu,
@@ -158,6 +163,39 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             </span>
           </span>
         </div>
+
+        {showUndo && (
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-undo-btn"
+            disabled={(hud.undoCount ?? 0) === 0}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onUndo?.();
+            }}
+            title={
+              (hud.undoCount ?? 0) > 0
+                ? `${hud.undoLabel ?? 'Undo last action'} (Ctrl+Z · 100% refund)`
+                : 'No recent actions to undo (Ctrl+Z)'
+            }
+            aria-label={
+              (hud.undoCount ?? 0) > 0
+                ? `Undo last action, ${hud.undoCount} available`
+                : 'Undo unavailable'
+            }
+            className={`inline-flex items-center gap-1 px-2 h-8 rounded-md border font-mono-num text-[11px] font-bold transition-colors whitespace-nowrap ${
+              (hud.undoCount ?? 0) > 0
+                ? 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
+                : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] text-[var(--sf-text-dim)] opacity-60 cursor-not-allowed'
+            }`}
+          >
+            <Undo2 className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              Undo{(hud.undoCount ?? 0) > 0 ? ` (${hud.undoCount})` : ''}
+            </span>
+          </button>
+        )}
 
         <button
           type="button"

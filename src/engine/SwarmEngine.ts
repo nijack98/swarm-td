@@ -197,6 +197,12 @@ import {
   resolveTowerCombatStats,
 } from './towerTracks';
 import { applyTrayDragThumbOffset } from './trayGesture';
+import {
+  UndoActionEntry,
+  popUndoAction,
+  pruneUndoStackForRemovedTowers,
+  pushUndoAction,
+} from './undoStack';
 import { getPreviewTrackRanks } from './upgradePreview';
 
 interface PlacedTower {
@@ -451,6 +457,7 @@ export class SwarmEngine {
   private cloneCandidateShiftHeld = false;
   private cloneDragActive = false;
   private pcSingleClickEnabled = false;
+  private undoStack: UndoActionEntry[] = [];
 
   // Visual juice & Combined Arms Synergy scratch buffers (zero-GC)
   private baseHitFlash = 0;
@@ -683,6 +690,7 @@ export class SwarmEngine {
     this.multiPlaceEnabled = false;
     this.shiftMultiPlaceActive = false;
     this.shiftStampedCount = 0;
+    this.undoStack = [];
     this.cancelPendingPlacement();
     this.clearInspection();
     this.clearCanvasToStaticGround();
@@ -706,6 +714,7 @@ export class SwarmEngine {
     this.multiPlaceEnabled = false;
     this.shiftMultiPlaceActive = false;
     this.shiftStampedCount = 0;
+    this.undoStack = [];
     this.audio.setEnabled(true);
     this.loadLevelInternal(levelDef, mode, false);
     const rect = this.canvas.getBoundingClientRect();
@@ -1556,11 +1565,233 @@ export class SwarmEngine {
   }
 
   /**
-   * Configures desktop hover-preview + single-click placement/retargeting.
-   * Always kept false on mobile/touchscreens so Drop & Lock stays intact.
+   * Configures desktop hover-preview + single-click placement/retargeting and PC-only Undo.
+   * Always kept false on mobile/touchscreens so Drop & Lock stays intact and Undo is hidden.
    */
   setPcSingleClickEnabled(enabled: boolean): void {
-    this.pcSingleClickEnabled = Boolean(enabled);
+    const next = Boolean(enabled);
+    if (this.pcSingleClickEnabled !== next) {
+      this.pcSingleClickEnabled = next;
+      if (!next && this.undoStack.length > 0) {
+        this.undoStack = [];
+        this.emitHud(true);
+      }
+    }
+  }
+
+  private recordUndoAction(entry: UndoActionEntry): void {
+    if (!this.pcSingleClickEnabled) return;
+    this.undoStack = pushUndoAction(this.undoStack, entry);
+  }
+
+  private getTopUndoLabel(): string | null {
+    if (!this.pcSingleClickEnabled || this.undoStack.length === 0) return null;
+    const top = this.undoStack[this.undoStack.length - 1];
+    switch (top.kind) {
+      case 'place_tower':
+        return top.isClone
+          ? `Undo Clone ${top.towerName} (+$${top.cost})`
+          : `Undo Place ${top.towerName} (+$${top.cost})`;
+      case 'place_barricade':
+        return `Undo Barricade (+$${top.cost})`;
+      case 'upgrade_track':
+        return `Undo ${top.towerName} Upgrade (+$${top.cost})`;
+      case 'specialize_barricade':
+        return `Undo ${top.towerName} Branch (+$${top.cost})`;
+      case 'upgrade_barricade':
+        return `Undo ${top.towerName} Upgrade (+$${top.cost})`;
+    }
+  }
+
+  /**
+   * PC-only Undo: reverts the most recent reversible action (max 2 deep) with a
+   * 100% full cash refund. Safely skips/pops stale entries if a turret was sold
+   * or removed without crashing or duplicating money.
+   */
+  undoLastAction(): boolean {
+    if (!this.pcSingleClickEnabled || !this.isInteractiveMatch()) return false;
+    if (this.undoStack.length === 0) return false;
+
+    while (this.undoStack.length > 0) {
+      const { entry, remaining } = popUndoAction(this.undoStack);
+      this.undoStack = remaining;
+      if (!entry) break;
+
+      if (entry.kind === 'place_tower') {
+        const idx = this.placedTowers.findIndex(
+          (t) => t.instanceId === entry.towerInstanceId
+        );
+        if (idx < 0) continue; // Sold/removed — skip safely
+        const st = this.placedTowers[idx];
+        if (st.mountedTowerId !== null) {
+          this.undoStack.push(entry);
+          this.callbacks.onToast('Undo or sell the mounted turret first', 'info');
+          this.emitHud(true);
+          return false;
+        }
+        if (st.mountedOnBarricadeId !== null) {
+          const parent = this.findTowerByInstanceId(st.mountedOnBarricadeId);
+          if (parent && parent.mountedTowerId === st.instanceId) {
+            parent.mountedTowerId = null;
+          }
+        }
+        this.placedTowers.splice(idx, 1);
+        this.cash += entry.cost;
+        if (this.inspectedTowerId === entry.towerInstanceId) {
+          this.clearInspection();
+        }
+        this.audio.playSell();
+        this.haptics.uiTap();
+        this.callbacks.onToast(
+          `Undid ${entry.isClone ? 'clone of ' : ''}${entry.towerName} (+$${entry.cost} refunded)`,
+          'info'
+        );
+        this.emitHud(true);
+        this.render();
+        return true;
+      }
+
+      if (entry.kind === 'place_barricade') {
+        const idx = this.placedTowers.findIndex(
+          (t) => t.instanceId === entry.towerInstanceId
+        );
+        if (idx < 0) continue; // Sold/removed — skip safely
+        const st = this.placedTowers[idx];
+        if (st.mountedTowerId !== null) {
+          this.undoStack.push(entry);
+          this.callbacks.onToast('Undo or sell the mounted turret first', 'info');
+          this.emitHud(true);
+          return false;
+        }
+        this.placedTowers.splice(idx, 1);
+        const slot = this.barricadeSlots.find((s) => s.id === entry.slotId);
+        if (slot) {
+          for (const eid of slot.blocksEdges) {
+            this.blockedEdgeIds.delete(eid);
+          }
+          this.routeTable = computeRouteTable(
+            this.graph,
+            this.blockedEdgeIds,
+            this.heatField
+          );
+          this.routeHeatRefreshTimer = 0;
+          this.rerouteActiveEnemiesAfterMazeChange();
+          this.terrainDirty = true;
+        }
+        this.rebuildEdgeHazards();
+        this.cash += entry.cost;
+        if (this.inspectedTowerId === entry.towerInstanceId) {
+          this.clearInspection();
+        }
+        this.audio.playSell();
+        this.haptics.uiTap();
+        this.callbacks.onToast(`Undid Barricade (+$${entry.cost} refunded)`, 'info');
+        this.emitHud(true);
+        this.render();
+        return true;
+      }
+
+      if (entry.kind === 'upgrade_track') {
+        const st = this.findTowerByInstanceId(entry.towerInstanceId);
+        if (!st) continue; // Sold/removed — skip safely
+        st.trackRanks = normalizeTrackRanks(st.trackRanks);
+        if (st.trackRanks[entry.trackId] <= entry.prevRank) continue;
+        st.trackRanks[entry.trackId] = entry.prevRank;
+        st.totalInvested = Math.max(0, st.totalInvested - entry.cost);
+        this.cash += entry.cost;
+        this.previewUpgradeTrack = null;
+        this.audio.playSell();
+        this.haptics.uiTap();
+        if (this.inspectedTowerId === st.instanceId) {
+          this.emitInspector();
+        }
+        this.callbacks.onToast(
+          `Undid ${entry.towerName} upgrade (+$${entry.cost} refunded)`,
+          'info'
+        );
+        this.emitHud(true);
+        this.render();
+        return true;
+      }
+
+      if (entry.kind === 'specialize_barricade') {
+        const st = this.findTowerByInstanceId(entry.towerInstanceId);
+        if (!st || st.barricadeBranch !== entry.branch) continue;
+        if (st.mountedTowerId !== null) {
+          this.undoStack.push(entry);
+          this.callbacks.onToast('Undo or sell the mounted turret first', 'info');
+          this.emitHud(true);
+          return false;
+        }
+        st.barricadeBranch = null;
+        st.barricadeTier = 0;
+        st.spotlightLockedAngle = null;
+        st.totalInvested = Math.max(0, st.totalInvested - entry.cost);
+        if (entry.openedLane) {
+          const slot = this.barricadeSlots.find((s) => s.id === entry.slotId);
+          if (
+            slot &&
+            validateBarricadePlacement(
+              this.graph,
+              this.blockedEdgeIds,
+              slot.blocksEdges,
+              this.heatField
+            ).valid
+          ) {
+            for (const eid of slot.blocksEdges) {
+              this.blockedEdgeIds.add(eid);
+            }
+            this.routeTable = computeRouteTable(
+              this.graph,
+              this.blockedEdgeIds,
+              this.heatField
+            );
+            this.routeHeatRefreshTimer = 0;
+            this.rerouteActiveEnemiesAfterMazeChange();
+            this.terrainDirty = true;
+          }
+        }
+        this.rebuildEdgeHazards();
+        this.cash += entry.cost;
+        this.audio.playSell();
+        this.haptics.uiTap();
+        if (this.inspectedTowerId === st.instanceId) {
+          this.emitInspector();
+        }
+        this.callbacks.onToast(
+          `Undid ${entry.towerName} branch (+$${entry.cost} refunded)`,
+          'info'
+        );
+        this.emitHud(true);
+        this.render();
+        return true;
+      }
+
+      if (entry.kind === 'upgrade_barricade') {
+        const st = this.findTowerByInstanceId(entry.towerInstanceId);
+        if (!st || st.barricadeTier <= entry.prevTier) continue;
+        st.barricadeTier = entry.prevTier;
+        st.totalInvested = Math.max(0, st.totalInvested - entry.cost);
+        this.rebuildEdgeHazards();
+        this.cash += entry.cost;
+        this.audio.playSell();
+        this.haptics.uiTap();
+        if (this.inspectedTowerId === st.instanceId) {
+          this.emitInspector();
+        }
+        this.callbacks.onToast(
+          `Undid ${entry.towerName} upgrade (+$${entry.cost} refunded)`,
+          'info'
+        );
+        this.emitHud(true);
+        this.render();
+        return true;
+      }
+    }
+
+    // All popped entries were stale (sold/removed) — refresh HUD badge cleanly
+    this.emitHud(true);
+    return false;
   }
 
   /**
@@ -1974,6 +2205,13 @@ export class SwarmEngine {
         railgunAimAngle: null,
       };
       this.placedTowers.push(placed);
+      this.recordUndoAction({
+        kind: 'place_barricade',
+        towerInstanceId: placed.instanceId,
+        towerName: def.name,
+        cost,
+        slotId: slot.id,
+      });
       this.rebuildEdgeHazards();
       this.spawnBuildSparks(slot.x, slot.y, 0);
       this.audio.playBuild();
@@ -2120,6 +2358,14 @@ export class SwarmEngine {
       railgunAimAngle,
     };
     this.placedTowers.push(placed);
+    this.recordUndoAction({
+      kind: 'place_tower',
+      towerInstanceId: placed.instanceId,
+      towerName: def.name,
+      cost,
+      isClone: Boolean(cloneSrc),
+      mountedOnBarricadeId: validPlatform ? validPlatform.instanceId : null,
+    });
     if (validPlatform) {
       validPlatform.mountedTowerId = placed.instanceId;
     }
@@ -2488,9 +2734,20 @@ export class SwarmEngine {
       return false;
     }
 
+    const prevRank = st.trackRanks[trackId];
+    const prevTotalInvested = st.totalInvested;
     this.cash -= cost;
     st.trackRanks[trackId] += 1;
     st.totalInvested += cost;
+    this.recordUndoAction({
+      kind: 'upgrade_track',
+      towerInstanceId: st.instanceId,
+      towerName: def.name,
+      cost,
+      trackId,
+      prevRank,
+      prevTotalInvested,
+    });
     this.previewUpgradeTrack = null;
     this.spawnBuildSparks(st.x, st.y, trackId === 'uniquePerk' ? 0 : 6, 14);
     this.audio.unlockFromGesture();
@@ -2509,11 +2766,13 @@ export class SwarmEngine {
     const st = this.placedTowers[idx];
 
     let totalToRefund = st.totalInvested;
+    const removedIds: number[] = [st.instanceId];
 
     // If selling a Turret Platform with a perched turret, refund and remove both cleanly
     if (st.mountedTowerId !== null) {
       const mIdx = this.placedTowers.findIndex((t) => t.instanceId === st.mountedTowerId);
       if (mIdx >= 0) {
+        removedIds.push(this.placedTowers[mIdx].instanceId);
         totalToRefund += this.placedTowers[mIdx].totalInvested;
         this.placedTowers.splice(mIdx, 1);
       }
@@ -2529,6 +2788,7 @@ export class SwarmEngine {
     if (currIdx >= 0) {
       this.placedTowers.splice(currIdx, 1);
     }
+    this.undoStack = pruneUndoStackForRemovedTowers(this.undoStack, removedIds);
 
     const refund = computeSellRefund(totalToRefund);
     this.cash += refund;
@@ -2602,10 +2862,21 @@ export class SwarmEngine {
       return false;
     }
 
+    const prevTotalInvested = st.totalInvested;
     this.cash -= branchDef.chooseCost;
     st.barricadeBranch = branch;
     st.barricadeTier = 1;
     st.totalInvested += branchDef.chooseCost;
+    this.recordUndoAction({
+      kind: 'specialize_barricade',
+      towerInstanceId: st.instanceId,
+      towerName: branchDef.name,
+      cost: branchDef.chooseCost,
+      slotId: st.barricadeSlotId,
+      branch,
+      prevTotalInvested,
+      openedLane: Boolean(branchDef.opensLane),
+    });
 
     if (branch === 'spotlight') {
       st.targetPriority = 'strongest';
@@ -2667,9 +2938,20 @@ export class SwarmEngine {
       return false;
     }
 
+    const prevTier = st.barricadeTier;
+    const prevTotalInvested = st.totalInvested;
+    const bName = BARRICADE_BRANCH_BY_ID[st.barricadeBranch].name;
     this.cash -= cost;
     st.barricadeTier += 1;
     st.totalInvested += cost;
+    this.recordUndoAction({
+      kind: 'upgrade_barricade',
+      towerInstanceId: st.instanceId,
+      towerName: bName,
+      cost,
+      prevTier,
+      prevTotalInvested,
+    });
     this.rebuildEdgeHazards();
     this.spawnBuildSparks(st.x, st.y, 6, 14);
     this.audio.unlockFromGesture();
@@ -5658,6 +5940,7 @@ export class SwarmEngine {
     this.runBanked = true;
     this.screen = victory ? 'victory' : 'defeat';
     this.speed = 0;
+    this.undoStack = [];
     this.cancelPendingPlacement();
     this.clearInspection();
 
@@ -9690,6 +9973,8 @@ export class SwarmEngine {
               remainingSec: this.bossWarningTimer,
             }
           : null,
+      undoCount: this.pcSingleClickEnabled ? this.undoStack.length : 0,
+      undoLabel: this.getTopUndoLabel(),
     });
   }
 

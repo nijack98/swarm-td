@@ -760,6 +760,10 @@ export interface HudSnapshot {
   cameraPanned: boolean;
   activeBoss: ActiveBossHudInfo | null;
   bossWarning: BossSpawnWarningInfo | null;
+  /** Number of reversible PC-only Undo actions currently available (0..2). */
+  undoCount?: number;
+  /** Short human-readable label describing the top Undo entry for desktop tooltips. */
+  undoLabel?: string | null;
 }
 
 export interface BossSpawnWarningInfo {

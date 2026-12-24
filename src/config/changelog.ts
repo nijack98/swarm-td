@@ -19,7 +19,7 @@ export interface RoadmapMilestone {
   status: RoadmapStatus;
 }
 
-export const CURRENT_VERSION = 'v0.11.6-alpha';
+export const CURRENT_VERSION = 'v0.11.7-alpha';
 
 /**
  * Data-driven major development milestones rendered in the Visual Roadmap Journey Panel.
@@ -80,6 +80,18 @@ export const ROADMAP: RoadmapMilestone[] = [
  * Data-driven build history, ordered newest first.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.11.7-alpha',
+    stage: 'Alpha',
+    title: 'PC-Only Undo (Last 2 Actions, 100% Full Refund)',
+    type: 'Update',
+    changes: [
+      'Added a PC-only Undo stack capped strictly at your last 2 reversible single-click actions (turret placement, turret clone, turret upgrade, barricade placement, barricade branch choice, and barricade upgrade).',
+      'Press Ctrl+Z (or Cmd+Z) or click the compact Undo button with live count badge (Undo (1) / Undo (2)) in the desktop top bar to roll back the exact state with a 100% full cash refund.',
+      'Undo stays completely hidden on mobile viewports and ignores typing inside inputs/modals or irreversible actions (wave starts, Hold-to-Reset).',
+      'Automatically skips or clears stale entries if a turret was sold, and clears cleanly on level restart, Victory, Defeat, or returning to Menu.',
+    ],
+  },
   {
     version: 'v0.11.6-alpha',
     stage: 'Alpha',
