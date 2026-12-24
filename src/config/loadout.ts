@@ -1,0 +1,239 @@
+import { TOWER_BY_ID, TOWER_DEFS } from './towers';
+
+/** Maximum number of turret slots on the in-match loadout bar. */
+export const MAX_LOADOUT_SLOTS = 8;
+
+/** Slots 1–4 are unlocked by default for every player. */
+export const DEFAULT_UNLOCKED_LOADOUT_SLOTS = 4;
+
+/**
+ * Star unlock costs for extra loadout slots 5–8 (1-based slot numbers).
+ * Total: 14★ across all four extra slots.
+ */
+export const LOADOUT_SLOT_STAR_COSTS: Readonly<Record<number, number>> = {
+  5: 2,
+  6: 3,
+  7: 4,
+  8: 5,
+};
+
+/** Default starter turrets equipped in Slots 1–4 (all unlocked by default). */
+export const DEFAULT_LOADOUT_TOWER_IDS: readonly string[] = TOWER_DEFS.filter(
+  (t) => t.unlockedByDefault
+)
+  .slice(0, DEFAULT_UNLOCKED_LOADOUT_SLOTS)
+  .map((t) => t.id);
+
+export function getLoadoutSlotUnlockCost(slotNumber1Based: number): number {
+  if (slotNumber1Based <= DEFAULT_UNLOCKED_LOADOUT_SLOTS) return 0;
+  if (slotNumber1Based > MAX_LOADOUT_SLOTS) return 0;
+  return LOADOUT_SLOT_STAR_COSTS[slotNumber1Based] ?? 0;
+}
+
+export function sanitizeUnlockedLoadoutSlots(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return DEFAULT_UNLOCKED_LOADOUT_SLOTS;
+  }
+  return Math.max(
+    DEFAULT_UNLOCKED_LOADOUT_SLOTS,
+    Math.min(MAX_LOADOUT_SLOTS, Math.floor(raw))
+  );
+}
+
+/**
+ * Computes total Stars spent unlocking loadout slots 5..`unlockedSlots`.
+ */
+export function getStarsSpentOnLoadoutSlotCount(unlockedSlots: number): number {
+  const safeCount = sanitizeUnlockedLoadoutSlots(unlockedSlots);
+  let total = 0;
+  for (let slot = DEFAULT_UNLOCKED_LOADOUT_SLOTS + 1; slot <= safeCount; slot++) {
+    total += getLoadoutSlotUnlockCost(slot);
+  }
+  return total;
+}
+
+export function createDefaultEquippedLoadout(
+  unlockedTowers: readonly string[] = DEFAULT_LOADOUT_TOWER_IDS,
+  unlockedSlots: number = DEFAULT_UNLOCKED_LOADOUT_SLOTS
+): (string | null)[] {
+  const safeSlots = sanitizeUnlockedLoadoutSlots(unlockedSlots);
+  const unlockedSet = new Set<string>(unlockedTowers);
+  const slots: (string | null)[] = Array.from(
+    { length: MAX_LOADOUT_SLOTS },
+    () => null
+  );
+  const used = new Set<string>();
+
+  const candidates = [
+    ...DEFAULT_LOADOUT_TOWER_IDS,
+    ...unlockedTowers,
+  ];
+  let idx = 0;
+  for (const id of candidates) {
+    if (idx >= safeSlots) break;
+    if (!unlockedSet.has(id) || used.has(id) || !TOWER_BY_ID[id]) continue;
+    slots[idx] = id;
+    used.add(id);
+    idx += 1;
+  }
+  return slots;
+}
+
+/**
+ * Safely normalizes an equipped loadout array from localStorage/save data:
+ * - Always returns exact length `MAX_LOADOUT_SLOTS` (8)
+ * - Clears any slot index >= `unlockedSlots`
+ * - Removes unknown or locked turret IDs
+ * - Strictly deduplicates (never allows two copies of the same turret)
+ * - Falls back to starter unlocked turrets if completely empty/corrupted
+ */
+export function sanitizeEquippedLoadout(
+  raw: unknown,
+  unlockedTowers: readonly string[],
+  unlockedSlots: number
+): (string | null)[] {
+  const safeSlots = sanitizeUnlockedLoadoutSlots(unlockedSlots);
+  if (!Array.isArray(raw)) {
+    return createDefaultEquippedLoadout(unlockedTowers, safeSlots);
+  }
+
+  const unlockedSet = new Set<string>(unlockedTowers);
+  const used = new Set<string>();
+  const result: (string | null)[] = Array.from(
+    { length: MAX_LOADOUT_SLOTS },
+    () => null
+  );
+  let equippedCount = 0;
+
+  for (let i = 0; i < safeSlots; i++) {
+    const val = raw[i];
+    if (typeof val !== 'string') continue;
+    if (!Object.prototype.hasOwnProperty.call(TOWER_BY_ID, val)) continue;
+    if (!unlockedSet.has(val)) continue;
+    if (used.has(val)) continue;
+    result[i] = val;
+    used.add(val);
+    equippedCount += 1;
+  }
+
+  if (equippedCount === 0) {
+    return createDefaultEquippedLoadout(unlockedTowers, safeSlots);
+  }
+
+  return result;
+}
+
+/**
+ * Assigns `towerId` into `targetSlotIndex` with strict zero-duplicate guarantees:
+ * - If `towerId` is already equipped in another unlocked slot, the two slots cleanly swap.
+ * - Otherwise `towerId` replaces whatever was in `targetSlotIndex`.
+ */
+export function assignTowerToLoadoutSlot(
+  loadout: readonly (string | null)[],
+  targetSlotIndex: number,
+  towerId: string,
+  unlockedSlots: number,
+  unlockedTowers: readonly string[]
+): (string | null)[] {
+  const safeSlots = sanitizeUnlockedLoadoutSlots(unlockedSlots);
+  if (targetSlotIndex < 0 || targetSlotIndex >= safeSlots) {
+    return [...loadout];
+  }
+  if (!unlockedTowers.includes(towerId) || !TOWER_BY_ID[towerId]) {
+    return [...loadout];
+  }
+  const next = sanitizeEquippedLoadout(loadout, unlockedTowers, safeSlots);
+  const existingIdx = next.findIndex((id, idx) => idx < safeSlots && id === towerId);
+  if (existingIdx === targetSlotIndex) {
+    return next;
+  }
+  if (existingIdx !== -1) {
+    const displaced = next[targetSlotIndex];
+    next[targetSlotIndex] = towerId;
+    next[existingIdx] = displaced;
+    return next;
+  }
+  next[targetSlotIndex] = towerId;
+  return next;
+}
+
+/**
+ * Swaps two unlocked loadout slots cleanly (never duplicates or touches locked slots).
+ */
+export function swapLoadoutSlots(
+  loadout: readonly (string | null)[],
+  fromIndex: number,
+  toIndex: number,
+  unlockedSlots: number,
+  unlockedTowers: readonly string[]
+): (string | null)[] {
+  const safeSlots = sanitizeUnlockedLoadoutSlots(unlockedSlots);
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= safeSlots ||
+    toIndex >= safeSlots
+  ) {
+    return [...loadout];
+  }
+  const next = sanitizeEquippedLoadout(loadout, unlockedTowers, safeSlots);
+  const tmp = next[fromIndex];
+  next[fromIndex] = next[toIndex];
+  next[toIndex] = tmp;
+  return next;
+}
+
+/**
+ * Removes a turret from `slotIndex` (setting it to `null`).
+ */
+export function clearLoadoutSlot(
+  loadout: readonly (string | null)[],
+  slotIndex: number,
+  unlockedSlots: number,
+  unlockedTowers: readonly string[]
+): (string | null)[] {
+  const safeSlots = sanitizeUnlockedLoadoutSlots(unlockedSlots);
+  if (slotIndex < 0 || slotIndex >= safeSlots) return [...loadout];
+  const next: (string | null)[] = Array.from(
+    { length: MAX_LOADOUT_SLOTS },
+    (_, i) => (i < safeSlots ? loadout[i] ?? null : null)
+  );
+  // Keep valid unique IDs without auto-refilling so user can clear a slot intentionally
+  const used = new Set<string>();
+  for (let i = 0; i < safeSlots; i++) {
+    const id = next[i];
+    if (
+      typeof id !== 'string' ||
+      !unlockedTowers.includes(id) ||
+      !TOWER_BY_ID[id] ||
+      used.has(id)
+    ) {
+      next[i] = null;
+    } else {
+      used.add(id);
+    }
+  }
+  next[slotIndex] = null;
+  return next;
+}
+
+/**
+ * Returns the compact ordered list of non-empty turret IDs currently equipped.
+ */
+export function getEquippedTowerIds(
+  loadout: readonly (string | null)[],
+  unlockedSlots: number
+): string[] {
+  const safeSlots = sanitizeUnlockedLoadoutSlots(unlockedSlots);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < safeSlots; i++) {
+    const id = loadout[i];
+    if (typeof id === 'string' && !seen.has(id) && TOWER_BY_ID[id]) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}

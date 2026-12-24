@@ -1,5 +1,14 @@
 import { ENEMY_BY_ID, LEGACY_ENEMY_ID_MAP } from '../config/enemies';
 import { LEVEL_DEFS } from '../config/levels';
+import {
+  DEFAULT_UNLOCKED_LOADOUT_SLOTS,
+  MAX_LOADOUT_SLOTS,
+  createDefaultEquippedLoadout,
+  getLoadoutSlotUnlockCost,
+  getStarsSpentOnLoadoutSlotCount,
+  sanitizeEquippedLoadout,
+  sanitizeUnlockedLoadoutSlots,
+} from '../config/loadout';
 import { DEFAULT_UNLOCKED_TOWERS, TOWER_BY_ID } from '../config/towers';
 import {
   computeSoftCappedEffectiveLevels,
@@ -173,6 +182,11 @@ export function createDefaultSave(): SaveData {
     cosmetics: { ...DEFAULT_EQUIPPED_COSMETICS },
     tutorialCompleted: false,
     seenMenuNotifications: createBaselineSeenNotifications(),
+    unlockedLoadoutSlots: DEFAULT_UNLOCKED_LOADOUT_SLOTS,
+    equippedLoadout: createDefaultEquippedLoadout(
+      DEFAULT_UNLOCKED_TOWERS,
+      DEFAULT_UNLOCKED_LOADOUT_SLOTS
+    ),
   };
 }
 
@@ -395,10 +409,19 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
     const seenMenuNotifications = sanitizeSeenMenuNotifications(
       parsed.seenMenuNotifications
     );
+    const unlockedTowersList = Array.from(unlockedSet);
+    const unlockedLoadoutSlots = sanitizeUnlockedLoadoutSlots(
+      parsed.unlockedLoadoutSlots
+    );
+    const equippedLoadout = sanitizeEquippedLoadout(
+      parsed.equippedLoadout,
+      unlockedTowersList,
+      unlockedLoadoutSlots
+    );
 
     const draftSave: SaveData = {
       version: SAVE_SCHEMA_VERSION,
-      unlockedTowers: Array.from(unlockedSet),
+      unlockedTowers: unlockedTowersList,
       upgradeRanks,
       turretUpgradeRanks,
       biomassBank,
@@ -412,6 +435,8 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       cosmetics: sanitizedCosmetics,
       tutorialCompleted,
       seenMenuNotifications,
+      unlockedLoadoutSlots,
+      equippedLoadout,
     };
 
     if (!isAvatarUnlocked(draftSave, sanitizedAccount.avatarId)) {
@@ -575,11 +600,22 @@ export function getStarsSpentOnTowers(save: SaveData): number {
   return spent;
 }
 
+export function getStarsSpentOnLoadoutSlots(save: SaveData): number {
+  return getStarsSpentOnLoadoutSlotCount(
+    sanitizeUnlockedLoadoutSlots(save?.unlockedLoadoutSlots)
+  );
+}
+
 /**
- * Stars are spent EXCLUSIVELY on Tower Unlocks (never on Skill Tree upgrades).
+ * Stars are spent on Tower Unlocks and extra Loadout Slots (5–8).
  */
 export function getAvailableStars(save: SaveData): number {
-  return Math.max(0, getTotalEarnedStars(save) - getStarsSpentOnTowers(save));
+  return Math.max(
+    0,
+    getTotalEarnedStars(save) -
+      getStarsSpentOnTowers(save) -
+      getStarsSpentOnLoadoutSlots(save)
+  );
 }
 
 /**
@@ -850,6 +886,92 @@ export function unlockTowerInSave(save: SaveData, towerId: string): SaveData {
     `unlock_ready:${towerId}`,
     `tower:${towerId}`,
   ]);
+}
+
+export function getUnlockedLoadoutSlots(save: SaveData): number {
+  return sanitizeUnlockedLoadoutSlots(save?.unlockedLoadoutSlots);
+}
+
+export function getEquippedLoadout(save: SaveData): (string | null)[] {
+  const unlockedSlots = getUnlockedLoadoutSlots(save);
+  const unlockedTowers = Array.isArray(save?.unlockedTowers)
+    ? save.unlockedTowers
+    : [];
+  return sanitizeEquippedLoadout(
+    save?.equippedLoadout,
+    unlockedTowers,
+    unlockedSlots
+  );
+}
+
+/**
+ * Checks whether the player can unlock 0-based loadout `slotIndex` (sequential: 5 -> 6 -> 7 -> 8).
+ */
+export function canUnlockLoadoutSlot(save: SaveData, slotIndex: number): boolean {
+  const currentUnlocked = getUnlockedLoadoutSlots(save);
+  if (slotIndex < DEFAULT_UNLOCKED_LOADOUT_SLOTS || slotIndex >= MAX_LOADOUT_SLOTS) {
+    return false;
+  }
+  if (slotIndex !== currentUnlocked) {
+    return false;
+  }
+  const cost = getLoadoutSlotUnlockCost(slotIndex + 1);
+  return getAvailableStars(save) >= cost;
+}
+
+export function unlockLoadoutSlotInSave(
+  save: SaveData,
+  slotIndex: number
+): SaveData {
+  if (!canUnlockLoadoutSlot(save, slotIndex)) return save;
+  const nextSlots = slotIndex + 1;
+  const unlockedTowers = Array.isArray(save?.unlockedTowers)
+    ? save.unlockedTowers
+    : [];
+  const nextLoadout = sanitizeEquippedLoadout(
+    save?.equippedLoadout,
+    unlockedTowers,
+    nextSlots
+  );
+  return {
+    ...save,
+    unlockedLoadoutSlots: nextSlots,
+    equippedLoadout: nextLoadout,
+  };
+}
+
+export function updateEquippedLoadoutInSave(
+  save: SaveData,
+  nextLoadout: readonly (string | null)[]
+): SaveData {
+  const unlockedSlots = getUnlockedLoadoutSlots(save);
+  const unlockedTowers = Array.isArray(save?.unlockedTowers)
+    ? save.unlockedTowers
+    : [];
+  // Preserve intentional empty slots when editing inside Pre-Level Setup, while strictly deduplicating
+  const used = new Set<string>();
+  const normalized: (string | null)[] = Array.from(
+    { length: MAX_LOADOUT_SLOTS },
+    (_, i) => {
+      if (i >= unlockedSlots) return null;
+      const id = nextLoadout[i];
+      if (
+        typeof id !== 'string' ||
+        !hasOwn(TOWER_BY_ID, id) ||
+        !unlockedTowers.includes(id) ||
+        used.has(id)
+      ) {
+        return null;
+      }
+      used.add(id);
+      return id;
+    }
+  );
+  return {
+    ...save,
+    unlockedLoadoutSlots: unlockedSlots,
+    equippedLoadout: normalized,
+  };
 }
 
 export function areUpgradePrereqsMet(save: SaveData, nodeId: string): boolean {

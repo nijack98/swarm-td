@@ -182,6 +182,7 @@ import {
   clampMortarTargetPoint,
   computeDefaultRailgunAimAngle,
   computeInitialMortarTargetPoint,
+  computeMortarDistanceScatterRadius,
   getRailgunAcquisitionRange,
   getRailgunDamageFalloffMultiplier,
   isPointInRailgunAcquisitionCore,
@@ -5114,7 +5115,15 @@ export class SwarmEngine {
         const fallback = computeInitialMortarTargetPoint(sx, sy, minR, mapW, mapH);
         const targetX = st.mortarTargetX ?? fallback.x;
         const targetY = st.mortarTargetY ?? fallback.y;
-        const senseRadius = stats.scatterRadius + effSplash + 55;
+        const effectiveScatter = computeMortarDistanceScatterRadius(
+          stats.scatterRadius,
+          sx,
+          sy,
+          targetX,
+          targetY,
+          minR
+        );
+        const senseRadius = effectiveScatter + effSplash + 55;
         const nearbyCount = this.spatialGrid.queryRadius(
           targetX,
           targetY,
@@ -5140,7 +5149,7 @@ export class SwarmEngine {
           const impact = sampleMortarImpactPoint(
             targetX,
             targetY,
-            stats.scatterRadius,
+            effectiveScatter,
             Math.random(),
             Math.random(),
             mapW,
@@ -7417,11 +7426,24 @@ export class SwarmEngine {
           p.phase === 'aiming' && p.targetX !== null && p.targetY !== null
             ? validateMortarTargetPoint(x, y, p.targetX, p.targetY, minR).valid
             : true;
+        const activeTx = p.phase === 'aiming' ? p.targetX : null;
+        const activeTy = p.phase === 'aiming' ? p.targetY : null;
+        const effectiveScatter =
+          activeTx !== null && activeTy !== null
+            ? computeMortarDistanceScatterRadius(
+                stats.scatterRadius,
+                x,
+                y,
+                activeTx,
+                activeTy,
+                minR
+              )
+            : stats.scatterRadius;
         mortarOverlay = {
           minRange: minR,
-          targetX: p.phase === 'aiming' ? p.targetX : null,
-          targetY: p.phase === 'aiming' ? p.targetY : null,
-          scatterRadius: stats.scatterRadius,
+          targetX: activeTx,
+          targetY: activeTy,
+          scatterRadius: effectiveScatter,
           splashRadius: stats.splashRadius,
           previewScatterRadius: null,
           previewSplashRadius: null,
@@ -10497,7 +10519,22 @@ export class SwarmEngine {
       minRange,
       mortarTargetX: st.mortarTargetX,
       mortarTargetY: st.mortarTargetY,
-      mortarScatterRadius: isMortar ? Math.round(stats.scatterRadius) : null,
+      mortarScatterRadius: isMortar
+        ? (() => {
+            const tx = retargetDraftX ?? st.mortarTargetX;
+            const ty = retargetDraftY ?? st.mortarTargetY;
+            return tx !== null && ty !== null
+              ? computeMortarDistanceScatterRadius(
+                  stats.scatterRadius,
+                  st.x,
+                  st.y,
+                  tx,
+                  ty,
+                  minRange ?? MORTAR_DEFAULT_MIN_RANGE
+                )
+              : Math.round(stats.scatterRadius);
+          })()
+        : null,
       mortarSplashRadius: isMortar ? Math.round(stats.splashRadius) : null,
       retargetingMortar: isMortar && this.retargetingMortar,
       retargetDraftX,

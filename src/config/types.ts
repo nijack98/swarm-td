@@ -645,6 +645,10 @@ export interface SaveData {
   tutorialCompleted?: boolean;
   /** Per-item seen state for Main Menu notification dots (tab dots only clear once every item inside is read/viewed). */
   seenMenuNotifications?: SeenMenuNotifications;
+  /** Number of unlocked in-match loadout slots (4..8; Slots 1–4 default unlocked, 5–8 bought with Stars). */
+  unlockedLoadoutSlots?: number;
+  /** Equipped turret IDs across the 8-slot loadout bar (exact length 8, no duplicates). */
+  equippedLoadout?: (string | null)[];
 }
 
 export interface TutorialRuntimeSummary {

@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.11.12-alpha';
+export const CURRENT_VERSION = 'v0.12.0-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -109,22 +109,22 @@ export const ROADMAP: RoadmapMilestone[] = [
       'Dedicated PC/mobile Controls panel with customizable desktop hotkeys.',
     status: 'done',
   },
-
-  // Up Next (Active Queue)
   {
     id: 'prelevel-setup-loadout',
     title: 'Pre-Level Setup & 8-Slot Loadout',
     description:
       'Choose your 8 turrets before deploying with a quick Mini Armoury right on the prep screen.',
-    status: 'next',
+    status: 'done',
   },
   {
     id: 'mortar-distance-scatter',
     title: 'Mortar Distance-Based Scatter',
     description:
       'Tighter blasts up close and wider shell spread at long range.',
-    status: 'next',
+    status: 'done',
   },
+
+  // Up Next (Active Queue)
   {
     id: 'bootcamp-soundtrack-track',
     title: 'Bootcamp Soundtrack Track',
@@ -222,6 +222,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Siege-Walker',
   'Breach Commander',
   'Juggernaut',
+  'Track C',
   'fire rate',
   'kill-zone',
   'kill-zones',
@@ -273,9 +274,11 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Error Boundary',
+  'Mini Armoury',
   'Cloud Save',
   'localStorage',
   'Side Panel',
+  'Pre-Level',
   'Read All',
   'Speed Dial',
   'Single-Click',
@@ -287,6 +290,7 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Notification',
   'Soundtrack',
   'Generator',
+  'Loadout',
   'Sliders',
   'Slider',
   'Settings',
@@ -388,6 +392,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.0-alpha',
+    stage: 'Alpha',
+    title: 'Mortar Distance Scatter & Pre-Level Loadout',
+    type: 'Major',
+    changes: [
+      'Mortar scatter now scales by distance, staying tight up close and spreading wider at long range.',
+      'Upgrading Mortar Track C shrinks long-range scatter sharply, and the target preview ring matches the live radius.',
+      'Added Pre-Level Setup before Wave 1 with an 8-slot Loadout (Slots 1–4 open, Slots 5–8 unlocked with Stars).',
+      'Added a compact Mini Armoury with mouse/touch drag-and-drop swapping, zero duplicates, and synced Biomass upgrades.',
+    ],
+  },
   {
     version: 'v0.11.12-alpha',
     stage: 'Alpha',

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Lock, Waves } from 'lucide-react';
 import { MAX_NUMBER_HOTKEY_SLOTS } from '../config/hotkeys';
-import { TOWER_DEFS } from '../config/towers';
+import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
 import {
   applyTrayDragThumbOffset,
   classifyTrayGesture,
@@ -11,6 +11,8 @@ import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 interface TowerTrayProps {
   cash: number;
   unlockedTowers: string[];
+  /** Optional ordered turret IDs from the player's 8-slot loadout (omitted during Bootcamp). */
+  equippedLoadoutIds?: string[];
   activeTowerId: string | null;
   multiPlaceActive?: boolean;
   getEffectiveCost: (towerId: string) => number;
@@ -34,6 +36,7 @@ interface TowerTrayProps {
 export const TowerTray: React.FC<TowerTrayProps> = ({
   cash,
   unlockedTowers,
+  equippedLoadoutIds,
   activeTowerId,
   multiPlaceActive = false,
   getEffectiveCost,
@@ -44,6 +47,11 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
   onQuickSelect,
   onLockedTap,
 }) => {
+  const trayTowers = equippedLoadoutIds
+    ? equippedLoadoutIds
+        .map((id) => TOWER_BY_ID[id])
+        .filter((t): t is (typeof TOWER_DEFS)[number] => Boolean(t))
+    : TOWER_DEFS;
   const trayRef = useRef<HTMLDivElement | null>(null);
   const activeCleanupRef = useRef<(() => void) | null>(null);
 
@@ -222,7 +230,7 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
       className="relative z-20 shrink-0 bg-[var(--sf-surface)] border-t border-[var(--sf-border)] [@media(min-aspect-ratio:115/100)]:border-t-0 [@media(min-aspect-ratio:115/100)]:border-l [@media(min-aspect-ratio:115/100)]:w-[92px] sm:[@media(min-aspect-ratio:115/100)]:w-[104px] overflow-x-auto [@media(min-aspect-ratio:115/100)]:overflow-x-hidden [@media(min-aspect-ratio:115/100)]:overflow-y-auto touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y overscroll-contain select-none"
     >
       <div className="flex flex-row [@media(min-aspect-ratio:115/100)]:flex-col gap-1.5 p-1.5 sm:p-2 w-max [@media(min-aspect-ratio:115/100)]:w-full touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y">
-        {TOWER_DEFS.map((tower, idx) => {
+        {trayTowers.map((tower, idx) => {
           const unlocked = unlockedTowers.includes(tower.id);
           const cost = getEffectiveCost(tower.id);
           const affordable = cash >= cost;

@@ -169,6 +169,7 @@ import {
   bankBiomassInSave,
   buyTurretUpgradeInSave,
   buyUpgradeInSave,
+  canUnlockLoadoutSlot,
   completeTutorialInSave,
   computePlayerModifiers,
   countLevelStars,
@@ -177,13 +178,16 @@ import {
   getAvailableStars,
   getBiomassSpentOnTurretUpgrades,
   getBiomassSpentOnUpgrades,
+  getEquippedLoadout,
   getLevelRecord,
   getMaxPossibleStars,
   getNextTurretUpgradeCost,
   getNextUpgradeCost,
+  getStarsSpentOnLoadoutSlots,
   getTotalBiomassSpent,
   getTotalEarnedStars,
   getTurretUpgradeRank,
+  getUnlockedLoadoutSlots,
   getUnlockedThemes,
   getUpgradeRank,
   isEndlessUnlocked,
@@ -199,10 +203,21 @@ import {
   resetProgressPreservingSettings,
   respecUpgradesInSave,
   sanitizeGameSettings,
+  unlockLoadoutSlotInSave,
   unlockTowerInSave,
   updateAccountProfileInSave,
   updateCosmeticsInSave,
+  updateEquippedLoadoutInSave,
 } from './progression';
+import {
+  DEFAULT_UNLOCKED_LOADOUT_SLOTS,
+  MAX_LOADOUT_SLOTS,
+  assignTowerToLoadoutSlot,
+  clearLoadoutSlot,
+  getLoadoutSlotUnlockCost,
+  sanitizeEquippedLoadout,
+  swapLoadoutSlots,
+} from '../config/loadout';
 import {
   ALL_BOOTCAMP_STEP_IDS,
   BOOTCAMP_LEVEL_DEF,
@@ -350,11 +365,15 @@ import {
 } from './towerTracks';
 import {
   MORTAR_DEFAULT_MIN_RANGE,
+  MORTAR_SCATTER_CLOSE_MULT,
+  MORTAR_SCATTER_FAR_MULT,
+  MORTAR_SCATTER_MAX_DIST,
   MORTAR_TOO_CLOSE_REASON,
   RAILGUN_CORE_RATIO,
   clampMortarTargetPoint,
   computeDefaultRailgunAimAngle,
   computeInitialMortarTargetPoint,
+  computeMortarDistanceScatterRadius,
   computeRadialWheelCenter,
   getRailgunAcquisitionRange,
   getRailgunDamageFalloffMultiplier,
@@ -2835,13 +2854,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.11.12-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.12-alpha');
-  assert.equal(CHANGELOG.length, 44);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.0-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.0-alpha');
+  assert.equal(CHANGELOG.length, 45);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.0-alpha',
       'v0.11.12-alpha',
       'v0.11.11-alpha',
       'v0.11.10-alpha',
@@ -2944,20 +2964,28 @@ test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.1
     false
   );
 
-  // Dynamic Roadmap groups: Done (8), Up Next (4), Planned (5), Parked (1)
+  // Dynamic Roadmap groups: Done (10), Up Next (2), Planned (5), Parked (1)
   assert.equal(new Set(ROADMAP.map((m) => m.id)).size, ROADMAP.length);
   const groups = getRoadmapStatusGroups(ROADMAP);
   assert.deepEqual(
     groups.map((g) => [g.status, g.items.length]),
     [
-      ['done', 8],
-      ['next', 4],
+      ['done', 10],
+      ['next', 2],
       ['planned', 5],
       ['parked', 1],
     ]
   );
   assert.equal(
     ROADMAP.find((m) => m.id === 'device-controls-keybinds')?.status,
+    'done'
+  );
+  assert.equal(
+    ROADMAP.find((m) => m.id === 'prelevel-setup-loadout')?.status,
+    'done'
+  );
+  assert.equal(
+    ROADMAP.find((m) => m.id === 'mortar-distance-scatter')?.status,
     'done'
   );
   assert.equal(
@@ -6294,7 +6322,7 @@ test('v0.11.10-alpha Seen Notifications Overhaul: Fresh-Start Launch Notificatio
 
   // 8. Future patch / version bump automatically triggers the Update Log dot until viewed
   assert.equal(
-    hasUnseenInBucket(afterSector1, 'changelog', 'v0.12.0-alpha'),
+    hasUnseenInBucket(afterSector1, 'changelog', 'v0.13.0-alpha'),
     true
   );
 
@@ -6409,6 +6437,170 @@ test('v0.11.12-alpha Device-Specific Controls & Rebindable PC Keybinds', () => {
   assert.equal(mobileText.includes('Short-Hold'), true);
   assert.equal(mobileText.includes('Ctrl + Z'), false);
   assert.equal(mobileText.includes('Shift + Drag'), false);
+});
+
+test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout System', () => {
+  // 1. Mortar distance-based scatter scales monotonically from close (minRange) to long/global range
+  const closeScatter = computeMortarDistanceScatterRadius(70, 100, 100, 172, 100, 72);
+  const midScatter = computeMortarDistanceScatterRadius(70, 100, 100, 476, 100, 72);
+  const farScatter = computeMortarDistanceScatterRadius(
+    70,
+    100,
+    100,
+    100 + MORTAR_SCATTER_MAX_DIST + 120,
+    100,
+    72
+  );
+  assert.equal(closeScatter, Math.round(70 * MORTAR_SCATTER_CLOSE_MULT));
+  assert.equal(farScatter, Math.round(70 * MORTAR_SCATTER_FAR_MULT));
+  assert.ok(closeScatter < midScatter && midScatter < farScatter);
+
+  // 2. Mortar Track C meaningfully tightens long-range scatter (Lv 1 -> Lv 5 -> Lv 5 + Perk 3)
+  const mortar = TOWER_BY_ID.mortar;
+  const baseMods = computePlayerModifiers(createDefaultSave());
+  const lv1Base = resolveTowerCombatStats(
+    mortar,
+    { damage: 1, fireRate: 1, coreStat: 1, uniquePerk: 0 },
+    baseMods
+  );
+  const lv5Base = resolveTowerCombatStats(
+    mortar,
+    { damage: 1, fireRate: 1, coreStat: 5, uniquePerk: 0 },
+    baseMods
+  );
+  const lv5Perk3 = resolveTowerCombatStats(
+    mortar,
+    { damage: 1, fireRate: 1, coreStat: 5, uniquePerk: 3 },
+    baseMods
+  );
+  const farLv1 = computeMortarDistanceScatterRadius(lv1Base.scatterRadius, 0, 0, 900, 0, 72);
+  const farLv5 = computeMortarDistanceScatterRadius(lv5Base.scatterRadius, 0, 0, 900, 0, 72);
+  const farPerk3 = computeMortarDistanceScatterRadius(lv5Perk3.scatterRadius, 0, 0, 900, 0, 72);
+  assert.ok(farLv5 < farLv1 * 0.25, `Track C Lv 5 should drastically tighten long-range scatter (${farLv1} -> ${farLv5})`);
+  assert.ok(farPerk3 < farLv5, `Perk Lv 3 should tighten long-range scatter further (${farLv5} -> ${farPerk3})`);
+
+  // 3. Fresh save unlocks Slots 1–4 by default with 4 distinct starter turrets
+  const fresh = createDefaultSave();
+  assert.equal(getUnlockedLoadoutSlots(fresh), DEFAULT_UNLOCKED_LOADOUT_SLOTS);
+  assert.equal(DEFAULT_UNLOCKED_LOADOUT_SLOTS, 4);
+  assert.equal(MAX_LOADOUT_SLOTS, 8);
+  const defaultLoadout = getEquippedLoadout(fresh);
+  assert.equal(defaultLoadout.length, 8);
+  const activeDefaults = defaultLoadout.filter((id): id is string => id !== null);
+  assert.equal(activeDefaults.length, 4);
+  assert.equal(new Set(activeDefaults).size, 4);
+
+  // 4. Slots 5–8 unlock sequentially with Stars and deduct cleanly from available Stars
+  let save: typeof fresh = {
+    ...fresh,
+    levelStars: {
+      ...fresh.levelStars,
+      [LEVEL_DEFS[0].id]: {
+        normalClear: true,
+        perfectHp: true,
+        speedClear: true,
+        hardcoreClear: true,
+        endlessStar: true,
+        bestClearSeconds: 120,
+        bestPeakSwarm: 40,
+        bestBiomass: 500,
+      },
+      [LEVEL_DEFS[1].id]: {
+        normalClear: true,
+        perfectHp: true,
+        speedClear: true,
+        hardcoreClear: true,
+        endlessStar: true,
+        bestClearSeconds: 120,
+        bestPeakSwarm: 40,
+        bestBiomass: 500,
+      },
+    },
+  };
+  const starsBefore = getAvailableStars(save);
+  assert.equal(starsBefore, 10);
+  // Cannot skip directly to Slot 6 (index 5) before Slot 5 (index 4)
+  assert.equal(canUnlockLoadoutSlot(save, 5), false);
+  assert.equal(canUnlockLoadoutSlot(save, 4), true);
+  save = unlockLoadoutSlotInSave(save, 4); // Slot 5 costs 2★
+  assert.equal(getUnlockedLoadoutSlots(save), 5);
+  assert.equal(getStarsSpentOnLoadoutSlots(save), getLoadoutSlotUnlockCost(5));
+  assert.equal(getAvailableStars(save), starsBefore - getLoadoutSlotUnlockCost(5));
+
+  // 5. Assign & swap never create duplicate turrets
+  save = { ...save, unlockedTowers: [...save.unlockedTowers, 'cryo', 'mortar'] };
+  const swappedAssign = assignTowerToLoadoutSlot(
+    ['vulcan', 'pyro', 'gunboat', 'barricade', null, null, null, null],
+    0,
+    'pyro',
+    5,
+    save.unlockedTowers
+  );
+  assert.deepEqual(swappedAssign.slice(0, 5), [
+    'pyro',
+    'vulcan',
+    'gunboat',
+    'barricade',
+    null,
+  ]);
+  const swappedSlots = swapLoadoutSlots(
+    swappedAssign,
+    1,
+    4,
+    5,
+    save.unlockedTowers
+  );
+  assert.equal(swappedSlots[4], 'vulcan');
+  assert.equal(swappedSlots[1], null);
+
+  // Clearing a slot preserves remaining slots cleanly
+  const cleared = clearLoadoutSlot(swappedSlots, 0, 5, save.unlockedTowers);
+  assert.equal(cleared[0], null);
+  assert.equal(cleared[4], 'vulcan');
+
+  // 6. Save migration deduplicates, removes locked/unknown turrets, and handles corrupt data safely
+  const migratedCorrupt = migrateSaveData({
+    version: SAVE_SCHEMA_VERSION,
+    unlockedLoadoutSlots: 99, // clamps to 8
+    equippedLoadout: ['vulcan', 'vulcan', 'locked_mortar_fake', 'pyro', 123],
+  });
+  assert.equal(migratedCorrupt.unlockedLoadoutSlots, 8);
+  assert.equal(
+    migratedCorrupt.equippedLoadout?.filter((id) => id === 'vulcan').length,
+    1
+  );
+  assert.equal(
+    migratedCorrupt.equippedLoadout?.includes('locked_mortar_fake'),
+    false
+  );
+  const sanitizedEmpty = sanitizeEquippedLoadout(
+    'corrupted',
+    fresh.unlockedTowers,
+    4
+  );
+  assert.equal(sanitizedEmpty.filter((id) => id !== null).length, 4);
+
+  // 7. Persisting updated loadout via updateEquippedLoadoutInSave keeps duplicates out
+  const updated = updateEquippedLoadoutInSave(save, [
+    'cryo',
+    'cryo',
+    'mortar',
+    'vulcan',
+    'pyro',
+    'gunboat', // slot 6 is still locked -> stripped
+    null,
+    null,
+  ]);
+  assert.deepEqual(updated.equippedLoadout, [
+    'cryo',
+    null,
+    'mortar',
+    'vulcan',
+    'pyro',
+    null,
+    null,
+    null,
+  ]);
 });
 
 

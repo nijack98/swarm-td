@@ -36,6 +36,10 @@ import {
   normalizeTrackRanks,
   resolveTowerCombatStats,
 } from '../engine/towerTracks';
+import {
+  MORTAR_DEFAULT_MIN_RANGE,
+  computeMortarDistanceScatterRadius,
+} from '../engine/towerAiming';
 import { computeTrackPreviewDelta } from '../engine/upgradePreview';
 import { TowerPreviewCanvas } from './TowerPreviewCanvas';
 
@@ -783,11 +787,30 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)]">
                   <Crosshair className="w-3 h-3 shrink-0" />
                   Scatter ±{inspected.mortarScatterRadius ?? 70}u
-                  {activeDelta?.scatterChanged && (
-                    <span className="font-bold text-[var(--sf-warning-text)]">
-                      → ±{Math.round(activeDelta.previewStats.scatterRadius)}u
-                    </span>
-                  )}
+                  {activeDelta?.scatterChanged && (() => {
+                    const tx = inspected.retargetingMortar
+                      ? inspected.retargetDraftX ?? inspected.mortarTargetX
+                      : inspected.mortarTargetX;
+                    const ty = inspected.retargetingMortar
+                      ? inspected.retargetDraftY ?? inspected.mortarTargetY
+                      : inspected.mortarTargetY;
+                    const previewDistScatter =
+                      tx !== null && ty !== null
+                        ? computeMortarDistanceScatterRadius(
+                            activeDelta.previewStats.scatterRadius,
+                            inspected.worldX,
+                            inspected.worldY,
+                            tx,
+                            ty,
+                            inspected.minRange ?? MORTAR_DEFAULT_MIN_RANGE
+                          )
+                        : Math.round(activeDelta.previewStats.scatterRadius);
+                    return (
+                      <span className="font-bold text-[var(--sf-warning-text)]">
+                        → ±{previewDistScatter}u
+                      </span>
+                    );
+                  })()}
                   {' · '}Splash {inspected.mortarSplashRadius ?? 68}u
                   {activeDelta?.splashExpanded && (
                     <span className="font-bold">

@@ -61,11 +61,14 @@ import {
   respecAdminSandbox,
   unlockTowerInAdminSandbox,
 } from './engine/adminMode';
+import { MAX_LOADOUT_SLOTS, getEquippedTowerIds } from './config/loadout';
 import {
   buyTurretUpgradeInSave,
   buyUpgradeInSave,
   completeTutorialInSave,
   computePlayerModifiers,
+  getEquippedLoadout,
+  getUnlockedLoadoutSlots,
   getUnlockedThemes,
   isEndlessUnlocked,
   isHardcoreUnlocked,
@@ -76,9 +79,11 @@ import {
   resetProgressAndPersist,
   respecUpgradesInSave,
   sanitizeGameSettings,
+  unlockLoadoutSlotInSave,
   unlockTowerInSave,
   updateAccountProfileInSave,
   updateCosmeticsInSave,
+  updateEquippedLoadoutInSave,
 } from './engine/progression';
 import {
   RESET_DRAIN_DURATION_MS,
@@ -101,6 +106,7 @@ import { HighScoreModal } from './components/HighScoreModal';
 import { MapGeneratorModal } from './components/MapGeneratorModal';
 import { NextWavePreview } from './components/NextWavePreview';
 import { PlacementControls } from './components/PlacementControls';
+import { PreLevelSetupModal } from './components/PreLevelSetupModal';
 import { ResetProgressModal } from './components/ResetProgressModal';
 import { SettingsModal } from './components/SettingsModal';
 import { MainMenuTab, TitleScreen } from './components/TitleScreen';
@@ -203,6 +209,14 @@ export default function App() {
   const [pendingPlacement, setPendingPlacement] = useState<PendingPlacementInfo | null>(null);
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlayKind>('none');
+  const [pendingPreLevelSetup, setPendingPreLevelSetup] = useState<{
+    level: LevelDef;
+    mode: GameMode;
+    isCustom: boolean;
+  } | null>(null);
+  const [adminLoadoutOverride, setAdminLoadoutOverride] = useState<
+    (string | null)[] | null
+  >(null);
   const [intelQueue, setIntelQueue] = useState<EnemyArchetype[]>([]);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [resetDrain, setResetDrain] = useState<{
@@ -680,31 +694,86 @@ export default function App() {
     }
     const audio = getSharedAudio();
     audio.unlockFromGesture();
-    audio.playDeployConfirm();
-    getSharedHaptics().deploy();
-    setSpeedDialOpen(false);
-    setActiveCustomLevel(null);
+    audio.playMenuModal(true);
+    getSharedHaptics().uiTap();
+    const targetLevel = LEVEL_BY_ID[selectedLevelId] ?? LEVEL_DEFS[0];
     setActiveOverlay('none');
-    setUpgradeSheetOpen(false);
-    setNextWaveExpanded(false);
-    setIntelQueue([]);
-    setOutcome(null);
-    engineRef.current?.startLevel(selectedLevelId, selectedMode);
+    setPendingPreLevelSetup({
+      level: targetLevel,
+      mode: selectedMode,
+      isCustom: false,
+    });
   }, [effectiveSave, adminMode, handleStartBootcamp, selectedLevelId, selectedMode]);
 
   const handleDeployGeneratedMap = useCallback((level: LevelDef, mode: GameMode) => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuModal(true);
+    getSharedHaptics().uiTap();
+    setActiveOverlay('none');
+    setPendingPreLevelSetup({
+      level,
+      mode,
+      isCustom: true,
+    });
+  }, []);
+
+  const handleConfirmPreLevelDeploy = useCallback(() => {
+    if (!pendingPreLevelSetup) return;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playDeployConfirm();
+    getSharedHaptics().deploy();
+    const { level, mode, isCustom } = pendingPreLevelSetup;
+    setPendingPreLevelSetup(null);
     setSpeedDialOpen(false);
-    setActiveCustomLevel(level);
     setActiveOverlay('none');
     setUpgradeSheetOpen(false);
     setNextWaveExpanded(false);
     setIntelQueue([]);
     setOutcome(null);
-    engineRef.current?.startCustomLevel(level, mode);
+    if (isCustom) {
+      setActiveCustomLevel(level);
+      engineRef.current?.startCustomLevel(level, mode);
+    } else {
+      setActiveCustomLevel(null);
+      engineRef.current?.startLevel(level.id, mode);
+    }
+  }, [pendingPreLevelSetup]);
+
+  const handleUpdateLoadout = useCallback((nextLoadout: (string | null)[]) => {
+    if (adminModeRef.current) {
+      setAdminLoadoutOverride([...nextLoadout]);
+      return;
+    }
+    const nextReal = updateEquippedLoadoutInSave(saveRef.current, nextLoadout);
+    saveRef.current = nextReal;
+    setSave(nextReal);
+    persistSaveData(nextReal);
   }, []);
+
+  const handleUnlockLoadoutSlot = useCallback(
+    (slotIndex: number) => {
+      if (adminModeRef.current) return;
+      const nextReal = unlockLoadoutSlotInSave(saveRef.current, slotIndex);
+      if (nextReal === saveRef.current) {
+        getSharedAudio().playError();
+        showToast('Not enough Stars to unlock this loadout slot.', 'error');
+        return;
+      }
+      saveRef.current = nextReal;
+      setSave(nextReal);
+      persistSaveData(nextReal);
+      showToast(`Loadout Slot ${slotIndex + 1} unlocked!`, 'success');
+    },
+    [showToast]
+  );
 
   const handleQuitToTitle = useCallback(() => {
     const audio = getSharedAudio();
@@ -1008,6 +1077,24 @@ export default function App() {
     [effectiveSave.unlockedTowers, isBootcampActive]
   );
 
+  const effectiveLoadoutSave = useMemo<SaveData>(() => {
+    if (adminMode && adminLoadoutOverride) {
+      return {
+        ...effectiveSave,
+        unlockedLoadoutSlots: MAX_LOADOUT_SLOTS,
+        equippedLoadout: adminLoadoutOverride,
+      };
+    }
+    return effectiveSave;
+  }, [adminMode, adminLoadoutOverride, effectiveSave]);
+
+  const equippedLoadoutIds = useMemo(() => {
+    const slots = adminMode
+      ? MAX_LOADOUT_SLOTS
+      : getUnlockedLoadoutSlots(effectiveLoadoutSave);
+    return getEquippedTowerIds(getEquippedLoadout(effectiveLoadoutSave), slots);
+  }, [adminMode, effectiveLoadoutSave]);
+
   const bootcampActiveModal: BootcampActiveModal =
     activeOverlay === 'manual'
       ? 'manual'
@@ -1233,6 +1320,14 @@ export default function App() {
         return;
       }
 
+      if (pendingPreLevelSetup) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setPendingPreLevelSetup(null);
+        }
+        return;
+      }
+
       if (activeOverlay !== 'none') {
         if (e.key === 'Escape') {
           // Never auto-unpause abruptly when dismissing Menu or Field Manual
@@ -1313,13 +1408,18 @@ export default function App() {
           return;
         }
 
-        // 1–8 (or rebound) Loadout Slot Hotkeys -> Quick-Select corresponding build-bar slot
+        // 1–8 (or rebound) Loadout Slot Hotkeys -> Quick-Select corresponding equipped slot
         const slotIdx = PC_KEYBIND_SLOT_IDS.findIndex((id) =>
           matchesKeybind(e, pcKeybinds[id], { allowShiftCombo: true })
         );
-        if (slotIdx >= 0 && slotIdx < TOWER_DEFS.length) {
+        const slotList = isBootcampActive
+          ? TOWER_DEFS.map((t) => t.id)
+          : equippedLoadoutIds;
+        if (slotIdx >= 0 && slotIdx < slotList.length) {
           e.preventDefault();
-          const slotTower = TOWER_DEFS[slotIdx];
+          const slotTowerId = slotList[slotIdx];
+          const slotTower = TOWER_DEFS.find((t) => t.id === slotTowerId);
+          if (!slotTower) return;
           if (!matchUnlockedTowers.includes(slotTower.id)) {
             getSharedAudio().playError();
             showToast(
@@ -1690,6 +1790,7 @@ export default function App() {
           <TowerTray
             cash={hud.cash}
             unlockedTowers={matchUnlockedTowers}
+            equippedLoadoutIds={isBootcampActive ? undefined : equippedLoadoutIds}
             activeTowerId={pendingPlacement?.towerId ?? null}
             multiPlaceActive={Boolean(pendingPlacement?.multiPlace)}
             getEffectiveCost={getEffectiveCost}
@@ -2098,6 +2199,28 @@ export default function App() {
           enemyId={activeIntelEnemy}
           queuedCount={intelQueue.length}
           onAcknowledge={handleAcknowledgeIntel}
+        />
+      )}
+
+      {/* Pre-Level Setup & 8-Slot Loadout Overlay (before Wave 1 on regular/generated maps) */}
+      {pendingPreLevelSetup && (
+        <PreLevelSetupModal
+          level={pendingPreLevelSetup.level}
+          mode={pendingPreLevelSetup.mode}
+          save={effectiveLoadoutSave}
+          adminMode={adminMode}
+          isPcDesktop={isPcSingleClick}
+          pcKeybinds={pcKeybinds}
+          onUpdateLoadout={handleUpdateLoadout}
+          onUnlockLoadoutSlot={handleUnlockLoadoutSlot}
+          onUnlockTower={handleUnlockTower}
+          onBuyTurretUpgrade={handleBuyTurretUpgrade}
+          onDeploy={handleConfirmPreLevelDeploy}
+          onCancel={() => {
+            getSharedAudio().playMenuModal(false);
+            getSharedHaptics().uiTap();
+            setPendingPreLevelSetup(null);
+          }}
         />
       )}
 

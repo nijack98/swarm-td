@@ -1,5 +1,6 @@
 import { AVATAR_DEFS, getUnlockedAvatars, isAvatarUnlocked } from '../config/account';
 import { ENEMY_DEFS } from '../config/enemies';
+import { MAX_LOADOUT_SLOTS, sanitizeEquippedLoadout } from '../config/loadout';
 import { THEME_LIST } from '../config/themes';
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
 import { AvatarId, EnemyArchetype, SaveData, ThemeId } from '../config/types';
@@ -131,6 +132,12 @@ export function getEffectiveSave(
     unlockedThemes: THEME_LIST.map((t) => t.id),
     upgradeRanks: mergedRanks,
     turretUpgradeRanks: mergedTurretRanks,
+    unlockedLoadoutSlots: MAX_LOADOUT_SLOTS,
+    equippedLoadout: sanitizeEquippedLoadout(
+      realSave.equippedLoadout,
+      Array.from(unlockedSet),
+      MAX_LOADOUT_SLOTS
+    ),
   };
 }
 

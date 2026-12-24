@@ -3,6 +3,13 @@ import { LevelDef, WORLD_HEIGHT, WORLD_WIDTH, getLevelDimensions } from '../conf
 export const MORTAR_TOO_CLOSE_REASON = 'Too close (minimum range)';
 export const MORTAR_DEFAULT_MIN_RANGE = 72;
 export const MORTAR_TARGET_MARGIN = 22;
+/** Mortar scatter multiplier when aiming right at `minRange` (tight & reliable). */
+export const MORTAR_SCATTER_CLOSE_MULT = 0.55;
+/** Mortar scatter multiplier at long/global range (`>= MORTAR_SCATTER_MAX_DIST`). */
+export const MORTAR_SCATTER_FAR_MULT = 1.65;
+/** Distance (world units) at which Mortar scatter reaches its full long-range multiplier. */
+export const MORTAR_SCATTER_MAX_DIST = 680;
+export const MORTAR_MIN_SCATTER_RADIUS = 8;
 
 export interface MortarTargetValidation {
   valid: boolean;
@@ -93,6 +100,34 @@ export function computeInitialMortarTargetPoint(
     worldWidth,
     worldHeight
   );
+}
+
+/**
+ * Scales a Mortar's base scatter radius proportionally with distance from the Mortar to its target:
+ * - Near `minRange` (72u): tight `0.55x` scatter.
+ * - Mid range (~320u): roughly `1.00x` base Track C scatter.
+ * - Long/global range (`>= 680u`): wide `1.65x` scatter.
+ *
+ * Because Track C (*Accuracy & Splash*) lowers `baseScatterRadius`, upgrading Track C
+ * meaningfully tightens long-range accuracy as well as close-range precision.
+ */
+export function computeMortarDistanceScatterRadius(
+  baseScatterRadius: number,
+  towerX: number,
+  towerY: number,
+  targetX: number,
+  targetY: number,
+  minRange: number = MORTAR_DEFAULT_MIN_RANGE
+): number {
+  const safeBase = Math.max(0, baseScatterRadius);
+  if (safeBase <= 0) return 0;
+  const dist = Math.hypot(targetX - towerX, targetY - towerY);
+  const span = Math.max(1, MORTAR_SCATTER_MAX_DIST - minRange);
+  const t = Math.max(0, Math.min(1, (dist - minRange) / span));
+  const distMult =
+    MORTAR_SCATTER_CLOSE_MULT +
+    t * (MORTAR_SCATTER_FAR_MULT - MORTAR_SCATTER_CLOSE_MULT);
+  return Math.max(MORTAR_MIN_SCATTER_RADIUS, Math.round(safeBase * distMult));
 }
 
 /**

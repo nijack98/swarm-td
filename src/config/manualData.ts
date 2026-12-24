@@ -150,6 +150,10 @@ export function buildDynamicManualGuideSections(
           detail: 'First-time unlosable training yard covering interface basics, turret placement, upgrades, cloning, and synergy combos. Can be skipped immediately or replayed anytime from Settings or the Manual.',
         },
         {
+          title: 'Pre-Level Setup & 8-Slot Loadout',
+          detail: 'Before Wave 1 starts, equip your squad in the Mini Armoury (drag or tap to swap, zero duplicates). Slots 1–4 start unlocked and Slots 5–8 unlock with Stars, with permanent Biomass upgrades synced straight from the Armoury.',
+        },
+        {
           title: '3-Stage Play Flow',
           detail: 'Pick a Biome pack, choose a Sector (with 1–10 quick-jump pills & size badges), then select Normal, Hardcore, or Endless.',
         },

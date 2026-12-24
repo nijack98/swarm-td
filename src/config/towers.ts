@@ -567,7 +567,7 @@ export const TOWER_DEFS: TowerDef[] = [
     name: 'Mortar',
     shortRole: 'Targetable Artillery',
     description:
-      'Manual-target high-arc artillery that bombards any chosen map zone over Tall Obstacles with shrinking scatter.',
+      'Manual-target high-arc artillery that bombards any chosen map zone over Tall Obstacles with distance-scaled scatter (tight up close, wider at long range).',
     archetype: 'mortar',
     placementType: 'land',
     footprintRadius: 26,
