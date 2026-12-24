@@ -237,3 +237,66 @@ export function getEquippedTowerIds(
   }
   return out;
 }
+
+export interface ToggleLoadoutResult {
+  nextLoadout: (string | null)[];
+  action: 'equipped' | 'removed' | 'full' | 'ignored';
+  slotIndex: number;
+}
+
+/**
+ * Tap/Click-to-toggle helper (`v0.12.1-alpha`):
+ * - If `towerId` is already equipped in an unlocked slot, removes it and frees that slot.
+ * - Otherwise equips `towerId` into the first open unlocked slot.
+ * - If every unlocked slot is already filled, returns `action: 'full'` without mutating.
+ * - Strictly prevents duplicate turrets.
+ */
+export function toggleTowerInLoadout(
+  loadout: readonly (string | null)[],
+  towerId: string,
+  unlockedSlots: number,
+  unlockedTowers: readonly string[]
+): ToggleLoadoutResult {
+  const safeSlots = sanitizeUnlockedLoadoutSlots(unlockedSlots);
+  const normalized: (string | null)[] = Array.from(
+    { length: MAX_LOADOUT_SLOTS },
+    (_, i) => (i < safeSlots ? loadout[i] ?? null : null)
+  );
+  // Deduplicate existing entries defensively without auto-refilling empties
+  const used = new Set<string>();
+  for (let i = 0; i < safeSlots; i++) {
+    const id = normalized[i];
+    if (
+      typeof id !== 'string' ||
+      !unlockedTowers.includes(id) ||
+      !TOWER_BY_ID[id] ||
+      used.has(id)
+    ) {
+      normalized[i] = null;
+    } else {
+      used.add(id);
+    }
+  }
+
+  if (!unlockedTowers.includes(towerId) || !TOWER_BY_ID[towerId]) {
+    return { nextLoadout: normalized, action: 'ignored', slotIndex: -1 };
+  }
+
+  const existingIdx = normalized.findIndex(
+    (id, i) => i < safeSlots && id === towerId
+  );
+  if (existingIdx !== -1) {
+    normalized[existingIdx] = null;
+    return { nextLoadout: normalized, action: 'removed', slotIndex: existingIdx };
+  }
+
+  const firstEmptyIdx = normalized.findIndex(
+    (id, i) => i < safeSlots && id === null
+  );
+  if (firstEmptyIdx === -1) {
+    return { nextLoadout: normalized, action: 'full', slotIndex: -1 };
+  }
+
+  normalized[firstEmptyIdx] = towerId;
+  return { nextLoadout: normalized, action: 'equipped', slotIndex: firstEmptyIdx };
+}

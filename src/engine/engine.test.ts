@@ -217,6 +217,7 @@ import {
   getLoadoutSlotUnlockCost,
   sanitizeEquippedLoadout,
   swapLoadoutSlots,
+  toggleTowerInLoadout,
 } from '../config/loadout';
 import {
   ALL_BOOTCAMP_STEP_IDS,
@@ -2854,13 +2855,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.0-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.0-alpha');
-  assert.equal(CHANGELOG.length, 45);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.1-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.1-alpha');
+  assert.equal(CHANGELOG.length, 46);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.1-alpha',
       'v0.12.0-alpha',
       'v0.11.12-alpha',
       'v0.11.11-alpha',
@@ -6600,6 +6602,53 @@ test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout Sys
     null,
     null,
     null,
+  ]);
+
+  // 8. Tap/Click-to-toggle selection (v0.12.1-alpha): equip into first open slot, toggle off, Loadout Full guard
+  const equipRes = toggleTowerInLoadout(
+    ['vulcan', null, 'gunboat', 'barricade', null, null, null, null],
+    'pyro',
+    4,
+    save.unlockedTowers
+  );
+  assert.equal(equipRes.action, 'equipped');
+  assert.equal(equipRes.slotIndex, 1);
+  assert.deepEqual(equipRes.nextLoadout.slice(0, 4), [
+    'vulcan',
+    'pyro',
+    'gunboat',
+    'barricade',
+  ]);
+
+  // Full loadout refuses extra turret without overwriting or duplicating
+  const fullRes = toggleTowerInLoadout(
+    equipRes.nextLoadout,
+    'cryo',
+    4,
+    save.unlockedTowers
+  );
+  assert.equal(fullRes.action, 'full');
+  assert.deepEqual(fullRes.nextLoadout.slice(0, 4), [
+    'vulcan',
+    'pyro',
+    'gunboat',
+    'barricade',
+  ]);
+
+  // Tapping an already-equipped turret toggles it off cleanly
+  const removeRes = toggleTowerInLoadout(
+    equipRes.nextLoadout,
+    'pyro',
+    4,
+    save.unlockedTowers
+  );
+  assert.equal(removeRes.action, 'removed');
+  assert.equal(removeRes.slotIndex, 1);
+  assert.deepEqual(removeRes.nextLoadout.slice(0, 4), [
+    'vulcan',
+    null,
+    'gunboat',
+    'barricade',
   ]);
 });
 

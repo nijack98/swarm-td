@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.0-alpha';
+export const CURRENT_VERSION = 'v0.12.1-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -392,6 +392,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.1-alpha',
+    stage: 'Alpha',
+    title: 'Condensed 3-Column Mini Armoury & Tap-to-Toggle Loadout',
+    type: 'Update',
+    changes: [
+      'Condensed the Mini Armoury into a tight 3-column grid that fits all 10 turrets cleanly on desktop and mobile.',
+      'Replaced drag-and-drop with tap-to-toggle Loadout selection into the first open slot, or off to free it.',
+      'Added a clear Loadout Full notice when all unlocked slots are filled while keeping synced Biomass upgrades.',
+    ],
+  },
   {
     version: 'v0.12.0-alpha',
     stage: 'Alpha',

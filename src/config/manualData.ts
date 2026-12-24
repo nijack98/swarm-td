@@ -151,7 +151,7 @@ export function buildDynamicManualGuideSections(
         },
         {
           title: 'Pre-Level Setup & 8-Slot Loadout',
-          detail: 'Before Wave 1 starts, equip your squad in the Mini Armoury (drag or tap to swap, zero duplicates). Slots 1–4 start unlocked and Slots 5–8 unlock with Stars, with permanent Biomass upgrades synced straight from the Armoury.',
+          detail: 'Before Wave 1 starts, tap or click turrets in the compact 3-column Mini Armoury to toggle them into open slots (zero duplicates). Slots 1–4 start unlocked and Slots 5–8 unlock with Stars, with permanent Biomass upgrades synced straight from the Armoury.',
         },
         {
           title: '3-Stage Play Flow',
