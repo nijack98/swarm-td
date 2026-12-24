@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CHANGELOG, CURRENT_VERSION, ROADMAP } from '../config/changelog';
+import {
+  CHANGELOG,
+  CURRENT_VERSION,
+  ROADMAP,
+  getRoadmapStatusGroups,
+  parseChangelogHighlightSegments,
+} from '../config/changelog';
 import {
   DEFAULT_THEME_ID,
   DEFAULT_UNLOCKED_THEMES,
@@ -2820,13 +2826,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases newest first and 7 roadmap milestones cleanly', () => {
-  assert.equal(CURRENT_VERSION, 'v0.11.10-alpha');
-  assert.equal(CHANGELOG.length, 42);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.11.11-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.11.11-alpha');
+  assert.equal(CHANGELOG.length, 43);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.11.11-alpha',
       'v0.11.10-alpha',
       'v0.11.9-alpha',
       'v0.11.8-alpha',
@@ -2872,7 +2879,7 @@ test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases ne
     ]
   );
 
-  // Guarantee zero duplicate versions
+  // Guarantee zero duplicate versions and crisp single-sentence bullets
   assert.equal(new Set(CHANGELOG.map((e) => e.version)).size, CHANGELOG.length);
 
   const validTypes = new Set(['Major', 'Update', 'Fix']);
@@ -2883,15 +2890,70 @@ test('Data-driven Version, Changelog & Visual Roadmap list all alpha releases ne
     assert.ok(entry.changes.length >= 3);
     for (const note of entry.changes) {
       assert.ok(note.trim().length > 0);
+      assert.ok(
+        note.length <= 135,
+        `Changelog bullet in ${entry.version} too long (${note.length} chars): ${note}`
+      );
+      const segments = parseChangelogHighlightSegments(note);
+      assert.equal(
+        segments.map((s) => s.text).join(''),
+        note,
+        `Highlight parser altered text in ${entry.version}`
+      );
     }
   }
 
-  // Visual Roadmap journey invariants: 7 milestones -> 3 done, 1 current ("You Are Here"), 3 upcoming
-  assert.equal(ROADMAP.length, 7);
-  assert.equal(ROADMAP.filter((m) => m.status === 'done').length, 3);
-  assert.equal(ROADMAP.filter((m) => m.status === 'current').length, 1);
-  assert.equal(ROADMAP.filter((m) => m.status === 'upcoming').length, 3);
+  // Keyword-only red (combat) and blue (system) highlighting never colours whole sentences
+  const sample = parseChangelogHighlightSegments(
+    'Reworked Pyro to refresh Burn duration while the Side Panel stops Hover jitter.'
+  );
+  assert.equal(
+    sample.some((s) => s.tone === 'combat' && s.text === 'Pyro'),
+    true
+  );
+  assert.equal(
+    sample.some((s) => s.tone === 'combat' && s.text === 'Burn'),
+    true
+  );
+  assert.equal(
+    sample.some((s) => s.tone === 'system' && s.text === 'Side Panel'),
+    true
+  );
+  assert.equal(
+    sample.some((s) => s.tone === 'system' && s.text === 'Hover'),
+    true
+  );
+  assert.equal(
+    sample.some((s) => s.tone === 'plain'),
+    true
+  );
+  // Whole-word guard: "range" must NOT match inside "orange"
+  const orangeCheck = parseChangelogHighlightSegments('Clean orange glow');
+  assert.equal(
+    orangeCheck.some((s) => s.tone !== 'plain'),
+    false
+  );
+
+  // Dynamic Roadmap groups: Done (7), Up Next (5), Planned (5), Parked (1)
   assert.equal(new Set(ROADMAP.map((m) => m.id)).size, ROADMAP.length);
+  const groups = getRoadmapStatusGroups(ROADMAP);
+  assert.deepEqual(
+    groups.map((g) => [g.status, g.items.length]),
+    [
+      ['done', 7],
+      ['next', 5],
+      ['planned', 5],
+      ['parked', 1],
+    ]
+  );
+  assert.equal(
+    ROADMAP.find((m) => m.id === 'odst-drop-pod-deploy')?.status,
+    'parked'
+  );
+  assert.equal(
+    ROADMAP.find((m) => m.id === 'bootcamp-soundtrack-track')?.status,
+    'next'
+  );
 });
 
 test('v0.9.6-alpha Tactile Audio kill-chain pitch escalation (+2.5% per hit, capped at +35%, resets after pause) & menu silence', () => {

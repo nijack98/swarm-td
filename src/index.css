@@ -599,6 +599,27 @@
   --sf-dial-tick: #726842;
 }
 
+/* Changelog keyword highlight & roadmap status tokens (always true readable red & blue across all 12 themes) */
+:root {
+  --sf-log-combat: #fca5a5;
+  --sf-log-combat-soft: rgba(239, 68, 68, 0.14);
+  --sf-log-combat-border: rgba(248, 113, 113, 0.45);
+  --sf-log-system: #7dd3fc;
+  --sf-log-system-soft: rgba(56, 189, 248, 0.14);
+  --sf-log-system-border: rgba(56, 189, 248, 0.45);
+}
+
+[data-theme="daylight"],
+[data-theme="sandstorm-tan"],
+[data-theme="solar-paper"] {
+  --sf-log-combat: #b91c1c;
+  --sf-log-combat-soft: rgba(220, 38, 38, 0.1);
+  --sf-log-combat-border: rgba(220, 38, 38, 0.38);
+  --sf-log-system: #0369a1;
+  --sf-log-system-soft: rgba(2, 132, 199, 0.1);
+  --sf-log-system-border: rgba(2, 132, 199, 0.38);
+}
+
 @layer base {
   html,
   body,
