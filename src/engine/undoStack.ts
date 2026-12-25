@@ -40,6 +40,7 @@ export type UndoActionEntry =
       branch: BarricadeBranchId;
       prevTotalInvested: number;
       openedLane: boolean;
+      wasBlueprint?: boolean;
     }
   | {
       kind: 'upgrade_barricade';

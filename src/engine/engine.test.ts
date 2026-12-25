@@ -50,6 +50,7 @@ import {
 import {
   BARRICADE_BRANCHES,
   MAX_BARRICADE_TIER,
+  formatBarricadeSummaryLine,
   getNextBarricadeUpgradeCost,
   resolveBarricadeBranchStats,
 } from '../config/barricades';
@@ -363,6 +364,19 @@ import {
   createDefaultTrackRanks,
   formatTrackStatValue,
   getCheapestAvailableTrackCost,
+  ACID_BURST_DMG_DECAY,
+  ACID_BURST_DOT_DECAY,
+  ACID_BURST_DURATION,
+  ACID_BURST_MAX_CHAIN_DEPTH,
+  ACID_BURST_MAX_TARGETS,
+  ACID_BURST_RADIUS,
+  ACID_BURST_SHRED_TRANSFER,
+  ACID_BURST_TARGET_COOLDOWN,
+  ACID_SPLASH_MAX_SECONDARY,
+  ACID_SPLASH_SECONDARY_DMG_MULT,
+  ACID_SPLASH_SECONDARY_DOT_MULT,
+  canTriggerAcidDeathBurst,
+  computeAcidBurstPayload,
   getMaxTrackUpgrades,
   getNextTrackUpgradeCost,
   normalizeTrackRanks,
@@ -2860,13 +2874,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.5-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.5-alpha');
-  assert.equal(CHANGELOG.length, 50);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.6-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.6-alpha');
+  assert.equal(CHANGELOG.length, 51);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.6-alpha',
       'v0.12.5-alpha',
       'v0.12.4-alpha',
       'v0.12.3-alpha',
@@ -6800,6 +6815,89 @@ test('v0.12.5-alpha Sector 1 Progression Wall & First-Defeat Armoury Guide Persi
   assert.equal(fresh.firstDefeatArmouryGuideSeen, false);
   const markedAgain = markFirstDefeatArmouryGuideSeenInSave(marked);
   assert.equal(markedAgain, marked);
+});
+
+test('v0.12.6-alpha Acid Spitter Chain-Reaction Nerf & Trap Blueprint Ghost Setup', () => {
+  // 1. Secondary splash & burst caps and decay multipliers
+  assert.ok(ACID_SPLASH_MAX_SECONDARY <= 4);
+  assert.ok(ACID_SPLASH_SECONDARY_DMG_MULT < 1);
+  assert.ok(ACID_SPLASH_SECONDARY_DOT_MULT < 1);
+  assert.ok(ACID_BURST_RADIUS <= 45);
+  assert.ok(ACID_BURST_MAX_TARGETS <= 3);
+  assert.equal(ACID_BURST_MAX_CHAIN_DEPTH, 1);
+  assert.ok(ACID_BURST_TARGET_COOLDOWN >= 1.5);
+  assert.ok(ACID_BURST_DMG_DECAY < 0.6);
+  assert.ok(ACID_BURST_DOT_DECAY < 0.6);
+  assert.ok(ACID_BURST_DURATION < 2.0);
+  assert.ok(ACID_BURST_SHRED_TRANSFER < 0.6);
+
+  // 2. Primary corroded target bursts; secondary-infected (depth >= 1) or synergy-depth kills NEVER re-burst
+  assert.equal(
+    canTriggerAcidDeathBurst({
+      acidTimer: 2.0,
+      acidChainDepth: 0,
+      synergyDepth: 0,
+      hasPerkLv3: true,
+    }),
+    true
+  );
+  assert.equal(
+    canTriggerAcidDeathBurst({
+      acidTimer: 2.0,
+      acidChainDepth: 1,
+      synergyDepth: 0,
+      hasPerkLv3: true,
+    }),
+    false
+  );
+  assert.equal(
+    canTriggerAcidDeathBurst({
+      acidTimer: 2.0,
+      acidChainDepth: 0,
+      synergyDepth: 1,
+      hasPerkLv3: true,
+    }),
+    false
+  );
+  assert.equal(
+    canTriggerAcidDeathBurst({
+      acidTimer: 2.0,
+      acidChainDepth: 0,
+      synergyDepth: 0,
+      hasPerkLv3: false,
+    }),
+    false
+  );
+
+  // 3. Decayed burst payload scales strictly below source DPS and shred
+  const payload = computeAcidBurstPayload(40, 0.35);
+  assert.ok(Math.abs(payload.burstDamage - 40 * ACID_BURST_DMG_DECAY) < 1e-6);
+  assert.ok(Math.abs(payload.secondaryDps - 40 * ACID_BURST_DOT_DECAY) < 1e-6);
+  assert.ok(payload.secondaryDps < 40);
+  assert.equal(payload.secondaryDuration, ACID_BURST_DURATION);
+  assert.ok(Math.abs(payload.secondaryShredAmount - 0.35 * ACID_BURST_SHRED_TRANSFER) < 1e-6);
+
+  // 4. EnemyPool allocates & resets acidChainDepth and acidBurstCooldown cleanly
+  const pool = new EnemyPool(4);
+  const e0 = pool.allocate();
+  pool.acidChainDepth[e0] = 2;
+  pool.acidBurstCooldown[e0] = 1.8;
+  pool.release(e0);
+  const eReused = pool.allocate();
+  assert.equal(pool.acidChainDepth[eReused], 0);
+  assert.equal(pool.acidBurstCooldown[eReused], 0);
+
+  // 5. Acid Spitter perk text stays auto-synced in central data
+  const perk3 = TOWER_BY_ID.acid.tracks!.uniquePerk.tiers[2];
+  assert.ok(perk3.description.includes('45u'));
+  assert.ok(perk3.description.includes('max 3'));
+
+  // 6. Trap Blueprint summary clearly communicates ghost non-blocking state
+  const ghostSummary = formatBarricadeSummaryLine(null, 0, true);
+  assert.ok(ghostSummary.toLowerCase().includes('blueprint'));
+  assert.ok(ghostSummary.toLowerCase().includes('pass through'));
+  const activeSummary = formatBarricadeSummaryLine(null, 0, false);
+  assert.ok(activeSummary.toLowerCase().includes('invincible'));
 });
 
 

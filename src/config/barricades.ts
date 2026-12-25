@@ -266,10 +266,15 @@ export function getNextBarricadeUpgradeCost(
 
 export function formatBarricadeSummaryLine(
   branch: BarricadeBranchId | null,
-  tier: number
+  tier: number,
+  isBlueprint = false
 ): string {
   const s = resolveBarricadeBranchStats(branch, tier);
-  if (!branch) return 'Invincible lane blocker · Tap Upgrades to specialize';
+  if (!branch) {
+    return isBlueprint
+      ? 'Trap Blueprint (Ghost) · Enemies pass through until activated'
+      : 'Invincible lane blocker · Pick 1 permanent branch';
+  }
   if (branch === 'spike_strip') {
     const parts = [`${s.spikeDps} DPS`, `${Math.round(s.spikeArmorPierce * 100)}% pierce`];
     if (s.spikeStaggerDuration > 0) parts.push(`${s.spikeStaggerDuration}s stagger`);

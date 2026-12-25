@@ -203,6 +203,19 @@ import {
   countPurchasedTrackUpgrades,
   createDefaultTrackRanks,
   getCheapestAvailableTrackCost,
+  ACID_BURST_MAX_CHAIN_DEPTH,
+  ACID_BURST_MAX_TARGETS,
+  ACID_BURST_RADIUS,
+  ACID_BURST_TARGET_COOLDOWN,
+  ACID_SPLASH_MAX_SECONDARY,
+  ACID_SPLASH_SECONDARY_DMG_MULT,
+  ACID_SPLASH_SECONDARY_DOT_MULT,
+  ACID_SPLASH_SECONDARY_DUR_MULT,
+  ACID_SPLASH_SECONDARY_SHRED_DUR_MULT,
+  ACID_SPLASH_SECONDARY_SHRED_MULT,
+  ACID_SPLASH_SECONDARY_VULN_MULT,
+  canTriggerAcidDeathBurst,
+  computeAcidBurstPayload,
   getMaxTrackUpgrades,
   getNextTrackUpgradeCost,
   normalizeTrackRanks,
@@ -238,6 +251,8 @@ interface PlacedTower {
   barricadeBranch: BarricadeBranchId | null;
   /** Barricade tier: 0 = base, 1 = specialized, 2..4 = unique upgrades. */
   barricadeTier: number;
+  /** True while placed as a non-blocking ghost Trap Blueprint. */
+  barricadeIsBlueprint?: boolean;
   /** Instance ID of combat turret mounted on top of this Turret Platform barricade. */
   mountedTowerId: number | null;
   /** Instance ID of Turret Platform barricade this turret is perched on. */
@@ -1326,19 +1341,11 @@ export class SwarmEngine {
     if (this.barricadeSetupEdgeIds.length >= this.barricadeSetupAllowance) {
       this.rejectBarricadeSetupEdge(
         edgeId,
-        `All ${this.barricadeSetupAllowance} slots used — tap a slot to remove`
+        `All ${this.barricadeSetupAllowance} blueprints used — tap a blueprint to remove`
       );
       return false;
     }
-    const check = validateBarricadePlacement(
-      this.graph,
-      new Set(this.barricadeSetupEdgeIds),
-      [edgeId]
-    );
-    if (!check.valid) {
-      this.rejectBarricadeSetupEdge(edgeId, 'Cannot block all routes!');
-      return false;
-    }
+    // Ghost Trap Blueprints never block enemy paths during setup, so allow free layout experimentation.
     this.barricadeSetupEdgeIds.push(edgeId);
     this.syncBarricadeSlotsFromSetup();
     this.audio.playMenuToggle(true);
@@ -1373,8 +1380,8 @@ export class SwarmEngine {
     const n = this.barricadeSetupEdgeIds.length;
     this.callbacks.onToast(
       n > 0
-        ? `${n} barricade slot${n === 1 ? '' : 's'} locked in — build your defense!`
-        : 'No barricade slots chosen — build your defense!',
+        ? `${n} Trap Blueprint${n === 1 ? '' : 's'} placed — blueprints stay open until activated!`
+        : 'No Trap Blueprints placed — build your defense!',
       'success'
     );
     this.emitHud(true);
@@ -1461,8 +1468,17 @@ export class SwarmEngine {
       }
 
       if (isSelected) {
+        const otherSelected = new Set(this.barricadeSetupEdgeIds);
+        otherSelected.delete(edge.id);
+        const wouldSealAll = !validateBarricadePlacement(
+          this.graph,
+          otherSelected,
+          [edge.id]
+        ).valid;
         ctx.save();
-        ctx.strokeStyle = 'rgba(16, 185, 129, 0.34)';
+        ctx.strokeStyle = wouldSealAll
+          ? 'rgba(245, 158, 11, 0.28)'
+          : 'rgba(16, 185, 129, 0.24)';
         ctx.lineWidth = PATH_HALF_WIDTH * 1.45;
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -1470,44 +1486,50 @@ export class SwarmEngine {
         ctx.lineTo(edge.bx, edge.by);
         ctx.stroke();
 
-        ctx.strokeStyle = '#10b981';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = wouldSealAll ? '#f59e0b' : '#10b981';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([7, 5]);
         ctx.beginPath();
         ctx.moveTo(edge.ax, edge.ay);
         ctx.lineTo(edge.bx, edge.by);
         ctx.stroke();
+        ctx.setLineDash([]);
 
-        // Crisp emerald # badge at midpoint
-        ctx.fillStyle = '#065f46';
-        ctx.strokeStyle = '#34d399';
-        ctx.lineWidth = 2.5;
+        // Ghost Trap Blueprint badge at midpoint
+        ctx.globalAlpha = 0.88;
+        ctx.fillStyle = wouldSealAll ? 'rgba(120, 53, 15, 0.85)' : 'rgba(6, 95, 70, 0.85)';
+        ctx.strokeStyle = wouldSealAll ? '#fcd34d' : '#34d399';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
         ctx.beginPath();
         ctx.arc(mx, my, isHovered ? 16 : 14, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.setLineDash([]);
 
-        ctx.fillStyle = '#ecfdf5';
-        ctx.font = '900 14px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = wouldSealAll ? '#fef3c7' : '#ecfdf5';
+        ctx.font = '900 10px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('#', mx, my + 0.5);
+        ctx.fillText('BP', mx, my + 0.5);
         ctx.restore();
         continue;
       }
 
       if (!hasRemainingSlots) continue;
 
-      const canBlock = validateBarricadePlacement(
+      const canSealLater = validateBarricadePlacement(
         this.graph,
         selectedSet,
         [edge.id]
       ).valid;
-      if (!canBlock) continue;
 
       ctx.save();
       ctx.strokeStyle = isHovered
         ? 'rgba(245, 158, 11, 0.92)'
-        : `rgba(245, 158, 11, ${0.42 + 0.28 * pulse})`;
+        : canSealLater
+          ? `rgba(245, 158, 11, ${0.42 + 0.28 * pulse})`
+          : `rgba(148, 163, 184, ${0.38 + 0.24 * pulse})`;
       ctx.lineWidth = isHovered ? 3.5 : 2.5;
       ctx.setLineDash([7, 6]);
       ctx.beginPath();
@@ -1518,14 +1540,18 @@ export class SwarmEngine {
 
       // Plus socket marker at midpoint
       ctx.fillStyle = isHovered ? 'rgba(120, 53, 15, 0.95)' : 'rgba(15, 23, 42, 0.86)';
-      ctx.strokeStyle = isHovered ? '#fcd34d' : '#f59e0b';
+      ctx.strokeStyle = isHovered
+        ? '#fcd34d'
+        : canSealLater
+          ? '#f59e0b'
+          : '#94a3b8';
       ctx.lineWidth = isHovered ? 2.5 : 2;
       ctx.beginPath();
       ctx.arc(mx, my, isHovered ? 15 : 12.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#fef3c7';
+      ctx.fillStyle = canSealLater ? '#fef3c7' : '#e2e8f0';
       ctx.font = '800 15px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -2130,19 +2156,21 @@ export class SwarmEngine {
           return false;
         }
         this.placedTowers.splice(idx, 1);
-        const slot = this.barricadeSlots.find((s) => s.id === entry.slotId);
-        if (slot) {
-          for (const eid of slot.blocksEdges) {
-            this.blockedEdgeIds.delete(eid);
+        if (!st.barricadeIsBlueprint) {
+          const slot = this.barricadeSlots.find((s) => s.id === entry.slotId);
+          if (slot) {
+            for (const eid of slot.blocksEdges) {
+              this.blockedEdgeIds.delete(eid);
+            }
+            this.routeTable = computeRouteTable(
+              this.graph,
+              this.blockedEdgeIds,
+              this.heatField
+            );
+            this.routeHeatRefreshTimer = 0;
+            this.rerouteActiveEnemiesAfterMazeChange();
+            this.terrainDirty = true;
           }
-          this.routeTable = computeRouteTable(
-            this.graph,
-            this.blockedEdgeIds,
-            this.heatField
-          );
-          this.routeHeatRefreshTimer = 0;
-          this.rerouteActiveEnemiesAfterMazeChange();
-          this.terrainDirty = true;
         }
         this.rebuildEdgeHazards();
         this.cash += entry.cost;
@@ -2151,7 +2179,12 @@ export class SwarmEngine {
         }
         this.audio.playSell();
         this.haptics.uiTap();
-        this.callbacks.onToast(`Undid Barricade (+$${entry.cost} refunded)`, 'info');
+        this.callbacks.onToast(
+          st.barricadeIsBlueprint
+            ? `Undid Trap Blueprint (+$${entry.cost} refunded)`
+            : `Undid Barricade (+$${entry.cost} refunded)`,
+          'info'
+        );
         this.emitHud(true);
         this.render();
         return true;
@@ -2193,7 +2226,25 @@ export class SwarmEngine {
         st.barricadeTier = 0;
         st.spotlightLockedAngle = null;
         st.totalInvested = Math.max(0, st.totalInvested - entry.cost);
-        if (entry.openedLane) {
+        if (entry.wasBlueprint) {
+          st.barricadeIsBlueprint = true;
+          if (!entry.openedLane) {
+            const slot = this.barricadeSlots.find((s) => s.id === entry.slotId);
+            if (slot) {
+              for (const eid of slot.blocksEdges) {
+                this.blockedEdgeIds.delete(eid);
+              }
+              this.routeTable = computeRouteTable(
+                this.graph,
+                this.blockedEdgeIds,
+                this.heatField
+              );
+              this.routeHeatRefreshTimer = 0;
+              this.rerouteActiveEnemiesAfterMazeChange();
+              this.terrainDirty = true;
+            }
+          }
+        } else if (entry.openedLane) {
           const slot = this.barricadeSlots.find((s) => s.id === entry.slotId);
           if (
             slot &&
@@ -2728,28 +2779,8 @@ export class SwarmEngine {
         this.callbacks.onToast('Snap onto an open # Barricade Slot', 'error');
         return false;
       }
-      const check = validateBarricadePlacement(
-        this.graph,
-        this.blockedEdgeIds,
-        slot.blocksEdges,
-        this.heatField
-      );
-      if (!check.valid || !check.route) {
-        this.rejectedBarricadeSlotId = slot.id;
-        this.rejectedFlashTimer = 0.85;
-        this.audio.playError();
-        this.callbacks.onToast(check.reason ?? 'Cannot block all paths!', 'error');
-        return false;
-      }
 
-      for (const eid of slot.blocksEdges) {
-        this.blockedEdgeIds.add(eid);
-      }
-      this.routeTable = check.route;
-      this.routeHeatRefreshTimer = 0;
-      this.rerouteActiveEnemiesAfterMazeChange();
-      this.terrainDirty = true;
-
+      // Placed as a ghost Trap Blueprint: enemies pass through until activated or specialized.
       this.cash -= cost;
       const placed: PlacedTower = {
         instanceId: this.nextTowerInstanceId++,
@@ -2769,6 +2800,7 @@ export class SwarmEngine {
         barricadeSlotId: slot.id,
         barricadeBranch: null,
         barricadeTier: 0,
+        barricadeIsBlueprint: true,
         mountedTowerId: null,
         mountedOnBarricadeId: null,
         spotlightLockedAngle: null,
@@ -2783,7 +2815,7 @@ export class SwarmEngine {
       this.recordUndoAction({
         kind: 'place_barricade',
         towerInstanceId: placed.instanceId,
-        towerName: def.name,
+        towerName: 'Trap Blueprint',
         cost,
         slotId: slot.id,
       });
@@ -2791,6 +2823,10 @@ export class SwarmEngine {
       this.spawnBuildSparks(slot.x, slot.y, 0);
       this.audio.playBuild();
       this.haptics.place();
+      this.callbacks.onToast(
+        'Trap Blueprint placed — tap to activate Wall or branch',
+        'info'
+      );
 
       const nextBarricadeCost = this.getEffectiveBuildCost(def.id);
       if (this.shiftMultiPlaceActive) {
@@ -3061,26 +3097,10 @@ export class SwarmEngine {
         p.snappedBarricadeSlotId = nearest.id;
         p.worldX = nearest.x;
         p.worldY = nearest.y;
-        const bfs = validateBarricadePlacement(
-          this.graph,
-          this.blockedEdgeIds,
-          nearest.blocksEdges
-        );
-        if (!bfs.valid) {
-          p.valid = false;
-          p.invalidReason = bfs.reason ?? 'Cannot block all paths!';
-          if (p.phase === 'locked' && this.lastBlockedToastSlotId !== nearest.id) {
-            this.lastBlockedToastSlotId = nearest.id;
-            this.rejectedBarricadeSlotId = nearest.id;
-            this.rejectedFlashTimer = 0.85;
-            this.audio.playError();
-            this.callbacks.onToast('Cannot block all paths!', 'error');
-          }
-        } else {
-          p.valid = true;
-          p.invalidReason = affordable ? null : `Insufficient funds (Need $${cost})`;
-          this.lastBlockedToastSlotId = null;
-        }
+        // Ghost Trap Blueprints never block paths until activated, so allow placing on any open slot.
+        p.valid = true;
+        p.invalidReason = affordable ? null : `Insufficient funds (Need $${cost})`;
+        this.lastBlockedToastSlotId = null;
       }
     } else {
       p.snappedBarricadeSlotId = null;
@@ -3380,7 +3400,7 @@ export class SwarmEngine {
 
     if (st.barricadeSlotId) {
       const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
-      if (slot) {
+      if (slot && !st.barricadeIsBlueprint) {
         for (const eid of slot.blocksEdges) {
           this.blockedEdgeIds.delete(eid);
         }
@@ -3433,6 +3453,62 @@ export class SwarmEngine {
     this.emitInspector();
   }
 
+  /**
+   * Commits a ghost Trap Blueprint into a live lane-sealing Barricade wall.
+   * Runs the path-reachability/anti-lock check before sealing any route.
+   */
+  activateInspectedBarricadeBlueprint(): boolean {
+    if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (
+      !st ||
+      st.barricadeSlotId === null ||
+      st.barricadeBranch !== null ||
+      !st.barricadeIsBlueprint
+    ) {
+      return false;
+    }
+    const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
+    if (!slot) return false;
+
+    const check = validateBarricadePlacement(
+      this.graph,
+      this.blockedEdgeIds,
+      slot.blocksEdges,
+      this.heatField
+    );
+    if (!check.valid || !check.route) {
+      this.rejectedBarricadeSlotId = slot.id;
+      this.rejectedFlashTimer = 0.95;
+      this.audio.playError();
+      this.callbacks.onToast(
+        'Cannot seal all paths! Keep one route open or pick Spike/Slime Strip.',
+        'error'
+      );
+      this.emitInspector();
+      this.render();
+      return false;
+    }
+
+    st.barricadeIsBlueprint = false;
+    for (const eid of slot.blocksEdges) {
+      this.blockedEdgeIds.add(eid);
+    }
+    this.routeTable = check.route;
+    this.routeHeatRefreshTimer = 0;
+    this.rerouteActiveEnemiesAfterMazeChange();
+    this.terrainDirty = true;
+    this.spawnBuildSparks(st.x, st.y, 0, 12);
+    this.audio.unlockFromGesture();
+    this.audio.playDeployConfirm();
+    this.haptics.place();
+    this.callbacks.onToast('Barricade activated — lane sealed!', 'success');
+    this.emitInspector();
+    this.emitHud(true);
+    this.render();
+    return true;
+  }
+
   specializeInspectedBarricade(branch: BarricadeBranchId): boolean {
     if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
     const st = this.findTowerByInstanceId(this.inspectedTowerId);
@@ -3448,10 +3524,38 @@ export class SwarmEngine {
       return false;
     }
 
+    const wasBlueprint = Boolean(st.barricadeIsBlueprint);
+    const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId) ?? null;
+
+    // Run anti-lock path reachability check when committing a ghost blueprint into a lane-sealing branch.
+    let sealedRoute: ReturnType<typeof computeRouteTable> | null = null;
+    if (wasBlueprint && !branchDef.opensLane && slot) {
+      const check = validateBarricadePlacement(
+        this.graph,
+        this.blockedEdgeIds,
+        slot.blocksEdges,
+        this.heatField
+      );
+      if (!check.valid || !check.route) {
+        this.rejectedBarricadeSlotId = slot.id;
+        this.rejectedFlashTimer = 0.95;
+        this.audio.playError();
+        this.callbacks.onToast(
+          `Cannot seal all paths with ${branchDef.name}! Keep one route open or pick Spike/Slime Strip.`,
+          'error'
+        );
+        this.emitInspector();
+        this.render();
+        return false;
+      }
+      sealedRoute = check.route;
+    }
+
     const prevTotalInvested = st.totalInvested;
     this.cash -= branchDef.chooseCost;
     st.barricadeBranch = branch;
     st.barricadeTier = 1;
+    st.barricadeIsBlueprint = false;
     st.totalInvested += branchDef.chooseCost;
     this.recordUndoAction({
       kind: 'specialize_barricade',
@@ -3462,6 +3566,7 @@ export class SwarmEngine {
       branch,
       prevTotalInvested,
       openedLane: Boolean(branchDef.opensLane),
+      wasBlueprint,
     });
 
     if (branch === 'spotlight') {
@@ -3470,21 +3575,26 @@ export class SwarmEngine {
       st.angle = computeDefaultRailgunAimAngle(st.x, st.y, this.level);
     }
 
-    if (branchDef.opensLane) {
-      const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
-      if (slot) {
-        for (const eid of slot.blocksEdges) {
-          this.blockedEdgeIds.delete(eid);
-        }
-        this.routeTable = computeRouteTable(
-          this.graph,
-          this.blockedEdgeIds,
-          this.heatField
-        );
-        this.routeHeatRefreshTimer = 0;
-        this.rerouteActiveEnemiesAfterMazeChange();
-        this.terrainDirty = true;
+    if (branchDef.opensLane && !wasBlueprint && slot) {
+      for (const eid of slot.blocksEdges) {
+        this.blockedEdgeIds.delete(eid);
       }
+      this.routeTable = computeRouteTable(
+        this.graph,
+        this.blockedEdgeIds,
+        this.heatField
+      );
+      this.routeHeatRefreshTimer = 0;
+      this.rerouteActiveEnemiesAfterMazeChange();
+      this.terrainDirty = true;
+    } else if (!branchDef.opensLane && wasBlueprint && slot && sealedRoute) {
+      for (const eid of slot.blocksEdges) {
+        this.blockedEdgeIds.add(eid);
+      }
+      this.routeTable = sealedRoute;
+      this.routeHeatRefreshTimer = 0;
+      this.rerouteActiveEnemiesAfterMazeChange();
+      this.terrainDirty = true;
     }
 
     this.rebuildEdgeHazards();
@@ -4737,19 +4847,26 @@ export class SwarmEngine {
         pool.spikeStaggerCd[idx] = Math.max(0, pool.spikeStaggerCd[idx] - dt);
       }
 
+      if (pool.acidBurstCooldown[idx] > 0) {
+        pool.acidBurstCooldown[idx] = Math.max(0, pool.acidBurstCooldown[idx] - dt);
+      }
+
       if (pool.acidTimer[idx] > 0) {
         const acidDt = Math.min(dt, pool.acidTimer[idx]);
         pool.acidTimer[idx] -= dt;
         const aDps = pool.acidDps[idx];
+        const aDepth = pool.acidChainDepth[idx];
         if (pool.acidTimer[idx] <= 0) {
           pool.acidTimer[idx] = 0;
           pool.acidDps[idx] = 0;
+          pool.acidChainDepth[idx] = 0;
         }
         if (aDps > 0 && acidDt > 0) {
           this.applyDamageToEnemy(idx, aDps * acidDt, 0.85, null, {
             isBurnTick: true,
             isAoE: true,
             sourceArchetype: 'acid',
+            synergyDepth: aDepth >= ACID_BURST_MAX_CHAIN_DEPTH ? 1 : 0,
           });
           if (pool.active[idx] === 0 || pool.koTimer[idx] > 0) {
             continue;
@@ -5999,25 +6116,85 @@ export class SwarmEngine {
           const aDef = st ? TOWER_BY_ID[st.towerId] : null;
           const aStats = st && aDef ? resolveTowerCombatStats(aDef, st.trackRanks, this.modifiers) : null;
           const aCount = this.spatialGrid.queryRadius(ix, iy, splash, this.enemies, this.queryBuf);
+          // Collect up to ACID_SPLASH_MAX_SECONDARY closest secondary targets.
+          const secondaryTargets: { idx: number; distSq: number }[] = [];
           for (let i = 0; i < aCount; i++) {
             const eIdx = this.queryBuf[i];
+            if (eIdx === hitEnemy) continue;
+            const dx = this.enemies.x[eIdx] - ix;
+            const dy = this.enemies.y[eIdx] - iy;
+            secondaryTargets.push({ idx: eIdx, distSq: dx * dx + dy * dy });
+          }
+          if (secondaryTargets.length > ACID_SPLASH_MAX_SECONDARY) {
+            secondaryTargets.sort((a, b) => a.distSq - b.distSq);
+            secondaryTargets.length = ACID_SPLASH_MAX_SECONDARY;
+          }
+
+          if (hitEnemy !== -1 && this.enemies.active[hitEnemy] === 1) {
             if (aStats) {
-              this.enemies.acidTimer[eIdx] = Math.max(this.enemies.acidTimer[eIdx], aStats.acidDuration);
-              this.enemies.acidDps[eIdx] = Math.max(this.enemies.acidDps[eIdx], aStats.acidDps);
+              this.enemies.acidTimer[hitEnemy] = Math.max(this.enemies.acidTimer[hitEnemy], aStats.acidDuration);
+              this.enemies.acidDps[hitEnemy] = Math.max(this.enemies.acidDps[hitEnemy], aStats.acidDps);
+              this.enemies.acidChainDepth[hitEnemy] = 0;
               if (aStats.shredAmount > 0 && aStats.shredDuration > 0) {
-                this.enemies.shredTimer[eIdx] = Math.max(this.enemies.shredTimer[eIdx], aStats.shredDuration);
-                this.enemies.shredAmount[eIdx] = Math.max(this.enemies.shredAmount[eIdx], aStats.shredAmount);
+                this.enemies.shredTimer[hitEnemy] = Math.max(this.enemies.shredTimer[hitEnemy], aStats.shredDuration);
+                this.enemies.shredAmount[hitEnemy] = Math.max(this.enemies.shredAmount[hitEnemy], aStats.shredAmount);
               }
               if (aStats.acidVulnBonus > 0) {
-                this.enemies.vulnTimer[eIdx] = Math.max(this.enemies.vulnTimer[eIdx], aStats.acidDuration);
-                this.enemies.vulnBonus[eIdx] = Math.max(this.enemies.vulnBonus[eIdx], aStats.acidVulnBonus);
+                this.enemies.vulnTimer[hitEnemy] = Math.max(this.enemies.vulnTimer[hitEnemy], aStats.acidDuration);
+                this.enemies.vulnBonus[hitEnemy] = Math.max(this.enemies.vulnBonus[hitEnemy], aStats.acidVulnBonus);
               }
             }
-            this.applyDamageToEnemy(eIdx, p.damage[idx], p.armorPierce[idx], st, {
-              isAoE: true,
+            this.applyDamageToEnemy(hitEnemy, p.damage[idx], p.armorPierce[idx], st, {
+              isAoE: false,
               sourceArchetype: 'acid',
               synergyDepth: 0,
             });
+          }
+
+          for (let i = 0; i < secondaryTargets.length; i++) {
+            const eIdx = secondaryTargets[i].idx;
+            if (this.enemies.active[eIdx] !== 1 || this.enemies.koTimer[eIdx] > 0) continue;
+            if (aStats) {
+              const secDur = aStats.acidDuration * ACID_SPLASH_SECONDARY_DUR_MULT;
+              const secDps = aStats.acidDps * ACID_SPLASH_SECONDARY_DOT_MULT;
+              const hadAcid = this.enemies.acidTimer[eIdx] > 0;
+              this.enemies.acidTimer[eIdx] = Math.max(this.enemies.acidTimer[eIdx], secDur);
+              this.enemies.acidDps[eIdx] = Math.max(this.enemies.acidDps[eIdx], secDps);
+              if (!hadAcid) {
+                this.enemies.acidChainDepth[eIdx] = Math.max(
+                  this.enemies.acidChainDepth[eIdx],
+                  ACID_BURST_MAX_CHAIN_DEPTH
+                );
+              }
+              if (aStats.shredAmount > 0 && aStats.shredDuration > 0) {
+                this.enemies.shredTimer[eIdx] = Math.max(
+                  this.enemies.shredTimer[eIdx],
+                  aStats.shredDuration * ACID_SPLASH_SECONDARY_SHRED_DUR_MULT
+                );
+                this.enemies.shredAmount[eIdx] = Math.max(
+                  this.enemies.shredAmount[eIdx],
+                  aStats.shredAmount * ACID_SPLASH_SECONDARY_SHRED_MULT
+                );
+              }
+              if (aStats.acidVulnBonus > 0) {
+                this.enemies.vulnTimer[eIdx] = Math.max(this.enemies.vulnTimer[eIdx], secDur);
+                this.enemies.vulnBonus[eIdx] = Math.max(
+                  this.enemies.vulnBonus[eIdx],
+                  aStats.acidVulnBonus * ACID_SPLASH_SECONDARY_VULN_MULT
+                );
+              }
+            }
+            this.applyDamageToEnemy(
+              eIdx,
+              p.damage[idx] * ACID_SPLASH_SECONDARY_DMG_MULT,
+              p.armorPierce[idx],
+              st,
+              {
+                isAoE: true,
+                sourceArchetype: 'acid',
+                synergyDepth: 1,
+              }
+            );
           }
           this.particles.spawn(PARTICLE_RING, ix, iy, 0, 0, 0.24, splash, 12);
           for (let s = 0; s < 4; s++) {
@@ -6446,6 +6623,8 @@ export class SwarmEngine {
       const slowAtKill = pool.slowTimer[eIdx];
       const acidAtKill = pool.acidTimer[eIdx];
       const acidDpsAtKill = pool.acidDps[eIdx];
+      const acidDepthAtKill = pool.acidChainDepth[eIdx];
+      const shredAtKill = pool.shredAmount[eIdx];
       const maxHpAtKill = pool.maxHp[eIdx];
       const ex = pool.x[eIdx];
       const ey = pool.y[eIdx];
@@ -6510,15 +6689,18 @@ export class SwarmEngine {
         this.triggerCryoShatter(eIdx, ex, ey, rawDamage, maxHpAtKill, sourceTower);
       }
 
-      // Acid Spitter Lv 3 (Bio-Acid Surge): corroded enemies burst into a 55u acid splash
+      // Acid Spitter Lv 3 (Bio-Acid Surge): capped single-bounce rupture with decay & per-target cooldown
       if (
-        acidAtKill > 0 &&
-        (opts?.synergyDepth ?? 0) === 0 &&
-        this.placedTowers.some(
-          (t) => t.towerId === 'acid' && t.trackRanks.uniquePerk >= 3
-        )
+        canTriggerAcidDeathBurst({
+          acidTimer: acidAtKill,
+          acidChainDepth: acidDepthAtKill,
+          synergyDepth: opts?.synergyDepth ?? 0,
+          hasPerkLv3: this.placedTowers.some(
+            (t) => t.towerId === 'acid' && t.trackRanks.uniquePerk >= 3
+          ),
+        })
       ) {
-        const burstR = 55;
+        const burstR = ACID_BURST_RADIUS;
         const burstCount = this.spatialGrid.queryRadius(
           ex,
           ey,
@@ -6526,19 +6708,49 @@ export class SwarmEngine {
           this.enemies,
           this.synergyQueryBuf
         );
-        const burstDmg = Math.max(12, acidDpsAtKill * 0.9);
+        const candidates: { idx: number; distSq: number }[] = [];
         for (let bi = 0; bi < burstCount; bi++) {
           const bIdx = this.synergyQueryBuf[bi];
           if (bIdx === eIdx) continue;
-          pool.acidTimer[bIdx] = Math.max(pool.acidTimer[bIdx], 2.5);
-          pool.acidDps[bIdx] = Math.max(pool.acidDps[bIdx], acidDpsAtKill);
-          this.applyDamageToEnemy(bIdx, burstDmg, 0.7, sourceTower, {
-            isAoE: true,
-            sourceArchetype: 'acid',
-            synergyDepth: 1,
-          });
+          if (pool.active[bIdx] !== 1 || pool.koTimer[bIdx] > 0) continue;
+          if (pool.acidBurstCooldown[bIdx] > 0) continue;
+          const dx = pool.x[bIdx] - ex;
+          const dy = pool.y[bIdx] - ey;
+          candidates.push({ idx: bIdx, distSq: dx * dx + dy * dy });
         }
-        this.particles.spawn(PARTICLE_RING, ex, ey, 0, 0, 0.28, burstR, 12);
+        if (candidates.length > ACID_BURST_MAX_TARGETS) {
+          candidates.sort((a, b) => a.distSq - b.distSq);
+          candidates.length = ACID_BURST_MAX_TARGETS;
+        }
+        if (candidates.length > 0) {
+          const payload = computeAcidBurstPayload(acidDpsAtKill, shredAtKill);
+          for (let ci = 0; ci < candidates.length; ci++) {
+            const bIdx = candidates[ci].idx;
+            pool.acidTimer[bIdx] = Math.max(pool.acidTimer[bIdx], payload.secondaryDuration);
+            pool.acidDps[bIdx] = Math.max(pool.acidDps[bIdx], payload.secondaryDps);
+            pool.acidChainDepth[bIdx] = Math.max(
+              pool.acidChainDepth[bIdx],
+              acidDepthAtKill + 1
+            );
+            pool.acidBurstCooldown[bIdx] = ACID_BURST_TARGET_COOLDOWN;
+            if (payload.secondaryShredAmount > 0) {
+              pool.shredTimer[bIdx] = Math.max(
+                pool.shredTimer[bIdx],
+                payload.secondaryShredDuration
+              );
+              pool.shredAmount[bIdx] = Math.max(
+                pool.shredAmount[bIdx],
+                payload.secondaryShredAmount
+              );
+            }
+            this.applyDamageToEnemy(bIdx, payload.burstDamage, 0.55, sourceTower, {
+              isAoE: true,
+              sourceArchetype: 'acid',
+              synergyDepth: 1,
+            });
+          }
+          this.particles.spawn(PARTICLE_RING, ex, ey, 0, 0, 0.28, burstR, 12);
+        }
       }
 
       const burst = isBoss ? 10 : isHeavy ? 4 : 2 + (eIdx & 1);
@@ -7398,6 +7610,39 @@ export class SwarmEngine {
       ctx.arc(-7, 0, 5, 0, Math.PI * 2);
       ctx.arc(6, 1, 6, 0, Math.PI * 2);
       ctx.fill();
+    } else if (st.barricadeIsBlueprint) {
+      const slot = st.barricadeSlotId
+        ? this.barricadeSlots.find((s) => s.id === st.barricadeSlotId)
+        : null;
+      const wouldSealAll = slot
+        ? !validateBarricadePlacement(
+            this.graph,
+            this.blockedEdgeIds,
+            slot.blocksEdges
+          ).valid
+        : false;
+      ctx.globalAlpha = highlighted ? 0.92 : 0.72;
+      ctx.fillStyle = wouldSealAll
+        ? 'rgba(120, 53, 15, 0.35)'
+        : 'rgba(15, 118, 110, 0.28)';
+      ctx.strokeStyle = highlighted
+        ? '#f8fafc'
+        : wouldSealAll
+          ? '#f59e0b'
+          : '#2dd4bf';
+      ctx.lineWidth = highlighted ? 3 : 2.2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.roundRect(-20, -14, 40, 28, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = wouldSealAll ? '#fef3c7' : '#ccfbf1';
+      ctx.font = '800 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GHOST', 0, 0.5);
     } else {
       ctx.fillStyle = '#292211';
       ctx.strokeStyle = highlighted ? '#f8fafc' : '#eab308';
@@ -10668,6 +10913,19 @@ export class SwarmEngine {
       railgunConeAngleRad: def.archetype === 'railgun' ? stats.coneAngleRad : null,
       barricadeBranch: st.barricadeBranch,
       barricadeTier: st.barricadeTier,
+      barricadeIsBlueprint: Boolean(st.barricadeIsBlueprint),
+      barricadeWouldBlockAllPaths: (() => {
+        if (!isBarricade || !st.barricadeIsBlueprint || !st.barricadeSlotId) {
+          return false;
+        }
+        const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
+        if (!slot) return false;
+        return !validateBarricadePlacement(
+          this.graph,
+          this.blockedEdgeIds,
+          slot.blocksEdges
+        ).valid;
+      })(),
       mountedTowerId: st.mountedTowerId,
       mountedOnBarricadeId: st.mountedOnBarricadeId,
       spotlightLockedAngle: st.spotlightLockedAngle,

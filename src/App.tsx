@@ -1781,6 +1781,9 @@ export default function App() {
               themeId={gameSettings.theme}
               onPreviewTrackChange={handlePreviewTrackChange}
               onUpgradeTrack={handleUpgradeTowerTrack}
+              onActivateBarricadeBlueprint={() => {
+                engineRef.current?.activateInspectedBarricadeBlueprint();
+              }}
               onSpecializeBarricade={(branch) => {
                 engineRef.current?.specializeInspectedBarricade(branch);
               }}
@@ -1994,6 +1997,9 @@ export default function App() {
           themeId={gameSettings.theme}
           onPreviewTrackChange={handlePreviewTrackChange}
           onUpgradeTrack={handleUpgradeTowerTrack}
+          onActivateBarricadeBlueprint={() => {
+            engineRef.current?.activateInspectedBarricadeBlueprint();
+          }}
           onSpecializeBarricade={(branch) => {
             engineRef.current?.specializeInspectedBarricade(branch);
           }}

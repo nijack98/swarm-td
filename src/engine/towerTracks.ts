@@ -495,3 +495,61 @@ export function resolvePyroContactEffect(params: {
     burnDuration: params.burnDuration,
   };
 }
+
+/**
+ * Acid Spitter (T-08) splash & chain-reaction balance constants (`v0.12.6-alpha`).
+ * Preserves primary corrosive armor-melt support while preventing infinite
+ * death-burst chain reactions or uncapped lane-wide DoT propagation.
+ */
+export const ACID_SPLASH_MAX_SECONDARY = 4;
+export const ACID_SPLASH_SECONDARY_DMG_MULT = 0.5;
+export const ACID_SPLASH_SECONDARY_DOT_MULT = 0.55;
+export const ACID_SPLASH_SECONDARY_DUR_MULT = 0.65;
+export const ACID_SPLASH_SECONDARY_SHRED_MULT = 0.6;
+export const ACID_SPLASH_SECONDARY_SHRED_DUR_MULT = 0.75;
+export const ACID_SPLASH_SECONDARY_VULN_MULT = 0.6;
+
+export const ACID_BURST_RADIUS = 45;
+export const ACID_BURST_MAX_TARGETS = 3;
+export const ACID_BURST_MAX_CHAIN_DEPTH = 1;
+export const ACID_BURST_DMG_DECAY = 0.45;
+export const ACID_BURST_DOT_DECAY = 0.45;
+export const ACID_BURST_DURATION = 1.5;
+export const ACID_BURST_SHRED_TRANSFER = 0.4;
+export const ACID_BURST_TARGET_COOLDOWN = 2.0;
+
+export function canTriggerAcidDeathBurst(params: {
+  acidTimer: number;
+  acidChainDepth: number;
+  synergyDepth: number;
+  hasPerkLv3: boolean;
+}): boolean {
+  return (
+    params.hasPerkLv3 &&
+    params.acidTimer > 0 &&
+    params.acidChainDepth < ACID_BURST_MAX_CHAIN_DEPTH &&
+    params.synergyDepth === 0
+  );
+}
+
+export function computeAcidBurstPayload(
+  sourceAcidDps: number,
+  sourceShredAmount = 0
+): {
+  burstDamage: number;
+  secondaryDps: number;
+  secondaryDuration: number;
+  secondaryShredAmount: number;
+  secondaryShredDuration: number;
+} {
+  const safeDps = Math.max(0, sourceAcidDps);
+  const safeShred = Math.max(0, Math.min(0.85, sourceShredAmount));
+  return {
+    burstDamage: safeDps * ACID_BURST_DMG_DECAY,
+    secondaryDps: safeDps * ACID_BURST_DOT_DECAY,
+    secondaryDuration: ACID_BURST_DURATION,
+    secondaryShredAmount: safeShred * ACID_BURST_SHRED_TRANSFER,
+    secondaryShredDuration: ACID_BURST_DURATION,
+  };
+}
+

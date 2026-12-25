@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.5-alpha';
+export const CURRENT_VERSION = 'v0.12.6-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -211,6 +211,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Armor Shred',
   'Armour Shred',
   'Acid Spitter',
+  'Bio-Acid Surge',
   'Spike Strip',
   'Slime Strip',
   'Target Priority',
@@ -277,6 +278,9 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Error Boundary',
+  'Trap Blueprints',
+  'Trap Blueprint',
+  'Blueprint',
   'Defeat Summary',
   'Auto-Guide',
   'Skill Tree',
@@ -399,6 +403,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.6-alpha',
+    stage: 'Alpha',
+    title: 'Acid Spitter Nerf & Trap Blueprint Setup',
+    type: 'Update',
+    changes: [
+      'Capped Acid Spitter splash to 4 secondary targets with decayed damage, acid, and shred while keeping primary hits lethal.',
+      'Reworked Bio-Acid Surge into a single-bounce 45u rupture (max 3 targets, 2s cooldown, decayed DoT) to stop infinite chains.',
+      'Turned setup and newly placed Barricades into ghost Trap Blueprints that never block enemy paths during layout testing.',
+      'Moved path-blocking checks to Blueprint activation with clear warnings when sealing a lane would cut off all routes.',
+    ],
+  },
   {
     version: 'v0.12.5-alpha',
     stage: 'Alpha',

@@ -29,19 +29,19 @@ export function BarricadeSetupBar({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-display text-sm sm:text-base font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
-                Barricade Setup
+                Trap Blueprints
               </span>
               <span
                 data-testid="barricade-setup-counter"
                 className="px-2 py-0.5 rounded-md bg-[var(--sf-surface-2)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-mono-num text-xs sm:text-sm font-bold"
               >
-                Barricade Slots: {placed} / {allowance}
+                Blueprints: {placed} / {allowance}
               </span>
             </div>
             <p className="text-xs text-[var(--sf-text-secondary)] mt-0.5 leading-snug">
               {remaining > 0
-                ? `Tap highlighted lanes to mark where barricades can go (${remaining} left). Tap a slot again to remove.`
-                : 'All barricade slots placed. Tap a slot to move it, or confirm to begin deploying turrets.'}
+                ? `Tap any lane to drop ghost Trap Blueprints (${remaining} left). Blueprints never block paths until activated.`
+                : 'All blueprints placed. Tap any blueprint to move it, or confirm to begin deploying turrets.'}
             </p>
           </div>
         </div>

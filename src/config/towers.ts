@@ -343,9 +343,9 @@ export const TOWER_DEFS: TowerDef[] = [
     ],
     manual: {
       placementTip:
-        "Snap onto yellow # Barricade Slots, then tap it to pick 1 of 4 invincible branches: Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon.",
+        "Place Trap Blueprints freely on # slots without blocking paths, then activate as a sealed Wall or specialize into Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon.",
       strength:
-        "100% indestructible! Hazard strips coat full lanes, Platform hosts boosted turrets, and Spotlight marks priority targets.",
+        "100% indestructible! Blueprints let you test layouts safely; lane-sealing checks run only when you commit a blocking branch.",
       weakness:
         "Cannot seal 100% of routes — later sectors limit slots, so combine specializations with multi-lane coverage.",
     },
@@ -865,9 +865,9 @@ export const TOWER_DEFS: TowerDef[] = [
           {
             rank: 3,
             name: 'Bio-Acid Surge',
-            shortTag: '55u Death Burst Splash',
+            shortTag: '45u Rupture · Max 3',
             description:
-              'Corroded enemies rupture on death, splashing acid across a 55u zone to spread the melt.',
+              'Primary corroded targets rupture once on death across a 45u zone (max 3 targets, decayed acid & shred, no chain bounces).',
             cost: 1020,
           },
         ],

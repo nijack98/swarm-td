@@ -131,7 +131,7 @@ export function buildDynamicManualGuideSections(
       badge: '04 · Barricades',
       tag: `${BARRICADE_BRANCHES.length} Invincible Branches`,
       title: 'Barricade Specialization Tree',
-      body: 'Barricades snap onto yellow # slots and stay 100% indestructible. Tap a placed barricade to specialize into one permanent branch, then upgrade through Lv 4:',
+      body: 'Place Trap Blueprints (ghosts) freely on # slots without blocking enemy paths. Activate a Blueprint into a sealed Wall or specialize into one permanent invincible branch (lane-sealing checks run on activation):',
       highlights: BARRICADE_BRANCHES.map((branch) => ({
         title: `${branch.letter} · ${branch.name} (${branch.shortRole})`,
         detail: `${branch.opensLane ? 'Opens lane' : 'Keeps lane sealed'} · $${branch.chooseCost} — ${branch.baseTag}.`,

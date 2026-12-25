@@ -76,6 +76,8 @@ export class EnemyPool {
   readonly vulnBonus: Float32Array;
   readonly acidTimer: Float32Array;
   readonly acidDps: Float32Array;
+  readonly acidChainDepth: Uint8Array;
+  readonly acidBurstCooldown: Float32Array;
   readonly spikeStaggerCd: Float32Array;
 
   // Boss Bio-Shield & Unit Ability Scheduler
@@ -138,6 +140,8 @@ export class EnemyPool {
     this.vulnBonus = new Float32Array(capacity);
     this.acidTimer = new Float32Array(capacity);
     this.acidDps = new Float32Array(capacity);
+    this.acidChainDepth = new Uint8Array(capacity);
+    this.acidBurstCooldown = new Float32Array(capacity);
     this.spikeStaggerCd = new Float32Array(capacity);
 
     this.bioShieldHp = new Float32Array(capacity);
@@ -200,6 +204,8 @@ export class EnemyPool {
     this.vulnBonus[idx] = 0;
     this.acidTimer[idx] = 0;
     this.acidDps[idx] = 0;
+    this.acidChainDepth[idx] = 0;
+    this.acidBurstCooldown[idx] = 0;
     this.spikeStaggerCd[idx] = 0;
     this.bioShieldHp[idx] = 0;
     this.bioShieldMaxHp[idx] = 0;

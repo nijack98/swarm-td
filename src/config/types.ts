@@ -703,6 +703,8 @@ export interface InspectedTowerInfo {
   /** Barricade specialization & turret-platform / spotlight metadata. */
   barricadeBranch: BarricadeBranchId | null;
   barricadeTier: number;
+  barricadeIsBlueprint?: boolean;
+  barricadeWouldBlockAllPaths?: boolean;
   mountedTowerId: number | null;
   mountedOnBarricadeId: number | null;
   spotlightLockedAngle: number | null;
