@@ -649,6 +649,8 @@ export interface SaveData {
   unlockedLoadoutSlots?: number;
   /** Equipped turret IDs across the 8-slot loadout bar (exact length 8, no duplicates). */
   equippedLoadout?: (string | null)[];
+  /** True once the player has dismissed the one-time post-defeat Armoury / Skill Tree guide. */
+  firstDefeatArmouryGuideSeen?: boolean;
 }
 
 export interface TutorialRuntimeSummary {

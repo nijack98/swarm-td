@@ -212,6 +212,7 @@ import {
   updateAccountProfileInSave,
   updateCosmeticsInSave,
   updateEquippedLoadoutInSave,
+  markFirstDefeatArmouryGuideSeenInSave,
 } from './progression';
 import {
   DEFAULT_UNLOCKED_LOADOUT_SLOTS,
@@ -2859,13 +2860,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.4-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.4-alpha');
-  assert.equal(CHANGELOG.length, 49);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.5-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.5-alpha');
+  assert.equal(CHANGELOG.length, 50);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.5-alpha',
       'v0.12.4-alpha',
       'v0.12.3-alpha',
       'v0.12.2-alpha',
@@ -6762,6 +6764,42 @@ test('v0.12.4-alpha Mathematical Balance Pass: Pyro, Flak, 2.50x Buff Cap & Hard
   assert.ok(Math.abs(getHardcoreSector10HpFactor('lvl_10', 'hardcore', 19) - 0.88) < 1e-6);
   assert.equal(getHardcoreSector10HpFactor('lvl_10', 'normal', 9), 1.0);
   assert.equal(getHardcoreSector10HpFactor('lvl_1', 'hardcore', 9), 1.0);
+});
+
+test('v0.12.5-alpha Sector 1 Progression Wall & First-Defeat Armoury Guide Persistence', () => {
+  const sector1 = LEVEL_DEFS.find((l) => l.id === 'lvl_1');
+  assert.ok(sector1, 'Sector 1 should exist');
+  assert.equal(sector1.waves.length, 8);
+
+  // Early waves remain welcoming
+  assert.equal(sector1.waves[0].hpMultiplier, 0.8);
+  assert.equal(sector1.waves[1].hpMultiplier, 0.78);
+  assert.equal(sector1.waves[2].hpMultiplier, 0.82);
+
+  // Late waves ramped to reward initial Armoury upgrades
+  assert.ok((sector1.waves[4].hpMultiplier ?? 0) >= 1.0);
+  assert.ok((sector1.waves[5].hpMultiplier ?? 0) >= 1.08);
+  assert.ok((sector1.waves[6].hpMultiplier ?? 0) >= 1.15);
+  assert.ok((sector1.waves[7].hpMultiplier ?? 0) >= 1.24);
+
+  // Bootcamp remains untouched with 5 scripted waves
+  assert.equal(BOOTCAMP_LEVEL_DEF.waves.length, 5);
+
+  // firstDefeatArmouryGuideSeen defaults to false, migrates safely, and marks idempotently
+  const fresh = createDefaultSave();
+  assert.equal(fresh.firstDefeatArmouryGuideSeen, false);
+
+  const migratedMissing = migrateSaveData({});
+  assert.equal(migratedMissing.firstDefeatArmouryGuideSeen, false);
+
+  const migratedTrue = migrateSaveData({ firstDefeatArmouryGuideSeen: true });
+  assert.equal(migratedTrue.firstDefeatArmouryGuideSeen, true);
+
+  const marked = markFirstDefeatArmouryGuideSeenInSave(fresh);
+  assert.equal(marked.firstDefeatArmouryGuideSeen, true);
+  assert.equal(fresh.firstDefeatArmouryGuideSeen, false);
+  const markedAgain = markFirstDefeatArmouryGuideSeenInSave(marked);
+  assert.equal(markedAgain, marked);
 });
 
 

@@ -181,6 +181,7 @@ export function createDefaultSave(): SaveData {
     account: sanitizeAccountProfile(undefined),
     cosmetics: { ...DEFAULT_EQUIPPED_COSMETICS },
     tutorialCompleted: false,
+    firstDefeatArmouryGuideSeen: false,
     seenMenuNotifications: createBaselineSeenNotifications(),
     unlockedLoadoutSlots: DEFAULT_UNLOCKED_LOADOUT_SLOTS,
     equippedLoadout: createDefaultEquippedLoadout(
@@ -437,6 +438,7 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       seenMenuNotifications,
       unlockedLoadoutSlots,
       equippedLoadout,
+      firstDefeatArmouryGuideSeen: Boolean(parsed.firstDefeatArmouryGuideSeen),
     };
 
     if (!isAvatarUnlocked(draftSave, sanitizedAccount.avatarId)) {
@@ -789,6 +791,14 @@ export function completeTutorialInSave(save: SaveData): SaveData {
   return {
     ...save,
     tutorialCompleted: true,
+  };
+}
+
+export function markFirstDefeatArmouryGuideSeenInSave(save: SaveData): SaveData {
+  if (save?.firstDefeatArmouryGuideSeen) return save;
+  return {
+    ...save,
+    firstDefeatArmouryGuideSeen: true,
   };
 }
 

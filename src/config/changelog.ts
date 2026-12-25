@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.4-alpha';
+export const CURRENT_VERSION = 'v0.12.5-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -221,6 +221,8 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Breach Commander',
   'Juggernaut',
   'Sector 10',
+  'Sector 1',
+  'wave density',
   'buff cap',
   'Hardcore',
   'Track C',
@@ -275,6 +277,9 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Error Boundary',
+  'Defeat Summary',
+  'Auto-Guide',
+  'Skill Tree',
   'Mini Armoury',
   'Cloud Save',
   'localStorage',
@@ -394,6 +399,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.5-alpha',
+    stage: 'Alpha',
+    title: 'Sector 1 Upgrade Wall & First-Defeat Armoury Guide',
+    type: 'Update',
+    changes: [
+      'Ramped Sector 1 Normal wave density on Waves 5–8 so clearing the final boss rewards your first Armoury upgrades.',
+      'Kept early Sector 1 waves welcoming and left Bootcamp completely untouched and unlosable.',
+      'Highlighted Go to Armoury on every Defeat Summary alongside Retry and Menu for quick Biomass spending.',
+      'Added a one-time Auto-Guide spotlight into the Skill Tree after your first defeat explaining upgrades and Free Respec.',
+    ],
+  },
   {
     version: 'v0.12.4-alpha',
     stage: 'Alpha',

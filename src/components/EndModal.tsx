@@ -373,18 +373,39 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
             </div>
           )}
 
-          {/* Primary RETRY + Skill Tree / MENU Actions */}
           <div className="flex flex-col gap-2.5">
+            {/* Primary Go to Armoury nudge + Retry / Menu actions */}
             <button
               type="button"
-              data-testid="defeat-retry-btn"
-              data-start="true"
-              onClick={onReplay}
-              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.99] text-[var(--sf-accent-fg)] font-display text-lg font-extrabold uppercase tracking-wider min-h-[48px]"
+              data-testid="defeat-skills-btn"
+              onClick={onOpenSkillTree}
+              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border-2 border-[var(--sf-success-border)] text-[var(--sf-success-text)] font-display text-base font-extrabold uppercase tracking-wider min-h-[48px] shadow-sm transition-colors"
             >
-              <RotateCcw className="w-4 h-4 stroke-[2.5]" />
-              <span>RETRY</span>
+              <Dna className="w-4 h-4 shrink-0" />
+              <span>Go to Armoury · Spend Biomass</span>
             </button>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                data-testid="defeat-retry-btn"
+                data-start="true"
+                onClick={onReplay}
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.99] text-[var(--sf-accent-fg)] font-display text-sm font-extrabold uppercase tracking-wider min-h-[48px]"
+              >
+                <RotateCcw className="w-4 h-4 stroke-[2.5]" />
+                <span>RETRY</span>
+              </button>
+              <button
+                type="button"
+                data-testid="defeat-menu-btn"
+                onClick={onQuitToTitle}
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs font-bold uppercase tracking-wider min-h-[48px]"
+              >
+                <Home className="w-4 h-4" />
+                MENU
+              </button>
+            </div>
 
             {isGenerated && onOpenMapGenerator && (
               <button
@@ -397,27 +418,6 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
                 <span>New Map</span>
               </button>
             )}
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                data-testid="defeat-skills-btn"
-                onClick={onOpenSkillTree}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)] text-xs font-semibold min-h-[44px]"
-              >
-                <Sliders className="w-4 h-4" />
-                Skill Tree
-              </button>
-              <button
-                type="button"
-                data-testid="defeat-menu-btn"
-                onClick={onQuitToTitle}
-                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs font-bold uppercase tracking-wider min-h-[44px]"
-              >
-                <Home className="w-4 h-4" />
-                MENU
-              </button>
-            </div>
           </div>
         </div>
       </div>

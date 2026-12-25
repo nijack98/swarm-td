@@ -75,6 +75,7 @@ import {
   isLevelUnlocked,
   isThemeUnlocked,
   loadSaveData,
+  markFirstDefeatArmouryGuideSeenInSave,
   persistSaveData,
   resetProgressAndPersist,
   respecUpgradesInSave,
@@ -209,6 +210,7 @@ export default function App() {
   const [pendingPlacement, setPendingPlacement] = useState<PendingPlacementInfo | null>(null);
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlayKind>('none');
+  const [firstDefeatGuideActive, setFirstDefeatGuideActive] = useState(false);
   const [pendingPreLevelSetup, setPendingPreLevelSetup] = useState<{
     level: LevelDef;
     mode: GameMode;
@@ -777,7 +779,36 @@ export default function App() {
     [showToast]
   );
 
+  const handleDismissFirstDefeatGuide = useCallback(() => {
+    setFirstDefeatGuideActive(false);
+    if (!saveRef.current.firstDefeatArmouryGuideSeen) {
+      const nextReal = markFirstDefeatArmouryGuideSeenInSave(saveRef.current);
+      saveRef.current = nextReal;
+      setSave(nextReal);
+      persistSaveData(nextReal);
+    }
+  }, []);
+
+  const handleOpenSkillTreeFromOutcome = useCallback(() => {
+    const isFirstDefeat =
+      outcome !== null &&
+      !outcome.victory &&
+      !outcome.retired &&
+      outcome.levelId !== BOOTCAMP_LEVEL_DEF.id &&
+      !saveRef.current.firstDefeatArmouryGuideSeen;
+    if (isFirstDefeat) {
+      setFirstDefeatGuideActive(true);
+    }
+    setActiveOverlay('skills');
+  }, [outcome]);
+
   const handleQuitToTitle = useCallback(() => {
+    const shouldAutoGuideToArmoury =
+      outcome !== null &&
+      !outcome.victory &&
+      !outcome.retired &&
+      outcome.levelId !== BOOTCAMP_LEVEL_DEF.id &&
+      !saveRef.current.firstDefeatArmouryGuideSeen;
     const audio = getSharedAudio();
     audio.unlockFromGesture();
     audio.playMenuModal(false);
@@ -786,11 +817,16 @@ export default function App() {
     setIntelQueue([]);
     setUpgradeSheetOpen(false);
     setNextWaveExpanded(false);
-    setActiveOverlay('none');
     setActiveCustomLevel(null);
     resetBootcampSubTours();
     engineRef.current?.startAttractMode();
-  }, [resetBootcampSubTours]);
+    if (shouldAutoGuideToArmoury) {
+      setFirstDefeatGuideActive(true);
+      setActiveOverlay('skills');
+    } else {
+      setActiveOverlay('none');
+    }
+  }, [outcome, resetBootcampSubTours]);
 
   const handleOpenUpgradeSheet = useCallback(() => {
     const audio = getSharedAudio();
@@ -2018,7 +2054,7 @@ export default function App() {
             setIntelQueue([]);
             engineRef.current?.startLevel(nextLevelId, 'normal');
           }}
-          onOpenSkillTree={() => setActiveOverlay('skills')}
+          onOpenSkillTree={handleOpenSkillTreeFromOutcome}
           onOpenMapGenerator={() => {
             setOutcome(null);
             setActiveOverlay('map_generator');
@@ -2044,6 +2080,10 @@ export default function App() {
           adminMode={adminMode}
           isPcHoverClear={isPcSingleClick}
           initialSubTab={activeOverlay === 'skills' ? 'skills' : 'towers'}
+          showFirstDefeatGuide={
+            firstDefeatGuideActive && activeOverlay === 'skills'
+          }
+          onDismissFirstDefeatGuide={handleDismissFirstDefeatGuide}
           onUnlockTower={handleUnlockTower}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
           onBuyUpgrade={handleBuyUpgrade}
@@ -2054,6 +2094,9 @@ export default function App() {
           onClose={() => {
             getSharedAudio().playMenuModal(false);
             getSharedHaptics().uiTap();
+            if (firstDefeatGuideActive) {
+              handleDismissFirstDefeatGuide();
+            }
             setActiveOverlay('none');
           }}
         />

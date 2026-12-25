@@ -71,6 +71,8 @@ interface ArmoryModalProps {
   embedded?: boolean;
   isPcHoverClear?: boolean;
   initialSubTab?: ArmorySubTab;
+  showFirstDefeatGuide?: boolean;
+  onDismissFirstDefeatGuide?: () => void;
   onUnlockTower: (towerId: string) => void;
   onBuyTurretUpgrade: (upgradeKey: string) => void;
   onBuyUpgrade: (nodeId: string) => void;
@@ -170,6 +172,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   embedded = false,
   isPcHoverClear = false,
   initialSubTab = 'towers',
+  showFirstDefeatGuide = false,
+  onDismissFirstDefeatGuide,
   onUnlockTower,
   onBuyTurretUpgrade,
   onBuyUpgrade,
@@ -1091,6 +1095,58 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
       aria-label="Armory"
     >
       {card}
+      {showFirstDefeatGuide && (
+        <div
+          data-testid="first-defeat-armoury-guide"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--sf-backdrop)]/80 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Spend Biomass in the Armoury"
+        >
+          <div className="w-full max-w-md rounded-2xl border-2 border-[var(--sf-accent)] bg-[var(--sf-surface)] p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[11px] font-extrabold uppercase tracking-wider text-[var(--sf-accent-text)]">
+                  Armoury Briefing
+                </div>
+                <h3 className="font-display text-2xl font-extrabold text-[var(--sf-text)]">
+                  Power Up Your Squad
+                </h3>
+              </div>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--sf-bio-soft)] border border-[var(--sf-bio-border)] shrink-0">
+                <Dna className="w-4 h-4 text-[var(--sf-bio-text)]" />
+                <span className="font-mono-num text-sm font-bold text-[var(--sf-bio-text)]">
+                  {adminMode ? '∞' : formatCompactBiomass(availableBiomass)}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 text-sm text-[var(--sf-text-secondary)] leading-relaxed">
+              <p>
+                Later waves in <strong className="text-[var(--sf-text)]">Sector 1</strong> are tuned to reward your first upgrades.{' '}
+                {isPcHoverClear
+                  ? 'Click any upgrade in the Skills or Towers tab to spend your banked Biomass right away.'
+                  : 'Tap any upgrade in the Skills or Towers tab to spend your banked Biomass.'}
+              </p>
+              <div className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] px-3.5 py-2.5 text-xs text-[var(--sf-text)] flex items-center gap-2.5">
+                <RotateCcw className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />
+                <span>
+                  Changed your mind? Use <strong>Free Respec</strong> at the top anytime to refund 100% of your spent Biomass.
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-testid="first-defeat-guide-dismiss-btn"
+              onClick={onDismissFirstDefeatGuide}
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider shadow-sm transition-colors"
+            >
+              Got It
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
