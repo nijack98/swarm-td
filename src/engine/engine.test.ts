@@ -44,6 +44,7 @@ import {
   PLAYABLE_BIOME_ID,
   computeWaveBalance,
   generateEndlessWave,
+  getHardcoreSector10HpFactor,
   getWaveDefForRun,
 } from '../config/levels';
 import {
@@ -79,6 +80,8 @@ import {
 } from './mapGenerator';
 import {
   computeEffectiveBurnDps,
+  GLOBAL_BUFF_STACK_CAP,
+  clampExternalBuffMultipliers,
   computeEffectiveMoveSpeed,
   isFrontalHit,
   resolveEnemyDamage,
@@ -2856,13 +2859,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.3-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.3-alpha');
-  assert.equal(CHANGELOG.length, 48);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.4-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.4-alpha');
+  assert.equal(CHANGELOG.length, 49);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.4-alpha',
       'v0.12.3-alpha',
       'v0.12.2-alpha',
       'v0.12.1-alpha',
@@ -2969,17 +2973,21 @@ test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.1
     false
   );
 
-  // Dynamic Roadmap groups: Done (12), Up Next (0), Planned (5), Parked (1)
+  // Dynamic Roadmap groups: Done (13), Up Next (0), Planned (4), Parked (1)
   assert.equal(new Set(ROADMAP.map((m) => m.id)).size, ROADMAP.length);
   const groups = getRoadmapStatusGroups(ROADMAP);
   assert.deepEqual(
     groups.map((g) => [g.status, g.items.length]),
     [
-      ['done', 12],
+      ['done', 13],
       ['next', 0],
-      ['planned', 5],
+      ['planned', 4],
       ['parked', 1],
     ]
+  );
+  assert.equal(
+    ROADMAP.find((m) => m.id === 'balance-model-tuning')?.status,
+    'done'
   );
   assert.equal(
     ROADMAP.find((m) => m.id === 'device-controls-keybinds')?.status,
@@ -6713,6 +6721,47 @@ test('v0.12.2-alpha Bootcamp Soundtrack Wiring & Randomized Procedural Menu Back
   assert.ok(menuMapA.nodes.length > 0 && menuMapA.edges.length > 0);
   assert.ok(menuMapB.nodes.length > 0 && menuMapB.edges.length > 0);
   assert.notEqual(menuMapA.generatorSeedCode, menuMapB.generatorSeedCode);
+});
+
+test('v0.12.4-alpha Mathematical Balance Pass: Pyro, Flak, 2.50x Buff Cap & Hardcore Sector 10 Curve', () => {
+  // 1. Pyro 5-target base DPS ~153 (~30.6 DPS/target) at $85 cost (~1.80 DPS/G)
+  const pyro = TOWER_BY_ID.pyro;
+  const pyroBase = pyro.tiers[0];
+  const pyroSingleDps = pyroBase.damage * pyroBase.fireRate;
+  const pyroFiveTargetDps = pyroSingleDps * 5;
+  assert.equal(pyro.buildCost, 85);
+  assert.ok(Math.abs(pyroSingleDps - 30.6) < 0.1, `Pyro single DPS expected ~30.6, got ${pyroSingleDps}`);
+  assert.ok(Math.abs(pyroFiveTargetDps - 153) < 0.5, `Pyro 5-target DPS expected ~153, got ${pyroFiveTargetDps}`);
+  assert.ok(Math.abs(pyroFiveTargetDps / pyro.buildCost - 1.8) < 0.02);
+
+  // Pyro Track A Burn DoT scaling remains proportional (Rank 1 = 1x, Rank 5 = 6x)
+  const baseMods = computePlayerModifiers(createDefaultSave());
+  const pyroR1 = resolveTowerCombatStats(pyro, { damage: 1, fireRate: 1, coreStat: 1, uniquePerk: 0 }, baseMods);
+  const pyroR5 = resolveTowerCombatStats(pyro, { damage: 5, fireRate: 1, coreStat: 1, uniquePerk: 0 }, baseMods);
+  assert.ok(pyroR5.burnDps > pyroR1.burnDps * 5.0);
+
+  // 2. Flak / Shredder single-target base DPS ~169 at $135 cost (~1.25 DPS/G)
+  const flak = TOWER_BY_ID.flak;
+  const flakBase = flak.tiers[0];
+  const flakSingleDps = flakBase.damage * flakBase.fireRate;
+  assert.equal(flak.buildCost, 135);
+  assert.ok(Math.abs(flakSingleDps - 169) < 0.5, `Flak base DPS expected ~169, got ${flakSingleDps}`);
+  assert.ok(Math.abs(flakSingleDps / flak.buildCost - 1.25) < 0.02);
+
+  // 3. Global external buff cap = 2.50x (clamps runaway Platform+Radar stacks cleanly)
+  assert.equal(GLOBAL_BUFF_STACK_CAP, 2.5);
+  const unClamped = clampExternalBuffMultipliers(1.3, 1.4);
+  assert.ok(Math.abs(unClamped.damageMult - 1.3) < 1e-6);
+  assert.ok(Math.abs(unClamped.fireRateMult - 1.4) < 1e-6);
+  const clamped = clampExternalBuffMultipliers(1.8, 1.9);
+  assert.ok(Math.abs(clamped.damageMult * clamped.fireRateMult - 2.5) < 1e-6);
+
+  // 4. Hardcore Sector 10 HP curve smoothly adjusts -28% at Wave 10 -> -12% at Wave 20
+  assert.ok(Math.abs(getHardcoreSector10HpFactor('lvl_10', 'hardcore', 9) - 0.72) < 1e-6);
+  assert.ok(Math.abs(getHardcoreSector10HpFactor('lvl_10', 'hardcore', 14) - 0.8) < 1e-6);
+  assert.ok(Math.abs(getHardcoreSector10HpFactor('lvl_10', 'hardcore', 19) - 0.88) < 1e-6);
+  assert.equal(getHardcoreSector10HpFactor('lvl_10', 'normal', 9), 1.0);
+  assert.equal(getHardcoreSector10HpFactor('lvl_1', 'hardcore', 9), 1.0);
 });
 
 

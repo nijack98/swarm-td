@@ -163,3 +163,27 @@ export function resolveEnemyDamage(
     frontalBlocked,
   };
 }
+
+/**
+ * Global external buff-stack cap (`v0.12.4-alpha`, raised from 2.25x to 2.50x)
+ * so stacked Platform + Radar + Beacon + Slime multipliers stay rewarding without runaway scaling.
+ */
+export const GLOBAL_BUFF_STACK_CAP = 2.5;
+
+export function clampExternalBuffMultipliers(
+  damageMult: number,
+  fireRateMult: number,
+  cap: number = GLOBAL_BUFF_STACK_CAP
+): { damageMult: number; fireRateMult: number } {
+  const safeDmg = Math.max(1, damageMult);
+  const safeRof = Math.max(1, fireRateMult);
+  const combined = safeDmg * safeRof;
+  if (combined <= cap) {
+    return { damageMult: safeDmg, fireRateMult: safeRof };
+  }
+  const scale = Math.sqrt(cap / combined);
+  return {
+    damageMult: Math.max(1, safeDmg * scale),
+    fireRateMult: Math.max(1, safeRof * scale),
+  };
+}

@@ -59,6 +59,7 @@ import { getSharedAudio } from './audio';
 import { getSharedHaptics } from './haptics';
 import { Camera2D } from './camera';
 import {
+  clampExternalBuffMultipliers,
   computeEffectiveBurnDps,
   computeEffectiveMoveSpeed,
   resolveEnemyDamage,
@@ -3688,10 +3689,15 @@ export class SwarmEngine {
     damagePct += bestRadarDmg;
     armorPierceBonus += bestRadarPierce;
 
+    const clamped = clampExternalBuffMultipliers(
+      1 + damagePct / 100,
+      1 + fireRatePct / 100
+    );
+
     return {
       rangeMult: 1 + rangePct / 100,
-      fireRateMult: 1 + fireRatePct / 100,
-      damageMult: 1 + damagePct / 100,
+      fireRateMult: clamped.fireRateMult,
+      damageMult: clamped.damageMult,
       armorPierceBonus,
       radarLinked,
       platformLinked,

@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.3-alpha';
+export const CURRENT_VERSION = 'v0.12.4-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -137,6 +137,13 @@ export const ROADMAP: RoadmapMilestone[] = [
       'Randomized silent skirmish running softly behind the Main Menu.',
     status: 'done',
   },
+  {
+    id: 'balance-model-tuning',
+    title: 'Balance Model Tuning',
+    description:
+      'Cross-sector economy, turret DPS, and wave curve calibration.',
+    status: 'done',
+  },
 
   // Future / Expansion
   {
@@ -144,13 +151,6 @@ export const ROADMAP: RoadmapMilestone[] = [
     title: 'Supply Crates & 5-Tier Relics',
     description:
       'Collectible crates unlocking five rarity tiers of tactical Relics.',
-    status: 'planned',
-  },
-  {
-    id: 'balance-model-tuning',
-    title: 'Balance Model Tuning',
-    description:
-      'Cross-sector economy, turret DPS, and wave curve calibration.',
     status: 'planned',
   },
   {
@@ -220,6 +220,9 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Siege-Walker',
   'Breach Commander',
   'Juggernaut',
+  'Sector 10',
+  'buff cap',
+  'Hardcore',
   'Track C',
   'fire rate',
   'kill-zone',
@@ -391,6 +394,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.4-alpha',
+    stage: 'Alpha',
+    title: 'Balance Model Calibration Pass',
+    type: 'Update',
+    changes: [
+      'Lowered Pyro 5-target base DPS from 330 down to ~153 while keeping Track A Burn scaling proportional.',
+      'Buffed Flak single-target base DPS from 75.6 up to ~169 to match its boss-killer role.',
+      'Raised the global buff cap from 2.25x to 2.50x so stacked bonuses stay rewarding without wasting value.',
+      'Smoothed Hardcore Sector 10 enemy HP scaling (-28% at Wave 10, -12% at Wave 20) to fix clear margins.',
+    ],
+  },
   {
     version: 'v0.12.3-alpha',
     stage: 'Alpha',

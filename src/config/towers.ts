@@ -130,7 +130,7 @@ export const TOWER_DEFS: TowerDef[] = [
     hotkey: '2',
     tiers: [
       {
-        damage: 11,
+        damage: 5.1,
         range: 115,
         fireRate: 6.0,
         upgradeCost: 85,
@@ -138,7 +138,7 @@ export const TOWER_DEFS: TowerDef[] = [
         armorPierce: 0.2,
       },
       {
-        damage: 18,
+        damage: 8.4,
         range: 130,
         fireRate: 7.2,
         upgradeCost: 115,
@@ -146,7 +146,7 @@ export const TOWER_DEFS: TowerDef[] = [
         armorPierce: 0.25,
       },
       {
-        damage: 29,
+        damage: 13.5,
         range: 146,
         fireRate: 8.6,
         upgradeCost: 175,
@@ -159,7 +159,7 @@ export const TOWER_DEFS: TowerDef[] = [
         id: 'damage',
         letter: 'A',
         name: 'Thermal Impact',
-        values: [11, 17, 27, 42, 66],
+        values: [5.1, 7.9, 12.5, 19.5, 30.6],
         upgradeCosts: [75, 195, 490, 1220],
       },
       fireRate: {
@@ -982,7 +982,7 @@ export const TOWER_DEFS: TowerDef[] = [
     hotkey: '-',
     tiers: [
       {
-        damage: 18,
+        damage: 40.2,
         range: 175,
         fireRate: 4.2,
         upgradeCost: 135,
@@ -990,7 +990,7 @@ export const TOWER_DEFS: TowerDef[] = [
         armorPierce: 0.25,
       },
       {
-        damage: 30,
+        damage: 67,
         range: 196,
         fireRate: 5.4,
         upgradeCost: 180,
@@ -998,7 +998,7 @@ export const TOWER_DEFS: TowerDef[] = [
         armorPierce: 0.35,
       },
       {
-        damage: 48,
+        damage: 107,
         range: 222,
         fireRate: 6.8,
         upgradeCost: 260,
@@ -1011,7 +1011,7 @@ export const TOWER_DEFS: TowerDef[] = [
         id: 'damage',
         letter: 'A',
         name: 'Shell Damage',
-        values: [18, 28, 44, 68, 104],
+        values: [40.2, 62.5, 98, 152, 232],
         upgradeCosts: [90, 235, 580, 1440],
       },
       fireRate: {

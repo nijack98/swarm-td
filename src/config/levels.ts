@@ -160,6 +160,21 @@ export function getWaveDefForRun(
 }
 
 /**
+ * Smooth Hardcore Sector 10 TTK adjustment (`v0.12.4-alpha`):
+ * - Wave 10 (index 9): 0.72x (-28% HP, fixes -30.2% clear margin)
+ * - Wave 20 (index 19): 0.88x (-12% HP, fixes -9.5% clear margin)
+ */
+export function getHardcoreSector10HpFactor(
+  levelId: string,
+  mode: GameMode,
+  waveIndex: number
+): number {
+  if (mode !== 'hardcore' || levelId !== 'lvl_10') return 1.0;
+  const t = Math.max(0, Math.min(1, (waveIndex - 9) / 10));
+  return 0.72 + t * (0.88 - 0.72);
+}
+
+/**
  * Computes effective wave HP, speed, bounty, spawn density, and wave-clear bonus
  * purely from `LevelDef` + `WaveDef` + `MODE_BALANCE_MULTIPLIERS`.
  */
@@ -184,12 +199,14 @@ export function computeWaveBalance(
   const endlessRateBoost =
     endlessOverflow > 0 ? Math.min(2.2, 1 + endlessOverflow * 0.06) : 1.0;
 
+  const hcSector10Factor = getHardcoreSector10HpFactor(level.id, mode, waveIndex);
   const hpMult =
     level.enemyHpMultiplier *
     waveHpStep *
     endlessHpBoost *
     (waveDef?.hpMultiplier ?? 1.0) *
-    modeMult.enemyHpMult;
+    modeMult.enemyHpMult *
+    hcSector10Factor;
   const speedMult =
     level.enemySpeedMultiplier *
     waveSpeedStep *
