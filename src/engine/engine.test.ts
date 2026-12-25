@@ -2874,13 +2874,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.6-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.6-alpha');
-  assert.equal(CHANGELOG.length, 51);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.7-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.7-alpha');
+  assert.equal(CHANGELOG.length, 52);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.7-alpha',
       'v0.12.6-alpha',
       'v0.12.5-alpha',
       'v0.12.4-alpha',
@@ -6898,6 +6899,73 @@ test('v0.12.6-alpha Acid Spitter Chain-Reaction Nerf & Trap Blueprint Ghost Setu
   assert.ok(ghostSummary.toLowerCase().includes('pass through'));
   const activeSummary = formatBarricadeSummaryLine(null, 0, false);
   assert.ok(activeSummary.toLowerCase().includes('invincible'));
+});
+
+test('v0.12.7-alpha Plain-English Upgrade Labels & Concise Descriptions Across Armoury, Turrets & Barricades', () => {
+  const bannedJargon = [
+    'Caustic Mix',
+    'Relay Dish',
+    'Sync Speed',
+    'Range Optics',
+    'Barrel Range',
+    'Caliber Damage',
+    'Rotary Cadence',
+    'Fuel Pressure',
+    'Autoloader Rate',
+    'Frostbite Pulse',
+    'Cycle Tempo',
+    'Kinetic Lance',
+    'Capacitor Charge',
+    'Shredder RPM',
+    'Biomass Harvesters',
+    'Forward Supply Drop',
+    'Salvage Protocol',
+    'Rapid Dispatch',
+    'Prefabricated Gates',
+    'Reinforced Bulkheads',
+    'Serrated Plates',
+    'Tungsten Spikes',
+    'Shock Caltraps',
+    'Thickened Tar',
+    'Clinging Residue',
+    'Corrosive Muck',
+    'Elevated Optics',
+    'Powered Ammo Feed',
+    'Command Overdrive',
+    'Wide-Beam Floodlight',
+    'Target Designation',
+    'Weakpoint Lock',
+  ];
+  const bannedSet = new Set(bannedJargon);
+
+  for (const node of UPGRADE_NODES) {
+    assert.ok(!bannedSet.has(node.name), `Global skill kept jargon name: ${node.name}`);
+    assert.ok(node.summary.length <= 95, `Skill summary too long: ${node.name}`);
+  }
+  for (const track of TURRET_UPGRADE_DEFS) {
+    assert.ok(!bannedSet.has(track.name), `Biomass track kept jargon name: ${track.name}`);
+    assert.ok(!bannedSet.has(track.statLabel), `Biomass statLabel kept jargon: ${track.statLabel}`);
+  }
+  for (const def of TOWER_DEFS) {
+    if (!def.tracks) continue;
+    for (const k of ['damage', 'fireRate', 'coreStat'] as const) {
+      const name = def.tracks[k].name;
+      assert.ok(!bannedSet.has(name), `${def.id}.${k} kept jargon name: ${name}`);
+    }
+    assert.equal(def.tracks.uniquePerk.name, 'Special Upgrades');
+    for (const tier of def.tracks.uniquePerk.tiers) {
+      assert.ok(
+        tier.description.length <= 105,
+        `${def.id} perk tier ${tier.rank} description too long (${tier.description.length})`
+      );
+    }
+  }
+  for (const branch of BARRICADE_BRANCHES) {
+    for (const upg of branch.upgrades) {
+      assert.ok(!bannedSet.has(upg.name), `Barricade ${branch.id} kept jargon name: ${upg.name}`);
+      assert.ok(upg.description.length <= 90, `Barricade ${branch.id} tier ${upg.tier} desc too long`);
+    }
+  }
 });
 
 

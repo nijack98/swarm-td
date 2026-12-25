@@ -19,7 +19,7 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     name: 'Spike Strip',
     shortRole: 'Lane Damage',
     description:
-      'Opens the lane and lines the entire road segment with retractable steel spikes that chip every enemy walking across.',
+      'Opens the lane and damages every enemy walking across it with spikes.',
     accentColor: '#f97316',
     opensLane: true,
     chooseCost: 55,
@@ -27,26 +27,23 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     upgrades: [
       {
         tier: 2,
-        name: 'Serrated Plates',
-        shortTag: '30 DPS spikes',
-        description:
-          'Hardened double-row blades increase lane hazard damage to 30 DPS.',
+        name: 'Higher Spike Damage',
+        shortTag: '30 DPS',
+        description: 'Increases lane spike damage to 30 DPS.',
         cost: 90,
       },
       {
         tier: 3,
-        name: 'Tungsten Spikes',
+        name: 'Armor-Piercing Spikes',
         shortTag: '48 DPS · 65% Pierce',
-        description:
-          'Armor-piercing tungsten tips punch through plating (48 DPS, 65% armor pierce).',
+        description: 'Increases damage to 48 DPS and ignores 65% of armor.',
         cost: 185,
       },
       {
         tier: 4,
-        name: 'Shock Caltraps',
-        shortTag: '68 DPS · Heavy Stagger',
-        description:
-          'Electrified spikes deal 68 DPS (80% pierce) and briefly stagger heavy/armored enemies (0.45s stun).',
+        name: 'Heavy Stun Spikes',
+        shortTag: '68 DPS · 0.45s Stun',
+        description: 'Deals 68 DPS (80% pierce) and stuns heavy enemies for 0.45s.',
         cost: 340,
       },
     ],
@@ -57,7 +54,7 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     name: 'Slime Strip',
     shortRole: 'Lane Slow',
     description:
-      'Opens the lane and coats the entire road segment in sticky industrial sludge that slows enemies passing through.',
+      'Opens the lane and slows enemies walking across it.',
     accentColor: '#84cc16',
     opensLane: true,
     chooseCost: 50,
@@ -65,26 +62,23 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     upgrades: [
       {
         tier: 2,
-        name: 'Thickened Tar',
-        shortTag: '50% slow',
-        description:
-          'High-viscosity sludge drags enemies down by 50% while inside the lane.',
+        name: 'Stronger Slow',
+        shortTag: '50% Slow',
+        description: 'Slows enemies inside the lane by 50%.',
         cost: 85,
       },
       {
         tier: 3,
-        name: 'Clinging Residue',
-        shortTag: '55% slow · 2.2s linger',
-        description:
-          'Adhesive coating clings to boots, keeping a 55% slow for 2.2s after leaving the lane.',
+        name: 'Lingering Slow',
+        shortTag: '55% Slow · 2.2s',
+        description: 'Slows enemies by 55% and lasts 2.2s after they leave.',
         cost: 175,
       },
       {
         tier: 4,
-        name: 'Corrosive Muck',
-        shortTag: '60% slow · +15% Vuln',
-        description:
-          'Active bio-sludge slows by 60% (2.5s linger) and makes enemies take +15% damage from all turrets.',
+        name: 'Slow & Bonus Damage',
+        shortTag: '60% Slow · +15% Damage',
+        description: 'Slows enemies by 60% (2.5s) and makes them take +15% damage.',
         cost: 320,
       },
     ],
@@ -95,7 +89,7 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     name: 'Turret Platform',
     shortRole: 'High Ground',
     description:
-      'Stays sealed and invincible while elevating a reinforced pad so any combat turret can be built directly on top with bonus range.',
+      'Keeps the lane sealed and lets you build any turret on top with extra range.',
     accentColor: '#38bdf8',
     opensLane: false,
     chooseCost: 65,
@@ -103,26 +97,23 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     upgrades: [
       {
         tier: 2,
-        name: 'Elevated Optics',
-        shortTag: '+35% range',
-        description:
-          'Hydraulic lift raises the mounted turret higher for +35% attack/view range.',
+        name: 'Range Boost',
+        shortTag: '+35% Range',
+        description: 'Gives the mounted turret +35% attack range.',
         cost: 110,
       },
       {
         tier: 3,
-        name: 'Powered Ammo Feed',
-        shortTag: '+35% range · +22% ROF',
-        description:
-          'Dedicated loader rails grant the perched turret +22% fire rate on top of its range boost.',
+        name: 'Attack Speed Boost',
+        shortTag: '+35% Range · +22% Speed',
+        description: 'Gives the mounted turret +22% attack speed.',
         cost: 220,
       },
       {
         tier: 4,
-        name: 'Command Overdrive',
-        shortTag: '+35% RNG · +22% ROF · +28% DMG',
-        description:
-          'Overclocked platform bus boosts perched turret damage by +28% alongside range and fire rate.',
+        name: 'Damage Boost',
+        shortTag: '+35% RNG · +22% SPD · +28% DMG',
+        description: 'Gives the mounted turret +28% damage.',
         cost: 410,
       },
     ],
@@ -133,7 +124,7 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     name: 'Spotlight Beacon',
     shortRole: 'Vision Cone',
     description:
-      'Stays sealed and projects a rotatable spotlight cone with target priority. Enemies caught in the beam take bonus damage from all turrets.',
+      'Keeps the lane sealed and aims a cone that makes enemies take bonus damage.',
     accentColor: '#facc15',
     opensLane: false,
     chooseCost: 60,
@@ -141,26 +132,23 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     upgrades: [
       {
         tier: 2,
-        name: 'Wide-Beam Floodlight',
-        shortTag: '255u · 68° wide cone',
-        description:
-          'Upgraded reflector lens widens and extends the spotlight cone to 255u range and 68° arc.',
+        name: 'Wider & Longer Cone',
+        shortTag: '255u · 68° Cone',
+        description: 'Expands the spotlight cone to 255u range and 68° width.',
         cost: 100,
       },
       {
         tier: 3,
-        name: 'Target Designation',
-        shortTag: '+32% bonus DMG mark',
-        description:
-          'Laser-linked optics boost the vulnerability mark to +32% damage from all turrets (265u · 72° cone).',
+        name: 'Stronger Damage Mark',
+        shortTag: '+32% Damage Mark',
+        description: 'Marked enemies take +32% damage (265u · 72° cone).',
         cost: 210,
       },
       {
         tier: 4,
-        name: 'Weakpoint Lock',
-        shortTag: '+38% mark · 35% Shred',
-        description:
-          'Thermal paint reveals joints: +38% marked damage and 35% armor stripping on heavy targets (280u · 76° cone).',
+        name: 'Armor Shred Mark',
+        shortTag: '+38% Mark · 35% Shred',
+        description: 'Marked enemies take +38% damage and lose 35% armor (280u · 76° cone).',
         cost: 380,
       },
     ],

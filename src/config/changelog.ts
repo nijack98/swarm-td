@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.6-alpha';
+export const CURRENT_VERSION = 'v0.12.7-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -285,6 +285,9 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Auto-Guide',
   'Skill Tree',
   'Mini Armoury',
+  'Upgrade Panel',
+  'Armoury',
+  'Labels',
   'Cloud Save',
   'localStorage',
   'Side Panel',
@@ -403,6 +406,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.7-alpha',
+    stage: 'Alpha',
+    title: 'Plain-English Upgrade Labels & Descriptions',
+    type: 'Update',
+    changes: [
+      'Replaced jargon Labels in the Armoury, Mini Armoury, and Upgrade Panel with clear names like Attack Speed and Range.',
+      'Renamed all Barricade branch upgrades and global skills into plain English so every purchase reads clearly at a glance.',
+      'Shortened every upgrade description to one punchy sentence with zero stat or cost changes.',
+      'Kept the PC Side Panel preview height fixed to prevent hover jitter and auto-synced all updates to the Manual.',
+    ],
+  },
   {
     version: 'v0.12.6-alpha',
     stage: 'Alpha',
