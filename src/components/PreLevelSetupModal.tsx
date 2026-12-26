@@ -570,10 +570,17 @@ export const PreLevelSetupModal: React.FC<PreLevelSetupModalProps> = ({
         className="shrink-0 w-full max-w-4xl mx-auto rounded-2xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 py-2 sm:px-4 sm:py-2.5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2"
         style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
       >
-        <div className="text-xs text-[var(--sf-text-muted)]">
+        <div
+          data-testid="prelevel-deploy-status"
+          className={`text-xs font-semibold ${
+            canDeploy
+              ? 'text-[var(--sf-text-muted)]'
+              : 'text-[var(--sf-warning-text)]'
+          }`}
+        >
           {canDeploy
             ? `Ready with ${equippedIds.length} equipped ${equippedIds.length === 1 ? 'turret' : 'turrets'}.`
-            : 'Tap at least 1 turret above to equip before deploying.'}
+            : 'Select at least 1 turret to deploy'}
         </div>
         <button
           type="button"

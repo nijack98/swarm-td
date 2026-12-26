@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, BookOpen, CheckCircle2, Info, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, CheckCircle2, Info, RotateCcw, X } from 'lucide-react';
 import { DEFAULT_AVATAR_ID, isAvatarUnlocked, sanitizeAccountProfile } from './config/account';
 import { CURRENT_VERSION } from './config/changelog';
 import { sanitizeEquippedCosmetics } from './config/cosmetics';
@@ -210,6 +210,7 @@ export default function App() {
   const [pendingPlacement, setPendingPlacement] = useState<PendingPlacementInfo | null>(null);
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlayKind>('none');
+  const [confirmingQuickRestart, setConfirmingQuickRestart] = useState(false);
   const [firstDefeatGuideActive, setFirstDefeatGuideActive] = useState(false);
   const [pendingPreLevelSetup, setPendingPreLevelSetup] = useState<{
     level: LevelDef;
@@ -727,6 +728,25 @@ export default function App() {
 
   const handleConfirmPreLevelDeploy = useCallback(() => {
     if (!pendingPreLevelSetup) return;
+    const effectiveLoadoutSave = adminModeRef.current && adminLoadoutOverride
+      ? {
+          ...saveRef.current,
+          unlockedLoadoutSlots: MAX_LOADOUT_SLOTS,
+          equippedLoadout: adminLoadoutOverride,
+        }
+      : saveRef.current;
+    const slots = adminModeRef.current
+      ? MAX_LOADOUT_SLOTS
+      : getUnlockedLoadoutSlots(effectiveLoadoutSave);
+    const equipped = getEquippedTowerIds(
+      getEquippedLoadout(effectiveLoadoutSave),
+      slots
+    );
+    if (equipped.length < 1) {
+      getSharedAudio().playError();
+      showToast('Select at least 1 turret to deploy', 'error');
+      return;
+    }
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -736,6 +756,7 @@ export default function App() {
     getSharedHaptics().deploy();
     const { level, mode, isCustom } = pendingPreLevelSetup;
     setPendingPreLevelSetup(null);
+    setConfirmingQuickRestart(false);
     setSpeedDialOpen(false);
     setActiveOverlay('none');
     setUpgradeSheetOpen(false);
@@ -749,7 +770,22 @@ export default function App() {
       setActiveCustomLevel(null);
       engineRef.current?.startLevel(level.id, mode);
     }
-  }, [pendingPreLevelSetup]);
+  }, [pendingPreLevelSetup, adminLoadoutOverride, showToast]);
+
+  const handleRestartLevel = useCallback(() => {
+    const now = performance.now();
+    if (now - lastAudioNavMsRef.current < 250) return;
+    lastAudioNavMsRef.current = now;
+    setConfirmingQuickRestart(false);
+    setActiveOverlay('none');
+    setUpgradeSheetOpen(false);
+    setSpeedDialOpen(false);
+    setNextWaveExpanded(false);
+    resetBootcampSubTours();
+    setIntelQueue([]);
+    setOutcome(null);
+    engineRef.current?.restartCurrentLevel();
+  }, [resetBootcampSubTours]);
 
   const handleUpdateLoadout = useCallback((nextLoadout: (string | null)[]) => {
     if (adminModeRef.current) {
@@ -1359,6 +1395,14 @@ export default function App() {
         return;
       }
 
+      if (confirmingQuickRestart) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setConfirmingQuickRestart(false);
+        }
+        return;
+      }
+
       if (pendingPreLevelSetup) {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -1531,6 +1575,7 @@ export default function App() {
     hud.isBarricadeSetupPhase,
     activeMenuTab,
     activeOverlay,
+    confirmingQuickRestart,
     activeIntelEnemy,
     activeBootcampStep,
     pendingPlacement,
@@ -1574,6 +1619,11 @@ export default function App() {
           adminMode={adminMode}
           showUndo={isPcSingleClick}
           onUndo={() => engineRef.current?.undoLastAction()}
+          onRequestRestart={() => {
+            getSharedAudio().playMenuToggle(true);
+            getSharedHaptics().uiTap();
+            setConfirmingQuickRestart(true);
+          }}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onOpenFieldManual={handleOpenFieldManualInMatch}
           onOpenMenu={handleOpenMenu}
@@ -1976,20 +2026,66 @@ export default function App() {
             engineRef.current?.retireEndlessRun();
           }}
           onSkipTutorial={handleSkipBootcamp}
-          onRestart={() => {
-            const now = performance.now();
-            if (now - lastAudioNavMsRef.current < 250) return;
-            lastAudioNavMsRef.current = now;
-            setActiveOverlay('none');
-            setUpgradeSheetOpen(false);
-            setNextWaveExpanded(false);
-            resetBootcampSubTours();
-            setIntelQueue([]);
-            setOutcome(null);
-            engineRef.current?.restartCurrentLevel();
-          }}
+          onRestart={handleRestartLevel}
           onQuitToTitle={handleQuitToTitle}
         />
+      )}
+
+      {/* 2-Stage Quick Restart Confirmation Modal */}
+      {showGameplayHud && confirmingQuickRestart && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Restart level confirmation"
+          data-testid="quick-restart-confirm-modal"
+          onClick={() => setConfirmingQuickRestart(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--sf-backdrop)] backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] flex items-center justify-center text-[var(--sf-danger-text)] shrink-0">
+                <RotateCcw className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-lg font-extrabold text-[var(--sf-text)] leading-tight">
+                  Restart level? Are you sure?
+                </h2>
+                <p className="text-xs text-[var(--sf-text-secondary)] mt-1 leading-snug">
+                  This resets the current wave, cash, placed turrets, blueprints, speed, and undo history.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                data-testid="quick-restart-cancel-btn"
+                onClick={() => {
+                  getSharedAudio().playMenuToggle(false);
+                  getSharedHaptics().uiTap();
+                  setConfirmingQuickRestart(false);
+                }}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] font-display text-sm font-bold uppercase tracking-wide transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="quick-restart-confirm-btn"
+                onClick={() => {
+                  getSharedAudio().playDeployConfirm();
+                  getSharedHaptics().place();
+                  handleRestartLevel();
+                }}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[var(--sf-danger-soft)] hover:bg-[var(--sf-danger-border)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] font-display text-sm font-extrabold uppercase tracking-wide transition-colors"
+              >
+                Confirm Restart
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Paused Tower Info & Independent 4-Track Upgrade Sheet Modal (Mobile / Compact only) */}

@@ -85,7 +85,8 @@ export function createDefaultEquippedLoadout(
  * - Clears any slot index >= `unlockedSlots`
  * - Removes unknown or locked turret IDs
  * - Strictly deduplicates (never allows two copies of the same turret)
- * - Falls back to starter unlocked turrets if completely empty/corrupted
+ * - Falls back to starter unlocked turrets ONLY when `raw` is missing/corrupted (not an array),
+ *   so players can intentionally sit at 0 equipped turrets in the Mini Armoury while editing.
  */
 export function sanitizeEquippedLoadout(
   raw: unknown,
@@ -103,7 +104,6 @@ export function sanitizeEquippedLoadout(
     { length: MAX_LOADOUT_SLOTS },
     () => null
   );
-  let equippedCount = 0;
 
   for (let i = 0; i < safeSlots; i++) {
     const val = raw[i];
@@ -113,11 +113,6 @@ export function sanitizeEquippedLoadout(
     if (used.has(val)) continue;
     result[i] = val;
     used.add(val);
-    equippedCount += 1;
-  }
-
-  if (equippedCount === 0) {
-    return createDefaultEquippedLoadout(unlockedTowers, safeSlots);
   }
 
   return result;

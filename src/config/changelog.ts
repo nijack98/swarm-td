@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.12-alpha';
+export const CURRENT_VERSION = 'v0.12.13-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -318,6 +318,7 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Settings',
   'Spotlight',
   'Update Log',
+  'Quick Restart',
   'Header',
   'Tutorial',
   'Bootcamp',
@@ -417,6 +418,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.13-alpha',
+    stage: 'Alpha',
+    title: 'Empty Loadout Control & Quick Restart',
+    type: 'Update',
+    changes: [
+      'Removed auto-refill in the Mini Armoury so you can clear your Loadout down to 0 turrets cleanly.',
+      'Disabled Deploy until at least 1 turret is equipped with a clear inline prompt to guide setup.',
+      'Added a top-bar Quick Restart button with a 2-stage Cancel/Confirm prompt that cleanly resets the run.',
+    ],
+  },
   {
     version: 'v0.12.12-alpha',
     stage: 'Alpha',

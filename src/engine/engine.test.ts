@@ -2882,13 +2882,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.12-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.12-alpha');
-  assert.equal(CHANGELOG.length, 57);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.13-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.13-alpha');
+  assert.equal(CHANGELOG.length, 58);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.13-alpha',
       'v0.12.12-alpha',
       'v0.12.11-alpha',
       'v0.12.10-alpha',
@@ -7437,4 +7438,59 @@ test('v0.12.12-alpha Bootcamp Battlefield-Clear Spotlight & PC/Mobile Upgrade Pa
   assert.equal(overlaySrc.includes('data-battlefield-clear='), true);
   assert.equal(overlaySrc.includes('scrimCutout'), true);
   assert.equal(overlaySrc.includes('targetCutout'), true);
+});
+
+test('v0.12.13-alpha Mini Armoury Empty Loadout Control, Deploy Gating & Quick Restart Confirmation', () => {
+  const fresh = createDefaultSave();
+
+  // 1. Intentionally empty loadout array stays at 0 equipped turrets (no random/starter auto-refill)
+  const emptyArray = [null, null, null, null, null, null, null, null];
+  const keptEmpty = sanitizeEquippedLoadout(emptyArray, fresh.unlockedTowers, 4);
+  assert.equal(keptEmpty.length, 8);
+  assert.equal(keptEmpty.filter((id) => id !== null).length, 0);
+
+  const savedEmpty = updateEquippedLoadoutInSave(fresh, emptyArray);
+  assert.equal(getEquippedLoadout(savedEmpty).filter((id) => id !== null).length, 0);
+
+  // 2. Removing the last equipped turret leaves 0 equipped cleanly
+  const singleOnly = toggleTowerInLoadout(
+    ['vulcan', null, null, null, null, null, null, null],
+    'vulcan',
+    4,
+    fresh.unlockedTowers
+  );
+  assert.equal(singleOnly.action, 'removed');
+  assert.equal(singleOnly.nextLoadout.filter((id) => id !== null).length, 0);
+
+  // 3. Corrupted / non-array save data still safely falls back to defaults
+  const corrupted = sanitizeEquippedLoadout('corrupted', fresh.unlockedTowers, 4);
+  assert.equal(corrupted.filter((id) => id !== null).length, 4);
+
+  // 4. PreLevelSetupModal gates Deploy when < 1 turret equipped with clear inline text
+  const root = path.resolve(process.cwd());
+  const preLevelSrc = fs.readFileSync(
+    path.join(root, 'src/components/PreLevelSetupModal.tsx'),
+    'utf8'
+  );
+  assert.equal(preLevelSrc.includes('disabled={!canDeploy}'), true);
+  assert.equal(preLevelSrc.includes('Select at least 1 turret to deploy'), true);
+
+  // 5. GameHud & App.tsx provide theme-aware Quick Restart with 2-stage confirmation
+  const hudSrc = fs.readFileSync(path.join(root, 'src/components/GameHud.tsx'), 'utf8');
+  assert.equal(hudSrc.includes('data-testid="hud-quick-restart-btn"'), true);
+  assert.equal(hudSrc.includes('onRequestRestart'), true);
+
+  const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  assert.equal(appSrc.includes('data-testid="quick-restart-confirm-modal"'), true);
+  assert.equal(appSrc.includes('data-testid="quick-restart-cancel-btn"'), true);
+  assert.equal(appSrc.includes('data-testid="quick-restart-confirm-btn"'), true);
+  assert.equal(appSrc.includes('Restart level? Are you sure?'), true);
+  assert.equal(appSrc.includes('engineRef.current?.restartCurrentLevel()'), true);
+  assert.equal(appSrc.includes('Select at least 1 turret to deploy'), true);
+
+  // 6. Changelog blue highlights for Mini Armoury, Loadout, and Quick Restart
+  const sysSegs = parseChangelogHighlightSegments('Mini Armoury Loadout Quick Restart');
+  for (const seg of sysSegs.filter((s) => s.text.trim().length > 0)) {
+    assert.equal(seg.tone, 'system', `Expected blue highlight for "${seg.text}"`);
+  }
 });

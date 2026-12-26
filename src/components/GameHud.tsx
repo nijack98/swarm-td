@@ -7,6 +7,7 @@ import {
   Menu,
   Pause,
   Play,
+  RotateCcw,
   Shield,
   Undo2,
   Volume2,
@@ -20,6 +21,7 @@ interface TopHudBarProps {
   adminMode?: boolean;
   showUndo?: boolean;
   onUndo?: () => void;
+  onRequestRestart?: () => void;
   onToggleMute: () => void;
   onOpenFieldManual: () => void;
   onOpenMenu: () => void;
@@ -30,6 +32,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
   adminMode = false,
   showUndo = false,
   onUndo,
+  onRequestRestart,
   onToggleMute,
   onOpenFieldManual,
   onOpenMenu,
@@ -193,6 +196,26 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             <Undo2 className="w-3.5 h-3.5 shrink-0" />
             <span>
               Undo{(hud.undoCount ?? 0) > 0 ? ` (${hud.undoCount})` : ''}
+            </span>
+          </button>
+        )}
+
+        {onRequestRestart && (
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-quick-restart-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onRequestRestart();
+            }}
+            title="Quick Restart Level"
+            aria-label="Quick Restart Level"
+            className="relative w-8 md:w-auto md:px-2.5 h-8 flex items-center justify-center gap-1 rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-danger-soft)] border border-[var(--sf-border)] hover:border-[var(--sf-danger-border)] text-[var(--sf-warning-text)] hover:text-[var(--sf-danger-text)] transition-colors whitespace-nowrap"
+          >
+            <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="hidden md:inline font-display text-xs font-bold uppercase tracking-wide">
+              Restart
             </span>
           </button>
         )}
