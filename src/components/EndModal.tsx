@@ -6,11 +6,11 @@ import {
   Dna,
   Flag,
   GraduationCap,
-  History,
   Home,
   Palette,
   Play,
   RotateCcw,
+  ScrollText,
   Settings,
   SkipForward,
   Skull,
@@ -96,8 +96,9 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             onClick={onOpenChangelog}
             aria-label={`Version ${CURRENT_VERSION} — Open Update Log`}
             title="View Update Log & Roadmap"
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] font-mono-num text-[11px] font-semibold text-[var(--sf-secondary-text)] transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] font-mono-num text-[11px] font-semibold text-[var(--sf-secondary-text)] transition-colors"
           >
+            <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{CURRENT_VERSION}</span>
           </button>
         </div>
@@ -178,7 +179,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           onClick={onOpenChangelog}
           className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-secondary-text)] text-sm font-semibold min-h-[48px]"
         >
-          <History className="w-4 h-4" />
+          <ScrollText className="w-4 h-4 shrink-0" aria-hidden="true" />
           Update Log &amp; Roadmap
         </button>
         {hud.isTutorial && onSkipTutorial && (

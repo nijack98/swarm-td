@@ -136,7 +136,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           : 'settings-section-controls';
     const el = document.querySelector(`[data-testid="${targetTestId}"]`);
     if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.scrollIntoView({ behavior: 'auto', block: 'center' });
     }
   }, [bootcampTourStep]);
 

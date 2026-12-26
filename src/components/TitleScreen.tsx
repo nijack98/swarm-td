@@ -8,9 +8,9 @@ import {
   Compass,
   Dna,
   GraduationCap,
-  History,
   Infinity as InfinityIcon,
   Lock,
+  ScrollText,
   Palette,
   Play,
   Settings,
@@ -401,15 +401,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Compact Top Bar (Order 1 on both Mobile and Desktop) */}
       <header className="order-1 shrink-0 w-full border-b border-[var(--sf-border)] sf-glass-bar">
-        <div className="max-w-5xl mx-auto px-2.5 sm:px-6 min-h-[56px] py-1 flex items-center justify-between gap-1.5 sm:gap-2">
+        <div className="max-w-5xl mx-auto px-2 sm:px-6 min-h-[60px] py-1.5 flex items-center justify-between gap-1 sm:gap-2">
           {/* Left: Compact SWARMFRONT Mark + tiny version tag */}
-          <div className="flex items-center min-w-0">
+          <div className="flex items-center min-w-0 shrink">
             <div className="flex flex-col min-w-0">
-              <SwarmfrontEmblem className="w-[112px] sm:w-[172px] h-auto shrink-0" />
+              <SwarmfrontEmblem className="w-[96px] sm:w-[160px] h-auto shrink-0" />
               <div className="flex items-center gap-1 pl-0.5 leading-none mt-0.5">
                 <span
                   data-testid="top-version-label"
-                  className="font-mono-num text-[11px] font-medium tracking-tight text-[var(--sf-text-muted)] whitespace-nowrap"
+                  className="font-mono-num text-[10px] sm:text-[11px] font-medium tracking-tight text-[var(--sf-text-muted)] whitespace-nowrap"
                 >
                   {CURRENT_VERSION}
                 </span>
@@ -417,7 +417,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <span
                     data-testid="title-admin-badge"
                     title="Admin Mode active — all sectors, modes, turrets & Field Manual unlocked (real save untouched)"
-                    className="font-mono-num text-[11px] font-extrabold uppercase tracking-tight text-[var(--sf-admin-text)] whitespace-nowrap"
+                    className="font-mono-num text-[10px] sm:text-[11px] font-extrabold uppercase tracking-tight text-[var(--sf-admin-text)] whitespace-nowrap"
                   >
                     · ADMIN
                   </span>
@@ -426,7 +426,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
           </div>
 
-          {/* Right: Compact Stars / Biomass readouts + Trophy, Roadmap, Settings icon buttons */}
+          {/* Right: Compact Stars / Biomass readouts + clearly labeled Ranks, Updates & Settings buttons */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {isDraining && (
               <span
@@ -439,7 +439,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
             {/* Compact Combined Stars & Biomass Capsule */}
             <div
-              className={`flex items-center rounded-xl px-2 sm:px-3 min-h-[40px] border transition-colors ${
+              className={`flex items-center rounded-xl px-1.5 sm:px-3 min-h-[40px] border transition-colors ${
                 isDraining
                   ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] animate-pulse'
                   : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)]'
@@ -452,16 +452,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     ? 'Unlimited Stars (Admin Mode)'
                     : `${availableStars} available Stars (${totalStars} earned)`
                 }
-                className="flex items-center gap-1 pr-2 border-r border-[var(--sf-border)]"
+                className="flex items-center gap-0.5 sm:gap-1 pr-1.5 sm:pr-2 border-r border-[var(--sf-border)]"
               >
                 <StarGlyph
                   filled={!isDraining || totalStars > 0}
                   className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"
                 />
                 <span
-                  className={`font-mono-num text-xs sm:text-sm font-bold whitespace-nowrap ${
+                  className={`font-mono-num text-[11px] sm:text-sm font-bold whitespace-nowrap ${
                     isDraining
-                      ? 'text-red-400'
+                      ? 'text-[var(--sf-danger-text)]'
                       : showAdminInfinity
                         ? 'text-[var(--sf-admin-text)]'
                         : 'text-[var(--sf-star-text)]'
@@ -478,21 +478,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     ? 'Unlimited Biomass (Admin Mode)'
                     : `${availableBiomass.toLocaleString()} Biomass available`
                 }
-                className="flex items-center gap-1 pl-2"
+                className="flex items-center gap-0.5 sm:gap-1 pl-1.5 sm:pl-2"
               >
                 <Dna
                   className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
                     isDraining
-                      ? 'text-orange-400'
+                      ? 'text-[var(--sf-accent-text)]'
                       : showAdminInfinity
                         ? 'text-[var(--sf-admin-text)]'
                         : 'text-[var(--sf-bio-text)]'
                   }`}
                 />
                 <span
-                  className={`font-mono-num text-xs sm:text-sm font-bold whitespace-nowrap ${
+                  className={`font-mono-num text-[11px] sm:text-sm font-bold whitespace-nowrap ${
                     isDraining
-                      ? 'text-orange-400'
+                      ? 'text-[var(--sf-accent-text)]'
                       : showAdminInfinity
                         ? 'text-[var(--sf-admin-text)]'
                         : 'text-[var(--sf-bio-text)]'
@@ -503,7 +503,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Leaderboards Trophy Icon Button */}
+            {/* Leaderboards Button */}
             <button
               type="button"
               data-testid="open-leaderboards-btn"
@@ -511,12 +511,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenLeaderboards}
               aria-label="Open Leaderboards"
               title="Leaderboards (Top Biomass Runs)"
-              className="w-11 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+              className="min-w-[48px] min-h-[48px] px-1 sm:px-2.5 lg:px-3 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
             >
-              <Trophy className="w-[18px] h-[18px]" />
+              <Trophy className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px] shrink-0 text-[var(--sf-star-text)]" aria-hidden="true" />
+              <span className="font-display text-[10px] sm:text-xs font-bold uppercase tracking-wide leading-none">
+                <span className="lg:hidden">Ranks</span>
+                <span className="hidden lg:inline">Leaderboards</span>
+              </span>
             </button>
 
-            {/* Update Log / Visual Roadmap Icon Button */}
+            {/* Update Log / Visual Roadmap Button (ScrollText replaces cryptic backward-clock icon) */}
             <button
               type="button"
               data-testid="title-version-badge"
@@ -524,9 +528,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenChangelog}
               aria-label={`Open Update Log and Visual Roadmap (${CURRENT_VERSION})`}
               title={`Update Log & Visual Roadmap (${CURRENT_VERSION})`}
-              className="relative w-11 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+              className="relative min-w-[48px] min-h-[48px] px-1 sm:px-2.5 lg:px-3 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
             >
-              <History className="w-[18px] h-[18px]" />
+              <ScrollText className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px] shrink-0 text-[var(--sf-secondary-text)]" aria-hidden="true" />
+              <span className="font-display text-[10px] sm:text-xs font-bold uppercase tracking-wide leading-none">
+                <span className="lg:hidden">Updates</span>
+                <span className="hidden lg:inline">Update Log</span>
+              </span>
               {!isDraining && unseenCounts.changelog > 0 && (
                 <NotificationDot
                   testId="changelog-unseen-dot"
@@ -535,7 +543,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               )}
             </button>
 
-            {/* Settings Gear Icon Button */}
+            {/* Settings Button */}
             <button
               type="button"
               data-testid="open-settings-btn"
@@ -543,9 +551,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenSettings}
               aria-label="Open Settings"
               title="Settings, Audio, FPS Cap & Dev Tools"
-              className="w-11 sm:w-12 min-h-[48px] flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
+              className="min-w-[48px] min-h-[48px] px-1 sm:px-2.5 lg:px-3 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
             >
-              <Settings className="w-[18px] h-[18px]" />
+              <Settings className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px] shrink-0 text-[var(--sf-text-secondary)]" aria-hidden="true" />
+              <span className="font-display text-[10px] sm:text-xs font-bold uppercase tracking-wide leading-none">
+                Settings
+              </span>
             </button>
           </div>
         </div>
@@ -734,9 +745,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             }
                             onSkipBootcamp?.();
                           }}
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-3 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs sm:text-sm font-bold whitespace-nowrap transition-colors disabled:opacity-50"
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-3 min-h-[48px] rounded-xl bg-transparent hover:bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-muted)] hover:text-[var(--sf-text)] text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-50"
                         >
-                          <SkipForward className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <SkipForward className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
                           <span>Skip Tutorial</span>
                         </button>
                       </div>

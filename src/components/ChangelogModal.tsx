@@ -3,8 +3,8 @@ import {
   Check,
   Clock,
   Compass,
-  History,
   PauseCircle,
+  ScrollText,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -139,7 +139,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 bg-[var(--sf-surface-2)] border-b border-[var(--sf-border)] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <History className="w-5 h-5 text-[var(--sf-log-system)] shrink-0" />
+            <ScrollText className="w-5 h-5 text-[var(--sf-log-system)] shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="font-display text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight">
@@ -184,7 +184,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
                 : 'bg-[var(--sf-surface)] border-[var(--sf-border)] text-[var(--sf-text-secondary)]'
             }`}
           >
-            <History className="w-4 h-4 shrink-0" />
+            <ScrollText className="w-4 h-4 shrink-0" />
             <span>Updates ({CHANGELOG.length})</span>
           </button>
           <button
