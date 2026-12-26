@@ -868,3 +868,151 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
     animation: none;
   }
 }
+
+/* Solid opaque Field Manual sticky bar (overrides Main Menu translucency rule so scrolling cards never bleed behind tabs) */
+.sf-manual-sticky-header,
+.sf-menu-backdrop [data-testid="menu-center-stage"] .sf-manual-sticky-header {
+  background-color: var(--sf-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.sf-manual-sticky-header [role="tablist"],
+.sf-menu-backdrop [data-testid="menu-center-stage"] .sf-manual-sticky-header [role="tablist"] {
+  background-color: var(--sf-surface-2) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+@keyframes manualAimSweep {
+  0%,
+  100% {
+    transform: rotate(-28deg);
+  }
+  50% {
+    transform: rotate(28deg);
+  }
+}
+
+@keyframes manualWaterRipple {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes manualDashFlow {
+  from {
+    stroke-dashoffset: 20;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes manualSpotlightSweep {
+  0%,
+  100% {
+    transform: rotate(-24deg);
+  }
+  50% {
+    transform: rotate(24deg);
+  }
+}
+
+@keyframes manualDotBypass {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes manualDotSlow {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes manualLurePulse {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.manual-aim-sweep {
+  transform-box: view-box;
+  transform-origin: 158px 56px;
+  animation: manualAimSweep 3.2s ease-in-out infinite;
+}
+
+.manual-water-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: manualWaterRipple 2.4s ease-out infinite;
+}
+
+.manual-dash-flow {
+  animation: manualDashFlow 1.1s linear infinite;
+}
+
+.manual-spotlight-sweep {
+  transform-box: view-box;
+  transform-origin: 160px 30px;
+  animation: manualSpotlightSweep 2.9s ease-in-out infinite;
+}
+
+.manual-lure-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: manualLurePulse 1.6s ease-out infinite;
+}
+
+.manual-dot-fast {
+  animation: manualDotBypass 3.2s linear infinite;
+}
+
+.manual-dot-slow {
+  animation: manualDotSlow 5.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .manual-aim-sweep,
+  .manual-water-ripple,
+  .manual-dash-flow,
+  .manual-spotlight-sweep,
+  .manual-lure-pulse,
+  .manual-dot-fast,
+  .manual-dot-slow {
+    animation: none !important;
+  }
+}

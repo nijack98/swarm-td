@@ -90,13 +90,13 @@ export function buildDynamicManualGuideSections(
     {
       id: 'placement',
       badge: '01 · Deployment & Controls',
-      tag: isMobile ? 'Mobile Touch Controls' : 'PC Controls & Keybinds',
+      tag: isMobile ? 'Touch Controls' : 'PC Controls',
       title: isMobile
-        ? 'Touch Placement, 2-Tap Confirm & Clone'
-        : 'Single-Click Deploy, Multi-Place & Rebindable Keys',
+        ? 'Tap to Place, Confirm & Clone'
+        : 'Click to Place, Multi-Place & Aim',
       body: isMobile
-        ? 'Tap or drag any unlocked turret from the tray onto open terrain to preview and confirm placement. Use these touch gestures during battle:'
-        : 'Hover to preview and click once to place or upgrade instantly. Customize any shortcut anytime inside Settings → Controls:',
+        ? 'Tap any turret in the tray, place on open ground, and confirm.'
+        : 'Preview on hover, click to deploy, or hold Shift for rapid clones.',
       highlights: controlHighlights,
       quickLinks: [
         ...linkIfUnlocked('vulcan'),
@@ -108,8 +108,8 @@ export function buildDynamicManualGuideSections(
       id: 'economy',
       badge: '02 · Progression',
       tag: 'Stars & Biomass',
-      title: '2-Currency Economy & Upgrades',
-      body: 'Earn Stars by clearing sector challenges to unlock new weapon platforms in the Armory. Harvest Biomass on every run (even defeats and generated maps) to invest in permanent global Skills and per-turret Biomass tracks with smooth Lv 10 soft-cap scaling.',
+      title: 'Two Currencies, Zero Paywalls',
+      body: 'Stars unlock new gear; Biomass upgrades it permanently—even on defeats.',
       quickLinks: [
         { label: 'View Synergies', target: { tab: 'synergies' } },
         ...linkIfUnlocked('radar'),
@@ -119,8 +119,8 @@ export function buildDynamicManualGuideSections(
       id: 'terrain',
       badge: '03 · Terrain & LOS',
       tag: 'Water & Cover',
-      title: 'Water Zones & Top-Down Cover',
-      body: 'Tall cover blocks direct line-of-sight and creates dark blind zones behind walls — while indirect artillery arcs right over them. Blue water canals host amphibious and naval platforms without consuming precious land build space.',
+      title: 'Cover Blocks Sight, Water Hosts Fleet',
+      body: 'Tall cover casts blind zones behind walls; mortar arcs clear right over.',
       quickLinks: [
         ...linkIfUnlocked('gunboat'),
         ...linkIfUnlocked('mortar'),
@@ -131,10 +131,10 @@ export function buildDynamicManualGuideSections(
       badge: '04 · Trap Slots',
       tag: `${BARRICADE_BRANCHES.length} Invincible Branches`,
       title: 'Direct-Tap Trap Slots',
-      body: 'Every empty BP Trap Slot on the map is already a free ghost blueprint—no loadout slot needed. Tap any empty slot directly to build a solid Barricade Wall or specialize into an unlocked trap branch (unlock extra branches with Stars in the Armoury). Spike & Slime traps stay open and offer optional Lure upgrades:',
+      body: 'Tap any empty BP lane slot directly—no loadout slot needed.',
       highlights: BARRICADE_BRANCHES.map((branch) => ({
         title: `${branch.letter} · ${branch.name} (${branch.shortRole})`,
-        detail: `${branch.opensLane ? 'Opens lane' : 'Keeps lane sealed'} · $${branch.chooseCost} — ${branch.baseTag}${branch.lureUpgrade ? ` · Optional ${branch.lureUpgrade.name} ($${branch.lureUpgrade.cost})` : ''}.`,
+        detail: `${branch.opensLane ? 'Opens lane' : 'Seals lane'} · $${branch.chooseCost} — ${branch.baseTag}${branch.lureUpgrade ? ` · ${branch.lureUpgrade.name} ($${branch.lureUpgrade.cost})` : ''}`,
       })),
       quickLinks: barricadeBranchLinks,
     },
@@ -142,24 +142,24 @@ export function buildDynamicManualGuideSections(
       id: 'missions',
       badge: '05 · Missions & Maps',
       tag: `${LEVEL_DEFS.length} Sectors · Map Gen V2`,
-      title: 'Biome → Level → Mode & Map Generator V2',
-      body: `Deploy across ${LEVEL_DEFS.length} sectors inside ${playableBiomes} active biome (${BIOME_PACKS[0]?.name ?? 'Testing Grounds'}) with Small, Medium, and Large arenas. Later sectors tighten Trap Blueprint slot freedom to reward multi-lane crossfire.`,
+      title: '10 Sectors & Seeded Map Generator',
+      body: `Clear ${LEVEL_DEFS.length} ${BIOME_PACKS[0]?.name ?? 'Testing Grounds'} sectors (${playableBiomes} active biome) to unlock custom SF2 maps.`,
       highlights: [
         {
-          title: 'Bootcamp Tutorial (5 Guided Rounds)',
-          detail: 'First-time unlosable training yard covering interface basics, turret placement, upgrades, cloning, and synergy combos. Can be skipped immediately or replayed anytime from Settings or the Manual.',
+          title: 'Bootcamp (5 Guided Rounds)',
+          detail: 'Unlosable training yard — skip or replay anytime.',
         },
         {
-          title: 'Pre-Level Setup & 8-Slot Loadout',
-          detail: 'Before Wave 1 starts, tap or click turrets in the compact 3-column Mini Armoury to toggle them into open slots (zero duplicates). Slots 1–4 start unlocked and Slots 5–8 unlock with Stars, with permanent Biomass upgrades synced straight from the Armoury.',
+          title: '8-Slot Loadout',
+          detail: 'Slots 1–4 free; 5–8 unlock with Stars before Wave 1.',
         },
         {
           title: '3-Stage Play Flow',
-          detail: 'Pick a Biome pack, choose a Sector (with 1–10 quick-jump pills & size badges), then select Normal, Hardcore, or Endless.',
+          detail: 'Biome → Sector (1–10) → Normal, Hardcore, or Endless.',
         },
         {
-          title: 'Map Generator V2, Seed Sharing & Trap Blueprint Setup',
-          detail: 'Build custom skirmish maps with 6 layout archetypes (Serpent, Split Fork, Pincer, Canal Crossing, Spiral Fortress, Open Arena), crisp 90°/45° paths with zero dead-end stubs, SF2 share codes, and a pre-Wave-1 Trap Blueprint Setup phase where you place ghost blueprints on any lane before activating.',
+          title: 'Map Generator V2',
+          detail: '6 archetypes, zero dead-ends, SF2 seed codes & Trap Blueprint Setup.',
         },
       ],
       quickLinks: [{ label: 'Synergies Guide', target: { tab: 'synergies' } }],
@@ -168,22 +168,8 @@ export function buildDynamicManualGuideSections(
       id: 'account',
       badge: '06 · Account & Cosmetics',
       tag: `${THEME_LIST.length} Themes · ${AVATAR_DEFS.length} Avatars`,
-      title: 'Account Profile, XP & Visual Packs',
-      body: 'Customize your look and identity outside active matches with zero gameplay stat bonuses. Themes and visual packs live inside the dedicated Cosmetics tab and cannot be switched mid-match.',
-      highlights: [
-        {
-          title: `${THEME_LIST.length} Colour Themes (${lightThemes} Light)`,
-          detail: '2 starter themes plus 1 unique colour theme unlocked by clearing each Sector (1–10).',
-        },
-        {
-          title: 'Visual Packs',
-          detail: `${TURRET_SPRITE_PACKS.length} Turret Sprite Packs, ${EFFECT_PACKS.length} Effect Packs (fire, burn, explosions, beams & muzzle flashes), and ${ENEMY_SPRITE_PACKS.length} Enemy Sprite Packs.`,
-        },
-        {
-          title: 'Account, XP & Local-First Sync',
-          detail: `Custom username + permanent #ID tag, ${defaultAvatars} default + ${unlockableAvatars} unlockable Gamer Pictures, 100% cosmetic XP bar & levels, and Local Profile Mode ready for Google & Apple / iCloud.`,
-        },
-      ],
+      title: 'Looks & Profile (Zero Combat Bonus)',
+      body: `${THEME_LIST.length} themes (${lightThemes} light), ${TURRET_SPRITE_PACKS.length} turret / ${EFFECT_PACKS.length} FX / ${ENEMY_SPRITE_PACKS.length} enemy packs & ${defaultAvatars}+${unlockableAvatars} avatars.`,
       quickLinks: [],
     },
   ];
