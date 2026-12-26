@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.10-alpha';
+export const CURRENT_VERSION = 'v0.12.11-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -240,7 +240,6 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Spike',
   'Slime',
   'Lure',
-  'Spotlight',
   'Shambler',
   'Sprinter',
   'Hazmat',
@@ -317,6 +316,9 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Sliders',
   'Slider',
   'Settings',
+  'Spotlight',
+  'Update Log',
+  'Header',
   'Tutorial',
   'Bootcamp',
   'Changelog',
@@ -415,6 +417,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.11-alpha',
+    stage: 'Alpha',
+    title: 'Tutorial Spotlight & UI Polish',
+    type: 'Update',
+    changes: [
+      'Locked scrolling during Bootcamp Tutorial steps and snapped Settings instantly onto the highlighted section.',
+      'Added a theme-aware Spotlight pointer line linking each callout box straight to its active target.',
+      'Trimmed the Skip Tutorial button down so it stays easy to tap without crowding the Header.',
+      'Replaced the Update Log clock icon with a clearer scroll icon and sharpened Header button labels.',
+    ],
+  },
   {
     version: 'v0.12.10-alpha',
     stage: 'Alpha',

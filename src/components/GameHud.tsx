@@ -207,9 +207,12 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           }}
           title="Field Manual (Enemy Encyclopedia)"
           aria-label="Open Field Manual"
-          className="w-8 h-8 flex items-center justify-center rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-accent-text)] transition-colors"
+          className="w-8 md:w-auto md:px-2.5 h-8 flex items-center justify-center gap-1 rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-accent-text)] transition-colors whitespace-nowrap"
         >
-          <BookOpen className="w-4 h-4" />
+          <BookOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="hidden md:inline font-display text-xs font-bold uppercase tracking-wide text-[var(--sf-text)]">
+            Manual
+          </span>
         </button>
 
         <button
@@ -223,17 +226,20 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           }}
           title={hud.muted ? 'Unmute all audio (M)' : 'Mute all audio (M)'}
           aria-label={hud.muted ? 'Unmute all audio' : 'Mute all audio'}
-          className={`w-8 h-8 flex items-center justify-center rounded-md border transition-colors ${
+          className={`w-8 md:w-auto md:px-2.5 h-8 flex items-center justify-center gap-1 rounded-md border transition-colors whitespace-nowrap ${
             hud.muted
               ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
               : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)] text-[var(--sf-text)]'
           }`}
         >
           {hud.muted ? (
-            <VolumeX className="w-4 h-4" />
+            <VolumeX className="w-4 h-4 shrink-0" aria-hidden="true" />
           ) : (
-            <Volume2 className="w-4 h-4" />
+            <Volume2 className="w-4 h-4 shrink-0" aria-hidden="true" />
           )}
+          <span className="hidden md:inline font-display text-xs font-bold uppercase tracking-wide">
+            {hud.muted ? 'Muted' : 'Audio'}
+          </span>
         </button>
 
         <button
@@ -244,10 +250,14 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             e.currentTarget.blur();
             onOpenMenu();
           }}
+          title="Open sector menu (Esc)"
           aria-label="Open sector menu"
-          className="w-8 h-8 flex items-center justify-center rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors"
+          className="w-8 md:w-auto md:px-2.5 h-8 flex items-center justify-center gap-1 rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors whitespace-nowrap"
         >
-          <Menu className="w-4 h-4" />
+          <Menu className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="hidden md:inline font-display text-xs font-bold uppercase tracking-wide">
+            Menu
+          </span>
         </button>
       </div>
     </div>

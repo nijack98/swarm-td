@@ -2171,7 +2171,10 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5">
+            <div
+              data-testid="field-manual-scroll-body"
+              className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5"
+            >
               <TutorialManualPanel
                 unlockedTowers={effectiveSave.unlockedTowers}
                 seenEnemies={effectiveSave.seenEnemies}

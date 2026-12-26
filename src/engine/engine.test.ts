@@ -19,6 +19,7 @@ import {
   getThemePalette,
   isThemeId,
 } from '../config/themes';
+import { computeBootcampTetherGeometry } from '../components/BootcampOverlay';
 import {
   EFFECT_PACKS,
   ENEMY_SPRITE_PACKS,
@@ -2878,13 +2879,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.10-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.10-alpha');
-  assert.equal(CHANGELOG.length, 55);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.11-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.11-alpha');
+  assert.equal(CHANGELOG.length, 56);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.11-alpha',
       'v0.12.10-alpha',
       'v0.12.9-alpha',
       'v0.12.8-alpha',
@@ -7179,9 +7181,88 @@ test('v0.12.10-alpha Trap Blueprint Overhaul, Smart BFS Validation & Zombie Lure
   }
 });
 
+test('UI Polish: Bootcamp tether geometry, scroll-lock guards, and clear header/Update Log icons (no backward-clock History)', () => {
+  // 1. Target directly ABOVE callout (e.g., mobile top-right Manual icon)
+  const above = computeBootcampTetherGeometry(
+    { top: 680, left: 10, width: 370, height: 110 },
+    { top: 4, left: 290, right: 334, bottom: 48, width: 44, height: 44 }
+  );
+  assert.ok(above, 'Tether should render when target is above callout');
+  assert.equal(above.targetIsCompact, true);
+  assert.equal(above.startY, 680);
+  assert.equal(above.endY, 48);
 
+  // 2. Diagonal target ABOVE-RIGHT (desktop corner button -> bottom-left callout)
+  const diag = computeBootcampTetherGeometry(
+    { top: 640, left: 16, width: 372, height: 108 },
+    { top: 6, left: 1190, right: 1258, bottom: 42, width: 68, height: 36 }
+  );
+  assert.ok(diag, 'Diagonal tether should render');
+  assert.equal(diag.targetIsCompact, true);
+  assert.equal(diag.pathD.split(' L ').length, 3, `Diagonal tether should contain an elbow segment (got: ${diag.pathD})`);
 
+  // 3. Large target BELOW callout (e.g., Settings section)
+  const below = computeBootcampTetherGeometry(
+    { top: 48, left: 446, width: 388, height: 106 },
+    { top: 260, left: 320, right: 960, bottom: 620, width: 640, height: 360 }
+  );
+  assert.ok(below, 'Tether should render for non-overlapping section below callout');
+  assert.equal(below.targetIsCompact, false);
+  assert.equal(below.startY, 154);
+  assert.equal(below.endY, 260);
 
+  // 4. Target to the LEFT / RIGHT of callout
+  const leftTether = computeBootcampTetherGeometry(
+    { top: 200, left: 500, width: 320, height: 100 },
+    { top: 210, left: 80, right: 140, bottom: 270, width: 60, height: 60 }
+  );
+  assert.ok(leftTether);
+  assert.equal(leftTether.startX, 500);
+  assert.equal(leftTether.endX, 140);
 
+  const rightTether = computeBootcampTetherGeometry(
+    { top: 200, left: 40, width: 320, height: 100 },
+    { top: 210, left: 600, right: 660, bottom: 270, width: 60, height: 60 }
+  );
+  assert.ok(rightTether);
+  assert.equal(rightTether.startX, 360);
+  assert.equal(rightTether.endX, 600);
 
+  // 5. Overlap & flush (<16px) return null (no mangled stub lines)
+  assert.equal(
+    computeBootcampTetherGeometry(
+      { top: 100, left: 100, width: 200, height: 100 },
+      { top: 150, left: 150, width: 80, height: 80, right: 230, bottom: 230 }
+    ),
+    null
+  );
+  assert.equal(
+    computeBootcampTetherGeometry(
+      { top: 100, left: 100, width: 200, height: 100 },
+      { top: 210, left: 150, right: 230, bottom: 270, width: 80, height: 60 }
+    ),
+    null
+  );
 
+  // 6. Verify backward-clock History icon is replaced across TitleScreen, ChangelogModal, and EndModal
+  const root = path.resolve(process.cwd());
+  for (const rel of [
+    'src/components/TitleScreen.tsx',
+    'src/components/ChangelogModal.tsx',
+    'src/components/EndModal.tsx',
+  ]) {
+    const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.equal(/(<History\b|\bHistory\s*,)/.test(src), false, `${rel} must not use the cryptic History icon`);
+    assert.equal(/\bScrollText\b/.test(src), true, `${rel} should use ScrollText for Update Log`);
+  }
+
+  // 7. Verify BootcampOverlay uses scroll lock, --sf-* tokens only (zero hexes), and 48px+ Skip target
+  const bootcampSrc = fs.readFileSync(
+    path.join(root, 'src/components/BootcampOverlay.tsx'),
+    'utf8'
+  );
+  assert.equal(bootcampSrc.includes('data-bootcamp-scroll-lock'), true);
+  assert.equal(bootcampSrc.includes('bootcamp-tether-svg'), true);
+  assert.equal(bootcampSrc.includes('min-h-[48px]'), true);
+  assert.equal(/#[0-9a-fA-F]{3,8}/.test(bootcampSrc), false, 'BootcampOverlay must have zero hardcoded hexes');
+});
