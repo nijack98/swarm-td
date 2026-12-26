@@ -1039,6 +1039,489 @@ export const TOWER_DEFS: TowerDef[] = [
         "Resets its damage ramp when switching targets — pair with swarm-clearing weapons for trash waves.",
     },
   },
+  // -------------------------------------------------------------------------
+  // 6 ESCALATION TURRETS (v0.15.0-alpha)
+  // -------------------------------------------------------------------------
+  {
+    id: 'marksman',
+    name: 'Marksman',
+    shortRole: 'Precision Sniper',
+    description:
+      'Long-range designated marksman rifle built to pick off Signal Jammers, Field Medics, and weakened elites.',
+    archetype: 'marksman',
+    placementType: 'land',
+    footprintRadius: 18,
+    ignoresLOS: false,
+    unlockedByDefault: false,
+    starUnlockCost: 4,
+    buildCost: 110,
+    accentColor: '#eab308',
+    secondaryColor: '#fef08a',
+    hotkey: '=',
+    tiers: [
+      { damage: 92, range: 290, fireRate: 0.72, upgradeCost: 110, projectileSpeed: 980, armorPierce: 0.45 },
+      { damage: 146, range: 318, fireRate: 0.85, upgradeCost: 150, projectileSpeed: 1060, armorPierce: 0.55 },
+      { damage: 232, range: 348, fireRate: 1.0, upgradeCost: 220, projectileSpeed: 1140, armorPierce: 0.65 },
+    ],
+    tracks: {
+      damage: {
+        id: 'damage',
+        letter: 'A',
+        name: 'Damage',
+        values: [92, 146, 232, 365, 575],
+        upgradeCosts: [85, 220, 550, 1360],
+      },
+      fireRate: {
+        id: 'fireRate',
+        letter: 'B',
+        name: 'Attack Speed',
+        values: [0.72, 0.85, 1.0, 1.18, 1.4],
+        upgradeCosts: [80, 210, 520, 1290],
+      },
+      coreStat: {
+        id: 'coreStat',
+        letter: 'C',
+        name: 'Range & Crit Bonus',
+        values: [290, 318, 348, 378, 410],
+        secondaryValues: [25, 35, 45, 55, 70],
+        upgradeCosts: [75, 195, 490, 1200],
+      },
+      uniquePerk: {
+        name: 'Special Upgrades',
+        tiers: [
+          {
+            rank: 1,
+            name: 'Armor Pierce',
+            shortTag: '+25% Armor Pierce',
+            description: 'High-velocity rounds ignore +25% more armor.',
+            cost: 165,
+          },
+          {
+            rank: 2,
+            name: 'Priority Execute',
+            shortTag: '+40% Supports & <35% HP',
+            description: 'Deals +40% bonus damage to supports and low-HP targets.',
+            cost: 440,
+          },
+          {
+            rank: 3,
+            name: 'Headshot Mark',
+            shortTag: '+20% Mark · 100% Pierce',
+            description: 'Ignores all armor and marks targets for +20% incoming damage.',
+            cost: 1080,
+          },
+        ],
+      },
+    },
+    manual: {
+      placementTip:
+        'Anchor on elevated back-row tiles with long sightlines to snipe supports before they reach your kill zone.',
+      strength:
+        'Extreme single-target range and 3rd-shot crits eliminate Field Medics, Signal Jammers, and low-HP threats.',
+      weakness:
+        'Slow reload struggles against dense swarms and can be blunted by Reactive Breacher ERA without Shred or Acid.',
+    },
+  },
+  {
+    id: 'helios',
+    name: 'Helios Beam',
+    shortRole: 'Thermal Laser',
+    description:
+      'Continuous solar-thermal laser that ramps damage over time and bypasses Reactive Breacher ERA hit caps.',
+    archetype: 'helios',
+    placementType: 'land',
+    footprintRadius: 20,
+    ignoresLOS: false,
+    unlockedByDefault: false,
+    starUnlockCost: 5,
+    buildCost: 130,
+    accentColor: '#fb923c',
+    secondaryColor: '#ffedd5',
+    hotkey: 'H',
+    tiers: [
+      { damage: 13.5, range: 185, fireRate: 6.0, upgradeCost: 130, armorPierce: 0.35 },
+      { damage: 21, range: 204, fireRate: 6.8, upgradeCost: 175, armorPierce: 0.45 },
+      { damage: 33, range: 224, fireRate: 7.7, upgradeCost: 255, armorPierce: 0.55 },
+    ],
+    tracks: {
+      damage: {
+        id: 'damage',
+        letter: 'A',
+        name: 'Damage',
+        values: [13.5, 21, 33, 52, 82],
+        upgradeCosts: [95, 245, 610, 1500],
+      },
+      fireRate: {
+        id: 'fireRate',
+        letter: 'B',
+        name: 'Attack Speed',
+        values: [6.0, 6.8, 7.7, 8.8, 10.0],
+        upgradeCosts: [85, 220, 555, 1380],
+      },
+      coreStat: {
+        id: 'coreStat',
+        letter: 'C',
+        name: 'Heat Ramp & Range',
+        values: [120, 155, 195, 240, 290],
+        secondaryValues: [185, 204, 224, 246, 270],
+        upgradeCosts: [90, 230, 575, 1420],
+      },
+      uniquePerk: {
+        name: 'Special Upgrades',
+        tiers: [
+          {
+            rank: 1,
+            name: 'Solar Melt',
+            shortTag: '+20% Pierce · Burn',
+            description: 'Ignores +20% armor and ignites beam targets with Burn.',
+            cost: 190,
+          },
+          {
+            rank: 2,
+            name: 'Fast Focus',
+            shortTag: '2x Ramp Speed',
+            description: 'Reaches maximum thermal beam output twice as fast.',
+            cost: 500,
+          },
+          {
+            rank: 3,
+            name: 'Prismatic Split',
+            shortTag: '2nd Beam (55% DMG)',
+            description: 'Splits a secondary thermal beam at 55% damage onto a nearby foe.',
+            cost: 1200,
+          },
+        ],
+      },
+    },
+    manual: {
+      placementTip:
+        'Place beside slow zones or straight kill corridors so its continuous laser stays locked without resetting heat.',
+      strength:
+        'Continuous beam ticks bypass Reactive Breacher ERA hit caps and ramp aggressively against Bosses and heavies.',
+      weakness:
+        'Resets heat ramp when switching targets — pair with Cryo or Thumper to hold tough targets in sight.',
+    },
+  },
+  {
+    id: 'ripper',
+    name: 'Ripper',
+    shortRole: 'Ricochet Saw',
+    description:
+      'Industrial sawblade launcher whose spinning discs ricochet up to 3+ times between tightly packed swarm enemies.',
+    archetype: 'ripper',
+    placementType: 'land',
+    footprintRadius: 18,
+    ignoresLOS: false,
+    unlockedByDefault: false,
+    starUnlockCost: 3,
+    buildCost: 95,
+    accentColor: '#cbd5e1',
+    secondaryColor: '#f8fafc',
+    hotkey: 'R',
+    tiers: [
+      { damage: 28, range: 155, fireRate: 1.45, upgradeCost: 95, projectileSpeed: 540, armorPierce: 0.15, pierceCount: 3 },
+      { damage: 44, range: 172, fireRate: 1.75, upgradeCost: 130, projectileSpeed: 580, armorPierce: 0.25, pierceCount: 4 },
+      { damage: 68, range: 190, fireRate: 2.1, upgradeCost: 195, projectileSpeed: 620, armorPierce: 0.35, pierceCount: 5 },
+    ],
+    tracks: {
+      damage: {
+        id: 'damage',
+        letter: 'A',
+        name: 'Damage',
+        values: [28, 44, 68, 106, 162],
+        upgradeCosts: [75, 195, 490, 1210],
+      },
+      fireRate: {
+        id: 'fireRate',
+        letter: 'B',
+        name: 'Attack Speed',
+        values: [1.45, 1.75, 2.1, 2.52, 3.05],
+        upgradeCosts: [70, 185, 465, 1150],
+      },
+      coreStat: {
+        id: 'coreStat',
+        letter: 'C',
+        name: 'Bounces & Range',
+        values: [3, 4, 4, 5, 6],
+        secondaryValues: [155, 172, 190, 210, 232],
+        upgradeCosts: [75, 190, 480, 1180],
+      },
+      uniquePerk: {
+        name: 'Special Upgrades',
+        tiers: [
+          {
+            rank: 1,
+            name: 'Serrated Bleed',
+            shortTag: '+20% Pierce · +10% Vuln',
+            description: 'Blades ignore +20% armor and make hit enemies take +10% damage.',
+            cost: 145,
+          },
+          {
+            rank: 2,
+            name: 'Wide Ricochet',
+            shortTag: '+35% Bounce · No Drop',
+            description: 'Bounces reach 35% farther and deal full damage on every hit.',
+            cost: 395,
+          },
+          {
+            rank: 3,
+            name: 'Twin Sawblades',
+            shortTag: '2 Blades per Volley',
+            description: 'Launches two spinning sawblades per attack at nearby packs.',
+            cost: 960,
+          },
+        ],
+      },
+    },
+    manual: {
+      placementTip:
+        'Position at tight bends and behind Slime Strips so every launched sawblade chains cleanly through dense squads.',
+      strength:
+        'Cheap mid-game ricochet damage that shreds Brood Mites, Shamblers, and clustered light units.',
+      weakness:
+        'Drops efficiency against a lone isolated heavy target without nearby enemies to bounce into.',
+    },
+  },
+  {
+    id: 'torpedo_barge',
+    name: 'Torpedo Barge',
+    shortRole: 'Heavy Naval AoE',
+    description:
+      'Water-only heavy artillery barge that fires high-explosive torpedo salvos with armor-cracking splash.',
+    archetype: 'torpedo_barge',
+    placementType: 'water',
+    footprintRadius: 24,
+    ignoresLOS: false,
+    unlockedByDefault: false,
+    starUnlockCost: 4,
+    buildCost: 120,
+    accentColor: '#0284c7',
+    secondaryColor: '#bae6fd',
+    hotkey: 'B',
+    tiers: [
+      { damage: 78, range: 225, fireRate: 0.85, upgradeCost: 120, splashRadius: 56, projectileSpeed: 390, armorPierce: 0.35 },
+      { damage: 124, range: 250, fireRate: 1.02, upgradeCost: 165, splashRadius: 66, projectileSpeed: 420, armorPierce: 0.45 },
+      { damage: 196, range: 276, fireRate: 1.22, upgradeCost: 235, splashRadius: 76, projectileSpeed: 455, armorPierce: 0.55 },
+    ],
+    tracks: {
+      damage: {
+        id: 'damage',
+        letter: 'A',
+        name: 'Damage',
+        values: [78, 124, 196, 310, 485],
+        upgradeCosts: [90, 235, 585, 1450],
+      },
+      fireRate: {
+        id: 'fireRate',
+        letter: 'B',
+        name: 'Attack Speed',
+        values: [0.85, 1.02, 1.22, 1.46, 1.76],
+        upgradeCosts: [85, 220, 550, 1360],
+      },
+      coreStat: {
+        id: 'coreStat',
+        letter: 'C',
+        name: 'Range & Splash',
+        values: [225, 250, 276, 304, 335],
+        secondaryValues: [56, 66, 76, 88, 102],
+        upgradeCosts: [80, 210, 525, 1300],
+      },
+      uniquePerk: {
+        name: 'Special Upgrades',
+        tiers: [
+          {
+            rank: 1,
+            name: 'Armor Shred Warhead',
+            shortTag: '+22% Armor Shred',
+            description: 'Blast hits strip 22% armor for 4.0s to soften heavy waves.',
+            cost: 175,
+          },
+          {
+            rank: 2,
+            name: 'Twin Torpedo Salvo',
+            shortTag: '2 Torpedoes (65% 2nd)',
+            description: 'Fires a second torpedo dealing 65% splash damage.',
+            cost: 465,
+          },
+          {
+            rank: 3,
+            name: 'Depth-Charge Stun',
+            shortTag: '0.65s Stun · +25% Heavy',
+            description: 'Stuns non-bosses for 0.65s and deals +25% to Armored & Bosses.',
+            cost: 1120,
+          },
+        ],
+      },
+    },
+    manual: {
+      placementTip:
+        'Deploy inside canals and coastal basins to rain heavy AoE shells along shoreline choke points.',
+      strength:
+        'High-impact water-based splash with upgradeable Armor Shred that saves valuable land placement tiles.',
+      weakness:
+        'Restricted strictly to Water tiles and blocked by tall cover between shore and road.',
+    },
+  },
+  {
+    id: 'thumper',
+    name: 'Thumper',
+    shortRole: 'Seismic Slam',
+    description:
+      'Seismic pile-driver emitting radial ground tremors that unburrow Tunnel Burrowers and stun nearby squads.',
+    archetype: 'thumper',
+    placementType: 'land',
+    footprintRadius: 20,
+    ignoresLOS: true,
+    unlockedByDefault: false,
+    starUnlockCost: 3,
+    buildCost: 105,
+    accentColor: '#d97706',
+    secondaryColor: '#fde68a',
+    hotkey: 'T',
+    tiers: [
+      { damage: 34, range: 145, fireRate: 0.78, upgradeCost: 105, splashRadius: 145, armorPierce: 0.2 },
+      { damage: 54, range: 162, fireRate: 0.92, upgradeCost: 145, splashRadius: 162, armorPierce: 0.28 },
+      { damage: 86, range: 180, fireRate: 1.08, upgradeCost: 210, splashRadius: 180, armorPierce: 0.36 },
+    ],
+    tracks: {
+      damage: {
+        id: 'damage',
+        letter: 'A',
+        name: 'Damage',
+        values: [34, 54, 86, 134, 210],
+        upgradeCosts: [75, 195, 490, 1210],
+      },
+      fireRate: {
+        id: 'fireRate',
+        letter: 'B',
+        name: 'Attack Speed',
+        values: [0.78, 0.92, 1.08, 1.28, 1.52],
+        upgradeCosts: [75, 190, 480, 1180],
+      },
+      coreStat: {
+        id: 'coreStat',
+        letter: 'C',
+        name: 'Radius & Stun',
+        values: [145, 162, 180, 200, 222],
+        secondaryValues: [0.35, 0.45, 0.55, 0.68, 0.82],
+        upgradeCosts: [80, 205, 510, 1260],
+      },
+      uniquePerk: {
+        name: 'Special Upgrades',
+        tiers: [
+          {
+            rank: 1,
+            name: 'Tremor Slow',
+            shortTag: '30% Slow · 2.5s',
+            description: 'Ground shockwaves slow hit enemies by 30% for 2.5s.',
+            cost: 155,
+          },
+          {
+            rank: 2,
+            name: 'Fault-Line Fracture',
+            shortTag: '+20% Armor Shred',
+            description: 'Tremors crack enemy plating for 20% Armor Shred.',
+            cost: 415,
+          },
+          {
+            rank: 3,
+            name: 'Aftershock Slam',
+            shortTag: '2nd Pulse (60% DMG)',
+            description: 'Triggers an echoing aftershock dealing 60% extra damage.',
+            cost: 1000,
+          },
+        ],
+      },
+    },
+    manual: {
+      placementTip:
+        'Center near lane junctions where Tunnel Burrowers dive underground so tremors yank them straight back up.',
+      strength:
+        'Unburrows stealth Tunnel Burrowers with a long stun, ignores cover LOS, and slams entire crowds at once.',
+      weakness:
+        'Slow cycle speed and moderate direct damage — pair with Vulcan or Ripper to finish stunned targets.',
+    },
+  },
+  {
+    id: 'emp',
+    name: 'EMP Disruptor',
+    shortRole: 'Shield & Silence',
+    description:
+      'Pulse emitter dealing 3.5x damage to Bio-Shields while silencing Signal Jammers, Medics, and Siphon Leeches.',
+    archetype: 'emp',
+    placementType: 'land',
+    footprintRadius: 18,
+    ignoresLOS: true,
+    unlockedByDefault: false,
+    starUnlockCost: 5,
+    buildCost: 125,
+    accentColor: '#a855f7',
+    secondaryColor: '#e9d5ff',
+    hotkey: 'E',
+    tiers: [
+      { damage: 26, range: 165, fireRate: 0.85, upgradeCost: 125, splashRadius: 165, armorPierce: 0.35 },
+      { damage: 42, range: 182, fireRate: 1.0, upgradeCost: 170, splashRadius: 182, armorPierce: 0.45 },
+      { damage: 66, range: 200, fireRate: 1.18, upgradeCost: 245, splashRadius: 200, armorPierce: 0.55 },
+    ],
+    tracks: {
+      damage: {
+        id: 'damage',
+        letter: 'A',
+        name: 'Damage',
+        values: [26, 42, 66, 102, 158],
+        upgradeCosts: [85, 220, 550, 1360],
+      },
+      fireRate: {
+        id: 'fireRate',
+        letter: 'B',
+        name: 'Attack Speed',
+        values: [0.85, 1.0, 1.18, 1.38, 1.62],
+        upgradeCosts: [85, 220, 555, 1370],
+      },
+      coreStat: {
+        id: 'coreStat',
+        letter: 'C',
+        name: 'Silence & Radius',
+        values: [3.5, 4.1, 4.7, 5.4, 6.2],
+        secondaryValues: [165, 182, 200, 220, 242],
+        upgradeCosts: [85, 225, 560, 1380],
+      },
+      uniquePerk: {
+        name: 'Special Upgrades',
+        tiers: [
+          {
+            rank: 1,
+            name: 'Shield Breaker',
+            shortTag: '4.5x vs Bio-Shields',
+            description: 'EMP pulses deal 4.5x bonus damage to active Bio-Shields.',
+            cost: 180,
+          },
+          {
+            rank: 2,
+            name: 'System Overload',
+            shortTag: '+18% Damage Taken',
+            description: 'Silenced enemies take +18% more damage from all turrets.',
+            cost: 480,
+          },
+          {
+            rank: 3,
+            name: 'Arc Discharge',
+            shortTag: '0.45s Shield-Break Stun',
+            description: 'Shattering a Bio-Shield stuns the target for 0.45s.',
+            cost: 1160,
+          },
+        ],
+      },
+    },
+    manual: {
+      placementTip:
+        'Cover your main Radar cluster and boss lane so EMP bursts disable Signal Jammers and strip Bio-Shields early.',
+      strength:
+        'Deals 3.5x damage to Bio-Shields and silences enemy active abilities across a wide cover-ignoring radius.',
+      weakness:
+        'Lower raw DPS against unshielded swarms — rely on damage dealers to finish silenced targets.',
+    },
+  },
 ];
 
 export const TOWER_BY_ID: Record<string, TowerDef> = Object.fromEntries(

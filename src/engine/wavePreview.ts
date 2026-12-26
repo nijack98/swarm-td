@@ -50,6 +50,18 @@ export function getEnemyShortTraitHint(def: EnemyDef): string {
       return 'Rally & Summon';
     case 'boss_siege_walker':
       return 'Bio-Shield · CBRN';
+    case 'signal_jammer':
+      return 'Jammer Aura';
+    case 'tunnel_burrower':
+      return 'Burrower Stealth';
+    case 'brood_carrier':
+      return 'Spawns Mites';
+    case 'siphon_leech':
+      return 'Shield & Siphon';
+    case 'reactive_breacher':
+      return 'ERA 95 Cap';
+    case 'brood_mite':
+      return 'Fast Larva';
     default:
       return def.classification;
   }

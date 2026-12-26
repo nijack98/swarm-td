@@ -240,6 +240,92 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
           )}
         </>
       )}
+
+      {shape === 'jammer' && (
+        <>
+          <polygon
+            points="20,5 35,20 20,35 5,20"
+            fill={fill}
+            stroke={stroke}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          {!locked && (
+            <>
+              <circle cx="20" cy="20" r="8" fill="none" stroke={visorColor ?? '#e9d5ff'} strokeWidth="1.5" strokeDasharray="3 2" />
+              <circle cx="20" cy="20" r="2.8" fill={visorColor ?? '#f3e8ff'} />
+            </>
+          )}
+        </>
+      )}
+
+      {shape === 'burrower' && (
+        <>
+          <polygon
+            points="35,20 24,10 8,13 8,27 24,30"
+            fill={fill}
+            stroke={stroke}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          {!locked && (
+            <path d="M18 12 L22 20 L18 28" fill="none" stroke="#fef3c7" strokeWidth="2" />
+          )}
+        </>
+      )}
+
+      {shape === 'carrier' && (
+        <>
+          <circle cx="20" cy="20" r="13.5" fill={fill} stroke={stroke} strokeWidth="2.2" />
+          {!locked && (
+            <>
+              <circle cx="15" cy="16" r="3" fill="#fbcfe8" />
+              <circle cx="25" cy="17" r="2.6" fill="#fbcfe8" />
+              <circle cx="20" cy="25" r="3" fill="#fbcfe8" />
+            </>
+          )}
+        </>
+      )}
+
+      {shape === 'leech' && (
+        <>
+          <path
+            d="M35 20 C27 9 11 10 6 20 C11 30 27 31 35 20 Z"
+            fill={fill}
+            stroke={stroke}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          {!locked && (
+            <circle cx="21" cy="20" r="4.5" fill="none" stroke="#cffafe" strokeWidth="1.8" />
+          )}
+        </>
+      )}
+
+      {shape === 'breacher' && (
+        <>
+          <polygon
+            points="14,6 26,6 35,14 35,26 26,34 14,34 5,26 5,14"
+            fill={fill}
+            stroke={stroke}
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          {!locked && (
+            <rect x="13" y="13" width="14" height="14" rx="2" fill="none" stroke="#fecdd3" strokeWidth="2" strokeDasharray="4 2" />
+          )}
+        </>
+      )}
+
+      {shape === 'mite' && (
+        <polygon
+          points="30,20 12,12 16,20 12,28"
+          fill={fill}
+          stroke={stroke}
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+      )}
     </svg>
   );
 };

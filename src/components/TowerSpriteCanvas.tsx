@@ -72,7 +72,9 @@ export const TowerSpriteCanvas: React.FC<TowerSpriteCanvasProps> = ({
       def.archetype === 'barricade' ||
       def.archetype === 'cryo' ||
       def.archetype === 'tesla' ||
-      def.archetype === 'radar'
+      def.archetype === 'radar' ||
+      def.archetype === 'thumper' ||
+      def.archetype === 'emp'
         ? 0
         : -Math.PI * 0.18;
 

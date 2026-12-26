@@ -22,6 +22,8 @@ export interface EnemyArchetypeStats {
   radius: number;
   biomassValue: number;
   isBoss: boolean;
+  reactiveHitCap: number;
+  isMinion: boolean;
 }
 
 export const ENEMY_STATS: EnemyArchetypeStats[] = ENEMY_BY_CODE.map((def) => ({
@@ -37,6 +39,8 @@ export const ENEMY_STATS: EnemyArchetypeStats[] = ENEMY_BY_CODE.map((def) => ({
   radius: def.radius,
   biomassValue: def.biomassValue,
   isBoss: Boolean(def.isBoss),
+  reactiveHitCap: def.reactiveHitCap ?? 0,
+  isMinion: Boolean(def.isMinion),
 }));
 
 /**
@@ -80,12 +84,16 @@ export class EnemyPool {
   readonly acidBurstCooldown: Float32Array;
   readonly spikeStaggerCd: Float32Array;
 
-  // Boss Bio-Shield & Unit Ability Scheduler
+  // Boss Bio-Shield, Escalation Mechanics & Unit Ability Scheduler
   readonly bioShieldHp: Float32Array;
   readonly bioShieldMaxHp: Float32Array;
   readonly bioShieldTimer: Float32Array;
   readonly abilityTimer: Float32Array;
   readonly phaseFlags: Uint8Array;
+  readonly burrowed: Uint8Array;
+  readonly burrowTimer: Float32Array;
+  readonly empSilenceTimer: Float32Array;
+  readonly reactiveHitCap: Float32Array;
 
   readonly hitFlash: Float32Array;
   /** Crisp 2-frame (~34ms) high-contrast white impact flash for Elites/Bosses on Railgun/Synergy hits. */
@@ -149,6 +157,10 @@ export class EnemyPool {
     this.bioShieldTimer = new Float32Array(capacity);
     this.abilityTimer = new Float32Array(capacity);
     this.phaseFlags = new Uint8Array(capacity);
+    this.burrowed = new Uint8Array(capacity);
+    this.burrowTimer = new Float32Array(capacity);
+    this.empSilenceTimer = new Float32Array(capacity);
+    this.reactiveHitCap = new Float32Array(capacity);
 
     this.hitFlash = new Float32Array(capacity);
     this.heavyFlash = new Float32Array(capacity);
@@ -212,6 +224,10 @@ export class EnemyPool {
     this.bioShieldTimer[idx] = 0;
     this.abilityTimer[idx] = 0;
     this.phaseFlags[idx] = 0;
+    this.burrowed[idx] = 0;
+    this.burrowTimer[idx] = 0;
+    this.empSilenceTimer[idx] = 0;
+    this.reactiveHitCap[idx] = 0;
     this.squadBias[idx] = 0;
     this.posInActive[idx] = this.activeCount;
     this.activeList[this.activeCount++] = idx;
@@ -250,6 +266,12 @@ export const PROJ_NAVAL_BULLET = 4;
 export const PROJ_LIGHTNING = 5;
 export const PROJ_ACID = 6;
 export const PROJ_FLAK = 7;
+export const PROJ_SNIPER = 8;
+export const PROJ_HELIOS_BEAM = 9;
+export const PROJ_RIPPER = 10;
+export const PROJ_TORPEDO = 11;
+export const PROJ_THUMPER_RING = 12;
+export const PROJ_EMP_RING = 13;
 
 export class ProjectilePool {
   readonly capacity: number;
@@ -271,6 +293,8 @@ export class ProjectilePool {
   readonly duration: Float32Array;
   readonly targetEnemyIdx: Int32Array;
   readonly sourceSlotIdx: Int16Array;
+  readonly bouncesLeft: Uint8Array;
+  readonly lastHitEnemyIdx: Int32Array;
 
   readonly activeList: Int32Array;
   private readonly posInActive: Int32Array;
@@ -298,6 +322,8 @@ export class ProjectilePool {
     this.duration = new Float32Array(capacity);
     this.targetEnemyIdx = new Int32Array(capacity);
     this.sourceSlotIdx = new Int16Array(capacity);
+    this.bouncesLeft = new Uint8Array(capacity);
+    this.lastHitEnemyIdx = new Int32Array(capacity);
 
     this.activeList = new Int32Array(capacity);
     this.posInActive = new Int32Array(capacity);
@@ -321,6 +347,8 @@ export class ProjectilePool {
     this.active[idx] = 1;
     this.elapsed[idx] = 0;
     this.stunDuration[idx] = 0;
+    this.bouncesLeft[idx] = 0;
+    this.lastHitEnemyIdx[idx] = -1;
     this.posInActive[idx] = this.activeCount;
     this.activeList[this.activeCount++] = idx;
     return idx;
@@ -360,6 +388,12 @@ export const PARTICLE_PALETTE = [
   '#84cc16', // 12: acid lime
   '#14b8a6', // 13: radar teal
   '#f43f5e', // 14: flak rose
+  '#eab308', // 15: marksman gold
+  '#fb923c', // 16: helios solar beam
+  '#cbd5e1', // 17: ripper steel spark
+  '#0284c7', // 18: torpedo deep ocean
+  '#d97706', // 19: thumper seismic amber
+  '#a855f7', // 20: emp / signal jammer violet
 ];
 
 /**

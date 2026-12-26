@@ -9,7 +9,13 @@ export type TowerArchetype =
   | 'acid'
   | 'radar'
   | 'flak'
-  | 'barricade';
+  | 'barricade'
+  | 'marksman'
+  | 'helios'
+  | 'ripper'
+  | 'torpedo_barge'
+  | 'thumper'
+  | 'emp';
 
 export type TowerPlacementType = 'land' | 'water' | 'amphibious' | 'barricade';
 
@@ -67,7 +73,13 @@ export type EnemyArchetype =
   | 'field_medic'
   | 'boss_juggernaut'
   | 'boss_breach_commander'
-  | 'boss_siege_walker';
+  | 'boss_siege_walker'
+  | 'signal_jammer'
+  | 'tunnel_burrower'
+  | 'brood_carrier'
+  | 'siphon_leech'
+  | 'reactive_breacher'
+  | 'brood_mite';
 
 export type EnemyShape =
   | 'triangle'
@@ -78,7 +90,13 @@ export type EnemyShape =
   | 'medic'
   | 'boss_juggernaut'
   | 'boss_commander'
-  | 'boss_walker';
+  | 'boss_walker'
+  | 'jammer'
+  | 'burrower'
+  | 'carrier'
+  | 'leech'
+  | 'breacher'
+  | 'mite';
 
 export type BossAbilityKind = 'none' | 'rally_spawn' | 'bioshield_burst';
 
@@ -110,6 +128,30 @@ export interface EnemyDef {
   color: string;
   shape: EnemyShape;
   isBoss?: boolean;
+  /** Optional explicit Threat Point (TP) budget value anchored to shambler = 1.0 TP. */
+  threatPoints?: number;
+  /** Optional ability weight multiplier for computed TP formula. */
+  tpAbilityWeight?: number;
+  /** True for spawned death minions that do not trigger a first-seen pause modal. */
+  isMinion?: boolean;
+  /** Optional Signal Jammer radius cutting external turret buff bonuses by 50%. */
+  jamRadius?: number;
+  /** Optional Tunnel Burrower underground cycle interval (seconds). */
+  burrowInterval?: number;
+  /** Optional Tunnel Burrower underground duration (seconds). */
+  burrowDuration?: number;
+  /** Optional Brood Carrier death spawn count. */
+  broodMiteCount?: number;
+  /** Optional Brood Carrier death spawn count when burning or acid-melted. */
+  broodCauterizedCount?: number;
+  /** Optional Siphon Leech recharge interval (seconds). */
+  siphonInterval?: number;
+  /** Optional Siphon Leech self/ally heal amount per pulse. */
+  siphonHealAmount?: number;
+  /** Optional Siphon Leech Bio-Shield amount per pulse. */
+  siphonShieldAmount?: number;
+  /** Optional Reactive Breacher post-armor per-hit damage cap (disabled by Shred/Acid). */
+  reactiveHitCap?: number;
   /** Optional Field Medic periodic heal pulse. */
   healInterval?: number;
   healRadius?: number;

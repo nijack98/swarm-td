@@ -2,9 +2,13 @@ import {
   PROJ_ACID,
   PROJ_BULLET,
   PROJ_FLAK,
+  PROJ_HELIOS_BEAM,
   PROJ_MORTAR,
   PROJ_NAVAL_BULLET,
   PROJ_RAIL,
+  PROJ_RIPPER,
+  PROJ_SNIPER,
+  PROJ_TORPEDO,
 } from './pools';
 
 /**
@@ -87,6 +91,14 @@ export function getProjectileVisualRadius(kind: number): number {
       return 5.5;
     case PROJ_RAIL:
       return 3.0; // beam outer half-width
+    case PROJ_SNIPER:
+      return 2.1;
+    case PROJ_HELIOS_BEAM:
+      return 2.8;
+    case PROJ_RIPPER:
+      return 4.0;
+    case PROJ_TORPEDO:
+      return 4.2;
     default:
       return 2.2;
   }

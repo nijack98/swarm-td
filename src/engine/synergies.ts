@@ -32,7 +32,15 @@ export type SynergyId =
   | 'marked_barrage'
   | 'high_ground_shredder'
   | 'coastal_arc'
-  | 'caustic_pyre';
+  | 'caustic_pyre'
+  | 'overwatch_snipe'
+  | 'prism_crossfire'
+  | 'solar_meltdown'
+  | 'shatter_saw'
+  | 'quake_blades'
+  | 'seismic_salvo'
+  | 'blackout_broadside'
+  | 'emp_overcharge';
 
 export interface CombinedArmsSynergyDef {
   id: SynergyId;
@@ -223,6 +231,119 @@ export const COMBINED_ARMS_SYNERGIES: readonly CombinedArmsSynergyDef[] = [
     tacticalNote:
       'Remember Hazmat units resist fire — Acid Spitter covers Pyro’s weakness directly so the choke never leaks CBRN squads.',
   },
+  {
+    id: 'overwatch_snipe',
+    name: 'Overwatch Snipe',
+    formula: 'Spotlight Beacon + Marksman',
+    accentHex: '#eab308',
+    calloutTag: 'MARKED',
+    mechanicKind: 'tactical_combo',
+    requiredTowerIds: ['marksman', 'barricade'],
+    barricadeBranchIds: ['spotlight'],
+    shortSummary: 'Spotlight bonus damage amplifies Marksman headshots.',
+    summary:
+      'Pairing a long-range Marksman with a Spotlight Beacon lets precision crits delete Signal Jammers and Field Medics far before they disrupt your kill zone.',
+    tacticalNote:
+      'Aim the Spotlight cone across the forward lane entrance while Marksman sits safely on a back-row perch.',
+  },
+  {
+    id: 'prism_crossfire',
+    name: 'Prism Crossfire',
+    formula: 'Marksman + Acid Spitter',
+    accentHex: '#a3e635',
+    calloutTag: 'EXECUTE',
+    mechanicKind: 'tactical_combo',
+    requiredTowerIds: ['marksman', 'acid'],
+    shortSummary: 'Acid disables ERA armor so Marksman hits full crits.',
+    summary:
+      'Acid Spitter melts plating and disables Reactive Breacher ERA caps, allowing Marksman precision rounds and 3rd-shot crits to strike for full un-capped damage.',
+    tacticalNote:
+      'Cover heavy-lane entrances with Acid Spitter so your sniper never wastes a crit on the 95-damage ERA cap.',
+  },
+  {
+    id: 'solar_meltdown',
+    name: 'Solar Meltdown',
+    formula: 'Helios Beam + Acid Spitter',
+    accentHex: '#fb923c',
+    calloutTag: 'MELTDOWN',
+    mechanicKind: 'tactical_combo',
+    requiredTowerIds: ['helios', 'acid'],
+    shortSummary: 'Continuous laser + Acid shreds ERA tanks and Bosses.',
+    summary:
+      'Helios Beam already bypasses Reactive Breacher ERA caps, and Acid Spitter strips armor and adds damage vulnerability so ramped solar beams obliterate heavy waves.',
+    tacticalNote:
+      'Lock Helios Beam onto Armored or Strongest inside your Acid splash zone to melt Bosses cleanly.',
+  },
+  {
+    id: 'shatter_saw',
+    name: 'Shatter Saw',
+    formula: 'Cryo Slow + Ripper Blades',
+    accentHex: '#cbd5e1',
+    calloutTag: 'RICOCHET',
+    mechanicKind: 'tactical_combo',
+    requiredTowerIds: ['ripper', 'cryo'],
+    shortSummary: 'Cryo clumps packs for maximum Ripper sawblade bounces.',
+    summary:
+      'Slowing dense waves with Cryo pulls Shamblers and Brood Mites tightly together so every Ripper disc chains all its ricochet bounces without missing.',
+    tacticalNote:
+      'Overlap Cryo with Ripper on sharp corners to shred rush waves on a tight budget.',
+  },
+  {
+    id: 'quake_blades',
+    name: 'Quake & Cleave',
+    formula: 'Thumper Slam + Ripper',
+    accentHex: '#d97706',
+    calloutTag: 'UNBURROW',
+    mechanicKind: 'tactical_combo',
+    requiredTowerIds: ['thumper', 'ripper'],
+    shortSummary: 'Thumper unburrows & stuns packs for Ripper sawblades.',
+    summary:
+      'Thumper slams Tunnel Burrowers back to the surface stunned in a tight cluster, setting up Ripper ricochet blades to clear the whole pack instantly.',
+    tacticalNote:
+      'Place Thumper slightly ahead of Ripper so stunned enemies linger right inside ricochet range.',
+  },
+  {
+    id: 'seismic_salvo',
+    name: 'Seismic Salvo',
+    formula: 'Thumper Stun + Torpedo Barge',
+    accentHex: '#0284c7',
+    calloutTag: 'SALVO',
+    mechanicKind: 'tactical_combo',
+    requiredTowerIds: ['thumper', 'torpedo_barge'],
+    shortSummary: 'Thumper holds squads inside heavy torpedo blast zones.',
+    summary:
+      'Seismic stuns freeze ground packs and unburrow infiltrators along canal banks while Torpedo Barge rains heavy AoE salvos onto the stalled cluster.',
+    tacticalNote:
+      'Ideal for river-crossing sectors where land choke tiles sit within naval barge reach.',
+  },
+  {
+    id: 'blackout_broadside',
+    name: 'Blackout Broadside',
+    formula: 'EMP Disruptor + Torpedo Barge',
+    accentHex: '#a855f7',
+    calloutTag: 'BLACKOUT',
+    mechanicKind: 'tactical_combo',
+    requiredTowerIds: ['emp', 'torpedo_barge'],
+    shortSummary: 'EMP strips shields so Torpedo salvos crush Bosses.',
+    summary:
+      'EMP Disruptor deals 3.5x damage to Bio-Shields and silences Siphon Leeches and Medics so heavy Torpedo Barge explosions deal full un-shielded splash.',
+    tacticalNote:
+      'Time EMP coverage right ahead of your naval kill zone to neutralize shielded bosses.',
+  },
+  {
+    id: 'emp_overcharge',
+    name: 'EMP Overcharge',
+    formula: 'EMP Disruptor + Helios Beam',
+    accentHex: '#c084fc',
+    calloutTag: 'OVERLOAD',
+    mechanicKind: 'tactical_combo',
+    requiredTowerIds: ['emp', 'helios'],
+    shortSummary: 'EMP silence & overload lets Helios melt elites unimpeded.',
+    summary:
+      'EMP silences Signal Jammers and strips Bio-Shields while Helios Beam maintains uninterrupted ramped thermal damage straight through heavy plating.',
+    tacticalNote:
+      'Protects Radar-buffed Helios Beams from losing half their bonus output to Signal Jammers.',
+  },
 ] as const;
 
 export const SYNERGY_BY_ID: Record<SynergyId, CombinedArmsSynergyDef> = Object.fromEntries(
@@ -370,6 +491,10 @@ export function isEliteOrBossEnemy(enemyCode: number, isBossFlag: number): boole
   return (
     enemyCode === ENEMY_BY_ID.armored_brute.code ||
     enemyCode === ENEMY_BY_ID.riot_shielder.code ||
-    enemyCode === ENEMY_BY_ID.field_medic.code
+    enemyCode === ENEMY_BY_ID.field_medic.code ||
+    enemyCode === ENEMY_BY_ID.signal_jammer.code ||
+    enemyCode === ENEMY_BY_ID.brood_carrier.code ||
+    enemyCode === ENEMY_BY_ID.siphon_leech.code ||
+    enemyCode === ENEMY_BY_ID.reactive_breacher.code
   );
 }

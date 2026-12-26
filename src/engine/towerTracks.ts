@@ -173,6 +173,30 @@ export interface ResolvedTowerCombatStats {
   // Flak
   flakMaxRampBonus: number;
   flakRampPerHit: number;
+  // Marksman
+  marksmanCritBonusPct: number;
+  marksmanExecuteMult: number;
+  marksmanMarkBonus: number;
+  // Helios Beam
+  heliosMaxRampBonus: number;
+  heliosRampPerTick: number;
+  heliosSplitBeam: boolean;
+  // Ripper
+  ripperBounces: number;
+  ripperBounceRadius: number;
+  ripperFalloff: number;
+  ripperTwinBlades: boolean;
+  ripperVulnBonus: number;
+  // Torpedo Barge
+  torpedoSalvoCount: number;
+  torpedoSecondMult: number;
+  // Thumper
+  thumperAftershock: boolean;
+  // EMP Disruptor
+  empSilenceDuration: number;
+  empBioShieldMult: number;
+  empVulnBonus: number;
+  empBreakStunDuration: number;
 }
 
 /**
@@ -224,6 +248,24 @@ export function resolveTowerCombatStats(
       radarArmorPierceBonus: 0,
       flakMaxRampBonus: 0,
       flakRampPerHit: 0,
+      marksmanCritBonusPct: 0,
+      marksmanExecuteMult: 1,
+      marksmanMarkBonus: 0,
+      heliosMaxRampBonus: 0,
+      heliosRampPerTick: 0,
+      heliosSplitBeam: false,
+      ripperBounces: 0,
+      ripperBounceRadius: 0,
+      ripperFalloff: 0.85,
+      ripperTwinBlades: false,
+      ripperVulnBonus: 0,
+      torpedoSalvoCount: 1,
+      torpedoSecondMult: 0,
+      thumperAftershock: false,
+      empSilenceDuration: 0,
+      empBioShieldMult: 1,
+      empVulnBonus: 0,
+      empBreakStunDuration: 0,
     };
   }
 
@@ -267,6 +309,24 @@ export function resolveTowerCombatStats(
   let radarArmorPierceBonus = 0;
   let flakMaxRampBonus = 0;
   let flakRampPerHit = 0;
+  let marksmanCritBonusPct = 0;
+  let marksmanExecuteMult = 1;
+  let marksmanMarkBonus = 0;
+  let heliosMaxRampBonus = 0;
+  let heliosRampPerTick = 0;
+  let heliosSplitBeam = false;
+  let ripperBounces = 0;
+  let ripperBounceRadius = 0;
+  let ripperFalloff = 0.85;
+  let ripperTwinBlades = false;
+  let ripperVulnBonus = 0;
+  let torpedoSalvoCount = 1;
+  let torpedoSecondMult = 0;
+  let thumperAftershock = false;
+  let empSilenceDuration = 0;
+  let empBioShieldMult = 1;
+  let empVulnBonus = 0;
+  let empBreakStunDuration = 0;
 
   if (def.archetype === 'kinetic') {
     range = corePrimary;
@@ -345,6 +405,62 @@ export function resolveTowerCombatStats(
     shredAmount = perk >= 3 ? 0.25 : 0;
     shredDuration = perk >= 3 ? 3.5 : 0;
     projectileSpeed = 760 + rateIdx * 36;
+  } else if (def.archetype === 'marksman') {
+    range = corePrimary;
+    marksmanCritBonusPct = coreSecondary > 0 ? coreSecondary : 25;
+    armorPierce = perk >= 3 ? 1.0 : 0.45 + (perk >= 1 ? 0.25 : 0);
+    marksmanExecuteMult = perk >= 2 ? 1.4 : 1;
+    marksmanMarkBonus = perk >= 3 ? 0.2 : 0;
+    projectileSpeed = 980 + rateIdx * 40;
+  } else if (def.archetype === 'helios') {
+    heliosMaxRampBonus = corePrimary / 100;
+    heliosRampPerTick = perk >= 2 ? 0.18 : 0.09;
+    range = coreSecondary > 0 ? coreSecondary : t0.range;
+    armorPierce = 0.35 + (perk >= 1 ? 0.2 : 0);
+    if (perk >= 1) {
+      burnDps = baseDamage * 2.2;
+      burnDuration = 2.6;
+    }
+    heliosSplitBeam = perk >= 3;
+  } else if (def.archetype === 'ripper') {
+    ripperBounces = corePrimary;
+    pierceCount = corePrimary;
+    range = coreSecondary > 0 ? coreSecondary : t0.range;
+    ripperBounceRadius = (86 + coreIdx * 6) * (perk >= 2 ? 1.35 : 1);
+    ripperFalloff = perk >= 2 ? 1.0 : 0.85;
+    ripperTwinBlades = perk >= 3;
+    ripperVulnBonus = perk >= 1 ? 0.1 : 0;
+    armorPierce = 0.15 + (perk >= 1 ? 0.2 : 0);
+    projectileSpeed = 540 + rateIdx * 28;
+  } else if (def.archetype === 'torpedo_barge') {
+    range = corePrimary;
+    splashRadius = coreSecondary > 0 ? coreSecondary : 56;
+    shredAmount = perk >= 1 ? 0.22 : 0;
+    shredDuration = perk >= 1 ? 4.0 : 0;
+    torpedoSalvoCount = perk >= 2 ? 2 : 1;
+    torpedoSecondMult = perk >= 2 ? 0.65 : 0;
+    stunDuration = perk >= 3 ? 0.65 : 0;
+    bossHeavyBonusMult = perk >= 3 ? 1.25 : 1;
+    armorPierce = 0.35 + coreIdx * 0.05;
+    projectileSpeed = 390 + rateIdx * 22;
+  } else if (def.archetype === 'thumper') {
+    range = corePrimary;
+    splashRadius = corePrimary;
+    stunDuration = coreSecondary > 0 ? coreSecondary : 0.35;
+    slowFactor = perk >= 1 ? 0.3 : 0;
+    slowDuration = perk >= 1 ? 2.5 : 0;
+    shredAmount = perk >= 2 ? 0.2 : 0;
+    shredDuration = perk >= 2 ? 4.0 : 0;
+    thumperAftershock = perk >= 3;
+    armorPierce = 0.2 + coreIdx * 0.04;
+  } else if (def.archetype === 'emp') {
+    empSilenceDuration = corePrimary;
+    range = coreSecondary > 0 ? coreSecondary : t0.range;
+    splashRadius = range;
+    empBioShieldMult = perk >= 1 ? 4.5 : 3.5;
+    empVulnBonus = perk >= 2 ? 0.18 : 0;
+    empBreakStunDuration = perk >= 3 ? 0.45 : 0;
+    armorPierce = 0.35 + coreIdx * 0.05;
   }
 
   const tb = mods.turretBonuses?.[def.id];
@@ -400,6 +516,24 @@ export function resolveTowerCombatStats(
     radarArmorPierceBonus,
     flakMaxRampBonus,
     flakRampPerHit,
+    marksmanCritBonusPct,
+    marksmanExecuteMult,
+    marksmanMarkBonus,
+    heliosMaxRampBonus,
+    heliosRampPerTick,
+    heliosSplitBeam,
+    ripperBounces,
+    ripperBounceRadius,
+    ripperFalloff,
+    ripperTwinBlades,
+    ripperVulnBonus,
+    torpedoSalvoCount,
+    torpedoSecondMult,
+    thumperAftershock,
+    empSilenceDuration: empSilenceDuration * mods.statusMasteryMult,
+    empBioShieldMult,
+    empVulnBonus,
+    empBreakStunDuration,
   };
 }
 
@@ -459,6 +593,24 @@ export function formatTrackStatValue(
   }
   if (def.archetype === 'flak') {
     return `+${Math.round(primary)}% Ramp · ${Math.round(secondary ?? 175)}u`;
+  }
+  if (def.archetype === 'marksman') {
+    return `${Math.round(primary)}u · +${Math.round(secondary ?? 25)}% Crit`;
+  }
+  if (def.archetype === 'helios') {
+    return `+${Math.round(primary)}% Heat · ${Math.round(secondary ?? 185)}u`;
+  }
+  if (def.archetype === 'ripper') {
+    return `${Math.round(primary)} Bounces · ${Math.round(secondary ?? 155)}u`;
+  }
+  if (def.archetype === 'torpedo_barge') {
+    return `${Math.round(primary)}u · ${Math.round(secondary ?? 56)}u AoE`;
+  }
+  if (def.archetype === 'thumper') {
+    return `${Math.round(primary)}u · ${(secondary ?? 0.35).toFixed(2)}s Stun`;
+  }
+  if (def.archetype === 'emp') {
+    return `${primary.toFixed(1)}s Silence · ${Math.round(secondary ?? 165)}u`;
   }
   return `${primary}`;
 }

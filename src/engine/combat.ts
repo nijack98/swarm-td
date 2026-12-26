@@ -33,10 +33,44 @@ export interface DamageResolutionInput {
    * proportionally by `tickDt` so low-DPS DoTs never get floored to 60 DPS at 60 FPS.
    */
   tickDt?: number;
+  /** Optional Reactive Breacher post-armor per-hit damage cap (0 = none). */
+  reactiveHitCap?: number;
+  /** True when enemy currently has Acid DoT active (disables ERA hit cap). */
+  acidActive?: boolean;
+  /** True for continuous Helios Beam hits (bypasses ERA hit cap). */
+  bypassesEraCap?: boolean;
+  /** Optional multiplier applied against active Bio-Shields (EMP = 3.5x..4.5x). */
+  bioShieldDamageMult?: number;
 }
 
 export const BOSS_SLOW_RESISTANCE = 0.5;
 export const BOSS_MAX_SLOW_FACTOR = 0.35;
+export const SIGNAL_JAMMER_BONUS_PENALTY = 0.5;
+export const REACTIVE_BREACHER_HIT_CAP = 95;
+export const EMP_BASE_BIOSHIELD_MULT = 3.5;
+
+/**
+ * Signal Jammer cuts positive external buff bonuses by 50% — never below 0%
+ * (so resulting turret stat multipliers never drop beneath 100% base stats).
+ */
+export function applySignalJammerToBuffBonus(
+  bonusPct: number,
+  isJammed: boolean
+): number {
+  const safe = Math.max(0, bonusPct);
+  if (!isJammed) return safe;
+  return safe * (1 - SIGNAL_JAMMER_BONUS_PENALTY);
+}
+
+/**
+ * Brood Carrier spawns 3 Brood Mites on death, or 2 if cauterized by Burn or Acid.
+ */
+export function computeBroodCarrierMiteCount(
+  burnTimer: number,
+  acidTimer: number
+): number {
+  return burnTimer > 0 || acidTimer > 0 ? 2 : 3;
+}
 
 export interface DamageResolutionResult {
   totalDamage: number;
@@ -44,6 +78,7 @@ export interface DamageResolutionResult {
   hpDamage: number;
   remainingShieldHp: number;
   frontalBlocked: boolean;
+  eraCapped: boolean;
 }
 
 /**
@@ -107,7 +142,7 @@ export function computeEffectiveMoveSpeed(
 
 /**
  * Resolves a single hit against an enemy's defenses (Armor, Flat Armor, Shred,
- * Frontal Riot Shield, Fire/Burn Resistance, +20% Shred amplification, and Boss Bio-Shield).
+ * Frontal Riot Shield, Fire/Burn Resistance, +20% Shred amplification, ERA hit cap, and Bio-Shield).
  */
 export function resolveEnemyDamage(
   input: DamageResolutionInput
@@ -172,14 +207,35 @@ export function resolveEnemyDamage(
     dmg *= 1 + input.damageTakenBonus;
   }
 
-  // 6. Boss Bio-Shield absorption
+  // 5c. Reactive Breacher ERA post-armor per-hit cap (disabled by Shred, Acid, or Helios Beam)
+  let eraCapped = false;
+  const eraActive =
+    (input.reactiveHitCap ?? 0) > 0 &&
+    !input.shredActive &&
+    !input.acidActive &&
+    !input.bypassesEraCap;
+  if (eraActive && dmg > input.reactiveHitCap!) {
+    dmg = input.reactiveHitCap!;
+    eraCapped = true;
+  }
+
+  // 6. Bio-Shield absorption (supports EMP bonus multiplier vs shields)
   let shieldAbsorbed = 0;
   let remainingShieldHp = Math.max(0, input.bioShieldHp);
   let hpDamage = dmg;
+  const shieldMult = Math.max(1, input.bioShieldDamageMult ?? 1);
   if (remainingShieldHp > 0) {
-    shieldAbsorbed = Math.min(remainingShieldHp, dmg);
-    remainingShieldHp -= shieldAbsorbed;
-    hpDamage = dmg - shieldAbsorbed;
+    const effectiveVsShield = dmg * shieldMult;
+    if (effectiveVsShield <= remainingShieldHp) {
+      shieldAbsorbed = effectiveVsShield;
+      remainingShieldHp -= effectiveVsShield;
+      hpDamage = 0;
+    } else {
+      shieldAbsorbed = remainingShieldHp;
+      const leftoverFraction = Math.max(0, 1 - remainingShieldHp / effectiveVsShield);
+      remainingShieldHp = 0;
+      hpDamage = dmg * leftoverFraction;
+    }
   }
 
   return {
@@ -188,6 +244,7 @@ export function resolveEnemyDamage(
     hpDamage,
     remainingShieldHp,
     frontalBlocked,
+    eraCapped,
   };
 }
 

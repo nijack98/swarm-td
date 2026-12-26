@@ -736,7 +736,7 @@ test('2-Currency Economy: Stars unlock Towers ONLY, Biomass funds Skill Tree + 1
   let save = createDefaultSave();
   assert.equal(save.version, SAVE_SCHEMA_VERSION);
   assert.equal(save.unlockedTowers.length, 4); // Vulcan, Pyro, Gunboat, Barricade
-  assert.equal(TOWER_DEFS.length, 11);
+  assert.equal(TOWER_DEFS.length, 17);
   assert.equal(isLevelUnlocked(save, 0), true);
   assert.equal(isLevelUnlocked(save, 1), false);
   assert.equal(isHardcoreUnlocked(save, 'lvl_1'), false);
@@ -1554,10 +1554,10 @@ test('Endless Mode generates indefinitely escalating waves mixing all 6 archetyp
 });
 
 test('Data-driven Military Zombie Roster & 3 Unique Bosses sync 1:1 with ENEMY_STATS and rollout cleanly across Levels 1-3', () => {
-  assert.equal(ENEMY_DEFS.length, 9);
+  assert.equal(ENEMY_DEFS.length, 15);
   assert.equal(ENEMY_STATS.length, ENEMY_DEFS.length);
   assert.equal(ENEMY_BY_ID.shambler.name, 'Shambler');
-  assert.equal(ENEMY_DEFS.filter((e) => !e.isBoss).length, 6);
+  assert.equal(ENEMY_DEFS.filter((e) => !e.isBoss).length, 12);
   assert.equal(ENEMY_DEFS.filter((e) => e.isBoss).length, 3);
 
   for (const def of ENEMY_DEFS) {
@@ -2053,7 +2053,7 @@ test('Non-destructive Admin Mode unlocks all levels/modes & infinite Armory/Skil
 
 test('Independent 4-Track Tower Upgrades (Tracks A/B/C 5-tier + Track D 3-tier Unique Perk) & 70% Sell Refund', () => {
   const combatTowers = TOWER_DEFS.filter((t) => t.placementType !== 'barricade');
-  assert.equal(combatTowers.length, 10);
+  assert.equal(combatTowers.length, 16);
   const baseMods = computePlayerModifiers(createDefaultSave());
 
   for (const def of combatTowers) {
@@ -2381,7 +2381,7 @@ test('2-Stage Upgrade Preview computes accurate stat deltas, ghost flags, and in
 });
 
 test('Combined Arms Synergies (v0.9.0-alpha): Thermal Detonation, Cryo Shatter, and Railgun +20% Armor Shred amp', () => {
-  assert.equal(COMBINED_ARMS_SYNERGIES.length, 12);
+  assert.equal(COMBINED_ARMS_SYNERGIES.length, 20);
   assert.equal(ARMOR_SHRED_DAMAGE_AMP, 0.2);
   assert.equal(ARMOR_SHRED_MIN_DURATION, 4.5);
   assert.equal(CRYO_SHATTER_MAX_TARGETS, 4);
@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.13.2-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.13.2-alpha');
-  assert.equal(CURRENT_SERIES_NAME, 'Iron Curtain');
-  assert.equal(CHANGELOG.length, 69);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.15.0-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.15.0-alpha');
+  assert.equal(CURRENT_SERIES_NAME, 'Escalation');
+  assert.equal(CHANGELOG.length, 70);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.15.0-alpha',
       'v0.13.2-alpha',
       'v0.13.1-alpha',
       'v0.13.0-alpha',
@@ -3157,8 +3158,8 @@ test('v0.9.6-alpha Lv 10 Smooth Soft-Cap diminishing returns & Per-Turret 3-Trac
   assert.ok(computeSoftCappedEffectiveLevels(15) > computeSoftCappedEffectiveLevels(10));
   assert.ok(computeSoftCappedEffectiveLevels(15) < 15);
 
-  // 18 per-turret tracks (3 tracks x 6 combat turrets)
-  assert.equal(TURRET_UPGRADE_DEFS.length, 30);
+  // Per-turret tracks (3 tracks x 16 combat turrets)
+  assert.equal(TURRET_UPGRADE_DEFS.length, 48);
   assert.equal(UPGRADE_NODES.length, 6);
 
   // Locked turrets cannot be upgraded; unlocked combat turrets scale resolveTowerCombatStats directly
@@ -4520,7 +4521,7 @@ test('v0.10.0-alpha 12 Colour Themes (Sectors 1-10), Light Themes & Cosmetic Pac
   assert.equal(EFFECT_PACKS.length, 3);
   assert.equal(ENEMY_SPRITE_PACKS.length, 2);
   for (const fx of EFFECT_PACKS) {
-    assert.equal(fx.particlePalette.length, 15);
+    assert.equal(fx.particlePalette.length, 21);
     assert.equal(fx.flameConeStops.length, 3);
   }
   for (const ep of ENEMY_SPRITE_PACKS) {
@@ -4656,8 +4657,8 @@ test('v0.11.0-alpha Dynamic Data-Driven Manual, 12 All-Turret Synergies, Conduct
   }
 
   // 2. Every synergy references valid turret IDs and optional barricade branches
-  assert.equal(COMBINED_ARMS_SYNERGIES.length, 12);
-  assert.equal(Object.keys(SYNERGY_BY_ID).length, 12);
+  assert.equal(COMBINED_ARMS_SYNERGIES.length, 20);
+  assert.equal(Object.keys(SYNERGY_BY_ID).length, 20);
   for (const syn of COMBINED_ARMS_SYNERGIES) {
     assert.ok(syn.requiredTowerIds.length >= 2);
     for (const reqId of syn.requiredTowerIds) {
@@ -4702,8 +4703,8 @@ test('v0.11.0-alpha Dynamic Data-Driven Manual, 12 All-Turret Synergies, Conduct
     true
   );
 
-  // Admin Mode reveals all 12 synergies without mutating save
-  assert.equal(getUnlockedSynergies(freshSave.unlockedTowers, true).length, 12);
+  // Admin Mode reveals all 20 synergies without mutating save
+  assert.equal(getUnlockedSynergies(freshSave.unlockedTowers, true).length, 20);
 
   // 4. Conductive Surge live engine math (+20% Tesla chain damage on chilled/slowed targets)
   assert.equal(CONDUCTIVE_SURGE_SLOW_AMP, 0.2);
@@ -8095,8 +8096,8 @@ test('v0.13.0-alpha Iron Curtain Series Badge, Reduced-Motion Glow & Balance Mil
   const modalSrc = fs.readFileSync(path.join(root, 'src/components/ChangelogModal.tsx'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
 
-  // 1. Version & Series Name exports (Iron Curtain remains active)
-  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Iron Curtain');
+  // 1. Version & Series Name exports remain active
+  assert.ok(changelogMod.CURRENT_SERIES_NAME.length > 0);
 
   // 2. TitleScreen & ChangelogModal integration (responsive mobile-safe pill)
   assert.equal(titleSrc.includes('CURRENT_SERIES_NAME'), true);
@@ -8307,9 +8308,8 @@ test('v0.13.2-alpha Export / Import Save Code Tool: Round-Trip, Checksum Validat
   assert.equal(/#[0-9a-fA-F]{3,8}/.test(sectionSlice), false, 'Save Data UI must not hardcode hex colors');
 
   // 4. v0.13.2-alpha changelog highlights Settings and Save Data in blue
-  const top = changelogMod.CHANGELOG[0];
-  assert.equal(top.version, 'v0.13.2-alpha');
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.13.2-alpha');
+  const top = changelogMod.CHANGELOG.find((e) => e.version === 'v0.13.2-alpha');
+  assert.ok(top, 'Missing v0.13.2-alpha changelog entry');
   const segs = top.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
@@ -8318,5 +8318,142 @@ test('v0.13.2-alpha Export / Import Save Code Tool: Round-Trip, Checksum Validat
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.15.0-alpha Escalation Phase 1: TP Budget, 5 New Enemies, 6 New Turrets & Series Badge', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const enemiesMod = await import('../config/enemies');
+  const levelsMod = await import('../config/levels');
+  const combatMod = await import('./combat');
+  const changelogMod = await import('../config/changelog');
+
+  // 1. TP Budget anchored to shambler = 1.0 TP + economy ratios ($0.70-$1.40/TP, 6-10 Biomass/TP)
+  assert.equal(enemiesMod.computeEnemyThreatPoints(enemiesMod.ENEMY_BY_ID.shambler), 1.0);
+  const expectedTP: Partial<Record<keyof typeof enemiesMod.ENEMY_BY_ID, number>> = {
+    signal_jammer: 9.5,
+    tunnel_burrower: 8.5,
+    brood_carrier: 12,
+    siphon_leech: 9.5,
+    reactive_breacher: 34,
+  };
+  for (const [id, tp] of Object.entries(expectedTP) as [keyof typeof enemiesMod.ENEMY_BY_ID, number][]) {
+    const def = enemiesMod.ENEMY_BY_ID[id];
+    assert.ok(def, `Missing Escalation enemy ${id}`);
+    assert.equal(enemiesMod.computeEnemyThreatPoints(def), tp, `${id} TP mismatch`);
+    const goldPerTP = def.bounty / tp;
+    const bioPerTP = def.biomassValue / tp;
+    assert.ok(
+      goldPerTP >= 0.7 && goldPerTP <= 1.4,
+      `${id} gold/TP ${goldPerTP.toFixed(2)} out of [0.70, 1.40]`
+    );
+    assert.ok(
+      bioPerTP >= 6 && bioPerTP <= 10,
+      `${id} biomass/TP ${bioPerTP.toFixed(2)} out of [6, 10]`
+    );
+  }
+
+  // 2. TP swap helper preserves wave TP budget within rounding tolerance
+  const lvl1Wave = levelsMod.LEVEL_DEFS[0].waves[2];
+  const beforeBudget = levelsMod.computeWaveThreatBudget(lvl1Wave);
+  const swappedGroups = levelsMod.swapWaveGroupByTP(lvl1Wave.groups, 'shambler', 'signal_jammer', 0.5);
+  const afterBudget = levelsMod.computeWaveThreatBudget({ groups: swappedGroups });
+  const tpDrift = Math.abs(afterBudget.totalTP - beforeBudget.totalTP) / Math.max(1, beforeBudget.totalTP);
+  assert.ok(tpDrift <= 0.12, `TP drift too large after swap: ${(tpDrift * 100).toFixed(1)}%`);
+  assert.equal(swappedGroups.some((g) => g.enemyType === 'signal_jammer'), true);
+
+  // 3. Signal Jammer cuts external buff bonuses by 50% (never below 100% base stats)
+  assert.equal(combatMod.applySignalJammerToBuffBonus(40, true), 20);
+  assert.equal(combatMod.applySignalJammerToBuffBonus(0, true), 0);
+
+  // 4. Brood Carrier spawns 3 Brood Mites normally, 2 if burning or acid-melted
+  assert.equal(combatMod.computeBroodCarrierMiteCount(0, 0), 3);
+  assert.equal(combatMod.computeBroodCarrierMiteCount(2, 0), 2);
+  assert.equal(combatMod.computeBroodCarrierMiteCount(0, 2), 2);
+
+  // 5. Reactive Breacher ERA 95 post-armor cap & Shred / Acid / Helios bypass + EMP 3.5x Bio-Shield mult
+  const eraBase = {
+    rawDamage: 250,
+    armor: 0.44,
+    flatArmor: 10,
+    armorPierce: 0.5,
+    shredAmount: 0,
+    isFireDamage: false,
+    burnResistance: 0,
+    isAoE: false,
+    enemyAngle: 0,
+    frontalReduction: 0,
+    bioShieldHp: 0,
+    reactiveHitCap: 95,
+  };
+  const capped = combatMod.resolveEnemyDamage({ ...eraBase, shredActive: false, acidActive: false });
+  assert.equal(capped.eraCapped, true);
+  assert.equal(capped.hpDamage, 95);
+
+  const shredBypass = combatMod.resolveEnemyDamage({ ...eraBase, shredActive: true, shredAmount: 0.25 });
+  assert.equal(shredBypass.eraCapped, false);
+  assert.ok(shredBypass.hpDamage > 95);
+
+  const acidBypass = combatMod.resolveEnemyDamage({ ...eraBase, acidActive: true });
+  assert.equal(acidBypass.eraCapped, false);
+  assert.ok(acidBypass.hpDamage > 95);
+
+  const heliosBypass = combatMod.resolveEnemyDamage({ ...eraBase, bypassesEraCap: true });
+  assert.equal(heliosBypass.eraCapped, false);
+  assert.ok(heliosBypass.hpDamage > 95);
+
+  const empShieldHit = combatMod.resolveEnemyDamage({
+    ...eraBase,
+    reactiveHitCap: 0,
+    armor: 0,
+    flatArmor: 0,
+    rawDamage: 20,
+    bioShieldHp: 100,
+    bioShieldDamageMult: 3.5,
+  });
+  assert.equal(empShieldHit.shieldAbsorbed, 70);
+  assert.equal(empShieldHit.remainingShieldHp, 30);
+
+  // 6. All 6 new turrets exist with exact build/star costs & placement type
+  const expectedTurrets: Array<{ id: string; cost: number; stars: number; placement: string }> = [
+    { id: 'marksman', cost: 110, stars: 4, placement: 'land' },
+    { id: 'helios', cost: 130, stars: 5, placement: 'land' },
+    { id: 'ripper', cost: 95, stars: 3, placement: 'land' },
+    { id: 'torpedo_barge', cost: 120, stars: 4, placement: 'water' },
+    { id: 'thumper', cost: 105, stars: 3, placement: 'land' },
+    { id: 'emp', cost: 125, stars: 5, placement: 'land' },
+  ];
+  for (const spec of expectedTurrets) {
+    const t = TOWER_BY_ID[spec.id];
+    assert.ok(t, `Missing Escalation turret ${spec.id}`);
+    assert.equal(t.buildCost, spec.cost, `${spec.id} buildCost mismatch`);
+    assert.equal(t.starUnlockCost, spec.stars, `${spec.id} starUnlockCost mismatch`);
+    assert.equal(t.placementType, spec.placement, `${spec.id} placementType mismatch`);
+  }
+
+  // 7. SwarmEngine wiring checks: visual expiry, Thumper includeBurrowed=true, Siphon Leech fields
+  const engineSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/engine/SwarmEngine.ts'), 'utf8');
+  assert.equal(engineSrc.includes('kind === PROJ_SNIPER'), true);
+  assert.equal(engineSrc.includes('kind === PROJ_HELIOS_BEAM'), true);
+  assert.equal(engineSrc.includes('kind === PROJ_THUMPER_RING'), true);
+  assert.equal(engineSrc.includes('kind === PROJ_EMP_RING'), true);
+  assert.equal(engineSrc.includes('def.siphonInterval && def.siphonHealAmount'), true);
+  assert.equal(engineSrc.includes('thumperR,\n          this.enemies,\n          this.queryBuf,\n          true'), true);
+
+  // 8. Version, Series Badge & colour-coded changelog highlights
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.15.0-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Escalation');
+  const top = changelogMod.CHANGELOG[0];
+  assert.equal(top.version, 'v0.15.0-alpha');
+  const segs = top.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  const redWords = new Set(segs.filter((s) => s.tone === 'combat').map((s) => s.text));
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Signal Jammer', 'Tunnel Burrower', 'Reactive Breacher', 'Marksman', 'Helios Beam']) {
+    assert.equal(redWords.has(kw), true, `Missing red highlight for "${kw}"`);
+  }
+  for (const kw of ['Turrets', 'Armoury']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 

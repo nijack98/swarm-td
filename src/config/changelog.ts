@@ -32,8 +32,8 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.13.2-alpha';
-export const CURRENT_SERIES_NAME = 'Iron Curtain';
+export const CURRENT_VERSION = 'v0.15.0-alpha';
+export const CURRENT_SERIES_NAME = 'Escalation';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -278,6 +278,20 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'enemies',
   'enemy',
   'DPS',
+  'Signal Jammer',
+  'Tunnel Burrower',
+  'Brood Carrier',
+  'Brood Mites',
+  'Siphon Leech',
+  'Reactive Breacher',
+  'Marksman',
+  'Helios Beam',
+  'Ripper',
+  'Torpedo Barge',
+  'Thumper',
+  'EMP Disruptor',
+  'Bio-Shields',
+  'TP',
 ];
 
 /**
@@ -285,6 +299,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  * Only matched keywords are coloured — never entire sentences.
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
+  'Turrets',
   'Economy',
   'Save Data',
   'Biomass',
@@ -430,6 +445,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.15.0-alpha',
+    stage: 'Alpha',
+    title: 'Escalation — Core Roster & TP Budget',
+    type: 'Major',
+    changes: [
+      'Added 5 new enemies: Signal Jammer, Tunnel Burrower, Brood Carrier, Siphon Leech, and Reactive Breacher.',
+      'Unlocked 6 new Turrets in the Armoury: Marksman, Helios Beam, Ripper, Torpedo Barge, Thumper, and EMP Disruptor.',
+      'Added Threat Point (TP) wave budgeting so specialists swap cleanly without breaking Iron Curtain Economy.',
+      'Expanded Synergies to 20 combos with counters for Burrowers, Bio-Shields, and Reactive Breacher armor caps.',
+    ],
+  },
   {
     version: 'v0.13.2-alpha',
     stage: 'Alpha',

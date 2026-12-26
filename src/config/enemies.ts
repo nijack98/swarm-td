@@ -24,6 +24,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     baseDamage: 1,
     radius: 5.2,
     biomassValue: 10,
+    threatPoints: 1.0,
     trait: '0% Armor · Dense Pack Swarm',
     traits: ['Swarm Infantry', 'Vulnerable to AoE & Burn'],
     tacticalTip:
@@ -46,6 +47,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     baseDamage: 1,
     radius: 5.0,
     biomassValue: 16,
+    threatPoints: 1.2,
     trait: 'High Sprint Velocity · Low HP',
     traits: ['High Speed', 'Flanks Loose Sightlines'],
     tacticalTip:
@@ -68,6 +70,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     baseDamage: 1,
     radius: 6.8,
     biomassValue: 32,
+    threatPoints: 3.6,
     trait: 'CBRN Suit · 92% Burn Resistant',
     traits: ['Burn Immune / Flame Resistant', 'Medium HP'],
     tacticalTip:
@@ -90,6 +93,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     baseDamage: 2,
     radius: 9.2,
     biomassValue: 95,
+    threatPoints: 14.5,
     trait: '42% Armor · -8 Flat Kinetic Reduction',
     traits: ['Heavy Armor', 'Flat Light-Fire Reduction', '2 Core Damage'],
     tacticalTip:
@@ -112,6 +116,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     baseDamage: 2,
     radius: 8.2,
     biomassValue: 75,
+    threatPoints: 10.5,
     trait: '65% Frontal Shield Block · Weak to Flank & AoE',
     traits: ['Frontal Shield', 'Vulnerable to Flanking, Mortar & Shred'],
     tacticalTip:
@@ -134,6 +139,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     baseDamage: 1,
     radius: 7.0,
     biomassValue: 65,
+    threatPoints: 7.5,
     trait: 'Periodic AoE Heal Ring (+36 HP)',
     traits: ['Triage Heal Pulse', 'High-Priority Support'],
     tacticalTip:
@@ -163,6 +169,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     baseDamage: 6,
     radius: 15.5,
     biomassValue: 550,
+    threatPoints: 115,
     trait: 'Massive HP Tank · 34% Heavy Plating · 6 Core Damage',
     traits: ['Boss', 'Massive HP Pool', 'Light Armor Plating'],
     tacticalTip:
@@ -187,6 +194,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     baseDamage: 8,
     radius: 15.5,
     biomassValue: 820,
+    threatPoints: 155,
     trait: 'Rally Speed Pulse + Spawns Sprinter Squads',
     traits: ['Boss', 'Tactical Rally Pulse', 'Summons Sprinters'],
     tacticalTip:
@@ -217,6 +225,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     baseDamage: 10,
     radius: 17.0,
     biomassValue: 1250,
+    threatPoints: 260,
     trait: 'Burn Immune · Periodic Bio-Shield · <50% HP Hazmat Burst',
     traits: ['Boss', '100% Burn Immune', 'Bio-Shield', '50% HP Hazmat Burst'],
     tacticalTip:
@@ -231,7 +240,184 @@ export const ENEMY_DEFS: EnemyDef[] = [
     halfHpBurstType: 'hazmat',
     halfHpBurstCount: 6,
   },
+
+  // -------------------------------------------------------------------------
+  // 5 ESCALATION ARCHETYPES (v0.15.0-alpha) + BROOD MITE MINION
+  // -------------------------------------------------------------------------
+  {
+    id: 'signal_jammer',
+    code: 9,
+    name: 'Signal Jammer',
+    classification: 'ECM Disruption Specialist',
+    hp: 155,
+    speed: 56,
+    armor: 0.12,
+    flatArmor: 0,
+    burnResistance: 0,
+    frontalReduction: 0,
+    bounty: 10,
+    baseDamage: 2,
+    radius: 7.8,
+    biomassValue: 78,
+    threatPoints: 9.5,
+    jamRadius: 155,
+    trait: 'Jam Aura: -50% External Buff Bonuses (100% Base Floor)',
+    traits: ['ECM Jammer', 'Cuts Buff Bonuses 50%', 'Weak to EMP Silence'],
+    tacticalTip:
+      'Slices external turret buff bonuses in half without dropping base stats below 100%—snipe with Marksman or silence with EMP.',
+    color: '#a855f7',
+    shape: 'jammer',
+  },
+  {
+    id: 'tunnel_burrower',
+    code: 10,
+    name: 'Tunnel Burrower',
+    classification: 'Subterranean Infiltrator',
+    hp: 135,
+    speed: 62,
+    armor: 0.1,
+    flatArmor: 0,
+    burnResistance: 0.25,
+    frontalReduction: 0,
+    bounty: 9,
+    baseDamage: 2,
+    radius: 7.4,
+    biomassValue: 70,
+    threatPoints: 8.5,
+    burrowInterval: 4.5,
+    burrowDuration: 2.6,
+    trait: 'Burrows Underground · Unburrowed by Thumper',
+    traits: ['Subterranean Stealth', '1.15x Burrow Speed', 'Countered by Thumper'],
+    tacticalTip:
+      'Dives underground to dodge normal targeting—drop a Thumper near choke bends to slam it back to the surface stunned.',
+    color: '#d97706',
+    shape: 'burrower',
+  },
+  {
+    id: 'brood_carrier',
+    code: 11,
+    name: 'Brood Carrier',
+    classification: 'Bio-Swarm Incubator',
+    hp: 245,
+    speed: 48,
+    armor: 0.15,
+    flatArmor: 0,
+    burnResistance: 0,
+    frontalReduction: 0,
+    bounty: 11,
+    baseDamage: 2,
+    radius: 9.6,
+    biomassValue: 84,
+    threatPoints: 12.0,
+    broodMiteCount: 3,
+    broodCauterizedCount: 2,
+    trait: 'Spawns 3 Brood Mites on Death (2 if Burn/Acid)',
+    traits: ['Death Spawn x3', 'Cauterized by Burn/Acid (x2)', 'High Priority'],
+    tacticalTip:
+      'Bursts into 3 fast Brood Mites on death—coat it with Pyro burn or Acid before the kill to reduce the hatch to 2 mites.',
+    color: '#ec4899',
+    shape: 'carrier',
+  },
+  {
+    id: 'siphon_leech',
+    code: 12,
+    name: 'Siphon Leech',
+    classification: 'Shielded Bio-Parasite',
+    hp: 150,
+    speed: 60,
+    armor: 0.1,
+    flatArmor: 0,
+    burnResistance: 0,
+    frontalReduction: 0,
+    bounty: 10,
+    baseDamage: 2,
+    radius: 7.6,
+    biomassValue: 76,
+    threatPoints: 9.5,
+    siphonInterval: 4.0,
+    siphonHealAmount: 24,
+    siphonShieldAmount: 85,
+    trait: 'Bio-Shield & Siphon Recharge · Countered by EMP',
+    traits: ['Active Bio-Shield', 'Periodic Siphon Regen', '3.5x Damage from EMP'],
+    tacticalTip:
+      'Refreshes its own Bio-Shield and drains HP back on a timer—EMP Disruptor deals 3.5x shield damage and silences the siphon.',
+    color: '#06b6d4',
+    shape: 'leech',
+  },
+  {
+    id: 'reactive_breacher',
+    code: 13,
+    name: 'Reactive Breacher',
+    classification: 'ERA Heavy Assault Unit',
+    hp: 760,
+    speed: 36,
+    armor: 0.44,
+    flatArmor: 10,
+    burnResistance: 0.15,
+    frontalReduction: 0,
+    bounty: 30,
+    baseDamage: 4,
+    radius: 12.2,
+    biomassValue: 260,
+    threatPoints: 34.0,
+    reactiveHitCap: 95,
+    trait: 'ERA Plating: 95 Max Hit (Disabled by Shred/Acid)',
+    traits: ['95 Post-Armor Hit Cap', 'Disabled by Shred/Acid', 'Bypassed by Helios Beam'],
+    tacticalTip:
+      'Reactive armor caps any single hit at 95 damage—disable ERA with Shred/Acid or melt straight through using Helios Beam.',
+    color: '#f43f5e',
+    shape: 'breacher',
+  },
+  {
+    id: 'brood_mite',
+    code: 14,
+    name: 'Brood Mite',
+    classification: 'Swarm Larva Minion',
+    hp: 20,
+    speed: 96,
+    armor: 0,
+    flatArmor: 0,
+    burnResistance: 0,
+    frontalReduction: 0,
+    bounty: 0.5,
+    baseDamage: 1,
+    radius: 3.8,
+    biomassValue: 2,
+    threatPoints: 0.5,
+    isMinion: true,
+    trait: 'Tiny Fast Spawn from Brood Carrier',
+    traits: ['Brood Minion', 'Fast Swarm'],
+    tacticalTip:
+      'Hatched in small packs from fallen Brood Carriers—sweep them quickly with Vulcan, Ripper, or Tesla arcs.',
+    color: '#f472b6',
+    shape: 'mite',
+  },
 ];
+
+export const SHAMBLER_BASE_EHP = 32;
+export const SHAMBLER_BASE_SPEED = 64;
+
+export const ESCALATION_ENEMY_IDS: readonly EnemyArchetype[] = [
+  'signal_jammer',
+  'tunnel_burrower',
+  'brood_carrier',
+  'siphon_leech',
+  'reactive_breacher',
+] as const;
+
+/**
+ * Returns the Threat Point (TP) cost of an enemy anchored to `shambler = 1.0 TP`.
+ * Uses explicit authored TP when defined; otherwise derives from EHP, speed, and ability weight.
+ */
+export function computeEnemyThreatPoints(def: EnemyDef): number {
+  if (typeof def.threatPoints === 'number' && Number.isFinite(def.threatPoints)) {
+    return def.threatPoints;
+  }
+  const ehp = def.hp / Math.max(0.2, 1 - Math.min(0.8, def.armor));
+  const speedFactor = Math.pow(Math.max(10, def.speed) / SHAMBLER_BASE_SPEED, 0.35);
+  const weight = def.tpAbilityWeight ?? 1;
+  return Number(((ehp / SHAMBLER_BASE_EHP) * speedFactor * weight).toFixed(1));
+}
 
 export const ENEMY_BY_ID: Record<EnemyArchetype, EnemyDef> = Object.fromEntries(
   ENEMY_DEFS.map((e) => [e.id, e])

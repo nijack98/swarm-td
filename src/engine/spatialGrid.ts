@@ -72,7 +72,8 @@ export class SpatialHashGrid {
     cy: number,
     radius: number,
     pool: EnemyPool,
-    outBuffer: Int32Array
+    outBuffer: Int32Array,
+    includeBurrowed = false
   ): number {
     const minCol = Math.max(0, Math.floor((cx - radius) * this.invCellSize) + 1);
     const maxCol = Math.min(this.cols - 1, Math.floor((cx + radius) * this.invCellSize) + 1);
@@ -86,13 +87,14 @@ export class SpatialHashGrid {
     const ey = pool.y;
     const active = pool.active;
     const ko = pool.koTimer;
+    const burrowed = pool.burrowed;
 
     for (let row = minRow; row <= maxRow; row++) {
       const rowOffset = row * this.cols;
       for (let col = minCol; col <= maxCol; col++) {
         let idx = this.cellHead[rowOffset + col];
         while (idx !== -1) {
-          if (active[idx] === 1 && ko[idx] <= 0) {
+          if (active[idx] === 1 && ko[idx] <= 0 && (includeBurrowed || burrowed[idx] === 0)) {
             const dx = ex[idx] - cx;
             const dy = ey[idx] - cy;
             if (dx * dx + dy * dy <= rSq) {
@@ -171,6 +173,7 @@ export class SpatialHashGrid {
     const ey = pool.y;
     const active = pool.active;
     const ko = pool.koTimer;
+    const burrowed = pool.burrowed;
     const distToBase = pool.distToBase;
     const hp = pool.hp;
 
@@ -183,7 +186,7 @@ export class SpatialHashGrid {
         for (let col = minCol; col <= maxCol; col++) {
           let idx = this.cellHead[rowOffset + col];
           while (idx !== -1) {
-            if (active[idx] === 1 && ko[idx] <= 0) {
+            if (active[idx] === 1 && ko[idx] <= 0 && burrowed[idx] === 0) {
               const dx = ex[idx] - tx;
               const dy = ey[idx] - ty;
               if (dx * dx + dy * dy <= rSq) {

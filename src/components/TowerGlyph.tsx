@@ -111,6 +111,53 @@ export const TowerGlyph: React.FC<TowerGlyphProps> = ({
           <rect x="3" y="5.5" width="10" height="13" rx="2.5" fill="#be123c" stroke="#090d12" strokeWidth="1.4" />
         </svg>
       );
+    case 'marksman':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <rect x="10" y="10.2" width="12.5" height="3.6" rx="1" fill="#fde68a" stroke="#090d12" strokeWidth="1" />
+          <rect x="2.5" y="7" width="10" height="10" rx="2.5" fill="#a16207" stroke="#eab308" strokeWidth="1.4" />
+          <circle cx="8" cy="12" r="2.2" fill="#fef08a" />
+        </svg>
+      );
+    case 'helios':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <polygon points="12,3 20,12 12,21 4,12" fill="#9a3412" stroke="#fb923c" strokeWidth="1.5" />
+          <rect x="11" y="9.5" width="10.5" height="5" rx="1.5" fill="#fed7aa" stroke="#090d12" strokeWidth="1" />
+          <circle cx="11" cy="12" r="3" fill="#ffedd5" />
+        </svg>
+      );
+    case 'ripper':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <circle cx="12" cy="12" r="8" fill="#334155" stroke="#cbd5e1" strokeWidth="1.6" strokeDasharray="3 2" />
+          <circle cx="12" cy="12" r="4" fill="#f8fafc" stroke="#090d12" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'torpedo_barge':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path d="M21 12L15 5H3.5L2 12L3.5 19H15Z" fill="#0369a1" stroke="#7dd3fc" strokeWidth="1.4" />
+          <rect x="10" y="7.5" width="10" height="3.2" rx="1" fill="#bae6fd" stroke="#090d12" strokeWidth="0.9" />
+          <rect x="10" y="13.3" width="10" height="3.2" rx="1" fill="#bae6fd" stroke="#090d12" strokeWidth="0.9" />
+        </svg>
+      );
+    case 'thumper':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" fill="#78350f" stroke="#d97706" strokeWidth="1.6" />
+          <rect x="8.5" y="8.5" width="7" height="7" rx="1.5" fill="#fbbf24" stroke="#090d12" strokeWidth="1.2" />
+          <circle cx="12" cy="12" r="2.2" fill="#fef3c7" />
+        </svg>
+      );
+    case 'emp':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5" fill="#4c1d95" stroke="#a855f7" strokeWidth="1.6" />
+          <circle cx="12" cy="12" r="5" fill="none" stroke="#e9d5ff" strokeWidth="1.4" strokeDasharray="3 2" />
+          <circle cx="12" cy="12" r="2.4" fill="#f3e8ff" />
+        </svg>
+      );
     case 'barricade':
     default:
       return (

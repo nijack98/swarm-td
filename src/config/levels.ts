@@ -1,4 +1,4 @@
-import { BOSS_ARCHETYPES } from './enemies';
+import { BOSS_ARCHETYPES, ENEMY_BY_ID, computeEnemyThreatPoints } from './enemies';
 import {
   BiomePackDef,
   EnemyArchetype,
@@ -7,6 +7,88 @@ import {
   WaveDef,
   WaveGroup,
 } from './types';
+
+export interface WaveThreatBudget {
+  totalTP: number;
+  totalBounty: number;
+  totalBiomass: number;
+  bountyPerTP: number;
+  biomassPerTP: number;
+}
+
+/**
+ * Computes total Threat Points (TP) and economy ratios anchored to `shambler = 1.0 TP`.
+ */
+export function computeWaveThreatBudget(wave: Pick<WaveDef, 'groups'>): WaveThreatBudget {
+  let totalTP = 0;
+  let totalBounty = 0;
+  let totalBiomass = 0;
+  for (const g of wave.groups) {
+    const def = ENEMY_BY_ID[g.enemyType];
+    if (!def || g.count <= 0) continue;
+    totalTP += computeEnemyThreatPoints(def) * g.count;
+    totalBounty += def.bounty * g.count;
+    totalBiomass += def.biomassValue * g.count;
+  }
+  const safeTP = Math.max(0.0001, totalTP);
+  return {
+    totalTP: Number(totalTP.toFixed(1)),
+    totalBounty: Number(totalBounty.toFixed(1)),
+    totalBiomass: Math.round(totalBiomass),
+    bountyPerTP: Number((totalBounty / safeTP).toFixed(2)),
+    biomassPerTP: Number((totalBiomass / safeTP).toFixed(2)),
+  };
+}
+
+/**
+ * Swaps a fraction (0..1) of `targetEnemyType` groups with `replacementEnemyType`
+ * on a 1-for-1 Threat Point (TP) basis while preserving untouched groups and wave pacing.
+ */
+export function swapWaveGroupByTP(
+  groups: readonly WaveGroup[],
+  targetEnemyType: EnemyArchetype,
+  replacementEnemyType: EnemyArchetype,
+  replaceFraction = 1
+): WaveGroup[] {
+  const frac = Math.max(0, Math.min(1, replaceFraction));
+  if (frac <= 0 || targetEnemyType === replacementEnemyType) {
+    return groups.map((g) => ({ ...g }));
+  }
+  const targetDef = ENEMY_BY_ID[targetEnemyType];
+  const replDef = ENEMY_BY_ID[replacementEnemyType];
+  if (!targetDef || !replDef) return groups.map((g) => ({ ...g }));
+
+  const targetTP = computeEnemyThreatPoints(targetDef);
+  const replTP = Math.max(0.1, computeEnemyThreatPoints(replDef));
+  const out: WaveGroup[] = [];
+
+  for (const g of groups) {
+    if (g.enemyType !== targetEnemyType || g.count <= 0) {
+      out.push({ ...g });
+      continue;
+    }
+    const swapCount = Math.round(g.count * frac);
+    const keepCount = Math.max(0, g.count - swapCount);
+    if (keepCount > 0) {
+      out.push({ ...g, count: keepCount });
+    }
+    if (swapCount > 0) {
+      const removedTP = swapCount * targetTP;
+      const newCount = Math.max(1, Math.round(removedTP / replTP));
+      const scaledInterval = Math.max(
+        0.04,
+        Number(((g.spawnInterval * swapCount) / newCount).toFixed(3))
+      );
+      out.push({
+        enemyType: replacementEnemyType,
+        count: newCount,
+        spawnInterval: scaledInterval,
+        delay: (g.delay ?? 0) + (keepCount > 0 ? 0.5 : 0),
+      });
+    }
+  }
+  return out;
+}
 
 export interface ModeBalanceMultipliers {
   enemyHpMult: number;
@@ -65,8 +147,8 @@ export interface ComputedWaveBalance {
 /**
  * Generates an escalating procedural wave for Endless Mode once a run advances
  * beyond the level's authored wave list.
- * Mixes all 6 military zombie archetypes in escalating densities and spawns
- * scaled Boss waves every 5 waves (rotating across all 3 unique Level Bosses).
+ * Mixes all 6 military zombie archetypes in escalating densities, weaves in
+ * Escalation specialists from overflow 2+, and spawns scaled Boss waves every 5 waves.
  */
 export function generateEndlessWave(level: LevelDef, waveIndex: number): WaveDef {
   const waveNumber = waveIndex + 1;
@@ -122,6 +204,28 @@ export function generateEndlessWave(level: LevelDef, waveIndex: number): WaveDef
       delay: 2.5,
     },
   ];
+
+  // Weave Escalation specialists into Endless Mode from overflow wave 2+
+  if (overflow >= 2) {
+    const specialistCycle: readonly EnemyArchetype[] = [
+      'signal_jammer',
+      'tunnel_burrower',
+      'brood_carrier',
+      'siphon_leech',
+      'reactive_breacher',
+    ];
+    const specType = specialistCycle[(overflow - 2) % specialistCycle.length];
+    const specCount =
+      specType === 'reactive_breacher'
+        ? Math.min(18, 2 + Math.floor(overflow / 3))
+        : Math.min(28, 4 + Math.floor(overflow / 2));
+    groups.push({
+      enemyType: specType,
+      count: specCount,
+      spawnInterval: specType === 'reactive_breacher' ? 0.95 : 0.48,
+      delay: 2.8,
+    });
+  }
 
   if (bossCount > 0) {
     groups.push({

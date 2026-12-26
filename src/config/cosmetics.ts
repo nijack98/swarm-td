@@ -210,6 +210,12 @@ export const EFFECT_PACK_PALETTES: Record<EffectPackId, EffectPackPalette> = {
       '#2dd4bf', // 12: acid plasma
       '#38bdf8', // 13: radar teal
       '#60a5fa', // 14: flak cobalt
+      '#fde047', // 15: marksman gold
+      '#67e8f9', // 16: helios cyan
+      '#e2e8f0', // 17: ripper steel
+      '#0284c7', // 18: torpedo cobalt
+      '#38bdf8', // 19: thumper cyan
+      '#a855f7', // 20: emp violet
     ],
     vulcanTracer: '#67e8f9',
     navalTracer: '#a5f3fc',
@@ -257,6 +263,12 @@ export const EFFECT_PACK_PALETTES: Record<EffectPackId, EffectPackPalette> = {
       '#f59e0b', // 12: acid amber-magma
       '#fb7185', // 13: radar rose
       '#e11d48', // 14: flak crimson
+      '#fcd34d', // 15: marksman gold
+      '#fb923c', // 16: helios solar
+      '#fecdd3', // 17: ripper rose-steel
+      '#e11d48', // 18: torpedo crimson
+      '#f59e0b', // 19: thumper magma
+      '#c084fc', // 20: emp violet
     ],
     vulcanTracer: '#fda4af',
     navalTracer: '#fb7185',
@@ -336,6 +348,12 @@ const DEFAULT_ENEMY_COLORS_BY_ID: Record<EnemyArchetype, string> = {
   boss_juggernaut: ENEMY_BY_ID.boss_juggernaut.color,
   boss_breach_commander: ENEMY_BY_ID.boss_breach_commander.color,
   boss_siege_walker: ENEMY_BY_ID.boss_siege_walker.color,
+  signal_jammer: ENEMY_BY_ID.signal_jammer.color,
+  tunnel_burrower: ENEMY_BY_ID.tunnel_burrower.color,
+  brood_carrier: ENEMY_BY_ID.brood_carrier.color,
+  siphon_leech: ENEMY_BY_ID.siphon_leech.color,
+  reactive_breacher: ENEMY_BY_ID.reactive_breacher.color,
+  brood_mite: ENEMY_BY_ID.brood_mite.color,
 };
 
 const CYBER_ENEMY_COLORS_BY_ID: Record<EnemyArchetype, string> = {
@@ -348,6 +366,12 @@ const CYBER_ENEMY_COLORS_BY_ID: Record<EnemyArchetype, string> = {
   boss_juggernaut: '#c026d3', // cyber magenta dreadnought
   boss_breach_commander: '#f43f5e', // laser crimson officer
   boss_siege_walker: '#06b6d4', // electric cyan exo-walker
+  signal_jammer: '#c084fc', // synth violet ECM node
+  tunnel_burrower: '#f59e0b', // amber plasma borer
+  brood_carrier: '#f472b6', // neon pink bio-pod
+  siphon_leech: '#38bdf8', // cyber cyan siphon
+  reactive_breacher: '#fb7185', // crimson reactive hull
+  brood_mite: '#e879f9', // magenta swarm mite
 };
 
 export const ENEMY_SPRITE_PACK_BY_ID: Record<EnemySpritePackId, EnemySpritePackDef> = {
@@ -366,6 +390,12 @@ export const ENEMY_SPRITE_PACK_BY_ID: Record<EnemySpritePackId, EnemySpritePackD
       DEFAULT_ENEMY_COLORS_BY_ID.boss_juggernaut,
       DEFAULT_ENEMY_COLORS_BY_ID.boss_breach_commander,
       DEFAULT_ENEMY_COLORS_BY_ID.boss_siege_walker,
+      DEFAULT_ENEMY_COLORS_BY_ID.signal_jammer,
+      DEFAULT_ENEMY_COLORS_BY_ID.tunnel_burrower,
+      DEFAULT_ENEMY_COLORS_BY_ID.brood_carrier,
+      DEFAULT_ENEMY_COLORS_BY_ID.siphon_leech,
+      DEFAULT_ENEMY_COLORS_BY_ID.reactive_breacher,
+      DEFAULT_ENEMY_COLORS_BY_ID.brood_mite,
     ],
     colorsById: DEFAULT_ENEMY_COLORS_BY_ID,
     outlineStroke: null,
@@ -391,6 +421,12 @@ export const ENEMY_SPRITE_PACK_BY_ID: Record<EnemySpritePackId, EnemySpritePackD
       CYBER_ENEMY_COLORS_BY_ID.boss_juggernaut,
       CYBER_ENEMY_COLORS_BY_ID.boss_breach_commander,
       CYBER_ENEMY_COLORS_BY_ID.boss_siege_walker,
+      CYBER_ENEMY_COLORS_BY_ID.signal_jammer,
+      CYBER_ENEMY_COLORS_BY_ID.tunnel_burrower,
+      CYBER_ENEMY_COLORS_BY_ID.brood_carrier,
+      CYBER_ENEMY_COLORS_BY_ID.siphon_leech,
+      CYBER_ENEMY_COLORS_BY_ID.reactive_breacher,
+      CYBER_ENEMY_COLORS_BY_ID.brood_mite,
     ],
     colorsById: CYBER_ENEMY_COLORS_BY_ID,
     outlineStroke: '#0b0416',

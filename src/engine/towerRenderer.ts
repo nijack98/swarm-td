@@ -25,6 +25,12 @@ export const MAX_TOWER_FOOTPRINT_RADIUS: Readonly<Record<string, number>> = {
   acid: 18,
   radar: 18,
   flak: 20,
+  marksman: 18,
+  helios: 20,
+  ripper: 18,
+  torpedo_barge: 24,
+  thumper: 20,
+  emp: 18,
 };
 
 export function getMaxFootprintRadius(towerId: string): number {
@@ -34,7 +40,7 @@ export function getMaxFootprintRadius(towerId: string): number {
 /**
  * Shared forward muzzle-tip distance (in world units from turret center along aim angle)
  * so projectile spawn points, Pyro flame cones, and muzzle flashes stay locked onto every
- * rendered barrel tip across all 10 turrets. Returns 0 for omni-directional / non-barrel towers.
+ * rendered barrel tip across all turrets. Returns 0 for omni-directional / non-barrel towers.
  */
 export function getTowerMuzzleTipDist(
   archetype: TowerArchetype,
@@ -55,6 +61,14 @@ export function getTowerMuzzleTipDist(
       return Math.min(footprintRadius - 3.0, 14.8);
     case 'flak':
       return Math.min(footprintRadius - 3.0, 17.0);
+    case 'marksman':
+      return Math.min(footprintRadius - 1.5, 16.5);
+    case 'helios':
+      return Math.min(footprintRadius - 3.0, 16.2);
+    case 'ripper':
+      return Math.min(footprintRadius - 3.0, 14.5);
+    case 'torpedo_barge':
+      return Math.min(footprintRadius - 4.5, 18.8);
     default:
       return 0;
   }
@@ -93,21 +107,31 @@ export function getTowerVisualBoundsRadius(
                       ? MAX_TOWER_FOOTPRINT_RADIUS.radar
                       : archetype === 'flak'
                         ? MAX_TOWER_FOOTPRINT_RADIUS.flak
-                        : MAX_TOWER_FOOTPRINT_RADIUS.barricade;
+                        : archetype === 'marksman'
+                          ? MAX_TOWER_FOOTPRINT_RADIUS.marksman
+                          : archetype === 'helios'
+                            ? MAX_TOWER_FOOTPRINT_RADIUS.helios
+                            : archetype === 'ripper'
+                              ? MAX_TOWER_FOOTPRINT_RADIUS.ripper
+                              : archetype === 'torpedo_barge'
+                                ? MAX_TOWER_FOOTPRINT_RADIUS.torpedo_barge
+                                : archetype === 'thumper'
+                                  ? MAX_TOWER_FOOTPRINT_RADIUS.thumper
+                                  : archetype === 'emp'
+                                    ? MAX_TOWER_FOOTPRINT_RADIUS.emp
+                                    : MAX_TOWER_FOOTPRINT_RADIUS.barricade;
 
   // All normalized silhouette coordinates stay strictly within [0.82..0.95] * maxR
   const ratioByPerk =
-    archetype === 'railgun'
+    archetype === 'railgun' || archetype === 'marksman'
       ? [0.88, 0.91, 0.93, 0.95][perk]
-      : archetype === 'gunboat'
+      : archetype === 'gunboat' || archetype === 'torpedo_barge'
         ? [0.86, 0.89, 0.92, 0.94][perk]
-        : archetype === 'mortar'
+        : archetype === 'mortar' || archetype === 'thumper'
           ? [0.84, 0.88, 0.91, 0.94][perk]
-          : archetype === 'cryo' || archetype === 'tesla' || archetype === 'radar'
+          : archetype === 'cryo' || archetype === 'tesla' || archetype === 'radar' || archetype === 'emp'
             ? [0.82, 0.87, 0.91, 0.94][perk]
-            : archetype === 'flamethrower' || archetype === 'acid' || archetype === 'flak'
-              ? [0.84, 0.88, 0.91, 0.94][perk]
-              : [0.84, 0.88, 0.92, 0.94][perk];
+            : [0.84, 0.88, 0.91, 0.94][perk];
 
   return Math.min(maxR - 0.5, Number((maxR * Math.min(0.96, ratioByPerk + highStat)).toFixed(2)));
 }
@@ -1184,6 +1208,144 @@ export function renderTowerSilhouette(
     ctx.fillStyle = perk >= 3 ? '#fef08a' : '#fecdd3';
     ctx.beginPath();
     ctx.arc(-r * 0.14, 0, r * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (def.archetype === 'marksman') {
+    const r = maxR * 0.92;
+    const kick = recoil * 3.0;
+    // Compact sniper turret base
+    ctx.fillStyle = '#422006';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#fde047' : '#eab308';
+    ctx.lineWidth = isSelected ? 2.4 : 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.62, -r * 0.56, r * 1.12, r * 1.12, 4);
+    ctx.fill();
+    ctx.stroke();
+    // Long precision barrel
+    ctx.fillStyle = perk >= 3 ? '#fef08a' : '#e2e8f0';
+    ctx.strokeStyle = '#090d12';
+    ctx.lineWidth = 1.0;
+    ctx.fillRect(r * 0.05 - kick, -2.1, r * 0.92, 4.2);
+    ctx.strokeRect(r * 0.05 - kick, -2.1, r * 0.92, 4.2);
+    // Scope housing
+    ctx.fillStyle = perk >= 2 ? '#facc15' : '#ca8a04';
+    ctx.beginPath();
+    ctx.arc(-r * 0.08, 0, r * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (def.archetype === 'helios') {
+    const r = maxR * 0.9;
+    // Solar mirror diamond chassis
+    ctx.fillStyle = '#431407';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#fdba74' : '#fb923c';
+    ctx.lineWidth = isSelected ? 2.4 : 1.9;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.85, 0);
+    ctx.lineTo(0, r * 0.78);
+    ctx.lineTo(-r * 0.78, 0);
+    ctx.lineTo(0, -r * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Focusing emitter lens
+    ctx.fillStyle = perk >= 3 ? '#fef08a' : '#fb923c';
+    ctx.fillRect(r * 0.08, -3.2, r * 0.72, 6.4);
+    ctx.fillStyle = '#ffedd5';
+    ctx.beginPath();
+    ctx.arc(-r * 0.06, 0, r * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (def.archetype === 'ripper') {
+    const r = maxR * 0.88;
+    const spin = t * 7.5;
+    // Sawblade chassis
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#f1f5f9' : '#94a3b8';
+    ctx.lineWidth = isSelected ? 2.4 : 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.84, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Spinning toothed disc
+    ctx.save();
+    ctx.rotate(spin);
+    ctx.fillStyle = perk >= 1 ? '#e2e8f0' : '#cbd5e1';
+    for (let i = 0; i < 6; i++) {
+      ctx.rotate(Math.PI / 3);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.25, -2.6);
+      ctx.lineTo(r * 0.78, 0);
+      ctx.lineTo(r * 0.25, 2.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.fillStyle = perk >= 3 ? '#fbbf24' : '#475569';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (def.archetype === 'torpedo_barge') {
+    const r = maxR * 0.92;
+    const kick = recoil * 2.5;
+    // Heavy steel naval barge hull
+    ctx.fillStyle = '#082f49';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#7dd3fc' : '#0284c7';
+    ctx.lineWidth = isSelected ? 2.4 : 1.9;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.92, 0);
+    ctx.lineTo(r * 0.35, r * 0.62);
+    ctx.lineTo(-r * 0.82, r * 0.56);
+    ctx.lineTo(-r * 0.92, 0);
+    ctx.lineTo(-r * 0.82, -r * 0.56);
+    ctx.lineTo(r * 0.35, -r * 0.62);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Twin torpedo tubes
+    ctx.fillStyle = perk >= 2 ? '#7dd3fc' : '#bae6fd';
+    ctx.strokeStyle = '#090d12';
+    ctx.lineWidth = 0.9;
+    ctx.fillRect(-r * 0.08 - kick, -r * 0.38, r * 0.85, 4.4);
+    ctx.strokeRect(-r * 0.08 - kick, -r * 0.38, r * 0.85, 4.4);
+    ctx.fillRect(-r * 0.08 - kick, r * 0.38 - 4.4, r * 0.85, 4.4);
+    ctx.strokeRect(-r * 0.08 - kick, r * 0.38 - 4.4, r * 0.85, 4.4);
+  } else if (def.archetype === 'thumper') {
+    const r = maxR * 0.88;
+    const slamScale = 1 - recoil * 0.14;
+    // Heavy circular shock-pad
+    ctx.fillStyle = '#451a03';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#fcd34d' : '#d97706';
+    ctx.lineWidth = isSelected ? 2.4 : 1.9;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Seismic piston hammer
+    ctx.fillStyle = perk >= 3 ? '#fef08a' : '#f59e0b';
+    const hw = r * 0.85 * slamScale;
+    ctx.fillRect(-hw * 0.5, -hw * 0.5, hw, hw);
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.22 * slamScale, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (def.archetype === 'emp') {
+    const r = maxR * 0.88;
+    // Violet disruptor base
+    ctx.fillStyle = '#2e1065';
+    ctx.strokeStyle = isSelected ? '#f8fafc' : isHovered ? '#d8b4fe' : '#a855f7';
+    ctx.lineWidth = isSelected ? 2.4 : 1.9;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Pulsing coil ring
+    ctx.strokeStyle = perk >= 1 ? '#f3e8ff' : '#c084fc';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * (0.5 + pulse * 0.12), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#e9d5ff';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
     ctx.fill();
   }
 

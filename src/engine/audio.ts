@@ -1195,6 +1195,29 @@ export class TacticalAudio {
     } else if (archetype === 'radar') {
       if (!this.canPlayChannel('gameplay', 'radar', 220)) return;
       this.playTone(880, 1180, 0.08, 0.022, 'sine', 0, 'gameplay');
+    } else if (archetype === 'marksman') {
+      if (!this.canPlayChannel('gameplay', 'marksman', 110)) return;
+      this.playTone(980, 150, 0.11, 0.065, 'sawtooth', 0, 'gameplay');
+      this.playFilteredNoise('highpass', 1800, 700, 1.5, 0.06, 0.048, 0.001, 0, 'gameplay');
+    } else if (archetype === 'helios') {
+      if (!this.canPlayChannel('gameplay', 'helios', 90)) return;
+      this.playTone(540, 620, 0.075, 0.028, 'sine', 0, 'gameplay');
+    } else if (archetype === 'ripper') {
+      if (!this.canPlayChannel('gameplay', 'ripper', 78)) return;
+      this.playTone(620, 290, 0.065, 0.042, 'triangle', 0, 'gameplay');
+      this.playFilteredNoise('bandpass', 1900, 900, 1.6, 0.045, 0.03, 0.001, 0, 'gameplay');
+    } else if (archetype === 'torpedo_barge') {
+      if (!this.canPlayChannel('gameplay', 'torpedo_barge', 120)) return;
+      this.playTone(165, 58, 0.15, 0.072, 'sine', 0, 'gameplay');
+      this.playFilteredNoise('lowpass', 460, 140, 0.9, 0.1, 0.048, 0.004, 0, 'gameplay');
+    } else if (archetype === 'thumper') {
+      if (!this.canPlayChannel('gameplay', 'thumper', 140)) return;
+      this.playTone(118, 36, 0.2, 0.088, 'triangle', 0, 'gameplay');
+      this.playFilteredNoise('lowpass', 280, 70, 0.85, 0.16, 0.065, 0.003, 0, 'gameplay');
+    } else if (archetype === 'emp') {
+      if (!this.canPlayChannel('gameplay', 'emp', 140)) return;
+      this.playTone(1240, 220, 0.14, 0.046, 'sine', 0, 'gameplay');
+      this.playFilteredNoise('bandpass', 2600, 600, 2.0, 0.12, 0.032, 0.002, 0, 'gameplay');
     }
   }
 
