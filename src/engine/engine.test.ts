@@ -19,7 +19,10 @@ import {
   getThemePalette,
   isThemeId,
 } from '../config/themes';
-import { computeBootcampTetherGeometry } from '../components/BootcampOverlay';
+import {
+  computeBootcampTetherGeometry,
+  isBattlefieldClearStep,
+} from '../components/BootcampOverlay';
 import {
   EFFECT_PACKS,
   ENEMY_SPRITE_PACKS,
@@ -2879,13 +2882,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.11-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.11-alpha');
-  assert.equal(CHANGELOG.length, 56);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.12-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.12-alpha');
+  assert.equal(CHANGELOG.length, 57);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.12-alpha',
       'v0.12.11-alpha',
       'v0.12.10-alpha',
       'v0.12.9-alpha',
@@ -7265,4 +7269,172 @@ test('UI Polish: Bootcamp tether geometry, scroll-lock guards, and clear header/
   assert.equal(bootcampSrc.includes('bootcamp-tether-svg'), true);
   assert.equal(bootcampSrc.includes('min-h-[48px]'), true);
   assert.equal(/#[0-9a-fA-F]{3,8}/.test(bootcampSrc), false, 'BootcampOverlay must have zero hardcoded hexes');
+});
+
+test('v0.12.12-alpha Bootcamp Battlefield-Clear Spotlight & PC/Mobile Upgrade Panel Auto-Close', () => {
+  const baseSummary = {
+    placedCombatCount: 0,
+    hasVulcan: false,
+    hasUpgradedTurret: false,
+    upgradedTurretCount: 0,
+    clonesPlacedCount: 0,
+    hasCryo: false,
+  };
+
+  for (const deviceMode of ['pc', 'mobile'] as const) {
+    // 1. Play/Watch steps keep the full battlefield unobstructed
+    const combatStep = resolveBootcampTutorialStep({
+      wave: 1,
+      isPrepPhase: false,
+      waitingBetweenWaves: false,
+      activeEnemies: 5,
+      wavesInProgress: 1,
+      tourStage: 2,
+      speedTourStage: 2,
+      deviceMode,
+      summary: { ...baseSummary, placedCombatCount: 1, hasVulcan: true },
+      hasPendingPlacement: false,
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(combatStep.id, 'r1_combat');
+    assert.equal(isBattlefieldClearStep(combatStep), true);
+
+    // 2. Drag / Place Vulcan onto TILE #1 keeps the battlefield unobstructed
+    const placeVulcanStep = resolveBootcampTutorialStep({
+      wave: 0,
+      isPrepPhase: true,
+      waitingBetweenWaves: false,
+      tourStage: 2,
+      deviceMode,
+      summary: baseSummary,
+      hasPendingPlacement: true,
+      pendingTowerId: 'vulcan',
+      pendingPhase: 'dragging',
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(placeVulcanStep.id, 'r1_place_vulcan');
+    assert.equal(isBattlefieldClearStep(placeVulcanStep), true);
+
+    // 3. Round 2 Select Vulcan keeps the battlefield unobstructed
+    const selectTurretStep = resolveBootcampTutorialStep({
+      wave: 1,
+      isPrepPhase: false,
+      waitingBetweenWaves: true,
+      activeEnemies: 0,
+      wavesInProgress: 0,
+      tourStage: 2,
+      speedTourStage: 2,
+      deviceMode,
+      summary: { ...baseSummary, placedCombatCount: 1, hasVulcan: true },
+      hasPendingPlacement: false,
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(selectTurretStep.id, 'r2_select_turret');
+    assert.equal(isBattlefieldClearStep(selectTurretStep), true);
+
+    // 4. Round 3 Shift+Drag / Short-Hold Clone onto TILE #2 keeps the battlefield unobstructed
+    const cloneStep = resolveBootcampTutorialStep({
+      wave: 2,
+      isPrepPhase: false,
+      waitingBetweenWaves: true,
+      activeEnemies: 0,
+      wavesInProgress: 0,
+      tourStage: 2,
+      speedTourStage: 2,
+      deviceMode,
+      summary: {
+        ...baseSummary,
+        placedCombatCount: 1,
+        hasVulcan: true,
+        hasUpgradedTurret: true,
+        upgradedTurretCount: 1,
+      },
+      hasPendingPlacement: false,
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(cloneStep.id, 'r3_clone_turret');
+    assert.equal(isBattlefieldClearStep(cloneStep), true);
+
+    // 5. Round 4 Place Cryo onto TILE #3 keeps the battlefield unobstructed
+    const placeCryoStep = resolveBootcampTutorialStep({
+      wave: 3,
+      isPrepPhase: false,
+      waitingBetweenWaves: true,
+      activeEnemies: 0,
+      wavesInProgress: 0,
+      tourStage: 2,
+      speedTourStage: 2,
+      deviceMode,
+      summary: {
+        ...baseSummary,
+        placedCombatCount: 2,
+        hasVulcan: true,
+        hasUpgradedTurret: true,
+        upgradedTurretCount: 2,
+        clonesPlacedCount: 1,
+      },
+      hasPendingPlacement: true,
+      pendingTowerId: 'cryo',
+      pendingPhase: 'dragging',
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(placeCryoStep.id, 'r4_place_cryo');
+    assert.equal(isBattlefieldClearStep(placeCryoStep), true);
+
+    // 6. DOM UI button steps stay tightly spotlighted (not inverted to full playfield)
+    const manualBtnStep = resolveBootcampTutorialStep({
+      wave: 0,
+      isPrepPhase: true,
+      waitingBetweenWaves: false,
+      tourStage: 0,
+      deviceMode,
+      summary: baseSummary,
+      hasPendingPlacement: false,
+      hasInspectedTower: false,
+      upgradeSheetOpen: false,
+    });
+    assert.equal(manualBtnStep.id, 'r1_open_manual');
+    assert.equal(isBattlefieldClearStep(manualBtnStep), false);
+
+    const upgradeBtnStep = resolveBootcampTutorialStep({
+      wave: 1,
+      isPrepPhase: false,
+      waitingBetweenWaves: true,
+      activeEnemies: 0,
+      wavesInProgress: 0,
+      tourStage: 2,
+      speedTourStage: 2,
+      deviceMode,
+      summary: { ...baseSummary, placedCombatCount: 1, hasVulcan: true },
+      hasPendingPlacement: false,
+      hasInspectedTower: true,
+      upgradeSheetOpen: deviceMode === 'mobile',
+    });
+    assert.equal(upgradeBtnStep.id, 'r2_upgrade_damage');
+    assert.equal(isBattlefieldClearStep(upgradeBtnStep), false);
+  }
+
+  // 7. Verify App.tsx auto-closes BOTH mobile sheet and PC docked side panel after upgrading
+  const root = path.resolve(process.cwd());
+  const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  assert.equal(
+    appSrc.includes('(upgradeSheetOpen || Boolean(inspectedTower))'),
+    true,
+    'App.tsx must auto-close both PC docked side panel and mobile sheet after Bootcamp upgrade'
+  );
+  assert.equal(appSrc.includes('engineRef.current?.clearInspection()'), true);
+
+  // 8. Verify BootcampOverlay inverts scrim onto playfieldCutout while keeping targetCutout ring
+  const overlaySrc = fs.readFileSync(
+    path.join(root, 'src/components/BootcampOverlay.tsx'),
+    'utf8'
+  );
+  assert.equal(overlaySrc.includes('data-battlefield-clear='), true);
+  assert.equal(overlaySrc.includes('scrimCutout'), true);
+  assert.equal(overlaySrc.includes('targetCutout'), true);
 });

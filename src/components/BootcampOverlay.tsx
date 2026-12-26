@@ -162,10 +162,20 @@ export function computeBootcampTetherGeometry(
 }
 
 /**
- * Strict-Rails Bootcamp Tutorial Scrim + Spotlight Cutout (`v0.11.9-alpha`).
+ * Returns true for Bootcamp steps where the player watches combat, clicks a turret,
+ * drags/places a tower, or Shift+Drags/Short-holds to clone — keeping the entire
+ * battlefield canvas crisp and unobstructed while masking only HUD/tray/panels outside it.
+ */
+export function isBattlefieldClearStep(step: BootcampResolvedStep): boolean {
+  return step.spotlightTestId === null && step.canvasSpotlight !== null;
+}
+
+/**
+ * Strict-Rails Bootcamp Tutorial Scrim + Spotlight Cutout (`v0.12.12-alpha`).
  * - Locks page and inner scroll containers while active so scrolling cannot desync the spotlight.
- * - Covers the entire screen outside the single active target with a 4-pane
- *   semi-transparent theme-aware backdrop (`--sf-backdrop`) blocking stray inputs.
+ * - During UI steps, masks everything outside the single active DOM control (`--sf-backdrop`).
+ * - During play, drag, place, and clone steps, inverts the dimming to mask ONLY the top HUD bar,
+ *   bottom build bar, and unneeded panels so the active battlefield stays 100% crisp and clear.
  * - Draws a crisp theme-aware (`--sf-*`) digital tether leader line from the callout
  *   card to spotlighted targets so small HUD icons and pads pop immediately.
  * - Keeps a subtle, low-distraction Skip control (48px+ hit area) tucked into the card header.
@@ -180,11 +190,14 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
     h: typeof window !== 'undefined' ? window.innerHeight : 800,
   }));
   const [rawRect, setRawRect] = useState<SpotlightRect | null>(null);
+  const [playfieldRect, setPlayfieldRect] = useState<SpotlightRect | null>(null);
   const [calloutRect, setCalloutRect] = useState<SpotlightRect | null>(null);
   const calloutRef = useRef<HTMLDivElement | null>(null);
   const scrolledForStepRef = useRef<string>('');
   const canvasProjectorRef = useRef(getCanvasSpotlightRect);
   canvasProjectorRef.current = getCanvasSpotlightRect;
+
+  const isBattlefieldClear = isBattlefieldClearStep(step);
 
   // Hard-lock page and inner container scrolling while Bootcamp overlay is mounted
   useEffect(() => {
@@ -272,6 +285,7 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
       measureCallout();
 
       if (step.spotlightTestId) {
+        setPlayfieldRect(null);
         const el = document.querySelector(
           `[data-testid="${step.spotlightTestId}"]`
         );
@@ -306,6 +320,14 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
       }
 
       if (step.canvasSpotlight && canvasProjectorRef.current) {
+        // Always keep the full active battlefield clear during play/drag/clone steps
+        const pf = canvasProjectorRef.current({ kind: 'playfield' });
+        if (pf && pf.width > 0 && pf.height > 0) {
+          setPlayfieldRect((prev) => (rectsMatch(prev, pf) ? prev : pf));
+        } else {
+          setPlayfieldRect(null);
+        }
+
         const projected = canvasProjectorRef.current(step.canvasSpotlight);
         if (projected && projected.width > 0 && projected.height > 0) {
           setRawRect((prev) => (rectsMatch(prev, projected) ? prev : projected));
@@ -313,6 +335,7 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
         }
       }
 
+      setPlayfieldRect(null);
       setRawRect(null);
     };
 
@@ -337,19 +360,15 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
 
   const isPlayfieldWindow = step.canvasSpotlight?.kind === 'playfield';
 
-  const cutout = useMemo<CutoutBounds | null>(() => {
-    if (!rawRect) return null;
-    const pad = isPlayfieldWindow ? 0 : step.spotlightTestId ? 6 : 2;
-    const top = Math.max(0, Math.round(rawRect.top - pad));
-    const left = Math.max(0, Math.round(rawRect.left - pad));
-    const right = Math.min(
-      viewport.w,
-      Math.round(rawRect.left + rawRect.width + pad)
-    );
-    const bottom = Math.min(
-      viewport.h,
-      Math.round(rawRect.top + rawRect.height + pad)
-    );
+  const toBounds = (
+    rect: SpotlightRect | null,
+    pad: number
+  ): CutoutBounds | null => {
+    if (!rect) return null;
+    const top = Math.max(0, Math.round(rect.top - pad));
+    const left = Math.max(0, Math.round(rect.left - pad));
+    const right = Math.min(viewport.w, Math.round(rect.left + rect.width + pad));
+    const bottom = Math.min(viewport.h, Math.round(rect.top + rect.height + pad));
     if (right <= left || bottom <= top) return null;
     return {
       top,
@@ -359,7 +378,23 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
       width: right - left,
       height: bottom - top,
     };
+  };
+
+  // Ring & leader-tether cutout targeting the specific DOM button or canvas pad/turret/clone corridor
+  const targetCutout = useMemo<CutoutBounds | null>(() => {
+    const pad = isPlayfieldWindow ? 0 : step.spotlightTestId ? 6 : 2;
+    return toBounds(rawRect, pad);
   }, [rawRect, viewport.w, viewport.h, isPlayfieldWindow, step.spotlightTestId]);
+
+  // Outer 4-pane scrim cutout: on battlefield-clear steps, invert dimming so ONLY HUD/tray/panels are masked
+  const scrimCutout = useMemo<CutoutBounds | null>(() => {
+    if (isBattlefieldClear) {
+      return toBounds(playfieldRect, 0) ?? targetCutout;
+    }
+    return targetCutout;
+  }, [isBattlefieldClear, playfieldRect, targetCutout, viewport.w, viewport.h]);
+
+  const cutout = targetCutout;
 
   const blockOutsideInteraction = (e: React.SyntheticEvent) => {
     e.preventDefault();
@@ -370,6 +405,21 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
   const cardPlacementClass = useMemo(() => {
     if (isPlayfieldWindow || !cutout) {
       return 'top-12 left-2.5 right-2.5 sm:top-12 sm:left-auto sm:right-3 sm:w-[372px]';
+    }
+    // Keep drag/clone target pads wide open by docking the callout cleanly in a corner away from the target
+    if (isBattlefieldClear) {
+      const targetCx = cutout.left + cutout.width * 0.5;
+      const targetCy = cutout.top + cutout.height * 0.5;
+      const isRight = targetCx > viewport.w * 0.52;
+      const isUpper = targetCy < viewport.h * 0.42;
+      if (isUpper) {
+        return isRight
+          ? 'bottom-16 left-2.5 right-2.5 sm:bottom-16 sm:left-4 sm:right-auto sm:w-[360px]'
+          : 'bottom-16 left-2.5 right-2.5 sm:bottom-16 sm:right-4 sm:left-auto sm:w-[360px]';
+      }
+      return isRight
+        ? 'top-12 left-2.5 right-2.5 sm:top-12 sm:left-4 sm:right-auto sm:w-[360px]'
+        : 'top-12 left-2.5 right-2.5 sm:top-12 sm:right-4 sm:left-auto sm:w-[360px]';
     }
     const centerY = cutout.top + cutout.height * 0.5;
     const centerX = cutout.left + cutout.width * 0.5;
@@ -389,7 +439,7 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
       return 'bottom-16 left-2.5 right-2.5 sm:bottom-16 sm:left-1/2 sm:-translate-x-1/2 sm:w-[388px]';
     }
     return 'top-3 left-2.5 right-2.5 sm:top-12 sm:left-1/2 sm:-translate-x-1/2 sm:w-[388px]';
-  }, [cutout, isPlayfieldWindow, viewport.w, viewport.h]);
+  }, [cutout, isBattlefieldClear, isPlayfieldWindow, viewport.w, viewport.h]);
 
   const tether = useMemo<BootcampTetherGeometry | null>(() => {
     if (isPlayfieldWindow || !cutout || !calloutRect) return null;
@@ -400,12 +450,13 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
     <div
       data-testid="bootcamp-overlay"
       data-bootcamp-step={step.id}
+      data-battlefield-clear={isBattlefieldClear ? 'true' : 'false'}
       className="pointer-events-none fixed inset-0 z-[60]"
       role="region"
       aria-label={`Bootcamp Round ${step.round} of 5: ${step.title}`}
     >
-      {/* 4-Pane Dimmed Scrim Blocking All Clicks/Taps Outside the Single Active Target */}
-      {cutout ? (
+      {/* 4-Pane Dimmed Scrim: masks outside DOM target, or ONLY HUD/tray/panels on battlefield-clear steps */}
+      {scrimCutout ? (
         <>
           <div
             aria-hidden="true"
@@ -416,7 +467,7 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
             onContextMenu={blockOutsideInteraction}
             onWheel={blockOutsideInteraction}
             className="pointer-events-auto fixed left-0 right-0 top-0 bg-[var(--sf-backdrop)] select-none"
-            style={{ height: `${cutout.top}px` }}
+            style={{ height: `${scrimCutout.top}px` }}
           />
           <div
             aria-hidden="true"
@@ -427,7 +478,7 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
             onContextMenu={blockOutsideInteraction}
             onWheel={blockOutsideInteraction}
             className="pointer-events-auto fixed left-0 right-0 bottom-0 bg-[var(--sf-backdrop)] select-none"
-            style={{ top: `${cutout.bottom}px` }}
+            style={{ top: `${scrimCutout.bottom}px` }}
           />
           <div
             aria-hidden="true"
@@ -439,9 +490,9 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
             onWheel={blockOutsideInteraction}
             className="pointer-events-auto fixed left-0 bg-[var(--sf-backdrop)] select-none"
             style={{
-              top: `${cutout.top}px`,
-              width: `${cutout.left}px`,
-              height: `${cutout.height}px`,
+              top: `${scrimCutout.top}px`,
+              width: `${scrimCutout.left}px`,
+              height: `${scrimCutout.height}px`,
             }}
           />
           <div
@@ -454,28 +505,30 @@ export const BootcampOverlay: React.FC<BootcampOverlayProps> = ({
             onWheel={blockOutsideInteraction}
             className="pointer-events-auto fixed right-0 bg-[var(--sf-backdrop)] select-none"
             style={{
-              top: `${cutout.top}px`,
-              left: `${cutout.right}px`,
-              height: `${cutout.height}px`,
+              top: `${scrimCutout.top}px`,
+              left: `${scrimCutout.right}px`,
+              height: `${scrimCutout.height}px`,
             }}
           />
 
           {/* High-Contrast Spotlight Frame Elevating the Single Active Target */}
-          <div
-            aria-hidden="true"
-            data-testid="bootcamp-spotlight-ring"
-            className={`pointer-events-none fixed transition-all duration-100 ${
-              isPlayfieldWindow
-                ? 'border-2 border-[var(--sf-accent-border)]'
-                : 'rounded-xl border-2 border-[var(--sf-accent)] ring-4 ring-[var(--sf-accent-soft)] animate-pulse'
-            }`}
-            style={{
-              top: `${cutout.top}px`,
-              left: `${cutout.left}px`,
-              width: `${cutout.width}px`,
-              height: `${cutout.height}px`,
-            }}
-          />
+          {targetCutout && (
+            <div
+              aria-hidden="true"
+              data-testid="bootcamp-spotlight-ring"
+              className={`pointer-events-none fixed transition-all duration-100 ${
+                isPlayfieldWindow
+                  ? 'border-2 border-[var(--sf-accent-border)]'
+                  : 'rounded-xl border-2 border-[var(--sf-accent)] ring-4 ring-[var(--sf-accent-soft)] animate-pulse'
+              }`}
+              style={{
+                top: `${targetCutout.top}px`,
+                left: `${targetCutout.left}px`,
+                width: `${targetCutout.width}px`,
+                height: `${targetCutout.height}px`,
+              }}
+            />
+          )}
         </>
       ) : (
         <div

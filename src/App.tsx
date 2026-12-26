@@ -1185,7 +1185,7 @@ export default function App() {
     upgradeSheetOpen,
   ]);
 
-  // Auto-close mobile upgrade sheet once Round 2 Damage upgrade completes so Call Wave is ready
+  // Auto-close mobile upgrade sheet AND PC docked side panel once Round 2 Damage upgrade completes so Call Wave & the map stay clear
   useEffect(() => {
     if (
       hud.isTutorial &&
@@ -1194,7 +1194,7 @@ export default function App() {
       hud.activeEnemies === 0 &&
       hud.wavesInProgress === 0 &&
       hud.tutorialSummary?.hasUpgradedTurret &&
-      upgradeSheetOpen
+      (upgradeSheetOpen || Boolean(inspectedTower))
     ) {
       engineRef.current?.setUpgradePreviewTrack(null);
       setUpgradeSheetOpen(false);
@@ -1209,6 +1209,7 @@ export default function App() {
     hud.wavesInProgress,
     hud.tutorialSummary?.hasUpgradedTurret,
     upgradeSheetOpen,
+    inspectedTower,
   ]);
 
   useEffect(() => {

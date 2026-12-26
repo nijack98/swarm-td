@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.11-alpha';
+export const CURRENT_VERSION = 'v0.12.12-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -417,6 +417,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.12-alpha',
+    stage: 'Alpha',
+    title: 'Bootcamp Spotlight & Upgrade Panel Flow',
+    type: 'Fix',
+    changes: [
+      'Kept the battlefield fully clear during Bootcamp watch, drag, and clone steps by dimming only HUD bars.',
+      'Added smart corner callout placement so Spotlight target rings and drop tiles stay wide open on PC and mobile.',
+      'Auto-closed the Upgrade Panel on PC as well as mobile right after the Tutorial upgrade step finishes.',
+    ],
+  },
   {
     version: 'v0.12.11-alpha',
     stage: 'Alpha',
