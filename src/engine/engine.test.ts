@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   CHANGELOG,
+  CURRENT_SERIES_NAME,
   CURRENT_VERSION,
   ROADMAP,
   getRoadmapStatusGroups,
@@ -2896,13 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.21-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.21-alpha');
-  assert.equal(CHANGELOG.length, 66);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.13.0-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.13.0-alpha');
+  assert.equal(CURRENT_SERIES_NAME, 'Iron Curtain');
+  assert.equal(CHANGELOG.length, 67);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.13.0-alpha',
       'v0.12.21-alpha',
       'v0.12.20-alpha',
       'v0.12.19-alpha',
@@ -6394,7 +6397,7 @@ test('v0.11.10-alpha Seen Notifications Overhaul: Fresh-Start Launch Notificatio
 
   // 8. Future patch / version bump automatically triggers the Update Log dot until viewed
   assert.equal(
-    hasUnseenInBucket(afterSector1, 'changelog', 'v0.13.0-alpha'),
+    hasUnseenInBucket(afterSector1, 'changelog', 'v0.14.0-alpha'),
     true
   );
 
@@ -8066,7 +8069,9 @@ test('v0.12.21-alpha Synergy-Proof 2-Run Heavy Metal Wall, Continuous-DoT Fix & 
   assert.equal(tutorialMod.BOOTCAMP_LEVEL_DEF.waves.length, 5);
 
   // 6. Changelog highlights both red (combat) and blue (system) keywords
-  const segs = changelogMod.CHANGELOG[0].changes.flatMap((line) =>
+  const v1221 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.12.21-alpha')!;
+  assert.ok(v1221, 'Missing v0.12.21-alpha changelog entry');
+  const segs = v1221.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
   const redWords = segs.filter((s) => s.tone === 'combat').map((s) => s.text);
@@ -8074,6 +8079,71 @@ test('v0.12.21-alpha Synergy-Proof 2-Run Heavy Metal Wall, Continuous-DoT Fix & 
   assert.equal(redWords.includes('Spike Strip'), true);
   assert.equal(redWords.includes('Bosses'), true);
   assert.equal(blueWords.includes('Economy'), true);
+});
+
+test('v0.13.0-alpha Iron Curtain Series Badge, Reduced-Motion Glow & Balance Milestone', async () => {
+  const changelogMod = await import('../config/changelog');
+  const combatMod = await import('./combat');
+  const typesMod = await import('../config/types');
+  const tracksMod = await import('./towerTracks');
+  const tutorialMod = await import('../config/tutorial');
+
+  const root = path.resolve(process.cwd());
+  const titleSrc = fs.readFileSync(path.join(root, 'src/components/TitleScreen.tsx'), 'utf8');
+  const modalSrc = fs.readFileSync(path.join(root, 'src/components/ChangelogModal.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+
+  // 1. Version & Series Name exports
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.13.0-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Iron Curtain');
+
+  // 2. TitleScreen & ChangelogModal integration (responsive mobile-safe pill)
+  assert.equal(titleSrc.includes('CURRENT_SERIES_NAME'), true);
+  assert.equal(titleSrc.includes('data-testid="top-version-label"'), true);
+  assert.equal(titleSrc.includes('data-series={CURRENT_SERIES_NAME}'), true);
+  assert.equal(titleSrc.includes('sf-series-badge'), true);
+  assert.equal(titleSrc.includes('col-span-2 sm:col-span-1'), true);
+  assert.equal(modalSrc.includes('CURRENT_SERIES_NAME'), true);
+  assert.equal(modalSrc.includes('{CURRENT_VERSION} · {CURRENT_SERIES_NAME}'), true);
+
+  // 3. Calm breathing glow uses ONLY --sf-* tokens (zero hardcoded hexes) & respects reduced motion
+  const breathIdx = cssSrc.indexOf('@keyframes sfSeriesBadgeBreath');
+  assert.ok(breathIdx > 0, 'Missing sfSeriesBadgeBreath keyframes');
+  const badgeSlice = cssSrc.slice(breathIdx, breathIdx + 700);
+  assert.equal(badgeSlice.includes('var(--sf-accent-soft)'), true);
+  assert.equal(badgeSlice.includes('var(--sf-accent-border)'), true);
+  assert.equal(badgeSlice.includes('3.6s'), true);
+  assert.equal(/#[0-9a-fA-F]{3,8}/.test(badgeSlice), false, 'Series badge CSS must not contain hardcoded hex colors');
+
+  const rmIdx = cssSrc.lastIndexOf('@media (prefers-reduced-motion: reduce)');
+  assert.ok(rmIdx > breathIdx, 'Reduced-motion rule must follow badge definition');
+  const rmSlice = cssSrc.slice(rmIdx);
+  assert.equal(rmSlice.includes('.sf-series-badge'), true);
+  assert.equal(rmSlice.includes('animation: none'), true);
+
+  // 4. v0.13.0-alpha changelog entry highlights combat (red) and system (blue) keywords
+  const top = changelogMod.CHANGELOG[0];
+  assert.equal(top.version, 'v0.13.0-alpha');
+  assert.equal(top.type, 'Major');
+  assert.equal(top.title.includes('Iron Curtain'), true);
+  const segs = top.changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  const redWords = new Set(segs.filter((s) => s.tone === 'combat').map((s) => s.text));
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Bosses', 'Flak', 'Tesla', 'Spike Strip']) {
+    assert.equal(redWords.has(kw), true, `Missing red highlight for "${kw}"`);
+  }
+  for (const kw of ['Audio', 'Economy', 'UI', 'Cooldown', 'Refund']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+
+  // 5. Core guardrails stay intact
+  assert.equal(typesMod.NEXT_WAVE_COOLDOWN_SECONDS, 3.0);
+  assert.equal(tracksMod.SELL_REFUND_RATE, 0.7);
+  assert.equal(tracksMod.computeSellRefund(100, false), 100);
+  assert.equal(tutorialMod.BOOTCAMP_LEVEL_DEF.waves.length, 5);
+  assert.equal(combatMod.BOSS_SLOW_RESISTANCE, 0.5);
 });
 
 

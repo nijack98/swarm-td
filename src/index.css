@@ -1005,6 +1005,30 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   animation: manualDotSlow 5.6s linear infinite;
 }
 
+/* Milestone series badge — calm breathing accent glow (theme-aware, zero hardcoded hexes) */
+@keyframes sfSeriesBadgeBreath {
+  0%,
+  100% {
+    border-color: var(--sf-accent-border);
+    box-shadow:
+      0 0 0 0 transparent,
+      0 0 6px var(--sf-accent-soft);
+  }
+  50% {
+    border-color: var(--sf-accent);
+    box-shadow:
+      0 0 0 1px var(--sf-accent-soft),
+      0 0 12px var(--sf-accent-border);
+  }
+}
+
+.sf-series-badge {
+  background-color: var(--sf-accent-soft);
+  border-color: var(--sf-accent-border);
+  box-shadow: 0 0 6px var(--sf-accent-soft);
+  animation: sfSeriesBadgeBreath 3.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .manual-aim-sweep,
   .manual-water-ripple,
@@ -1012,7 +1036,8 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   .manual-spotlight-sweep,
   .manual-lure-pulse,
   .manual-dot-fast,
-  .manual-dot-slow {
+  .manual-dot-slow,
+  .sf-series-badge {
     animation: none !important;
   }
 }

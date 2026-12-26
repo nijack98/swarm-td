@@ -23,7 +23,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { getAccountLevelInfo } from '../config/account';
-import { CURRENT_VERSION } from '../config/changelog';
+import { CURRENT_SERIES_NAME, CURRENT_VERSION } from '../config/changelog';
 import { ENEMY_DEFS } from '../config/enemies';
 import { BIOME_PACKS, LEVEL_DEFS } from '../config/levels';
 import { THEME_LIST } from '../config/themes';
@@ -404,33 +404,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Compact Top Bar (Order 1 on both Mobile and Desktop) */}
       <header className="order-1 shrink-0 w-full border-b border-[var(--sf-border)] sf-glass-bar">
-        <div className="max-w-5xl mx-auto px-2 sm:px-6 min-h-[60px] py-1.5 flex items-center justify-between gap-1 sm:gap-2">
-          {/* Left: Compact SWARMFRONT Mark + tiny version tag */}
-          <div className="flex items-center min-w-0 shrink">
-            <div className="flex flex-col min-w-0">
-              <SwarmfrontEmblem className="w-[96px] sm:w-[160px] h-auto shrink-0" />
-              <div className="flex items-center gap-1 pl-0.5 leading-none mt-0.5">
-                <span
-                  data-testid="top-version-label"
-                  className="font-mono-num text-[10px] sm:text-[11px] font-medium tracking-tight text-[var(--sf-text-muted)] whitespace-nowrap"
-                >
-                  {CURRENT_VERSION}
-                </span>
-                {showAdminInfinity && (
-                  <span
-                    data-testid="title-admin-badge"
-                    title="Admin Mode active — all sectors, modes, turrets & Field Manual unlocked (real save untouched)"
-                    className="font-mono-num text-[10px] sm:text-[11px] font-extrabold uppercase tracking-tight text-[var(--sf-admin-text)] whitespace-nowrap"
-                  >
-                    · ADMIN
-                  </span>
-                )}
-              </div>
-            </div>
+        <div className="max-w-5xl mx-auto px-2 sm:px-6 min-h-[60px] py-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 sm:gap-x-3 gap-y-1 sm:gap-y-0.5">
+          {/* Row 1 Col 1: Compact SWARMFRONT Mark */}
+          <div className="flex items-center min-w-0">
+            <SwarmfrontEmblem className="w-[96px] sm:w-[160px] h-auto shrink-0" />
           </div>
 
           {/* Right: Compact Stars / Biomass readouts + clearly labeled Ranks, Updates & Settings buttons */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-1 sm:gap-2 shrink-0 sm:row-span-2">
             {isDraining && (
               <span
                 data-testid="reset-drain-banner"
@@ -529,8 +510,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               data-testid="title-version-badge"
               disabled={isDraining}
               onClick={onOpenChangelog}
-              aria-label={`Open Update Log and Visual Roadmap (${CURRENT_VERSION})`}
-              title={`Update Log & Visual Roadmap (${CURRENT_VERSION})`}
+              aria-label={`Open Update Log and Visual Roadmap (${CURRENT_VERSION} — ${CURRENT_SERIES_NAME})`}
+              title={`Update Log & Visual Roadmap (${CURRENT_VERSION} — ${CURRENT_SERIES_NAME})`}
               className="relative min-w-[48px] min-h-[48px] px-1 sm:px-2.5 lg:px-3 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
             >
               <ScrollText className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px] shrink-0 text-[var(--sf-secondary-text)]" aria-hidden="true" />
@@ -561,6 +542,30 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 Settings
               </span>
             </button>
+          </div>
+
+          {/* Row 2: Compact Series Badge (full-width on <640px mobile, beneath emblem on desktop) */}
+          <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 min-w-0 leading-none">
+            <span
+              data-testid="top-version-label"
+              data-series={CURRENT_SERIES_NAME}
+              className="sf-series-badge inline-flex items-center px-2 py-0.5 rounded-full border font-mono-num text-[10px] sm:text-[11px] font-semibold tracking-tight whitespace-nowrap max-w-full"
+            >
+              <span className="text-[var(--sf-text-secondary)]">{CURRENT_VERSION}</span>
+              <span aria-hidden="true" className="mx-1 text-[var(--sf-accent-text)] opacity-75">·</span>
+              <span className="font-display font-bold uppercase tracking-wider text-[var(--sf-accent-text)]">
+                {CURRENT_SERIES_NAME}
+              </span>
+            </span>
+            {showAdminInfinity && (
+              <span
+                data-testid="title-admin-badge"
+                title="Admin Mode active — all sectors, modes, turrets & Field Manual unlocked (real save untouched)"
+                className="font-mono-num text-[10px] sm:text-[11px] font-extrabold uppercase tracking-tight text-[var(--sf-admin-text)] whitespace-nowrap"
+              >
+                · ADMIN
+              </span>
+            )}
           </div>
         </div>
       </header>

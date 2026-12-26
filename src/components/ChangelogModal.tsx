@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   CHANGELOG,
+  CURRENT_SERIES_NAME,
   CURRENT_VERSION,
   ChangelogType,
   ROADMAP,
@@ -145,8 +146,11 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
                 <h2 className="font-display text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight">
                   Update Log &amp; Roadmap
                 </h2>
-                <span className="font-mono-num text-[11px] font-bold text-[var(--sf-accent-text)] bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] rounded px-2 py-0.5">
-                  {CURRENT_VERSION}
+                <span
+                  data-testid="changelog-version-pill"
+                  className="font-mono-num text-[11px] font-bold text-[var(--sf-accent-text)] bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] rounded-full px-2.5 py-0.5"
+                >
+                  {CURRENT_VERSION} · {CURRENT_SERIES_NAME}
                 </span>
               </div>
               <p className="text-xs text-[var(--sf-text-muted)]">

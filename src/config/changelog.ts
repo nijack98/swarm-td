@@ -32,7 +32,8 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.21-alpha';
+export const CURRENT_VERSION = 'v0.13.0-alpha';
+export const CURRENT_SERIES_NAME = 'Iron Curtain';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -285,6 +286,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Economy',
+  'UI',
   'Viewport',
   'Field Manual',
   'Next Wave',
@@ -426,6 +428,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.13.0-alpha',
+    stage: 'Alpha',
+    title: 'Iron Curtain — 2-Run Wall & Series Badge',
+    type: 'Major',
+    changes: [
+      'Locked every Sector 1 to Sector 10 final wave to Heavy Metal Audio cues with synergy-proof Bosses, bonus armor, and denser swarms.',
+      'Rebalanced Flak burst, Tesla chain scaling, and continuous Spike Strip / Pyro Burn ticks while smoothing late-sector Economy curves.',
+      'Added the Iron Curtain Series Badge to the Main Menu UI with a calm, theme-aware breathing glow and reduced-motion support.',
+      'Preserved the 3s Next Wave Cooldown, 1x Bootcamp Speed lock, direct-tap Trap Slots, and 100% / 70% sell Refund rules.',
+    ],
+  },
   {
     version: 'v0.12.21-alpha',
     stage: 'Alpha',
