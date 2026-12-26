@@ -80,8 +80,10 @@ import {
   isLevelUnlocked,
   isThemeUnlocked,
   loadSaveData,
+  markArmouryTourSeenInSave,
   markFirstDefeatArmouryGuideSeenInSave,
   persistSaveData,
+  resetArmouryTourInSave,
   resetProgressAndPersist,
   respecUpgradesInSave,
   sanitizeGameSettings,
@@ -92,6 +94,7 @@ import {
   updateCosmeticsInSave,
   updateEquippedLoadoutInSave,
 } from './engine/progression';
+import type { ArmouryTourStep } from './components/ArmouryTourOverlay';
 import {
   RESET_DRAIN_DURATION_MS,
   ResetDrainSnapshot,
@@ -219,6 +222,7 @@ export default function App() {
   const [activeOverlay, setActiveOverlay] = useState<OverlayKind>('none');
   const [confirmingQuickRestart, setConfirmingQuickRestart] = useState(false);
   const [firstDefeatGuideActive, setFirstDefeatGuideActive] = useState(false);
+  const [armouryTourStep, setArmouryTourStep] = useState<ArmouryTourStep | null>(null);
   const [pendingPreLevelSetup, setPendingPreLevelSetup] = useState<{
     level: LevelDef;
     mode: GameMode;
@@ -828,12 +832,57 @@ export default function App() {
 
   const handleDismissFirstDefeatGuide = useCallback(() => {
     setFirstDefeatGuideActive(false);
-    if (!saveRef.current.firstDefeatArmouryGuideSeen) {
+    if (!saveRef.current.firstDefeatArmouryGuideSeen || !saveRef.current.hasSeenArmouryTour) {
       const nextReal = markFirstDefeatArmouryGuideSeenInSave(saveRef.current);
       saveRef.current = nextReal;
       setSave(nextReal);
       persistSaveData(nextReal);
     }
+  }, []);
+
+  const handleSkipArmouryTour = useCallback(() => {
+    setArmouryTourStep(null);
+    if (!saveRef.current.hasSeenArmouryTour || !saveRef.current.firstDefeatArmouryGuideSeen) {
+      const nextReal = markArmouryTourSeenInSave(saveRef.current);
+      saveRef.current = nextReal;
+      setSave(nextReal);
+      persistSaveData(nextReal);
+    }
+  }, []);
+
+  const handleAdvanceArmouryTour = useCallback(() => {
+    setArmouryTourStep((current) => {
+      if (current === 'nudge') {
+        setActiveMenuTab('armory');
+        return 'upgrades';
+      }
+      if (current === 'upgrades') {
+        return 'unlocks';
+      }
+      if (current === 'unlocks') {
+        return 'synergies';
+      }
+      if (current === 'synergies') {
+        if (!saveRef.current.hasSeenArmouryTour || !saveRef.current.firstDefeatArmouryGuideSeen) {
+          const nextReal = markArmouryTourSeenInSave(saveRef.current);
+          saveRef.current = nextReal;
+          setSave(nextReal);
+          persistSaveData(nextReal);
+        }
+        return null;
+      }
+      return null;
+    });
+  }, []);
+
+  const handleReplayArmouryTour = useCallback(() => {
+    const nextReal = resetArmouryTourInSave(saveRef.current);
+    saveRef.current = nextReal;
+    setSave(nextReal);
+    persistSaveData(nextReal);
+    setActiveOverlay('none');
+    setActiveMenuTab('play');
+    setArmouryTourStep('nudge');
   }, []);
 
   const handleOpenSkillTreeFromOutcome = useCallback(() => {
@@ -850,12 +899,15 @@ export default function App() {
   }, [outcome]);
 
   const handleQuitToTitle = useCallback(() => {
-    const shouldAutoGuideToArmoury =
+    const hasBankedBiomass =
+      saveRef.current.biomassBank > 0 || (outcome?.biomassEarned ?? 0) > 0;
+    const shouldStartArmouryTourNudge =
       outcome !== null &&
       !outcome.victory &&
       !outcome.retired &&
       outcome.levelId !== BOOTCAMP_LEVEL_DEF.id &&
-      !saveRef.current.firstDefeatArmouryGuideSeen;
+      !saveRef.current.hasSeenArmouryTour &&
+      hasBankedBiomass;
     const audio = getSharedAudio();
     audio.unlockFromGesture();
     audio.playMenuModal(false);
@@ -867,11 +919,10 @@ export default function App() {
     setActiveCustomLevel(null);
     resetBootcampSubTours();
     engineRef.current?.startAttractMode();
-    if (shouldAutoGuideToArmoury) {
-      setFirstDefeatGuideActive(true);
-      setActiveOverlay('skills');
-    } else {
-      setActiveOverlay('none');
+    setActiveOverlay('none');
+    if (shouldStartArmouryTourNudge) {
+      setActiveMenuTab('play');
+      setArmouryTourStep('nudge');
     }
   }, [outcome, resetBootcampSubTours]);
 
@@ -1989,7 +2040,15 @@ export default function App() {
           selectedLevelId={selectedLevelId}
           selectedMode={selectedMode}
           resetDrain={resetDrain}
-          onChangeTab={setActiveMenuTab}
+          onChangeTab={(nextTab) => {
+            setActiveMenuTab(nextTab);
+            if (armouryTourStep === 'nudge' && nextTab === 'armory') {
+              setArmouryTourStep('upgrades');
+            }
+          }}
+          armouryTourStep={activeOverlay === 'none' ? armouryTourStep : null}
+          onAdvanceArmouryTour={handleAdvanceArmouryTour}
+          onSkipArmouryTour={handleSkipArmouryTour}
           onSelectLevel={setSelectedLevelId}
           onSelectMode={setSelectedMode}
           onStart={handleStart}
@@ -2370,6 +2429,7 @@ export default function App() {
           onToggleAdminMode={handleToggleAdminMode}
           onOpenResetProgress={() => setActiveOverlay('reset')}
           onReplayBootcamp={hud.isTutorial ? undefined : handleStartBootcamp}
+          onReplayArmouryTour={hud.screen === 'title' ? handleReplayArmouryTour : undefined}
           onClose={() => {
             setActiveOverlay('none');
             if (hud.isTutorial && bootcampTourStage < 2) {

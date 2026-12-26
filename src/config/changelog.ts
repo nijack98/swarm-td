@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.13.0-alpha';
+export const CURRENT_VERSION = 'v0.13.1-alpha';
 export const CURRENT_SERIES_NAME = 'Iron Curtain';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -286,6 +286,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Economy',
+  'Biomass',
   'UI',
   'Viewport',
   'Field Manual',
@@ -428,6 +429,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.13.1-alpha',
+    stage: 'Alpha',
+    title: 'First-Defeat Armoury Guided Tour',
+    type: 'Update',
+    changes: [
+      'Added a one-time Main Menu nudge spotlighting the Armoury after your first non-tutorial defeat with banked Biomass.',
+      'Built a non-blocking 3-step Armoury Tutorial covering Biomass buffs, Star unlocks, and Synergies with no forced purchase.',
+      'Saved tour progress safely in localStorage with a Replay Tour button inside Settings Alpha / Dev Tools.',
+    ],
+  },
   {
     version: 'v0.13.0-alpha',
     stage: 'Alpha',

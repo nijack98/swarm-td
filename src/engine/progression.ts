@@ -188,6 +188,7 @@ export function createDefaultSave(): SaveData {
     cosmetics: { ...DEFAULT_EQUIPPED_COSMETICS },
     tutorialCompleted: false,
     firstDefeatArmouryGuideSeen: false,
+    hasSeenArmouryTour: false,
     seenMenuNotifications: createBaselineSeenNotifications(),
     unlockedLoadoutSlots: DEFAULT_UNLOCKED_LOADOUT_SLOTS,
     equippedLoadout: createDefaultEquippedLoadout(
@@ -446,6 +447,7 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       unlockedLoadoutSlots,
       equippedLoadout,
       firstDefeatArmouryGuideSeen: Boolean(parsed.firstDefeatArmouryGuideSeen),
+      hasSeenArmouryTour: Boolean(parsed.hasSeenArmouryTour),
       unlockedTrapBranches: sanitizeUnlockedTrapBranches(parsed.unlockedTrapBranches),
     };
 
@@ -854,6 +856,24 @@ export function markFirstDefeatArmouryGuideSeenInSave(save: SaveData): SaveData 
   return {
     ...save,
     firstDefeatArmouryGuideSeen: true,
+  };
+}
+
+export function markArmouryTourSeenInSave(save: SaveData): SaveData {
+  if (save?.hasSeenArmouryTour && save?.firstDefeatArmouryGuideSeen) return save;
+  return {
+    ...save,
+    hasSeenArmouryTour: true,
+    firstDefeatArmouryGuideSeen: true,
+  };
+}
+
+export function resetArmouryTourInSave(save: SaveData): SaveData {
+  if (!save?.hasSeenArmouryTour && !save?.firstDefeatArmouryGuideSeen) return save;
+  return {
+    ...save,
+    hasSeenArmouryTour: false,
+    firstDefeatArmouryGuideSeen: false,
   };
 }
 

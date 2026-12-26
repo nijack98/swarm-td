@@ -67,6 +67,7 @@ import { getHighScoreBoardKey, getHighScoresForLevelMode } from '../engine/scori
 import { ManualJumpTarget } from '../config/manualData';
 import { AccountPanel } from './AccountPanel';
 import { ArmoryModal } from './ArmoryModal';
+import { ArmouryTourOverlay, ArmouryTourStep } from './ArmouryTourOverlay';
 import { CosmeticsPanel } from './CosmeticsPanel';
 import {
   NewItemPill,
@@ -116,6 +117,9 @@ interface TitleScreenProps {
   onOpenSettings: () => void;
   onOpenChangelog: () => void;
   onOpenMapGenerator?: () => void;
+  armouryTourStep?: ArmouryTourStep | null;
+  onAdvanceArmouryTour?: () => void;
+  onSkipArmouryTour?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -151,6 +155,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenSettings,
   onOpenChangelog,
   onOpenMapGenerator,
+  armouryTourStep = null,
+  onAdvanceArmouryTour,
+  onSkipArmouryTour,
 }) => {
   const [playStage, setPlayStage] = useState<PlayStage>('biome');
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -1982,6 +1989,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         )}
       </div>
+
+      {/* First-Defeat Armoury Guided Tour (Main Menu nudge + 3-step Armoury walkthrough) */}
+      {armouryTourStep && !isDraining && onAdvanceArmouryTour && onSkipArmouryTour && (
+        <ArmouryTourOverlay
+          step={armouryTourStep}
+          onAdvance={onAdvanceArmouryTour}
+          onSkip={onSkipArmouryTour}
+        />
+      )}
     </div>
   );
 };

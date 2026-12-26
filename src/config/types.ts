@@ -664,6 +664,8 @@ export interface SaveData {
   equippedLoadout?: (string | null)[];
   /** True once the player has dismissed the one-time post-defeat Armoury / Skill Tree guide. */
   firstDefeatArmouryGuideSeen?: boolean;
+  /** True once the player has completed or skipped the First-Defeat Armoury Guided Tour. */
+  hasSeenArmouryTour?: boolean;
   /** Trap specialization branches unlocked via Stars in the Armoury (Spike Strip unlocked by default). */
   unlockedTrapBranches?: BarricadeBranchId[];
 }

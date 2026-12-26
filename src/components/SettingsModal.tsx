@@ -52,6 +52,7 @@ interface SettingsModalProps {
   onToggleAdminMode: () => void;
   onOpenResetProgress: () => void;
   onReplayBootcamp?: () => void;
+  onReplayArmouryTour?: () => void;
   onClose: () => void;
 }
 
@@ -69,6 +70,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleAdminMode,
   onOpenResetProgress,
   onReplayBootcamp,
+  onReplayArmouryTour,
   onClose,
 }) => {
   const [devToolsOpen, setDevToolsOpen] = useState(false);
@@ -1015,6 +1017,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {settings.debugHitboxes ? 'ON' : 'OFF'}
                   </span>
                 </button>
+
+                {/* Replay First-Defeat Armoury Tour */}
+                {onReplayArmouryTour && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-3 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)]">
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-bold text-[var(--sf-text)]">
+                        Armoury Guided Tour
+                      </div>
+                      <div className="text-xs text-[var(--sf-text-muted)] leading-snug">
+                        {inMatch
+                          ? 'Return to the Main Menu to replay the Armoury spotlight tour.'
+                          : 'Reset and replay the Main Menu nudge and 3-step Armoury spotlight tour.'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="settings-replay-armoury-tour-btn"
+                      disabled={inMatch}
+                      onClick={() => {
+                        const audio = getSharedAudio();
+                        audio.unlockFromGesture();
+                        audio.playMenuTab();
+                        getSharedHaptics().uiTap();
+                        onReplayArmouryTour();
+                      }}
+                      aria-label="Replay Armoury Tour"
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-accent)] hover:text-[var(--sf-accent-fg)] text-[var(--sf-accent-text)] text-xs font-bold uppercase tracking-wider min-h-[48px] whitespace-nowrap shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Replay Tour</span>
+                    </button>
+                  </div>
+                )}
 
                 {/* Hold-to-Reset Progress */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-3 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)]">

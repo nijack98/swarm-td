@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.13.0-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.13.0-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.13.1-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.13.1-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Iron Curtain');
-  assert.equal(CHANGELOG.length, 67);
+  assert.equal(CHANGELOG.length, 68);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.13.1-alpha',
       'v0.13.0-alpha',
       'v0.12.21-alpha',
       'v0.12.20-alpha',
@@ -8093,8 +8094,7 @@ test('v0.13.0-alpha Iron Curtain Series Badge, Reduced-Motion Glow & Balance Mil
   const modalSrc = fs.readFileSync(path.join(root, 'src/components/ChangelogModal.tsx'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
 
-  // 1. Version & Series Name exports
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.13.0-alpha');
+  // 1. Version & Series Name exports (Iron Curtain remains active)
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Iron Curtain');
 
   // 2. TitleScreen & ChangelogModal integration (responsive mobile-safe pill)
@@ -8122,11 +8122,11 @@ test('v0.13.0-alpha Iron Curtain Series Badge, Reduced-Motion Glow & Balance Mil
   assert.equal(rmSlice.includes('animation: none'), true);
 
   // 4. v0.13.0-alpha changelog entry highlights combat (red) and system (blue) keywords
-  const top = changelogMod.CHANGELOG[0];
-  assert.equal(top.version, 'v0.13.0-alpha');
-  assert.equal(top.type, 'Major');
-  assert.equal(top.title.includes('Iron Curtain'), true);
-  const segs = top.changes.flatMap((line) =>
+  const v130 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.13.0-alpha')!;
+  assert.ok(v130, 'Missing v0.13.0-alpha changelog entry');
+  assert.equal(v130.type, 'Major');
+  assert.equal(v130.title.includes('Iron Curtain'), true);
+  const segs = v130.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
   const redWords = new Set(segs.filter((s) => s.tone === 'combat').map((s) => s.text));
@@ -8144,6 +8144,72 @@ test('v0.13.0-alpha Iron Curtain Series Badge, Reduced-Motion Glow & Balance Mil
   assert.equal(tracksMod.computeSellRefund(100, false), 100);
   assert.equal(tutorialMod.BOOTCAMP_LEVEL_DEF.waves.length, 5);
   assert.equal(combatMod.BOSS_SLOW_RESISTANCE, 0.5);
+});
+
+test('v0.13.1-alpha First-Defeat Armoury Guided Tour: Persistence, Tether Spotlight, Non-Blocking Flow & Replay', async () => {
+  const progMod = await import('./progression');
+  const changelogMod = await import('../config/changelog');
+  const tourMod = await import('../components/ArmouryTourOverlay');
+
+  const root = path.resolve(process.cwd());
+  const tourSrc = fs.readFileSync(path.join(root, 'src/components/ArmouryTourOverlay.tsx'), 'utf8');
+  const titleSrc = fs.readFileSync(path.join(root, 'src/components/TitleScreen.tsx'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  const settingsSrc = fs.readFileSync(path.join(root, 'src/components/SettingsModal.tsx'), 'utf8');
+
+  // 1. Persistence: defaults false, migrates safely, marks idempotently, resets cleanly
+  const fresh = progMod.createDefaultSave();
+  assert.equal(fresh.hasSeenArmouryTour, false);
+
+  const migratedMissing = progMod.migrateSaveData({});
+  assert.equal(migratedMissing.hasSeenArmouryTour, false);
+
+  const migratedTrue = progMod.migrateSaveData({ hasSeenArmouryTour: true });
+  assert.equal(migratedTrue.hasSeenArmouryTour, true);
+
+  const marked = progMod.markArmouryTourSeenInSave(fresh);
+  assert.equal(marked.hasSeenArmouryTour, true);
+  assert.equal(marked.firstDefeatArmouryGuideSeen, true);
+  assert.equal(fresh.hasSeenArmouryTour, false);
+  assert.equal(progMod.markArmouryTourSeenInSave(marked), marked);
+
+  const reset = progMod.resetArmouryTourInSave(marked);
+  assert.equal(reset.hasSeenArmouryTour, false);
+  assert.equal(reset.firstDefeatArmouryGuideSeen, false);
+  assert.equal(progMod.resetArmouryTourInSave(reset), reset);
+
+  // 2. Tour steps cover Main Menu nudge + 3 Armoury tips (no forced purchase)
+  assert.deepEqual(
+    tourMod.ARMOURY_TOUR_STEPS.map((s) => s.id),
+    ['nudge', 'upgrades', 'unlocks', 'synergies']
+  );
+  assert.equal(tourSrc.includes('computeBootcampTetherGeometry'), true);
+  assert.equal(tourSrc.includes('pointer-events-none'), true);
+  assert.equal(tourSrc.includes('min-h-[48px]'), true);
+  assert.equal(tourSrc.includes('data-testid="armoury-tour-skip-btn"'), true);
+  assert.equal(tourSrc.includes('data-testid="armoury-tour-next-btn"'), true);
+  assert.equal(tourSrc.includes('var(--sf-accent)'), true);
+  assert.equal(/#[0-9a-fA-F]{3,8}/.test(tourSrc), false, 'ArmouryTourOverlay must not hardcode hex colors');
+
+  // 3. App, TitleScreen & Settings wiring (defeat with >0 Biomass triggers Main Menu nudge; replay in Alpha/Dev Tools)
+  assert.equal(titleSrc.includes('ArmouryTourOverlay'), true);
+  assert.equal(appSrc.includes("saveRef.current.biomassBank > 0 || (outcome?.biomassEarned ?? 0) > 0"), true);
+  assert.equal(appSrc.includes("setArmouryTourStep('nudge')"), true);
+  assert.equal(appSrc.includes("if (armouryTourStep === 'nudge' && nextTab === 'armory')"), true);
+  assert.equal(settingsSrc.includes('data-testid="settings-replay-armoury-tour-btn"'), true);
+  assert.equal(settingsSrc.includes('min-h-[48px]'), true);
+
+  // 4. v0.13.1-alpha changelog highlights Armoury, Tutorial & Biomass in blue
+  const top = changelogMod.CHANGELOG[0];
+  assert.equal(top.version, 'v0.13.1-alpha');
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.13.1-alpha');
+  const segs = top.changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Armoury', 'Tutorial', 'Biomass']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
 });
 
 
