@@ -90,8 +90,11 @@ import {
 import {
   DANGER_HEAT_KILL_BUMP,
   MAX_DANGER_COST_PENALTY,
+  MAX_LURE_COST_DISCOUNT,
   MAX_TRAIL_COST_DISCOUNT,
+  MIN_EDGE_COST_MULT,
   ROUTE_HEAT_REFRESH_INTERVAL,
+  areAllSpawnsReachableBfs,
   boostDangerHeat,
   boostTrailHeat,
   compileLevelGraph,
@@ -102,6 +105,7 @@ import {
   pickNextDirectedEdge,
   refreshRouteTableWeightsInPlace,
   resetHordeHeatField,
+  setLureHeat,
   validateBarricadePlacement,
 } from './pathfinding';
 import {
@@ -2874,13 +2878,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.9-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.9-alpha');
-  assert.equal(CHANGELOG.length, 54);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.10-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.10-alpha');
+  assert.equal(CHANGELOG.length, 55);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.10-alpha',
       'v0.12.9-alpha',
       'v0.12.8-alpha',
       'v0.12.7-alpha',
@@ -7026,6 +7031,151 @@ test('v0.12.8-alpha Canals Generator Water Channels & 100% Un-Upgraded Turret Se
     const graph = compileLevelGraph(lvl);
     const route = computeRouteTable(graph, new Set());
     assert.equal(route.allSpawnsConnected, true, `${archetype} canals must keep all routes open`);
+  }
+});
+
+test('v0.12.10-alpha Trap Blueprint Overhaul, Smart BFS Validation & Zombie Lure', () => {
+  // 1. Player-facing rename synced across central definitions
+  assert.equal(TOWER_BY_ID.barricade.name, 'Trap Blueprint');
+  assert.equal(TOWER_BY_ID.barricade.shortRole, 'Ghost Trap');
+  assert.equal(UPGRADE_BY_ID.log_barricade_1.name, 'Trap Blueprint Cost');
+  assert.equal(MAX_BARRICADE_TIER, 4);
+
+  // 2. Optional Lure upgrades strictly on Spike Strip & Slime Strip (preserving 3-tier branch track)
+  const spike = BARRICADE_BRANCHES.find((b) => b.id === 'spike_strip')!;
+  const slime = BARRICADE_BRANCHES.find((b) => b.id === 'slime_strip')!;
+  const platform = BARRICADE_BRANCHES.find((b) => b.id === 'turret_platform')!;
+  const spotlight = BARRICADE_BRANCHES.find((b) => b.id === 'spotlight')!;
+  assert.equal(spike.upgrades.length, 3);
+  assert.equal(slime.upgrades.length, 3);
+  assert.equal(spike.lureUpgrade?.name, 'Acoustic Bait');
+  assert.equal(slime.lureUpgrade?.name, 'Scent Lure');
+  assert.equal(platform.lureUpgrade, undefined);
+  assert.equal(spotlight.lureUpgrade, undefined);
+  assert.equal(spike.opensLane, true);
+  assert.equal(slime.opensLane, true);
+
+  // 3. Lure heat cost math stays bounded, backward compatible, and decays smoothly to 0
+  const baseLen = 100;
+  assert.equal(
+    computeEffectiveEdgeCost(baseLen, 1, 0),
+    baseLen * (1 - MAX_TRAIL_COST_DISCOUNT)
+  );
+  assert.ok(
+    Math.abs(
+      computeEffectiveEdgeCost(baseLen, 0, 0, 1) -
+        baseLen * (1 - MAX_LURE_COST_DISCOUNT)
+    ) < 1e-6
+  );
+  assert.equal(
+    computeEffectiveEdgeCost(baseLen, 1, 0, 1),
+    baseLen * MIN_EDGE_COST_MULT
+  );
+
+  // 4. Smart BFS validator ignores unknown edge IDs, never falsely rejects valid detours, and biases toward baited forks
+  const lvl = generateProceduralMap({
+    size: 'medium',
+    archetype: 'split_fork',
+    blockingFreedom: 'open',
+    waterStyle: 'none',
+    coverDensity: 'none',
+    seed: 0x2468ace,
+  });
+  const graph = compileLevelGraph(lvl);
+  const heat = createHordeHeatField(graph);
+  const baseRoute = computeRouteTable(graph, new Set(), heat);
+  assert.equal(areAllSpawnsReachableBfs(graph, baseRoute.blockedEdgeMask), true);
+
+  // Unknown edge IDs never falsely block placement
+  const unknownCheck = validateBarricadePlacement(
+    graph,
+    new Set(['__stale_edge__']),
+    ['__missing_edge__'],
+    heat
+  );
+  assert.equal(unknownCheck.valid, true);
+
+  // Find a valid single-edge block with an alternate open detour
+  const openableEdge = graph.edges.find(
+    (e) => validateBarricadePlacement(graph, new Set(), [e.id], heat).valid
+  );
+  assert.ok(openableEdge, 'split_fork must have at least one safely blockable edge');
+  const firstSeal = validateBarricadePlacement(graph, new Set(), [openableEdge.id], heat);
+  assert.equal(firstSeal.valid, true);
+  assert.equal(areAllSpawnsReachableBfs(graph, firstSeal.route!.blockedEdgeMask), true);
+
+  // Re-validating an already blocked edge short-circuits valid
+  const alreadyBlockedCheck = validateBarricadePlacement(
+    graph,
+    new Set([openableEdge.id]),
+    [openableEdge.id],
+    heat
+  );
+  assert.equal(alreadyBlockedCheck.valid, true);
+
+  // Lure heat attracts squads toward a fork edge without breaking DAG anti-oscillation
+  const forkNode = graph.nodes.find((n) => {
+    const opts = baseRoute.optionsByNode[n.index];
+    return opts.length >= 2 && opts[1].weightedDist <= opts[0].weightedDist * 1.12;
+  });
+  if (forkNode) {
+    const altOpt = baseRoute.optionsByNode[forkNode.index][1];
+    const altEdgeIdx = altOpt.edgeIdx;
+    const distBefore = altOpt.weightedDist;
+    const countPicks = () => {
+      let c = 0;
+      for (let s = 0; s < 40; s++) {
+        const choice = pickNextDirectedEdge(baseRoute, forkNode.index, s, s);
+        if (choice && choice.edgeIdx === altEdgeIdx) c++;
+      }
+      return c;
+    };
+    const picksBefore = countPicks();
+    setLureHeat(heat, altEdgeIdx, 1.0);
+    refreshRouteTableWeightsInPlace(graph, baseRoute, heat);
+    assert.equal(heat.lureHeat[altEdgeIdx], 1.0, 'setLureHeat must activate lureHeat on the baited edge');
+    const updatedAlt = baseRoute.optionsByNode[forkNode.index].find(
+      (o) => o.edgeIdx === altEdgeIdx
+    )!;
+    assert.ok(
+      updatedAlt.weightedDist < distBefore,
+      `lureHeat must lower weightedDist (${updatedAlt.weightedDist} < ${distBefore})`
+    );
+    const picksAfter = countPicks();
+    assert.ok(
+      picksAfter > picksBefore,
+      `Baited branch must attract more traffic from pickNextDirectedEdge (before=${picksBefore}, after=${picksAfter})`
+    );
+    for (let step = 0; step < 80; step++) decayHordeHeatField(heat, 0.1);
+    assert.equal(heat.lureHeat[altEdgeIdx], 0, 'lureHeat must decay cleanly to 0 after removal');
+  } else {
+    // Fallback check: verify lureHeat strictly lowers weightedDist on the first alternate fork edge
+    const anyFork = graph.nodes.find((n) => baseRoute.optionsByNode[n.index].length >= 2);
+    assert.ok(anyFork, 'split_fork must contain at least one fork node');
+    const altOpt = baseRoute.optionsByNode[anyFork.index][1];
+    const altEdgeIdx = altOpt.edgeIdx;
+    const distBefore = altOpt.weightedDist;
+    setLureHeat(heat, altEdgeIdx, 1.0);
+    refreshRouteTableWeightsInPlace(graph, baseRoute, heat);
+    const updatedAlt = baseRoute.optionsByNode[anyFork.index].find(
+      (o) => o.edgeIdx === altEdgeIdx
+    )!;
+    assert.ok(
+      updatedAlt.weightedDist < distBefore,
+      `lureHeat must lower weightedDist (${updatedAlt.weightedDist} < ${distBefore})`
+    );
+    for (let step = 0; step < 80; step++) decayHordeHeatField(heat, 0.1);
+    assert.equal(heat.lureHeat[altEdgeIdx], 0, 'lureHeat must decay cleanly to 0 after removal');
+  }
+
+  // 5. Changelog keyword colour-coding matches red/blue specification
+  const combatCheck = parseChangelogHighlightSegments('Trap Blueprint Spike Slime Lure');
+  for (const seg of combatCheck.filter((s) => s.text.trim().length > 0)) {
+    assert.equal(seg.tone, 'combat', `Expected red combat highlight for "${seg.text}"`);
+  }
+  const systemCheck = parseChangelogHighlightSegments('Manual Tutorial Pathing');
+  for (const seg of systemCheck.filter((s) => s.text.trim().length > 0)) {
+    assert.equal(seg.tone, 'system', `Expected blue system highlight for "${seg.text}"`);
   }
 });
 

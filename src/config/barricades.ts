@@ -24,6 +24,12 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     opensLane: true,
     chooseCost: 55,
     baseTag: 'Opens lane · 16 DPS spikes',
+    lureUpgrade: {
+      name: 'Acoustic Bait',
+      cost: 45,
+      shortTag: 'Lures nearby enemies',
+      description: 'Emits subtle clicks that pull nearby enemies toward this spike lane.',
+    },
     upgrades: [
       {
         tier: 2,
@@ -59,6 +65,12 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     opensLane: true,
     chooseCost: 50,
     baseTag: 'Opens lane · 35% slow',
+    lureUpgrade: {
+      name: 'Scent Lure',
+      cost: 40,
+      shortTag: 'Lures nearby enemies',
+      description: 'Releases bait scent that pulls nearby enemies toward this slime lane.',
+    },
     upgrades: [
       {
         tier: 2,

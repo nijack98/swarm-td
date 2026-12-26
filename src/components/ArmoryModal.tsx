@@ -663,7 +663,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                       </div>
                     ) : (
                       <div className="text-[11px] font-mono-num text-[var(--sf-accent-text)]">
-                        # Barricade Slot Only · Cost reduction in Armory → Skills
+                        # Trap Blueprint Slot Only · Cost reduction in Armoury → Skills
                       </div>
                     )}
                   </div>

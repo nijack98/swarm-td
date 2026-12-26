@@ -141,15 +141,15 @@ export const UPGRADE_NODES: UpgradeNodeDef[] = [
   },
   {
     id: 'log_barricade_1',
-    name: 'Barricade Cost',
+    name: 'Trap Blueprint Cost',
     branch: 'defense',
     tier: 2,
     baseCost: 290,
     costGrowth: 1.57,
-    statLabel: 'Barricade Cost',
+    statLabel: 'Trap Blueprint Cost',
     statUnit: 'negPct',
     perRankDisplayValue: 3,
-    summary: 'Lower Barricade build cost by 3% (smaller gains after Lv 10).',
+    summary: 'Lower Trap Blueprint build cost by 3% (smaller gains after Lv 10).',
     effect: { barricadeDiscountPct: 0.03 },
   },
   {

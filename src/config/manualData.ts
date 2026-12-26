@@ -128,13 +128,13 @@ export function buildDynamicManualGuideSections(
     },
     {
       id: 'barricades',
-      badge: '04 · Barricades',
+      badge: '04 · Trap Blueprints',
       tag: `${BARRICADE_BRANCHES.length} Invincible Branches`,
-      title: 'Barricade Specialization Tree',
-      body: 'Place Trap Blueprints (ghosts) freely on # slots without blocking enemy paths. Activate a Blueprint into a sealed Wall or specialize into one permanent invincible branch (lane-sealing checks run on activation):',
+      title: 'Trap Blueprint Tree',
+      body: 'Place Trap Blueprints (ghosts) freely on # slots without blocking enemy paths. Activate a Blueprint into a solid Barricade Wall or specialize into one permanent invincible branch (path checks run only when sealing a lane). Spike & Slime traps stay open and offer optional Lure upgrades:',
       highlights: BARRICADE_BRANCHES.map((branch) => ({
         title: `${branch.letter} · ${branch.name} (${branch.shortRole})`,
-        detail: `${branch.opensLane ? 'Opens lane' : 'Keeps lane sealed'} · $${branch.chooseCost} — ${branch.baseTag}.`,
+        detail: `${branch.opensLane ? 'Opens lane' : 'Keeps lane sealed'} · $${branch.chooseCost} — ${branch.baseTag}${branch.lureUpgrade ? ` · Optional ${branch.lureUpgrade.name} ($${branch.lureUpgrade.cost})` : ''}.`,
       })),
       quickLinks: barricadeBranchLinks,
     },
@@ -143,7 +143,7 @@ export function buildDynamicManualGuideSections(
       badge: '05 · Missions & Maps',
       tag: `${LEVEL_DEFS.length} Sectors · Map Gen V2`,
       title: 'Biome → Level → Mode & Map Generator V2',
-      body: `Deploy across ${LEVEL_DEFS.length} sectors inside ${playableBiomes} active biome (${BIOME_PACKS[0]?.name ?? 'Testing Grounds'}) with Small, Medium, and Large arenas. Later sectors tighten Barricade slot freedom to reward multi-lane crossfire.`,
+      body: `Deploy across ${LEVEL_DEFS.length} sectors inside ${playableBiomes} active biome (${BIOME_PACKS[0]?.name ?? 'Testing Grounds'}) with Small, Medium, and Large arenas. Later sectors tighten Trap Blueprint slot freedom to reward multi-lane crossfire.`,
       highlights: [
         {
           title: 'Bootcamp Tutorial (5 Guided Rounds)',
@@ -158,8 +158,8 @@ export function buildDynamicManualGuideSections(
           detail: 'Pick a Biome pack, choose a Sector (with 1–10 quick-jump pills & size badges), then select Normal, Hardcore, or Endless.',
         },
         {
-          title: 'Map Generator V2, Seed Sharing & Barricade Setup',
-          detail: 'Build custom skirmish maps with 6 layout archetypes (Serpent, Split Fork, Pincer, Canal Crossing, Spiral Fortress, Open Arena), crisp 90°/45° paths with zero dead-end stubs, SF2 share codes, and a pre-Wave-1 Barricade Setup phase where you pick your own # barricade slots with live anti-soft-lock protection.',
+          title: 'Map Generator V2, Seed Sharing & Trap Blueprint Setup',
+          detail: 'Build custom skirmish maps with 6 layout archetypes (Serpent, Split Fork, Pincer, Canal Crossing, Spiral Fortress, Open Arena), crisp 90°/45° paths with zero dead-end stubs, SF2 share codes, and a pre-Wave-1 Trap Blueprint Setup phase where you place ghost blueprints on any lane before activating.',
         },
       ],
       quickLinks: [{ label: 'Synergies Guide', target: { tab: 'synergies' } }],

@@ -115,6 +115,7 @@ import {
   decayHordeHeatField,
   pickNextDirectedEdge,
   refreshRouteTableWeightsInPlace,
+  setLureHeat,
   validateBarricadePlacement,
 } from './pathfinding';
 import {
@@ -253,6 +254,8 @@ interface PlacedTower {
   barricadeTier: number;
   /** True while placed as a non-blocking ghost Trap Blueprint. */
   barricadeIsBlueprint?: boolean;
+  /** True when optional Lure/Bait upgrade (Acoustic Bait / Scent Lure) is active on Spike/Slime Strip. */
+  barricadeLurePurchased?: boolean;
   /** Instance ID of combat turret mounted on top of this Turret Platform barricade. */
   mountedTowerId: number | null;
   /** Instance ID of Turret Platform barricade this turret is perched on. */
@@ -1474,11 +1477,10 @@ export class SwarmEngine {
       }
 
       if (isSelected) {
-        const otherSelected = new Set(this.barricadeSetupEdgeIds);
-        otherSelected.delete(edge.id);
+        // Ghost blueprints do not block paths until activated — only flag amber if sealing this slot alone cuts off a route.
         const wouldSealAll = !validateBarricadePlacement(
           this.graph,
-          otherSelected,
+          new Set<string>(),
           [edge.id]
         ).valid;
         ctx.save();
@@ -1526,7 +1528,7 @@ export class SwarmEngine {
 
       const canSealLater = validateBarricadePlacement(
         this.graph,
-        selectedSet,
+        new Set<string>(),
         [edge.id]
       ).valid;
 
@@ -2088,13 +2090,15 @@ export class SwarmEngine {
           ? `Undo Clone ${top.towerName} (+$${top.cost})`
           : `Undo Place ${top.towerName} (+$${top.cost})`;
       case 'place_barricade':
-        return `Undo Barricade (+$${top.cost})`;
+        return `Undo Trap Blueprint (+$${top.cost})`;
       case 'upgrade_track':
         return `Undo ${top.towerName} Upgrade (+$${top.cost})`;
       case 'specialize_barricade':
         return `Undo ${top.towerName} Branch (+$${top.cost})`;
       case 'upgrade_barricade':
         return `Undo ${top.towerName} Upgrade (+$${top.cost})`;
+      case 'buy_barricade_lure':
+        return `Undo ${top.towerName} Lure (+$${top.cost})`;
     }
   }
 
@@ -2188,7 +2192,7 @@ export class SwarmEngine {
         this.callbacks.onToast(
           st.barricadeIsBlueprint
             ? `Undid Trap Blueprint (+$${entry.cost} refunded)`
-            : `Undid Barricade (+$${entry.cost} refunded)`,
+            : `Undid Barricade Wall (+$${entry.cost} refunded)`,
           'info'
         );
         this.emitHud(true);
@@ -2230,6 +2234,7 @@ export class SwarmEngine {
         }
         st.barricadeBranch = null;
         st.barricadeTier = 0;
+        st.barricadeLurePurchased = false;
         st.spotlightLockedAngle = null;
         st.totalInvested = Math.max(0, st.totalInvested - entry.cost);
         if (entry.wasBlueprint) {
@@ -2304,6 +2309,27 @@ export class SwarmEngine {
         }
         this.callbacks.onToast(
           `Undid ${entry.towerName} upgrade (+$${entry.cost} refunded)`,
+          'info'
+        );
+        this.emitHud(true);
+        this.render();
+        return true;
+      }
+
+      if (entry.kind === 'buy_barricade_lure') {
+        const st = this.findTowerByInstanceId(entry.towerInstanceId);
+        if (!st || !st.barricadeLurePurchased) continue;
+        st.barricadeLurePurchased = false;
+        st.totalInvested = Math.max(0, st.totalInvested - entry.cost);
+        this.rebuildEdgeHazards();
+        this.cash += entry.cost;
+        this.audio.playSell();
+        this.haptics.uiTap();
+        if (this.inspectedTowerId === st.instanceId) {
+          this.emitInspector();
+        }
+        this.callbacks.onToast(
+          `Undid ${entry.towerName} lure (+$${entry.cost} refunded)`,
           'info'
         );
         this.emitHud(true);
@@ -2612,7 +2638,7 @@ export class SwarmEngine {
     const source = this.findTowerByInstanceId(sourceInstanceId);
     if (!source) return false;
     if (source.barricadeSlotId !== null) {
-      this.callbacks.onToast('Place new barricades from the tray', 'info');
+      this.callbacks.onToast('Place new Trap Blueprints from the tray', 'info');
       return false;
     }
     const def = TOWER_BY_ID[source.towerId];
@@ -2782,7 +2808,7 @@ export class SwarmEngine {
       const slot = this.barricadeSlots.find((s) => s.id === p.snappedBarricadeSlotId);
       if (!slot) {
         this.audio.playError();
-        this.callbacks.onToast('Snap onto an open # Barricade Slot', 'error');
+        this.callbacks.onToast('Snap onto an open # Trap Blueprint Slot', 'error');
         return false;
       }
 
@@ -2868,7 +2894,7 @@ export class SwarmEngine {
           } else {
             this.shiftStampedCount = 0;
             this.cancelPendingPlacement();
-            this.callbacks.onToast('All barricade slots occupied', 'info');
+            this.callbacks.onToast('All Trap Blueprint slots occupied', 'info');
           }
         }
       } else {
@@ -3091,7 +3117,7 @@ export class SwarmEngine {
         p.worldX = p.cursorX;
         p.worldY = p.cursorY;
         p.valid = false;
-        p.invalidReason = 'No open barricade slots';
+        p.invalidReason = 'No open Trap Blueprint slots';
       } else if (!nearest) {
         p.snappedBarricadeSlotId = null;
         p.worldX = p.cursorX;
@@ -3373,7 +3399,13 @@ export class SwarmEngine {
     const def = TOWER_BY_ID[st.towerId];
     if (!def) return true;
     if (st.barricadeSlotId !== null || def.archetype === 'barricade') {
-      if (st.barricadeBranch !== null || st.barricadeTier > 0) return true;
+      if (
+        st.barricadeBranch !== null ||
+        st.barricadeTier > 0 ||
+        st.barricadeLurePurchased
+      ) {
+        return true;
+      }
       if (st.mountedTowerId !== null) {
         const mounted = this.findTowerByInstanceId(st.mountedTowerId);
         if (mounted) return this.hasPurchasedUpgradesForSell(mounted);
@@ -3492,6 +3524,7 @@ export class SwarmEngine {
     const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
     if (!slot) return false;
 
+    this.syncBlockedEdgesFromTowers();
     const check = validateBarricadePlacement(
       this.graph,
       this.blockedEdgeIds,
@@ -3523,7 +3556,7 @@ export class SwarmEngine {
     this.audio.unlockFromGesture();
     this.audio.playDeployConfirm();
     this.haptics.place();
-    this.callbacks.onToast('Barricade activated — lane sealed!', 'success');
+    this.callbacks.onToast('Barricade Wall activated — lane sealed!', 'success');
     this.emitInspector();
     this.emitHud(true);
     this.render();
@@ -3551,6 +3584,7 @@ export class SwarmEngine {
     // Run anti-lock path reachability check when committing a ghost blueprint into a lane-sealing branch.
     let sealedRoute: ReturnType<typeof computeRouteTable> | null = null;
     if (wasBlueprint && !branchDef.opensLane && slot) {
+      this.syncBlockedEdgesFromTowers();
       const check = validateBarricadePlacement(
         this.graph,
         this.blockedEdgeIds,
@@ -3680,6 +3714,50 @@ export class SwarmEngine {
     return true;
   }
 
+  /**
+   * Buys the optional Lure / Bait upgrade (Acoustic Bait on Spike Strip, Scent Lure on Slime Strip)
+   * which subtly biases nearby zombies toward this trap lane via HordeHeatField.lureHeat.
+   */
+  buyInspectedBarricadeLure(): boolean {
+    if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
+    const st = this.findTowerByInstanceId(this.inspectedTowerId);
+    if (!st || st.barricadeSlotId === null || !st.barricadeBranch) return false;
+    if (st.barricadeLurePurchased) return false;
+
+    const branchDef = BARRICADE_BRANCH_BY_ID[st.barricadeBranch];
+    const lure = branchDef?.lureUpgrade;
+    if (!lure) return false;
+
+    if (this.cash < lure.cost) {
+      this.audio.playError();
+      this.callbacks.onToast(`Need $${lure.cost} for ${lure.name}`, 'error');
+      return false;
+    }
+
+    const prevTotalInvested = st.totalInvested;
+    this.cash -= lure.cost;
+    st.barricadeLurePurchased = true;
+    st.totalInvested += lure.cost;
+    this.recordUndoAction({
+      kind: 'buy_barricade_lure',
+      towerInstanceId: st.instanceId,
+      towerName: branchDef.name,
+      cost: lure.cost,
+      prevTotalInvested,
+    });
+    this.rebuildEdgeHazards();
+    refreshRouteTableWeightsInPlace(this.graph, this.routeTable, this.heatField);
+    this.spawnBuildSparks(st.x, st.y, 12, 12);
+    this.audio.unlockFromGesture();
+    this.audio.playUpgrade();
+    this.haptics.upgradeConfirm();
+    this.callbacks.onToast(`${lure.name} active — zombies drawn to lane`, 'success');
+    this.emitInspector();
+    this.emitHud(true);
+    this.render();
+    return true;
+  }
+
   beginSpotlightReaim(): boolean {
     if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
     const st = this.findTowerByInstanceId(this.inspectedTowerId);
@@ -3727,7 +3805,51 @@ export class SwarmEngine {
     this.render();
   }
 
+  /**
+   * Authoritatively rebuilds blockedEdgeIds strictly from active solid lane-sealing towers.
+   * Ghost Trap Blueprints, Spike Strips, and Slime Strips never block paths.
+   */
+  private syncBlockedEdgesFromTowers(): void {
+    this.blockedEdgeIds.clear();
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const st = this.placedTowers[i];
+      if (!st.barricadeSlotId || st.barricadeIsBlueprint) continue;
+      if (st.barricadeBranch) {
+        const bDef = BARRICADE_BRANCH_BY_ID[st.barricadeBranch];
+        if (bDef?.opensLane) continue;
+      }
+      const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
+      if (!slot) continue;
+      for (const eid of slot.blocksEdges) {
+        if (this.graph.edgeIndexById[eid] !== undefined) {
+          this.blockedEdgeIds.add(eid);
+        }
+      }
+    }
+  }
+
+  /** Keeps lureHeat active on every Spike/Slime edge with Acoustic Bait / Scent Lure purchased. */
+  private refreshLureHeat(): void {
+    const edgeCount = this.graph.edges.length;
+    for (let i = 0; i < this.placedTowers.length; i++) {
+      const st = this.placedTowers[i];
+      if (!st.barricadeSlotId || !st.barricadeLurePurchased) continue;
+      if (st.barricadeBranch !== 'spike_strip' && st.barricadeBranch !== 'slime_strip') {
+        continue;
+      }
+      const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
+      if (!slot) continue;
+      for (const eid of slot.blocksEdges) {
+        const eIdx = this.graph.edgeIndexById[eid];
+        if (eIdx !== undefined && eIdx >= 0 && eIdx < edgeCount) {
+          setLureHeat(this.heatField, eIdx, 1.0);
+        }
+      }
+    }
+  }
+
   private rebuildEdgeHazards(): void {
+    this.syncBlockedEdgesFromTowers();
     const edgeCount = this.graph.edges.length;
     if (this.edgeHazardKind.length < edgeCount) {
       this.edgeHazardKind = new Uint8Array(edgeCount);
@@ -3756,6 +3878,7 @@ export class SwarmEngine {
         }
       }
     }
+    this.refreshLureHeat();
   }
 
   /**
@@ -4408,8 +4531,9 @@ export class SwarmEngine {
   private stepSimulation(dt: number): void {
     this.visualTime += dt;
 
-    // Zero-GC Dynamic Horde Pathing heat decay + throttled in-place route refresh (~0.45s)
+    // Zero-GC Dynamic Horde Pathing heat decay + active trap lure refresh + throttled route refresh
     decayHordeHeatField(this.heatField, dt);
+    this.refreshLureHeat();
     this.routeHeatRefreshTimer += dt;
     if (this.routeHeatRefreshTimer >= ROUTE_HEAT_REFRESH_INTERVAL) {
       this.routeHeatRefreshTimer = 0;
@@ -7602,6 +7726,17 @@ export class SwarmEngine {
       ctx.closePath();
       ctx.fill();
     } else if (branch === 'spike_strip') {
+      if (st.barricadeLurePurchased) {
+        const pulse = (this.visualTime * 0.9) % 1;
+        ctx.save();
+        ctx.strokeStyle = this.themePalette.canvas.rangeStroke;
+        ctx.globalAlpha = 0.52 * (1 - pulse);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 18 + pulse * 18, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.fillStyle = '#291a11';
       ctx.strokeStyle = highlighted ? '#f8fafc' : '#f97316';
       ctx.lineWidth = highlighted ? 3 : 2.2;
@@ -7619,6 +7754,17 @@ export class SwarmEngine {
         ctx.fill();
       }
     } else if (branch === 'slime_strip') {
+      if (st.barricadeLurePurchased) {
+        const pulse = (this.visualTime * 0.9) % 1;
+        ctx.save();
+        ctx.strokeStyle = this.themePalette.canvas.waterHighlightStroke;
+        ctx.globalAlpha = 0.52 * (1 - pulse);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 18 + pulse * 18, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.fillStyle = '#1a2e05';
       ctx.strokeStyle = highlighted ? '#f8fafc' : '#84cc16';
       ctx.lineWidth = highlighted ? 3 : 2.2;
@@ -7632,6 +7778,7 @@ export class SwarmEngine {
       ctx.arc(6, 1, 6, 0, Math.PI * 2);
       ctx.fill();
     } else if (st.barricadeIsBlueprint) {
+      const pal = this.themePalette.canvas;
       const slot = st.barricadeSlotId
         ? this.barricadeSlots.find((s) => s.id === st.barricadeSlotId)
         : null;
@@ -7642,28 +7789,35 @@ export class SwarmEngine {
             slot.blocksEdges
           ).valid
         : false;
-      ctx.globalAlpha = highlighted ? 0.92 : 0.72;
-      ctx.fillStyle = wouldSealAll
-        ? 'rgba(120, 53, 15, 0.35)'
-        : 'rgba(15, 118, 110, 0.28)';
+      ctx.globalAlpha = highlighted ? 0.94 : 0.78;
+      ctx.fillStyle = wouldSealAll ? pal.rangeInvalidFill : pal.rangeFill;
       ctx.strokeStyle = highlighted
-        ? '#f8fafc'
+        ? pal.tallObsBadgeText
         : wouldSealAll
-          ? '#f59e0b'
-          : '#2dd4bf';
-      ctx.lineWidth = highlighted ? 3 : 2.2;
-      ctx.setLineDash([6, 4]);
+          ? pal.rangeInvalidStroke
+          : pal.rangeStroke;
+      ctx.lineWidth = highlighted ? 2.6 : 2;
+      ctx.setLineDash([5, 3.5]);
       ctx.beginPath();
       ctx.roundRect(-20, -14, 40, 28, 5);
       ctx.fill();
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = wouldSealAll ? '#fef3c7' : '#ccfbf1';
-      ctx.font = '800 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      // Subtle wireframe corner brackets so ghost state is unmistakable at a glance
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-16, -9); ctx.lineTo(-16, -11); ctx.lineTo(-12, -11);
+      ctx.moveTo(12, -11); ctx.lineTo(16, -11); ctx.lineTo(16, -9);
+      ctx.moveTo(-16, 9); ctx.lineTo(-16, 11); ctx.lineTo(-12, 11);
+      ctx.moveTo(12, 11); ctx.lineTo(16, 11); ctx.lineTo(16, 9);
+      ctx.stroke();
+
+      ctx.fillStyle = wouldSealAll ? pal.rangeInvalidStroke : pal.rangeStroke;
+      ctx.font = '900 10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('GHOST', 0, 0.5);
+      ctx.fillText('BP', 0, 0.5);
     } else {
       ctx.fillStyle = '#292211';
       ctx.strokeStyle = highlighted ? '#f8fafc' : '#eab308';
@@ -10938,12 +11092,14 @@ export class SwarmEngine {
       barricadeBranch: st.barricadeBranch,
       barricadeTier: st.barricadeTier,
       barricadeIsBlueprint: Boolean(st.barricadeIsBlueprint),
+      barricadeHasLure: Boolean(st.barricadeLurePurchased),
       barricadeWouldBlockAllPaths: (() => {
         if (!isBarricade || !st.barricadeIsBlueprint || !st.barricadeSlotId) {
           return false;
         }
         const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
         if (!slot) return false;
+        this.syncBlockedEdgesFromTowers();
         return !validateBarricadePlacement(
           this.graph,
           this.blockedEdgeIds,

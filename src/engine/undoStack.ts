@@ -49,6 +49,13 @@ export type UndoActionEntry =
       cost: number;
       prevTier: number;
       prevTotalInvested: number;
+    }
+  | {
+      kind: 'buy_barricade_lure';
+      towerInstanceId: number;
+      towerName: string;
+      cost: number;
+      prevTotalInvested: number;
     };
 
 /**

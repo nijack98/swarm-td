@@ -464,10 +464,16 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
                 ? 'Slime Lane'
                 : inspected.barricadeBranch === 'turret_platform'
                   ? 'Platform'
-                  : 'Lane Seal'}
+                  : inspected.barricadeIsBlueprint
+                    ? 'Ghost'
+                    : 'Lane Seal'}
           </span>
           <span className="font-mono-num text-[9px] mt-0.5 opacity-85 whitespace-nowrap">
-            {inspected.barricadeBranch === 'turret_platform' ? 'Open Pad' : 'Invincible'}
+            {inspected.barricadeBranch === 'turret_platform'
+              ? 'Open Pad'
+              : inspected.barricadeIsBlueprint && !inspected.barricadeBranch
+                ? 'Open Path'
+                : 'Invincible'}
           </span>
         </div>
       ) : (

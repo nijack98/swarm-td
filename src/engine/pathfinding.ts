@@ -42,6 +42,8 @@ export interface DirectedEdgeOption {
   totalDist: number;
   /** Heat-weighted distance to base via this edge (used for dynamic routing). */
   weightedDist: number;
+  /** Optional active Lure/Bait attraction (0..1) on this immediate outgoing edge. */
+  lureWeight?: number;
 }
 
 export interface RouteTable {
@@ -70,6 +72,8 @@ export interface HordeHeatField {
   readonly edgeCount: number;
   readonly nodeCount: number;
   readonly trailHeat: Float32Array;
+  /** Subtle bait/lure pull emitted by upgraded Spike & Slime traps (0..1). */
+  readonly lureHeat: Float32Array;
   /** Persistent kill-zone avoidance heat used by pathing (decays over 8–12s). */
   readonly dangerHeat: Float32Array;
   /** Fast-fading visual ground-scorch heat rendered on Canvas (clears in ~2–3s). */
@@ -82,8 +86,12 @@ export type DangerHeatKillKind = 'normal' | 'mortar' | 'thermal_detonation' | 'b
 
 /** Maximum trail-heat cost discount (10%): subtle pack-following mentality without collapsing lanes. */
 export const MAX_TRAIL_COST_DISCOUNT = 0.1;
+/** Maximum lure-heat cost discount (16%): gently biases zombies toward baited Spike/Slime trap lanes. */
+export const MAX_LURE_COST_DISCOUNT = 0.16;
 /** Maximum danger-heat cost penalty (44%): pushes incoming swarms onto open alternate lanes without loops. */
 export const MAX_DANGER_COST_PENALTY = 0.44;
+/** Minimum allowed edge cost multiplier so weighted edges always stay strictly positive. */
+export const MIN_EDGE_COST_MULT = 0.75;
 /** Periodic throttled refresh cadence for weighted routing (seconds). */
 export const ROUTE_HEAT_REFRESH_INTERVAL = 0.45;
 
@@ -103,6 +111,7 @@ export function createHordeHeatField(graph: CompiledGraph): HordeHeatField {
     edgeCount: graph.edges.length,
     nodeCount: graph.nodes.length,
     trailHeat: new Float32Array(graph.edges.length),
+    lureHeat: new Float32Array(graph.edges.length),
     dangerHeat: new Float32Array(graph.edges.length),
     visualDangerHeat: new Float32Array(graph.edges.length),
     visitedScratch: new Uint8Array(graph.nodes.length),
@@ -111,6 +120,7 @@ export function createHordeHeatField(graph: CompiledGraph): HordeHeatField {
 
 export function resetHordeHeatField(field: HordeHeatField): void {
   field.trailHeat.fill(0);
+  field.lureHeat.fill(0);
   field.dangerHeat.fill(0);
   field.visualDangerHeat.fill(0);
 }
@@ -126,6 +136,22 @@ export function boostTrailHeat(
   if (edgeIdx < 0 || edgeIdx >= field.edgeCount || amount <= 0) return;
   const next = field.trailHeat[edgeIdx] + amount;
   field.trailHeat[edgeIdx] = next > 1 ? 1 : next;
+}
+
+/**
+ * Refreshes Lure/Bait attraction heat on a baited Spike Strip or Slime Strip edge.
+ * Kept strictly in [0, 1] and clamped in cost computation so it never causes loops.
+ */
+export function setLureHeat(
+  field: HordeHeatField,
+  edgeIdx: number,
+  level: number
+): void {
+  if (edgeIdx < 0 || edgeIdx >= field.edgeCount) return;
+  const clamped = level < 0 ? 0 : level > 1 ? 1 : level;
+  if (clamped > field.lureHeat[edgeIdx]) {
+    field.lureHeat[edgeIdx] = clamped;
+  }
 }
 
 /**
@@ -148,6 +174,7 @@ export function boostDangerHeat(
 /**
  * Gently decays all heat layers every simulation tick (zero GC).
  * - trailHeat fades from 1.0 -> 0 in ~6 seconds.
+ * - lureHeat fades quickly (~2.5s) once a baited trap is sold or undone.
  * - dangerHeat (pathing) fades from 1.0 -> <0.08 around 9s and clears to 0 around 10.5s (8-12s window).
  * - visualDangerHeat (Canvas scorch tint) fades smoothly from 1.0 -> 0 in ~2.4 seconds (2-3s window).
  */
@@ -155,12 +182,15 @@ export function decayHordeHeatField(field: HordeHeatField, dt: number): void {
   if (dt <= 0) return;
   const trailFactor = Math.exp(-0.32 * dt);
   const trailFloor = 0.018 * dt;
+  const lureFactor = Math.exp(-0.9 * dt);
+  const lureFloor = 0.14 * dt;
   const dangerFactor = Math.exp(-0.18 * dt);
   const dangerFloor = 0.026 * dt;
   const visualDangerFactor = Math.exp(-0.92 * dt);
   const visualDangerFloor = 0.12 * dt;
 
   const trail = field.trailHeat;
+  const lure = field.lureHeat;
   const danger = field.dangerHeat;
   const visDanger = field.visualDangerHeat;
   const len = field.edgeCount;
@@ -169,6 +199,11 @@ export function decayHordeHeatField(field: HordeHeatField, dt: number): void {
     if (t > 0) {
       const nt = t * trailFactor - trailFloor;
       trail[i] = nt > 0 ? nt : 0;
+    }
+    const l = lure[i];
+    if (l > 0) {
+      const nl = l * lureFactor - lureFloor;
+      lure[i] = nl > 0 ? nl : 0;
     }
     const d = danger[i];
     if (d > 0) {
@@ -185,20 +220,24 @@ export function decayHordeHeatField(field: HordeHeatField, dt: number): void {
 
 /**
  * Computes the bounded effective traversal cost of an edge given current heat values.
- * Strictly clamped to [edge.length * (1 - MAX_TRAIL_COST_DISCOUNT), edge.length * (1 + MAX_DANGER_COST_PENALTY)]
+ * Strictly clamped to [edge.length * MIN_EDGE_COST_MULT, edge.length * (1 + MAX_DANGER_COST_PENALTY)]
  * so edge weights remain strictly positive and bounded.
  */
 export function computeEffectiveEdgeCost(
   baseLength: number,
   trailHeat: number,
-  dangerHeat: number
+  dangerHeat: number,
+  lureHeat = 0
 ): number {
   const clampedTrail = trailHeat < 0 ? 0 : trailHeat > 1 ? 1 : trailHeat;
   const clampedDanger = dangerHeat < 0 ? 0 : dangerHeat > 1 ? 1 : dangerHeat;
-  const mult =
+  const clampedLure = lureHeat < 0 ? 0 : lureHeat > 1 ? 1 : lureHeat;
+  const rawMult =
     1 +
     clampedDanger * MAX_DANGER_COST_PENALTY -
-    clampedTrail * MAX_TRAIL_COST_DISCOUNT;
+    clampedTrail * MAX_TRAIL_COST_DISCOUNT -
+    clampedLure * MAX_LURE_COST_DISCOUNT;
+  const mult = rawMult < MIN_EDGE_COST_MULT ? MIN_EDGE_COST_MULT : rawMult;
   return baseLength * mult;
 }
 
@@ -302,7 +341,8 @@ function runReverseDijkstra(
         ? computeEffectiveEdgeCost(
             edge.length,
             heatField.trailHeat[edgeIdx],
-            heatField.dangerHeat[edgeIdx]
+            heatField.dangerHeat[edgeIdx],
+            heatField.lureHeat[edgeIdx]
           )
         : edge.length;
       const cand = bestDist + edgeCost;
@@ -320,7 +360,7 @@ function runReverseDijkstra(
  * Anti-Oscillation Guard:
  * Every outgoing option MUST strictly decrease unweighted topological `distToBase`
  * (`distToBase[neighbor] < distToBase[node] - 0.5`), guaranteeing a strict forward DAG
- * where no amount of trail or danger heat can ever induce backward movement or loops.
+ * where no amount of trail, lure, or danger heat can ever induce backward movement or loops.
  */
 export function computeRouteTable(
   graph: CompiledGraph,
@@ -371,7 +411,8 @@ export function computeRouteTable(
             ? computeEffectiveEdgeCost(
                 edge.length,
                 heatField.trailHeat[edgeIdx],
-                heatField.dangerHeat[edgeIdx]
+                heatField.dangerHeat[edgeIdx],
+                heatField.lureHeat[edgeIdx]
               )
             : edge.length;
           const nWeighted = weightedDistToBase[neighbor];
@@ -381,6 +422,7 @@ export function computeRouteTable(
             targetNodeIdx: neighbor,
             totalDist: edge.length + nDist,
             weightedDist: edgeCost + nWeighted,
+            lureWeight: heatField ? heatField.lureHeat[edgeIdx] : 0,
           });
         }
       }
@@ -434,9 +476,11 @@ export function refreshRouteTableWeightsInPlace(
       const edgeCost = computeEffectiveEdgeCost(
         edge.length,
         heatField.trailHeat[opt.edgeIdx],
-        heatField.dangerHeat[opt.edgeIdx]
+        heatField.dangerHeat[opt.edgeIdx],
+        heatField.lureHeat[opt.edgeIdx]
       );
       opt.weightedDist = edgeCost + route.weightedDistToBase[opt.targetNodeIdx];
+      opt.lureWeight = heatField.lureHeat[opt.edgeIdx];
     }
     // Insertion sort on <= 4 outgoing edges (zero-GC, faster than Array.prototype.sort)
     for (let a = 1; a < len; a++) {
@@ -456,8 +500,52 @@ export function refreshRouteTableWeightsInPlace(
 }
 
 /**
- * Hard Maze Rule validator: simulates placing a barricade and ensures
- * every spawn node still retains an open path to the Base.
+ * Explicit unweighted BFS reachability check from every Base node across open edges.
+ * Guarantees we never falsely block a valid Trap Blueprint activation when any clear detour remains.
+ */
+export function areAllSpawnsReachableBfs(
+  graph: CompiledGraph,
+  blockedEdgeMask: Uint8Array
+): boolean {
+  const nodeCount = graph.nodes.length;
+  if (nodeCount === 0) return true;
+  const visited = new Uint8Array(nodeCount);
+  const queue = new Int32Array(nodeCount);
+  let head = 0;
+  let tail = 0;
+
+  for (const baseIdx of graph.baseNodeIndices) {
+    if (baseIdx >= 0 && baseIdx < nodeCount && !visited[baseIdx]) {
+      visited[baseIdx] = 1;
+      queue[tail++] = baseIdx;
+    }
+  }
+
+  while (head < tail) {
+    const u = queue[head++];
+    const inc = graph.nodes[u].incidentEdges;
+    for (let i = 0; i < inc.length; i++) {
+      const edgeIdx = inc[i];
+      if (blockedEdgeMask[edgeIdx] === 1) continue;
+      const edge = graph.edges[edgeIdx];
+      const v = edge.fromIdx === u ? edge.toIdx : edge.fromIdx;
+      if (!visited[v]) {
+        visited[v] = 1;
+        queue[tail++] = v;
+      }
+    }
+  }
+
+  for (const spawnIdx of graph.spawnNodeIndices) {
+    if (!visited[spawnIdx]) return false;
+  }
+  return true;
+}
+
+/**
+ * Hard Maze Rule validator: simulates activating a Trap Blueprint into a blocking
+ * structure and ensures every spawn node still retains at least one open path to the Base.
+ * Ignores unknown/stale edge IDs and never falsely rejects edges that are already blocked.
  */
 export function validateBarricadePlacement(
   graph: CompiledGraph,
@@ -465,12 +553,32 @@ export function validateBarricadePlacement(
   newBlockedEdges: string[],
   heatField?: HordeHeatField | null
 ): BarricadeValidationResult {
-  const simulated = new Set<string>(currentBlockedEdgeIds);
-  for (const eid of newBlockedEdges) {
+  const validNewEdges = newBlockedEdges.filter(
+    (eid) => graph.edgeIndexById[eid] !== undefined
+  );
+  const simulated = new Set<string>();
+  for (const eid of currentBlockedEdgeIds) {
+    if (graph.edgeIndexById[eid] !== undefined) {
+      simulated.add(eid);
+    }
+  }
+
+  // Already blocked in the current valid layout -> activating/keeping it cannot break reachability
+  const addsNewBlock = validNewEdges.some((eid) => !simulated.has(eid));
+  for (const eid of validNewEdges) {
     simulated.add(eid);
   }
+
   const route = computeRouteTable(graph, simulated, heatField);
-  if (!route.allSpawnsConnected) {
+  const bfsOpen = areAllSpawnsReachableBfs(graph, route.blockedEdgeMask);
+  if (addsNewBlock && (!route.allSpawnsConnected || !bfsOpen)) {
+    return {
+      valid: false,
+      reason: 'Cannot block all paths!',
+      route: null,
+    };
+  }
+  if (!route.allSpawnsConnected || !bfsOpen) {
     return {
       valid: false,
       reason: 'Cannot block all paths!',
@@ -544,10 +652,14 @@ export function pickNextDirectedEdge(
     }
     const isPreferred = ordinalSlot === biasSlot;
     const squadFactor = isPreferred ? 0.905 : 1.0;
+    // Active trap lure (Acoustic Bait / Scent Lure) gently overrides fork splitting to draw nearby squads in
+    const lureW = opt.lureWeight ?? 0;
+    const clampedLure = lureW < 0 ? 0 : lureW > 1 ? 1 : lureW;
+    const lureFactor = 1 - clampedLure * 0.14;
     // Tiny deterministic individual jitter (±1.8%) prevents robotic lockstep
     const jitterHash = ((seed * 31 + opt.edgeIdx * 17) & 255) / 255;
     const jitterFactor = 0.982 + jitterHash * 0.036;
-    const score = opt.weightedDist * squadFactor * jitterFactor;
+    const score = opt.weightedDist * squadFactor * lureFactor * jitterFactor;
     if (score < bestScore) {
       bestScore = score;
       bestChoice = opt;

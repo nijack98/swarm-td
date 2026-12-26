@@ -1790,6 +1790,9 @@ export default function App() {
               onUpgradeBarricade={() => {
                 engineRef.current?.upgradeInspectedBarricade();
               }}
+              onBuyBarricadeLure={() => {
+                engineRef.current?.buyInspectedBarricadeLure();
+              }}
               onCyclePriority={() => {
                 engineRef.current?.cycleInspectedPriority();
               }}
@@ -2005,6 +2008,9 @@ export default function App() {
           }}
           onUpgradeBarricade={() => {
             engineRef.current?.upgradeInspectedBarricade();
+          }}
+          onBuyBarricadeLure={() => {
+            engineRef.current?.buyInspectedBarricadeLure();
           }}
           onCyclePriority={() => {
             engineRef.current?.cycleInspectedPriority();

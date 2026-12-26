@@ -266,6 +266,13 @@ export interface BarricadeBranchDef {
   opensLane: boolean;
   chooseCost: number;
   baseTag: string;
+  /** Optional bait/lure upgrade available on open trap branches (Spike & Slime). */
+  lureUpgrade?: {
+    name: string;
+    cost: number;
+    shortTag: string;
+    description: string;
+  };
   upgrades: [BarricadeUpgradeTierDef, BarricadeUpgradeTierDef, BarricadeUpgradeTierDef];
 }
 
@@ -705,6 +712,7 @@ export interface InspectedTowerInfo {
   barricadeTier: number;
   barricadeIsBlueprint?: boolean;
   barricadeWouldBlockAllPaths?: boolean;
+  barricadeHasLure?: boolean;
   mountedTowerId: number | null;
   mountedOnBarricadeId: number | null;
   spotlightLockedAngle: number | null;

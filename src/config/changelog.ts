@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.9-alpha';
+export const CURRENT_VERSION = 'v0.12.10-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -234,6 +234,12 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'hitbox',
   'Barricades',
   'Barricade',
+  'Trap Blueprints',
+  'Trap Blueprint',
+  'Blueprint',
+  'Spike',
+  'Slime',
+  'Lure',
   'Spotlight',
   'Shambler',
   'Sprinter',
@@ -278,9 +284,6 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Error Boundary',
-  'Trap Blueprints',
-  'Trap Blueprint',
-  'Blueprint',
   'Defeat Summary',
   'Auto-Guide',
   'Skill Tree',
@@ -293,6 +296,7 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Canals',
   'Refund',
   'Unlock',
+  'Pathing',
   'Cloud Save',
   'localStorage',
   'Side Panel',
@@ -411,6 +415,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.10-alpha',
+    stage: 'Alpha',
+    title: 'Trap Blueprint Overhaul & Zombie Lures',
+    type: 'Major',
+    changes: [
+      'Renamed base slots to Trap Blueprint everywhere with a crisp dashed ghost icon and open-path visuals.',
+      'Tightened Pathing checks so Trap Blueprints only block wall upgrades when no alternate route remains.',
+      'Added optional Lure upgrades for Spike (Acoustic Bait) and Slime (Scent Lure) strips to draw nearby zombies in.',
+      'Synced the Manual and Tutorial wording automatically and added PC Ctrl+Z Undo support for Lure purchases.',
+    ],
+  },
   {
     version: 'v0.12.9-alpha',
     stage: 'Alpha',

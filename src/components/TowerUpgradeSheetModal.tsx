@@ -55,6 +55,7 @@ interface TowerUpgradeSheetModalProps {
   onActivateBarricadeBlueprint?: () => void;
   onSpecializeBarricade?: (branch: BarricadeBranchId) => void;
   onUpgradeBarricade?: () => void;
+  onBuyBarricadeLure?: () => void;
   onCyclePriority?: () => void;
   onBeginMortarRetarget?: () => void;
   onConfirmMortarRetarget?: () => void;
@@ -110,7 +111,7 @@ function getTrackMeta(trackId: TowerStatTrackDef['id']) {
  * - Non-pausing docked side panel (`docked`) on desktop viewports
  * Features live DPR-aware mini-canvas turret preview, 2-stage preview->confirm upgrades
  * on mobile (hover preview + single-click instant upgrade on PC), Target Priority /
- * Mortar Retarget / Spotlight Re-aim controls, and 4-branch Barricades.
+ * Mortar Retarget / Spotlight Re-aim controls, and 4-branch Trap Blueprints.
  */
 export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   inspected,
@@ -124,6 +125,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   onActivateBarricadeBlueprint,
   onSpecializeBarricade,
   onUpgradeBarricade,
+  onBuyBarricadeLure,
   onCyclePriority,
   onBeginMortarRetarget,
   onConfirmMortarRetarget,
@@ -141,6 +143,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
     useState<BarricadeBranchId | null>(null);
   const [confirmingBarricadeUpgrade, setConfirmingBarricadeUpgrade] = useState(false);
   const [confirmingActivateBlueprint, setConfirmingActivateBlueprint] = useState(false);
+  const [confirmingBuyLure, setConfirmingBuyLure] = useState(false);
 
   const def = TOWER_BY_ID[inspected.towerId];
 
@@ -149,11 +152,13 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
     setSelectedBranchPreview(null);
     setConfirmingBarricadeUpgrade(false);
     setConfirmingActivateBlueprint(false);
+    setConfirmingBuyLure(false);
   }, [
     inspected.instanceId,
     inspected.barricadeBranch,
     inspected.barricadeTier,
     inspected.barricadeIsBlueprint,
+    inspected.barricadeHasLure,
   ]);
 
   useEffect(() => {
@@ -205,7 +210,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                     ? activeBranch.name
                     : inspected.barricadeIsBlueprint
                       ? 'Trap Blueprint'
-                      : 'Barricade'}
+                      : 'Barricade Wall'}
                 </h2>
                 <span
                   className={`font-mono-num text-[11px] font-bold uppercase px-2 py-0.5 rounded border ${
@@ -236,7 +241,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
               type="button"
               data-testid="sheet-close-x-btn"
               onClick={onClose}
-              aria-label="Close barricade sheet"
+              aria-label="Close trap blueprint sheet"
               className="w-12 h-12 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] flex items-center justify-center shrink-0"
             >
               <X className="w-5 h-5" />
@@ -255,7 +260,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                           Sealing this lane would block all routes! Pick Spike/Slime Strip or keep another lane open.
                         </span>
                       ) : (
-                        'Activate as a sealed Barricade Wall for free, or specialize directly into a branch below.'
+                        'Activate this Trap Blueprint into a solid Barricade Wall for free, or specialize directly into a branch below.'
                       )}
                     </div>
                     <button
@@ -285,16 +290,16 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                       {inspected.barricadeWouldBlockAllPaths
                         ? 'Seal Blocked — All Paths Closed'
                         : pcSingleClick
-                          ? 'Activate Wall (Seal Lane) · Free'
+                          ? 'Activate Barricade Wall (Seal Lane) · Free'
                           : confirmingActivateBlueprint
                             ? 'Tap Again to Seal Lane · Free'
-                            : 'Activate Wall (Seal Lane) · Free'}
+                            : 'Activate Barricade Wall (Seal Lane) · Free'}
                     </button>
                   </div>
                 )}
 
                 <div className="text-xs text-[var(--sf-text-secondary)] leading-relaxed">
-                  Choose <strong className="text-[var(--sf-text)]">1 permanent branch</strong> for this indestructible barricade.{' '}
+                  Choose <strong className="text-[var(--sf-text)]">1 permanent branch</strong> for this Trap Blueprint.{' '}
                   {pcSingleClick
                     ? 'Hover to preview, click to build immediately.'
                     : 'Tap once to preview, tap again to confirm.'}
@@ -580,6 +585,92 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                     Specialization Maxed Out (Lv {MAX_BARRICADE_TIER}/{MAX_BARRICADE_TIER})
                   </div>
                 )}
+
+                {/* Optional Lure / Bait Upgrade (Spike Strip & Slime Strip) */}
+                {activeBranch.lureUpgrade && (() => {
+                  const lure = activeBranch.lureUpgrade;
+                  const hasLure = Boolean(inspected.barricadeHasLure);
+                  const canAffordLure = cash >= lure.cost;
+                  return (
+                    <div
+                      data-testid="barricade-lure-card"
+                      className={`p-3 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 ${
+                        hasLure
+                          ? 'bg-[var(--sf-success-soft)] border-[var(--sf-success-border)]'
+                          : 'bg-[var(--sf-secondary-soft)] border-[var(--sf-secondary-border)]'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono-num text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-surface)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]">
+                            Lure
+                          </span>
+                          <span className="font-display text-sm font-extrabold text-[var(--sf-text)]">
+                            {lure.name}
+                          </span>
+                          <span className="font-mono-num text-[11px] font-bold text-[var(--sf-secondary-text)]">
+                            {lure.shortTag}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--sf-text-secondary)] mt-1 leading-snug">
+                          {lure.description}
+                        </p>
+                      </div>
+                      {hasLure ? (
+                        <span
+                          data-testid="barricade-lure-active-badge"
+                          className="min-h-[40px] px-3 rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)] font-mono-num text-xs font-extrabold flex items-center gap-1 shrink-0"
+                        >
+                          <Check className="w-3.5 h-3.5" /> Active
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="barricade-lure-buy-btn"
+                          disabled={pcSingleClick && !canAffordLure}
+                          onClick={() => {
+                            if (pcSingleClick) {
+                              if (!canAffordLure) return;
+                              setConfirmingBuyLure(false);
+                              onBuyBarricadeLure?.();
+                              return;
+                            }
+                            if (!confirmingBuyLure) {
+                              setConfirmingBuyLure(true);
+                              return;
+                            }
+                            if (!canAffordLure) return;
+                            onBuyBarricadeLure?.();
+                            setConfirmingBuyLure(false);
+                          }}
+                          className={`min-w-[112px] min-h-[48px] px-3 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 shrink-0 ${
+                            pcSingleClick
+                              ? canAffordLure
+                                ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
+                                : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
+                              : confirmingBuyLure
+                                ? canAffordLure
+                                  ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] ring-2 ring-[var(--sf-accent-border)]'
+                                  : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
+                                : canAffordLure
+                                  ? 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
+                                  : 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]'
+                          }`}
+                        >
+                          {pcSingleClick
+                            ? canAffordLure
+                              ? `Add Lure · $${lure.cost}`
+                              : `Need $${lure.cost}`
+                            : confirmingBuyLure
+                              ? canAffordLure
+                                ? `Confirm ($${lure.cost})`
+                                : `Need $${lure.cost}`
+                              : `$${lure.cost}`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>
@@ -611,7 +702,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
       return (
         <aside
           data-testid="docked-turret-panel"
-          aria-label="Barricade Inspector Panel"
+          aria-label="Trap Blueprint Inspector Panel"
           className="w-[336px] xl:w-[356px] shrink-0 h-full border-l border-[var(--sf-border-strong)] shadow-xl z-20 overflow-hidden"
         >
           {barricadeInner}
@@ -624,7 +715,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
         className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--sf-backdrop)] transition-colors duration-150"
         role="dialog"
         aria-modal="true"
-        aria-label="Barricade Specialization and Upgrade Sheet"
+        aria-label="Trap Blueprint Specialization and Upgrade Sheet"
         onClick={onClose}
       >
         {barricadeInner}

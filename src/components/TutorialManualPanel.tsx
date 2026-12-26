@@ -230,14 +230,13 @@ function renderGuideDiagram(cardId: ManualGuideCardMeta['id']) {
           className="w-full h-auto aspect-[320/112] block"
           preserveAspectRatio="xMidYMid meet"
           role="img"
-          aria-label="Diagram showing a barricade on a yellow slot specializing into Spike, Slime, Turret Platform, or Spotlight"
+          aria-label="Diagram showing a ghost Trap Blueprint on a lane specializing into Spike, Slime, Turret Platform, or Spotlight"
         >
           <path d="M 18 30 H 302" stroke="var(--sf-diagram-road)" strokeWidth="16" strokeLinecap="round" />
           <path d="M 18 84 H 302" stroke="var(--sf-diagram-road)" strokeWidth="16" strokeLinecap="round" />
           <path d="M 94 30 V 84 M 228 30 V 84" stroke="var(--sf-diagram-road)" strokeWidth="14" />
-          <rect x="148" y="19" width="26" height="22" rx="4" fill="#3a3319" stroke="#eab308" strokeWidth="2" />
-          <line x1="154" y1="21" x2="160" y2="39" stroke="#eab308" strokeWidth="2" />
-          <line x1="162" y1="21" x2="168" y2="39" stroke="#eab308" strokeWidth="2" />
+          <rect x="148" y="19" width="26" height="22" rx="4" fill="var(--sf-accent-soft)" stroke="var(--sf-accent-border)" strokeWidth="2" strokeDasharray="4 2.5" />
+          <text x="161" y="33.5" textAnchor="middle" fill="var(--sf-accent-text)" fontSize="8" fontWeight="900">BP</text>
           <path
             d="M 24 30 H 94 V 84 H 228 V 30 H 294"
             fill="none"
@@ -1008,6 +1007,11 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                           <div className="text-[10px] font-mono-num text-[var(--sf-text-muted)]">
                             Upgrades: {branch.upgrades.map((u) => u.name).join(' → ')}
                           </div>
+                          {branch.lureUpgrade && (
+                            <div className="text-[10px] font-mono-num text-[var(--sf-secondary-text)]">
+                              Optional Lure: {branch.lureUpgrade.name} (${branch.lureUpgrade.cost}) — {branch.lureUpgrade.shortTag}
+                            </div>
+                          )}
                         </div>
                       );
                     })}

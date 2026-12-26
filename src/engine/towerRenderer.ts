@@ -205,44 +205,57 @@ export function renderTowerSilhouette(
 
   if (def.archetype === 'barricade') {
     const bw = maxR * 1.92;
-    const bh = maxR * 1.36;
-    ctx.fillStyle = skin.barricadeFill;
-    ctx.strokeStyle = skin.barricadeStroke;
-    ctx.lineWidth = isSelected ? 2.4 : 2.0;
+    const bh = maxR * 1.38;
+    ctx.save();
+    ctx.globalAlpha = alpha * (isSelected ? 0.96 : 0.88);
+
+    // Translucent blueprint fill
+    ctx.fillStyle = skin.barricadeStroke;
+    ctx.globalAlpha = alpha * 0.16;
     ctx.beginPath();
     ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 4);
     ctx.fill();
+
+    // Dashed wireframe outline
+    ctx.globalAlpha = alpha * (isSelected ? 1 : 0.92);
+    ctx.strokeStyle = skin.barricadeStroke;
+    ctx.lineWidth = isSelected ? 2.4 : 1.9;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 4);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Inner blueprint crosshair ticks
+    ctx.globalAlpha = alpha * 0.45;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-bw * 0.34, 0);
+    ctx.lineTo(bw * 0.34, 0);
+    ctx.moveTo(0, -bh * 0.36);
+    ctx.lineTo(0, bh * 0.36);
     ctx.stroke();
 
-    // Diagonal hazard chevron bars
-    ctx.save();
+    // Corner blueprint brackets
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.lineWidth = 1.6;
+    const ix = bw * 0.46;
+    const iy = bh * 0.46;
+    const leg = 4.2;
     ctx.beginPath();
-    ctx.roundRect(-bw / 2 + 1.5, -bh / 2 + 1.5, bw - 3, bh - 3, 3);
-    ctx.clip();
-    ctx.strokeStyle = skin.barricadeStripe;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    for (let sx = -bw * 0.45; sx <= bw * 0.45; sx += 7.5) {
-      ctx.moveTo(sx - 3, -bh * 0.42);
-      ctx.lineTo(sx + 3, bh * 0.42);
-    }
+    ctx.moveTo(-ix, -iy + leg); ctx.lineTo(-ix, -iy); ctx.lineTo(-ix + leg, -iy);
+    ctx.moveTo(ix - leg, -iy); ctx.lineTo(ix, -iy); ctx.lineTo(ix, -iy + leg);
+    ctx.moveTo(-ix, iy - leg); ctx.lineTo(-ix, iy); ctx.lineTo(-ix + leg, iy);
+    ctx.moveTo(ix - leg, iy); ctx.lineTo(ix, iy); ctx.lineTo(ix, iy - leg);
     ctx.stroke();
+
+    // Crisp BP ghost label centered inside the wireframe
+    ctx.fillStyle = skin.barricadeStroke;
+    ctx.font = '900 8.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('BP', 0, 0.5);
     ctx.restore();
-
-    // Corner anchor rivets
-    ctx.fillStyle = skin.barricadeRivet;
-    const rx = bw * 0.38;
-    const ry = bh * 0.34;
-    for (const [cx, cy] of [
-      [-rx, -ry],
-      [rx, -ry],
-      [-rx, ry],
-      [rx, ry],
-    ]) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, 1.35, 0, Math.PI * 2);
-      ctx.fill();
-    }
 
     ctx.restore();
     return;

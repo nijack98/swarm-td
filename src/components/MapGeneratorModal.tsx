@@ -80,7 +80,7 @@ const BLOCKING_OPTIONS: {
   {
     id: 'open',
     label: 'Open',
-    hint: 'Plenty of barricade slots to funnel and redirect hordes.',
+    hint: 'Plenty of trap blueprint slots to funnel and redirect hordes.',
   },
   {
     id: 'mixed',
@@ -428,8 +428,8 @@ export const MapGeneratorModal: React.FC<MapGeneratorModalProps> = ({
                 {spawnNodeCount} {spawnNodeCount === 1 ? 'Spawn' : 'Spawns'} ·{' '}
                 {previewLevel.barricadeSlotAllowance ?? previewLevel.barricadeSlots.length}{' '}
                 {(previewLevel.barricadeSlotAllowance ?? previewLevel.barricadeSlots.length) === 1
-                  ? 'Barricade Slot'
-                  : 'Barricade Slots'}
+                  ? 'Trap Blueprint Slot'
+                  : 'Trap Blueprint Slots'}
               </span>
             </div>
           </div>

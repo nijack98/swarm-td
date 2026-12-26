@@ -313,10 +313,10 @@ export const TOWER_DEFS: TowerDef[] = [
   },
   {
     id: 'barricade',
-    name: 'Barricade',
-    shortRole: 'Lane Blocker',
+    name: 'Trap Blueprint',
+    shortRole: 'Ghost Trap',
     description:
-      'Reinforced blast gate snapped to # Barricade Slots to seal lanes and funnel swarms.',
+      'Ghost trap blueprint snapped to # slots. Enemies pass through until activated as a solid Barricade Wall or trap branch.',
     archetype: 'barricade',
     placementType: 'barricade',
     footprintRadius: 18,
@@ -334,11 +334,11 @@ export const TOWER_DEFS: TowerDef[] = [
     ],
     manual: {
       placementTip:
-        "Place Trap Blueprints freely on # slots without blocking paths, then activate as a sealed Wall or specialize into Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon.",
+        "Place Trap Blueprints freely on # slots without blocking paths. Activate one into a solid Barricade Wall or specialize into Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon.",
       strength:
-        "100% indestructible! Blueprints let you test layouts safely; lane-sealing checks run only when you commit a blocking branch.",
+        "100% indestructible! Blueprints never block paths until activated, and Spike/Slime traps stay open with optional Lure upgrades to pull enemies in.",
       weakness:
-        "Cannot seal 100% of routes — later sectors limit slots, so combine specializations with multi-lane coverage.",
+        "Cannot seal 100% of routes — at least one open path from every spawn to the base must remain when sealing a lane.",
     },
   },
   {
