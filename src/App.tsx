@@ -1672,12 +1672,12 @@ export default function App() {
               engineRef.current?.cancelOrDeselectActiveAction();
             }
           }}
-          className="relative flex-1 min-h-0 min-w-0 overflow-hidden"
+          className="relative z-0 flex-1 min-h-0 min-w-0 overflow-hidden bg-transparent"
         >
           <canvas
             ref={canvasRef}
             data-testid="swarm-canvas"
-            className={`block w-full h-full touch-none ${
+            className={`relative z-0 block w-full h-full touch-none ${
               showGameplayHud ? '' : 'pointer-events-none'
             }`}
           />

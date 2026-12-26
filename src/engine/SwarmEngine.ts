@@ -10237,8 +10237,11 @@ export class SwarmEngine {
     this.camera.updateViewport(width, height, forceFit || firstInit);
     if (this.screen === 'title') {
       this.clearCanvasToStaticGround();
-    } else if (this.inspectedTowerId !== null) {
-      this.emitInspector();
+    } else {
+      if (this.inspectedTowerId !== null) {
+        this.emitInspector();
+      }
+      this.render();
     }
   }
 

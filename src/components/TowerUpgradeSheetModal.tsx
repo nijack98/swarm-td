@@ -755,6 +755,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
     return (
       <div
         data-testid="upgrade-panel-overlay"
+        data-backdrop="none"
         className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-transparent"
         role="dialog"
         aria-modal="true"
@@ -1517,6 +1518,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   return (
     <div
       data-testid="upgrade-panel-overlay"
+      data-backdrop="none"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-transparent"
       role="dialog"
       aria-modal="true"

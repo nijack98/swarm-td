@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.17-alpha';
+export const CURRENT_VERSION = 'v0.12.18-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -424,6 +424,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.18-alpha',
+    stage: 'Alpha',
+    title: 'Zero-Flash Inspector Drawers & Clear Canvas',
+    type: 'Fix',
+    changes: [
+      'Forced an instant map redraw on resize so opening Trap Blueprint or Upgrade Panel never flashes a blank slate cover.',
+      'Locked explicit canvas stacking order and transparent modal overlays across desktop and mobile views.',
+      'Kept the Next Wave Cooldown, Field Manual, Trap Slots, and Bootcamp 1x Speed lock untouched.',
+    ],
+  },
   {
     version: 'v0.12.17-alpha',
     stage: 'Alpha',

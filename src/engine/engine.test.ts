@@ -2891,13 +2891,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.17-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.17-alpha');
-  assert.equal(CHANGELOG.length, 62);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.18-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.18-alpha');
+  assert.equal(CHANGELOG.length, 63);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.18-alpha',
       'v0.12.17-alpha',
       'v0.12.16-alpha',
       'v0.12.15-alpha',
@@ -7773,11 +7774,47 @@ test('v0.12.17-alpha Upgrade Panel Clear Battlefield (No Backdrop Scrim/Tint)', 
   assert.equal(panelSrc.includes('bg-[var(--sf-surface)]'), true);
 
   // Required v0.12.17-alpha keyword highlights in blue
-  const segs = changelogMod.CHANGELOG[0].changes.flatMap((line) =>
+  const v17Entry = changelogMod.CHANGELOG.find((e) => e.version === 'v0.12.17-alpha');
+  assert.ok(v17Entry);
+  const segs = v17Entry.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
   const blueWords = segs.filter((s) => s.tone === 'system').map((s) => s.text);
   assert.equal(blueWords.includes('Upgrade Panel'), true);
+});
+
+test('v0.12.18-alpha Zero-Flash Inspector Drawers & Clear Canvas Stacking', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(process.cwd());
+
+  // 1. Canvas resizes redraw immediately when not on title screen
+  const engineSrc = fs.readFileSync(
+    path.join(root, 'src/engine/SwarmEngine.ts'),
+    'utf8'
+  );
+  const resizeIdx = engineSrc.indexOf('private applyCanvasResize(');
+  assert.ok(resizeIdx > 0);
+  const resizeSlice = engineSrc.slice(resizeIdx, resizeIdx + 850);
+  assert.equal(resizeSlice.includes('this.render();'), true);
+
+  // 2. Playfield canvas has explicit relative z-0 stacking and transparent wrapper
+  const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  assert.equal(
+    appSrc.includes('relative z-0 flex-1 min-h-0 min-w-0 overflow-hidden bg-transparent'),
+    true
+  );
+  assert.equal(
+    appSrc.includes('relative z-0 block w-full h-full touch-none'),
+    true
+  );
+
+  // 3. Both non-docked inspector modal overlays explicitly mark zero backdrop
+  const panelSrc = fs.readFileSync(
+    path.join(root, 'src/components/TowerUpgradeSheetModal.tsx'),
+    'utf8'
+  );
+  assert.equal(panelSrc.match(/data-backdrop="none"/g)?.length, 2);
 });
 
 
