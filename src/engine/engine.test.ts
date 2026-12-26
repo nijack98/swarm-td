@@ -2891,13 +2891,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.16-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.16-alpha');
-  assert.equal(CHANGELOG.length, 61);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.17-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.17-alpha');
+  assert.equal(CHANGELOG.length, 62);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.17-alpha',
       'v0.12.16-alpha',
       'v0.12.15-alpha',
       'v0.12.14-alpha',
@@ -7738,13 +7739,45 @@ test('v0.12.16-alpha 3-second Next Wave Cooldown & Blue Changelog Highlights', a
   assert.equal(hudSrc.includes('{callCooldownSeconds}s'), true);
 
   // 4. Required v0.12.16-alpha keywords highlight in blue
-  const segs = changelogMod.CHANGELOG[0].changes.flatMap((line) =>
+  const v16Entry = changelogMod.CHANGELOG.find((e) => e.version === 'v0.12.16-alpha');
+  assert.ok(v16Entry);
+  const segs = v16Entry.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
   const blueWords = segs.filter((s) => s.tone === 'system').map((s) => s.text);
   assert.equal(blueWords.includes('Field Manual'), true);
   assert.equal(blueWords.includes('Next Wave'), true);
   assert.equal(blueWords.includes('Cooldown'), true);
+});
+
+test('v0.12.17-alpha Upgrade Panel Clear Battlefield (No Backdrop Scrim/Tint)', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  const panelSrc = fs.readFileSync(
+    path.join(root, 'src/components/TowerUpgradeSheetModal.tsx'),
+    'utf8'
+  );
+  // Zero dark backdrop/scrim/blur behind either Trap Blueprint or Turret Upgrade Panel
+  assert.equal(panelSrc.includes('--sf-backdrop'), false);
+  assert.equal(panelSrc.includes('backdrop-blur'), false);
+  assert.equal(
+    panelSrc.match(/data-testid="upgrade-panel-overlay"/g)?.length,
+    2
+  );
+  assert.equal(panelSrc.match(/bg-transparent/g)?.length, 2);
+
+  // Panel cards stay opaque and theme-matched via --sf-surface
+  assert.equal(panelSrc.includes('bg-[var(--sf-surface)]'), true);
+
+  // Required v0.12.17-alpha keyword highlights in blue
+  const segs = changelogMod.CHANGELOG[0].changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  const blueWords = segs.filter((s) => s.tone === 'system').map((s) => s.text);
+  assert.equal(blueWords.includes('Upgrade Panel'), true);
 });
 
 

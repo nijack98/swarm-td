@@ -754,7 +754,8 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
 
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--sf-backdrop)] transition-colors duration-150"
+        data-testid="upgrade-panel-overlay"
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-transparent"
         role="dialog"
         aria-modal="true"
         aria-label="Trap Blueprint Specialization and Upgrade Sheet"
@@ -1515,7 +1516,8 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[var(--sf-backdrop)] transition-colors duration-150"
+      data-testid="upgrade-panel-overlay"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-transparent"
       role="dialog"
       aria-modal="true"
       aria-label={`${def.name} Upgrade and Info Sheet`}

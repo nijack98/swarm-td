@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.16-alpha';
+export const CURRENT_VERSION = 'v0.12.17-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -424,6 +424,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.17-alpha',
+    stage: 'Alpha',
+    title: 'Clear Upgrade Panel Battlefield View',
+    type: 'Fix',
+    changes: [
+      'Removed the dark backdrop tint behind the Upgrade Panel so the live battlefield stays bright and clear.',
+      'Kept the Upgrade Panel crisp and theme-matched over desktop and mobile views with tap-outside close intact.',
+      'Preserved the Next Wave Cooldown, Field Manual, Trap Slots, and Bootcamp 1x Speed lock untouched.',
+    ],
+  },
   {
     version: 'v0.12.16-alpha',
     stage: 'Alpha',
