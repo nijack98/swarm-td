@@ -7623,3 +7623,74 @@ test('v0.12.15-alpha Bootcamp 1x Speed Lock & Normal-Play Speed Control', () => 
     assert.equal(seg.tone, 'system', `Expected blue highlight for "${seg.text}"`);
   }
 });
+
+test('Interactive Field Manual: opaque sticky tab bar, concise 1-line Basics copy, 6 interactive demos, --sf-* tokens, and reduced-motion rules', () => {
+  const root = path.resolve(process.cwd());
+  const pcCards = buildDynamicManualGuideSections(['vulcan', 'barricade'], false, 'pc');
+  const mobileCards = buildDynamicManualGuideSections(['vulcan', 'barricade'], false, 'mobile');
+
+  // 1. Every Basics card body is 1 crisp short line (<= 115 chars, zero multi-sentence walls)
+  for (const card of [...pcCards, ...mobileCards]) {
+    assert.ok(card.body.length <= 115, `Card ${card.id} body too long (${card.body.length}): ${card.body}`);
+    assert.equal(card.body.includes('\n'), false, `Card ${card.id} body must be single-line`);
+  }
+
+  // 2. Sticky header uses opaque override class and z-30 above z-0 tab panels
+  const manualSrc = fs.readFileSync(
+    path.join(root, 'src/components/TutorialManualPanel.tsx'),
+    'utf8'
+  );
+  assert.equal(manualSrc.includes('sf-manual-sticky-header'), true);
+  assert.equal(manualSrc.includes('sticky top-0 z-30'), true);
+  assert.equal(manualSrc.includes('manual-sticky-header'), true);
+  assert.equal(manualSrc.includes('DeploymentDemo'), true);
+  assert.equal(manualSrc.includes('ProgressionDemo'), true);
+  assert.equal(manualSrc.includes('TerrainLosDemo'), true);
+  assert.equal(manualSrc.includes('TrapSlotsDemo'), true);
+  assert.equal(manualSrc.includes('MissionsGeneratorDemo'), true);
+  assert.equal(manualSrc.includes('AccountCosmeticsDemo'), true);
+
+  // 3. Interactive demos contain zero hardcoded hex colors (ignoring PLAYER#0421 tag), reuse TowerSpriteCanvas, and expose 48px+ touch targets
+  const demosSrc = fs.readFileSync(
+    path.join(root, 'src/components/ManualInteractiveDemos.tsx'),
+    'utf8'
+  );
+  const demosWithoutTags = demosSrc.replace(/PLAYER#0421/g, '');
+  assert.equal(/#[0-9a-fA-F]{3,8}/.test(demosWithoutTags), false, 'ManualInteractiveDemos must use --sf-* tokens only');
+  assert.equal(demosSrc.includes('TowerSpriteCanvas'), true);
+  assert.equal(demosSrc.includes('min-h-[48px]'), true);
+  for (const snippet of [
+    'demo-deploy-${item.id}',
+    "id: 'place'",
+    "id: 'multi'",
+    "id: 'aim'",
+    'demo-prog-stars',
+    'demo-prog-biomass',
+    'demo-terrain-cover-toggle',
+    'demo-trap-${tab.id}',
+    "id: 'barricade'",
+    "id: 'spike'",
+    "id: 'slime'",
+    "id: 'platform'",
+    "id: 'spotlight'",
+    'demo-trap-lure-toggle',
+    'demo-arch-${arch.id}',
+    "id: 'serpent'",
+    "id: 'split_fork'",
+    "id: 'pincer'",
+    "id: 'canal'",
+    "id: 'spiral'",
+    "id: 'blitz'",
+  ]) {
+    assert.equal(demosSrc.includes(snippet), true, `Missing interactive control ${snippet}`);
+  }
+
+  // 4. CSS forces opaque sticky background and disables demo animations under prefers-reduced-motion
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  assert.equal(cssSrc.includes('.sf-manual-sticky-header'), true);
+  assert.equal(cssSrc.includes('background-color: var(--sf-surface) !important;'), true);
+  assert.equal(cssSrc.includes('.manual-aim-sweep'), true);
+  assert.equal(cssSrc.includes('.manual-spotlight-sweep'), true);
+  assert.equal(cssSrc.includes('animation: none !important;'), true);
+});
+

@@ -18,7 +18,6 @@ import { BARRICADE_BRANCHES, BARRICADE_BRANCH_BY_ID } from '../config/barricades
 import { ENEMY_DEFS } from '../config/enemies';
 import { DEFAULT_PC_KEYBINDS, PcKeybindMap } from '../config/hotkeys';
 import {
-  ManualGuideCardMeta,
   ManualJumpTarget,
   ManualSubTab,
   buildDynamicManualGuideSections,
@@ -45,6 +44,14 @@ import {
   getUnlockedSynergiesForTower,
   isSynergyUnlocked,
 } from '../engine/synergies';
+import {
+  AccountCosmeticsDemo,
+  DeploymentDemo,
+  MissionsGeneratorDemo,
+  ProgressionDemo,
+  TerrainLosDemo,
+  TrapSlotsDemo,
+} from './ManualInteractiveDemos';
 import { FieldManualModal } from './FieldManualModal';
 import {
   NewItemPill,
@@ -95,193 +102,6 @@ function getSynergyGlyph(id: string) {
     return <Snowflake className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />;
   }
   return <Zap className="w-4 h-4 text-[var(--sf-star-text)] shrink-0" />;
-}
-
-function renderGuideDiagram(cardId: ManualGuideCardMeta['id']) {
-  if (cardId === 'placement') {
-    return (
-      <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
-        <svg
-          viewBox="0 0 320 112"
-          className="w-full h-auto aspect-[320/112] block"
-          preserveAspectRatio="xMidYMid meet"
-          role="img"
-          aria-label="Diagram of dragging a turret onto a tactical pad and confirming placement"
-        >
-          <defs>
-            <pattern id="tutGridPlacement" width="20" height="20" patternUnits="userSpaceOnUse">
-              <path d="M 20 0 L 0 0 0 20" fill="none" stroke="var(--sf-border)" strokeWidth="1" />
-            </pattern>
-          </defs>
-          <rect width="320" height="112" fill="url(#tutGridPlacement)" />
-          <rect
-            x="14"
-            y="30"
-            width="52"
-            height="52"
-            rx="7"
-            fill="var(--sf-diagram-card)"
-            stroke="var(--sf-secondary)"
-            strokeWidth="1.5"
-          />
-          <circle cx="40" cy="51" r="10" fill="#f59e0b" stroke="var(--sf-text)" strokeWidth="1.4" />
-          <rect x="46" y="48" width="10" height="6" rx="1.5" fill="var(--sf-text-secondary)" />
-          <text x="40" y="74" textAnchor="middle" fill="var(--sf-text)" fontSize="9" fontWeight="700">
-            TRAY
-          </text>
-          <path
-            d="M 72 54 Q 116 18 156 50"
-            fill="none"
-            stroke="var(--sf-secondary)"
-            strokeWidth="2"
-            strokeDasharray="5 4"
-          />
-          <polygon points="158,52 148,46 152,39" fill="var(--sf-secondary)" />
-          <circle
-            cx="174"
-            cy="56"
-            r="32"
-            fill="var(--sf-success-soft)"
-            stroke="var(--sf-success-border)"
-            strokeWidth="1.5"
-            strokeDasharray="4 3"
-          />
-          <circle cx="174" cy="56" r="11" fill="#f59e0b" stroke="var(--sf-success-text)" strokeWidth="2" />
-          <rect x="180" y="53" width="12" height="6" rx="1.5" fill="var(--sf-text)" />
-          <rect x="228" y="28" width="76" height="24" rx="6" fill="#059669" />
-          <text x="266" y="43" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="800">
-            CONFIRM ✓
-          </text>
-          <rect
-            x="228"
-            y="60"
-            width="76"
-            height="22"
-            rx="6"
-            fill="var(--sf-diagram-card)"
-            stroke="var(--sf-border-strong)"
-            strokeWidth="1.2"
-          />
-          <text x="266" y="74" textAnchor="middle" fill="var(--sf-text-secondary)" fontSize="9" fontWeight="700">
-            STAGE-2 AIM
-          </text>
-        </svg>
-      </div>
-    );
-  }
-
-  if (cardId === 'economy') {
-    return (
-      <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
-        <svg
-          viewBox="0 0 320 112"
-          className="w-full h-auto aspect-[320/112] block"
-          preserveAspectRatio="xMidYMid meet"
-          role="img"
-          aria-label="Diagram of Core Defense earning Stars for Armory unlocks and Biomass for endless Skills"
-        >
-          <polygon points="54,20 80,35 80,65 54,80 28,65 28,35" fill="#047857" stroke="#34d399" strokeWidth="2.2" />
-          <text x="54" y="54" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="800">
-            CORE
-          </text>
-          <text x="54" y="96" textAnchor="middle" fill="var(--sf-success-text)" fontSize="8" fontWeight="700">
-            DEFEND
-          </text>
-          <path d="M 94 38 H 142" stroke="#f59e0b" strokeWidth="2" />
-          <polygon points="146,38 138,33 138,43" fill="#f59e0b" />
-          <path d="M 94 70 H 142" stroke="#10b981" strokeWidth="2" />
-          <polygon points="146,70 138,65 138,75" fill="#10b981" />
-          <rect
-            x="152"
-            y="22"
-            width="152"
-            height="28"
-            rx="6"
-            fill="var(--sf-diagram-card)"
-            stroke="#f59e0b"
-            strokeWidth="1.4"
-          />
-          <text x="228" y="40" textAnchor="middle" fill="var(--sf-star-text)" fontSize="10" fontWeight="800">
-            ★ STARS → ARMORY
-          </text>
-          <rect
-            x="152"
-            y="58"
-            width="152"
-            height="28"
-            rx="6"
-            fill="var(--sf-diagram-card)"
-            stroke="#10b981"
-            strokeWidth="1.4"
-          />
-          <text x="228" y="76" textAnchor="middle" fill="var(--sf-bio-text)" fontSize="10" fontWeight="800">
-            DNA BIOMASS → SKILLS
-          </text>
-        </svg>
-      </div>
-    );
-  }
-
-  if (cardId === 'barricades') {
-    return (
-      <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
-        <svg
-          viewBox="0 0 320 112"
-          className="w-full h-auto aspect-[320/112] block"
-          preserveAspectRatio="xMidYMid meet"
-          role="img"
-          aria-label="Diagram showing a ghost Trap Blueprint on a lane specializing into Spike, Slime, Turret Platform, or Spotlight"
-        >
-          <path d="M 18 30 H 302" stroke="var(--sf-diagram-road)" strokeWidth="16" strokeLinecap="round" />
-          <path d="M 18 84 H 302" stroke="var(--sf-diagram-road)" strokeWidth="16" strokeLinecap="round" />
-          <path d="M 94 30 V 84 M 228 30 V 84" stroke="var(--sf-diagram-road)" strokeWidth="14" />
-          <rect x="148" y="19" width="26" height="22" rx="4" fill="var(--sf-accent-soft)" stroke="var(--sf-accent-border)" strokeWidth="2" strokeDasharray="4 2.5" />
-          <text x="161" y="33.5" textAnchor="middle" fill="var(--sf-accent-text)" fontSize="8" fontWeight="900">BP</text>
-          <path
-            d="M 24 30 H 94 V 84 H 228 V 30 H 294"
-            fill="none"
-            stroke="var(--sf-secondary)"
-            strokeWidth="2.8"
-            strokeLinejoin="round"
-          />
-          <polygon points="298,30 288,24 288,36" fill="var(--sf-secondary)" />
-          <text x="161" y="61" textAnchor="middle" fill="var(--sf-accent-text)" fontSize="9" fontWeight="800">
-            A: SPIKE · B: SLIME · C: PAD · D: CONE
-          </text>
-        </svg>
-      </div>
-    );
-  }
-
-  if (cardId === 'terrain') {
-    return (
-      <div className="rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] overflow-hidden">
-        <svg
-          viewBox="0 0 320 112"
-          className="w-full h-auto aspect-[320/112] block"
-          preserveAspectRatio="xMidYMid meet"
-          role="img"
-          aria-label="Diagram of water basin hosting naval platforms and tall cover blocking direct line of sight"
-        >
-          <rect x="18" y="22" width="122" height="68" rx="10" fill="rgba(14,165,233,0.2)" stroke="var(--sf-secondary)" strokeWidth="1.5" />
-          <circle cx="79" cy="56" r="14" fill="var(--sf-diagram-card)" stroke="var(--sf-secondary)" strokeWidth="1.8" />
-          <text x="79" y="83" textAnchor="middle" fill="var(--sf-secondary-text)" fontSize="8.5" fontWeight="800">
-            WATER BASIN
-          </text>
-          <rect x="172" y="34" width="44" height="44" rx="6" fill="var(--sf-diagram-card)" stroke="var(--sf-border-strong)" strokeWidth="2" />
-          <polygon points="216,38 298,18 298,94 216,74" fill="rgba(0,0,0,0.24)" />
-          <text x="194" y="60" textAnchor="middle" fill="var(--sf-text-secondary)" fontSize="8.5" fontWeight="800">
-            COVER
-          </text>
-          <text x="262" y="59" textAnchor="middle" fill="var(--sf-text-muted)" fontSize="8.5" fontWeight="700">
-            BLIND CONE
-          </text>
-        </svg>
-      </div>
-    );
-  }
-
-  return null;
 }
 
 /**
@@ -501,26 +321,29 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
 
   return (
     <div data-testid="tutorial-manual-panel" className="w-full space-y-4">
-      {/* Header & 4-Section Sub-Tab Switcher (sticky so 48px+ Back button stays visible after quick-link scroll) */}
-      <div className="sticky top-0 z-20 flex flex-col gap-3 bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-3.5 sm:px-4 shadow-md">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div>
+      {/* Header & 4-Section Sub-Tab Switcher (solid opaque sticky bar so scrolled cards never bleed behind tabs) */}
+      <div
+        data-testid="manual-sticky-header"
+        className="sf-manual-sticky-header sticky top-0 z-30 flex flex-col gap-2 sm:gap-2.5 bg-[var(--sf-surface)] border-x border-b border-[var(--sf-border-strong)] rounded-b-xl px-3 sm:px-4 pt-2.5 sm:pt-4 pb-2.5 sm:pb-3 shadow-lg"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h2 className="font-display text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight">
+              <h2 className="font-display text-lg sm:text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight truncate">
                 Field Manual
               </h2>
               {adminMode && (
-                <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-500/50 text-[var(--sf-admin-text)] font-mono-num text-[11px] font-extrabold uppercase tracking-wider">
+                <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-500/50 text-[var(--sf-admin-text)] font-mono-num text-[11px] font-extrabold uppercase tracking-wider shrink-0">
                   ADMIN
                 </span>
               )}
             </div>
-            <p className="text-[13px] text-[var(--sf-text-muted)] mt-0.5">
-              Live tactical guide, unlocked turret dossiers, combined-arms synergies, and identified threats.
+            <p className="hidden sm:block text-[13px] text-[var(--sf-text-muted)] mt-0.5">
+              Interactive tactical guide, turrets, synergies &amp; enemy intel.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {backButtonLabel && (
               <button
                 type="button"
@@ -648,23 +471,23 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
       </div>
 
       {/* =====================================================================
-          1. BASICS TAB (Data-driven from central turret/barricade/feature defs)
+          1. BASICS TAB (Interactive animated demos + concise 1-line copy)
          ===================================================================== */}
       {subTab === 'guide' && (
         <div
           data-testid="illustrated-tactical-guide"
-          className="grid grid-cols-1 md:grid-cols-2 gap-3.5"
+          className="relative z-0 grid grid-cols-1 md:grid-cols-2 gap-3.5"
         >
           {onReplayBootcamp && (
-            <div className="md:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)]">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <GraduationCap className="w-5 h-5 text-[var(--sf-accent-text)] shrink-0 mt-0.5" />
+            <div className="md:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <GraduationCap className="w-5 h-5 text-[var(--sf-accent-text)] shrink-0" />
                 <div className="min-w-0">
-                  <div className="font-display text-base font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
+                  <div className="font-display text-base font-extrabold uppercase tracking-wide text-[var(--sf-text)] leading-tight">
                     Guided 5-Round Bootcamp
                   </div>
                   <p className="text-xs text-[var(--sf-text-secondary)] leading-snug">
-                    Practice placement, upgrades, turret cloning, and synergy combos anytime in an unlosable training yard.
+                    Unlosable training yard — practice anytime.
                   </p>
                 </div>
               </div>
@@ -682,7 +505,6 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
 
           {guideCards.map((card) => {
             const isWide = card.id === 'missions' || card.id === 'account';
-            const diagram = renderGuideDiagram(card.id);
             const unseen = Boolean(
               notificationSave &&
                 isMenuNotificationItemUnseen(
@@ -691,6 +513,33 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                   `guide:${card.id}`
                 )
             );
+            const interactiveDemo = (() => {
+              switch (card.id) {
+                case 'placement':
+                  return (
+                    <DeploymentDemo
+                      deviceMode={isPcHoverClear ? 'pc' : 'mobile'}
+                      highlights={card.highlights}
+                    />
+                  );
+                case 'economy':
+                  return <ProgressionDemo />;
+                case 'terrain':
+                  return (
+                    <TerrainLosDemo
+                      unlockedTowers={unlockedTowers}
+                      adminMode={adminMode}
+                    />
+                  );
+                case 'barricades':
+                  return <TrapSlotsDemo />;
+                case 'missions':
+                  return <MissionsGeneratorDemo />;
+                case 'account':
+                  return <AccountCosmeticsDemo />;
+              }
+            })();
+
             return (
               <article
                 key={card.id}
@@ -725,43 +574,19 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                   </span>
                 </div>
 
-                {diagram}
-
-                <div className="space-y-2">
-                  <h3 className="font-display text-lg font-bold text-[var(--sf-text)] leading-snug">
+                <div className="space-y-0.5">
+                  <h3 className="font-display text-lg font-bold text-[var(--sf-text)] leading-tight">
                     {card.title}
                   </h3>
-                  <p className="text-[13px] text-[var(--sf-text-secondary)] leading-relaxed">
+                  <p className="text-xs text-[var(--sf-text-secondary)] leading-snug">
                     {card.body}
                   </p>
                 </div>
 
-                {card.highlights && card.highlights.length > 0 && (
-                  <div
-                    className={`grid grid-cols-1 ${
-                      isWide
-                        ? 'sm:grid-cols-2 lg:grid-cols-3'
-                        : 'sm:grid-cols-2'
-                    } gap-2 text-xs`}
-                  >
-                    {card.highlights.map((hl) => (
-                      <div
-                        key={hl.title}
-                        className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] p-2.5 space-y-0.5"
-                      >
-                        <div className="font-bold text-[var(--sf-text)]">
-                          {hl.title}
-                        </div>
-                        <p className="text-[var(--sf-text-secondary)] leading-relaxed">
-                          {hl.detail}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                {interactiveDemo}
 
                 {card.quickLinks.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--sf-border)]">
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--sf-border)]">
                     {card.quickLinks.map((ql) => (
                       <button
                         key={`${card.id}-${ql.label}`}
@@ -787,7 +612,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
       {subTab === 'turrets' && (
         <div
           data-testid="manual-turrets-panel"
-          className="grid grid-cols-1 md:grid-cols-2 gap-3.5"
+          className="relative z-0 grid grid-cols-1 md:grid-cols-2 gap-3.5"
         >
           {TOWER_DEFS.map((tower) => {
             const unlocked = isTowerRevealed(tower.id);
@@ -1157,7 +982,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
           3. DEDICATED SYNERGIES TAB (All 12 Synergies, Strictly Unlock-Gated)
          ===================================================================== */}
       {subTab === 'synergies' && (
-        <div data-testid="manual-synergies-panel" className="space-y-3.5">
+        <div data-testid="manual-synergies-panel" className="relative z-0 space-y-3.5">
           <div className="bg-[var(--sf-surface)] border border-[var(--sf-border)] rounded-xl p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-display text-lg font-bold text-[var(--sf-text)]">
@@ -1397,16 +1222,18 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
           4. ENEMIES TAB (Discovery-Gated Hostile & Boss Roster)
          ===================================================================== */}
       {subTab === 'roster' && (
-        <FieldManualModal
-          seenEnemies={seenEnemies}
-          unlockedTowers={unlockedTowers}
-          adminMode={adminMode}
-          inMatch={false}
-          embedded
-          isPcHoverClear={isPcHoverClear}
-          notificationSave={notificationSave}
-          onMarkNotificationSeen={onMarkNotificationSeen}
-        />
+        <div className="relative z-0">
+          <FieldManualModal
+            seenEnemies={seenEnemies}
+            unlockedTowers={unlockedTowers}
+            adminMode={adminMode}
+            inMatch={false}
+            embedded
+            isPcHoverClear={isPcHoverClear}
+            notificationSave={notificationSave}
+            onMarkNotificationSeen={onMarkNotificationSeen}
+          />
+        </div>
       )}
     </div>
   );

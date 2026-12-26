@@ -1885,7 +1885,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             })()
           )
         ) : (
-          <div className="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-5">
+          <div
+            className={`max-w-5xl mx-auto px-3 sm:px-6 ${
+              activeTab === 'manual' ? 'pt-0 pb-4 sm:pb-5' : 'py-4 sm:py-5'
+            }`}
+          >
             {activeTab === 'armory' && (
               <ArmoryModal
                 save={save}
