@@ -27,7 +27,16 @@ export interface DamageResolutionInput {
   damageTakenBonus?: number;
   /** Current active Bio-Shield HP (0 if none). */
   bioShieldHp: number;
+  /**
+   * Optional frame delta (seconds) for continuous per-frame DoT/hazard ticks
+   * (Pyro Burn, Acid DoT, Spike Strip). Scales flat armor and the minimum damage floor
+   * proportionally by `tickDt` so low-DPS DoTs never get floored to 60 DPS at 60 FPS.
+   */
+  tickDt?: number;
 }
+
+export const BOSS_SLOW_RESISTANCE = 0.5;
+export const BOSS_MAX_SLOW_FACTOR = 0.35;
 
 export interface DamageResolutionResult {
   totalDamage: number;
@@ -70,6 +79,7 @@ export function computeEffectiveBurnDps(
 
 /**
  * Computes effective movement speed accounting for Stun, Cryo Slow, and Commander Rally Pulse.
+ * Bosses resist 50% of slow strength and are capped at 35% max slow.
  */
 export function computeEffectiveMoveSpeed(
   baseSpeed: number,
@@ -77,12 +87,17 @@ export function computeEffectiveMoveSpeed(
   slowFactor: number,
   stunTimer: number,
   rallyTimer: number,
-  rallyMult: number
+  rallyMult: number,
+  isBoss = false
 ): number {
   if (stunTimer > 0) return 0;
   let spd = baseSpeed;
   if (slowTimer > 0) {
-    spd *= Math.max(0.2, 1 - Math.min(0.8, Math.max(0, slowFactor)));
+    const rawSlow = Math.max(0, slowFactor);
+    const effSlow = isBoss
+      ? Math.min(BOSS_MAX_SLOW_FACTOR, rawSlow * (1 - BOSS_SLOW_RESISTANCE))
+      : Math.min(0.8, rawSlow);
+    spd *= Math.max(0.2, 1 - effSlow);
   }
   if (rallyTimer > 0 && rallyMult > 1) {
     spd *= rallyMult;
@@ -108,12 +123,24 @@ export function resolveEnemyDamage(
   const flatBypass = Math.min(1, pierce * 0.85 + shred * 1.15);
   const effFlat = Math.max(0, input.flatArmor) * (1 - flatBypass);
 
-  let dmg = Math.max(1, input.rawDamage * (1 - effArmor) - effFlat);
+  const isContinuousTick =
+    typeof input.tickDt === 'number' &&
+    Number.isFinite(input.tickDt) &&
+    input.tickDt > 0;
+  const effFlatScaled = isContinuousTick ? effFlat * input.tickDt! : effFlat;
+  const minDamageFloor = isContinuousTick
+    ? Math.min(Math.max(0, input.rawDamage), input.tickDt!)
+    : 1;
+
+  let dmg = Math.max(
+    minDamageFloor,
+    input.rawDamage * (1 - effArmor) - effFlatScaled
+  );
 
   // 3. Fire / CBRN resistance (Pyro direct flame vs Hazmat / Siege-Walker)
   if (input.isFireDamage && input.burnResistance > 0) {
     const fireMitigation = Math.min(0.88, input.burnResistance * 0.8);
-    dmg = Math.max(1, dmg * (1 - fireMitigation));
+    dmg = Math.max(minDamageFloor, dmg * (1 - fireMitigation));
   }
 
   // 4. Riot Shielder frontal reduction (bypassed by AoE, flanking/rear shots, weakened by Shred)
@@ -131,7 +158,7 @@ export function resolveEnemyDamage(
     );
     if (effFrontBlock > 0.05) {
       frontalBlocked = true;
-      dmg = Math.max(1, dmg * (1 - effFrontBlock));
+      dmg = Math.max(minDamageFloor, dmg * (1 - effFrontBlock));
     }
   }
 

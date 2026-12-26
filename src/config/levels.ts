@@ -225,6 +225,7 @@ export function computeWaveBalance(
 
   const armorBonus =
     modeMult.enemyArmorBonus +
+    (waveDef?.armorBonus ?? 0) +
     (endlessOverflow > 0 ? Math.min(0.16, endlessOverflow * 0.008) : 0);
 
   return {
@@ -384,42 +385,42 @@ export function buildTacticalSectorWaves(config: {
         });
       }
     } else {
-      // Final Boss wave
+      // Final Boss wave (synergy-proof Heavy_Metal wall scaling)
       groups.push(
         {
           enemyType: 'shambler',
-          count: Math.min(520, Math.round((285 + t * 28) * sBias)),
-          spawnInterval: Math.max(0.018, 0.034 / (1 + t * 0.05)),
+          count: Math.min(600, Math.round((430 + t * 24) * sBias)),
+          spawnInterval: Math.max(0.016, 0.03 / (1 + t * 0.05)),
           delay: 0,
         },
         {
           enemyType: 'sprinter',
-          count: Math.min(175, Math.round((105 + t * 12) * sBias)),
-          spawnInterval: Math.max(0.034, 0.068 / (1 + t * 0.05)),
+          count: Math.min(220, Math.round((165 + t * 10) * sBias)),
+          spawnInterval: Math.max(0.032, 0.062 / (1 + t * 0.05)),
           delay: 1.0,
         },
         {
           enemyType: 'hazmat',
-          count: Math.min(98, Math.round((52 + t * 7) * hBias)),
-          spawnInterval: Math.max(0.078, 0.14 / (1 + t * 0.05)),
+          count: Math.min(130, Math.round((90 + t * 7) * hBias)),
+          spawnInterval: Math.max(0.072, 0.13 / (1 + t * 0.05)),
           delay: 1.4,
         },
         {
           enemyType: 'riot_shielder',
-          count: Math.min(44, Math.round((24 + t * 3) * aBias)),
-          spawnInterval: Math.max(0.16, 0.28 / (1 + t * 0.05)),
+          count: Math.min(62, Math.round((42 + t * 3) * aBias)),
+          spawnInterval: Math.max(0.15, 0.26 / (1 + t * 0.05)),
           delay: 1.9,
         },
         {
           enemyType: 'armored_brute',
-          count: Math.min(40, Math.round((21 + t * 3) * aBias)),
-          spawnInterval: Math.max(0.18, 0.3 / (1 + t * 0.05)),
+          count: Math.min(58, Math.round((38 + t * 3) * aBias)),
+          spawnInterval: Math.max(0.16, 0.28 / (1 + t * 0.05)),
           delay: 2.3,
         },
         {
           enemyType: 'field_medic',
-          count: Math.min(20, Math.round(12 + t * 2)),
-          spawnInterval: Math.max(0.32, 0.56 / (1 + t * 0.04)),
+          count: Math.min(26, Math.round(18 + t * 1.5)),
+          spawnInterval: Math.max(0.3, 0.52 / (1 + t * 0.04)),
           delay: 2.7,
         },
         {
@@ -443,7 +444,10 @@ export function buildTacticalSectorWaves(config: {
       waveNumber,
       label: config.waveNames[i] ?? `Wave ${waveNumber}`,
       earlyBonus: 30 + i * 10 + t * 4,
-      hpMultiplier: isFinal ? 1.18 : 1.0,
+      hpMultiplier: isFinal ? Number((1.78 + (t - 1) * 0.01).toFixed(2)) : 1.0,
+      armorBonus: isFinal
+        ? Number((0.1 + Math.floor((t - 1) / 2) * 0.01).toFixed(2))
+        : 0,
       waveClearBonus: 45 + i * 6 + t * 3,
       groups,
     });
@@ -671,13 +675,16 @@ export const LEVEL_DEFS: LevelDef[] = [
         waveNumber: 8,
         label: 'Boss: The Juggernaut',
         earlyBonus: 70,
-        hpMultiplier: 1.42,
+        hpMultiplier: 1.75,
+        armorBonus: 0.08,
         waveClearBonus: 75,
         groups: [
-          { enemyType: 'shambler', count: 320, spawnInterval: 0.038, delay: 0 },
-          { enemyType: 'sprinter', count: 104, spawnInterval: 0.08, delay: 1.2 },
-          { enemyType: 'armored_brute', count: 24, spawnInterval: 0.48, delay: 2.4 },
-          { enemyType: 'boss_juggernaut', count: 1, spawnInterval: 1.0, delay: 4.0 },
+          { enemyType: 'shambler', count: 340, spawnInterval: 0.034, delay: 0 },
+          { enemyType: 'sprinter', count: 115, spawnInterval: 0.07, delay: 1.0 },
+          { enemyType: 'hazmat', count: 24, spawnInterval: 0.28, delay: 1.4 },
+          { enemyType: 'armored_brute', count: 26, spawnInterval: 0.42, delay: 1.8 },
+          { enemyType: 'field_medic', count: 6, spawnInterval: 1.1, delay: 2.4 },
+          { enemyType: 'boss_juggernaut', count: 1, spawnInterval: 1.0, delay: 3.8 },
         ],
       },
     ],
@@ -896,6 +903,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         waveNumber: 7,
         label: 'Relentless Stampede',
         earlyBonus: 80,
+        hpMultiplier: 1.15,
         groups: [
           { enemyType: 'sprinter', count: 160, spawnInterval: 0.055, delay: 0 },
           { enemyType: 'shambler', count: 300, spawnInterval: 0.032, delay: 1.0 },
@@ -907,11 +915,15 @@ export const LEVEL_DEFS: LevelDef[] = [
         waveNumber: 8,
         label: 'Boss: Breach Commander',
         earlyBonus: 95,
+        hpMultiplier: 1.72,
+        armorBonus: 0.09,
         groups: [
           { enemyType: 'shambler', count: 380, spawnInterval: 0.028, delay: 0 },
-          { enemyType: 'riot_shielder', count: 28, spawnInterval: 0.34, delay: 1.0 },
-          { enemyType: 'field_medic', count: 14, spawnInterval: 0.68, delay: 1.8 },
-          { enemyType: 'armored_brute', count: 22, spawnInterval: 0.4, delay: 2.4 },
+          { enemyType: 'sprinter', count: 120, spawnInterval: 0.068, delay: 0.8 },
+          { enemyType: 'hazmat', count: 36, spawnInterval: 0.2, delay: 1.2 },
+          { enemyType: 'riot_shielder', count: 32, spawnInterval: 0.3, delay: 1.6 },
+          { enemyType: 'armored_brute', count: 28, spawnInterval: 0.36, delay: 2.1 },
+          { enemyType: 'field_medic', count: 14, spawnInterval: 0.64, delay: 2.4 },
           { enemyType: 'boss_breach_commander', count: 1, spawnInterval: 1.0, delay: 3.6 },
         ],
       },
@@ -1136,12 +1148,14 @@ export const LEVEL_DEFS: LevelDef[] = [
         waveNumber: 7,
         label: 'Boss: Hazmat Siege-Walker',
         earlyBonus: 110,
+        hpMultiplier: 1.42,
+        armorBonus: 0.1,
         groups: [
           { enemyType: 'shambler', count: 520, spawnInterval: 0.02, delay: 0 },
-          { enemyType: 'hazmat', count: 95, spawnInterval: 0.1, delay: 0.9 },
-          { enemyType: 'riot_shielder', count: 36, spawnInterval: 0.25, delay: 1.5 },
-          { enemyType: 'armored_brute', count: 34, spawnInterval: 0.28, delay: 2.1 },
-          { enemyType: 'field_medic', count: 18, spawnInterval: 0.5, delay: 2.5 },
+          { enemyType: 'hazmat', count: 100, spawnInterval: 0.095, delay: 0.9 },
+          { enemyType: 'riot_shielder', count: 38, spawnInterval: 0.24, delay: 1.5 },
+          { enemyType: 'armored_brute', count: 36, spawnInterval: 0.27, delay: 2.0 },
+          { enemyType: 'field_medic', count: 18, spawnInterval: 0.5, delay: 2.4 },
           { enemyType: 'sprinter', count: 180, spawnInterval: 0.048, delay: 2.8 },
           { enemyType: 'boss_siege_walker', count: 1, spawnInterval: 1.0, delay: 3.6 },
         ],
@@ -1170,7 +1184,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     startingCash: 325,
     enemyHpMultiplier: 1.24,
     enemySpeedMultiplier: 1.08,
-    killRewardMultiplier: 0.88,
+    killRewardMultiplier: 0.78,
     waveClearBonus: 48,
     waveHpScalePerWave: 0.23,
     waveSpeedScalePerWave: 0.026,
@@ -1319,7 +1333,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     startingCash: 335,
     enemyHpMultiplier: 1.32,
     enemySpeedMultiplier: 1.1,
-    killRewardMultiplier: 0.86,
+    killRewardMultiplier: 0.76,
     waveClearBonus: 50,
     waveHpScalePerWave: 0.24,
     waveSpeedScalePerWave: 0.027,
@@ -1477,7 +1491,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     startingCash: 345,
     enemyHpMultiplier: 1.4,
     enemySpeedMultiplier: 1.12,
-    killRewardMultiplier: 0.84,
+    killRewardMultiplier: 0.74,
     waveClearBonus: 52,
     waveHpScalePerWave: 0.25,
     waveSpeedScalePerWave: 0.028,
@@ -1660,7 +1674,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     startingCash: 355,
     enemyHpMultiplier: 1.5,
     enemySpeedMultiplier: 1.14,
-    killRewardMultiplier: 0.82,
+    killRewardMultiplier: 0.72,
     waveClearBonus: 55,
     waveHpScalePerWave: 0.25,
     waveSpeedScalePerWave: 0.029,
@@ -1814,7 +1828,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     startingCash: 365,
     enemyHpMultiplier: 1.6,
     enemySpeedMultiplier: 1.16,
-    killRewardMultiplier: 0.8,
+    killRewardMultiplier: 0.7,
     waveClearBonus: 58,
     waveHpScalePerWave: 0.26,
     waveSpeedScalePerWave: 0.03,
@@ -1979,7 +1993,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     startingCash: 380,
     enemyHpMultiplier: 1.72,
     enemySpeedMultiplier: 1.18,
-    killRewardMultiplier: 0.78,
+    killRewardMultiplier: 0.68,
     waveClearBonus: 62,
     waveHpScalePerWave: 0.27,
     waveSpeedScalePerWave: 0.031,
@@ -2139,7 +2153,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     startingCash: 400,
     enemyHpMultiplier: 1.85,
     enemySpeedMultiplier: 1.2,
-    killRewardMultiplier: 0.76,
+    killRewardMultiplier: 0.66,
     waveClearBonus: 68,
     waveHpScalePerWave: 0.28,
     waveSpeedScalePerWave: 0.032,

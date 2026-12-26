@@ -1574,18 +1574,23 @@ test('Data-driven Military Zombie Roster & 3 Unique Bosses sync 1:1 with ENEMY_S
     assert.ok(def.tacticalTip.length > 10);
   }
 
-  // Level 1: Shamblers, Sprinters, Armored Brutes -> Boss: The Juggernaut
+  // Level 1: Shamblers, Sprinters, Armored Brutes + Wave 8 Hazmat/Medic wall -> Boss: The Juggernaut
   const lvl1Types = new Set<string>(
     LEVEL_DEFS[0].waves.flatMap((w) => w.groups.map((g) => g.enemyType))
   );
-  assert.ok(lvl1Types.has('shambler') && lvl1Types.has('sprinter') && lvl1Types.has('armored_brute'));
+  assert.ok(
+    lvl1Types.has('shambler') &&
+      lvl1Types.has('sprinter') &&
+      lvl1Types.has('armored_brute') &&
+      lvl1Types.has('hazmat') &&
+      lvl1Types.has('field_medic')
+  );
   assert.ok(
     LEVEL_DEFS[0].waves[LEVEL_DEFS[0].waves.length - 1].groups.some(
       (g) => g.enemyType === 'boss_juggernaut'
     )
   );
   assert.equal(lvl1Types.has('riot_shielder'), false);
-  assert.equal(lvl1Types.has('field_medic'), false);
 
   // Level 2: Adds Riot Shielders & Field Medics -> Boss: Breach Commander
   const lvl2Types = new Set<string>(
@@ -2891,13 +2896,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.20-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.20-alpha');
-  assert.equal(CHANGELOG.length, 65);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.21-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.21-alpha');
+  assert.equal(CHANGELOG.length, 66);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.21-alpha',
       'v0.12.20-alpha',
       'v0.12.19-alpha',
       'v0.12.18-alpha',
@@ -7895,7 +7901,7 @@ test('v0.12.20-alpha Heavy Metal Final Wave, 2-Run Wall Curve, Flak/Tesla Balanc
   const lvl4 = levelsMod.LEVEL_DEFS.find((l) => l.id === 'lvl_4')!;
   assert.equal(lvl1.startingCash, 285);
   assert.equal(lvl1.killRewardMultiplier, 1.05);
-  assert.equal(lvl1.waves[lvl1.waves.length - 1].hpMultiplier, 1.42);
+  assert.equal(lvl1.waves[lvl1.waves.length - 1].hpMultiplier, 1.75);
   assert.ok(lvl4.killRewardMultiplier < lvl3.killRewardMultiplier);
 
   // 3. Flak and Tesla outlier rebalances
@@ -7912,11 +7918,161 @@ test('v0.12.20-alpha Heavy Metal Final Wave, 2-Run Wall Curve, Flak/Tesla Balanc
   assert.equal(engineSrc.includes('waveIndex === this.level.waves.length - 1'), true);
 
   // 5. Required v0.12.20-alpha changelog keywords highlight in blue
-  const segs = changelogMod.CHANGELOG[0].changes.flatMap((line) =>
+  const v20Entry = changelogMod.CHANGELOG.find((e) => e.version === 'v0.12.20-alpha');
+  assert.ok(v20Entry);
+  const segs = v20Entry.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
   const blueWords = segs.filter((s) => s.tone === 'system').map((s) => s.text);
   assert.equal(blueWords.includes('Audio'), true);
+  assert.equal(blueWords.includes('Economy'), true);
+});
+
+test('v0.12.21-alpha Synergy-Proof 2-Run Heavy Metal Wall, Continuous-DoT Fix & Boss Slow Resistance', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const changelogMod = await import('../config/changelog');
+  const combatMod = await import('./combat');
+  const enemiesMod = await import('../config/enemies');
+  const levelsMod = await import('../config/levels');
+  const typesMod = await import('../config/types');
+  const tracksMod = await import('./towerTracks');
+  const tutorialMod = await import('../config/tutorial');
+  const root = path.resolve(process.cwd());
+
+  // 1. Continuous per-frame DoT fix: Spike Strip Lv1 (16 DPS) & Pyro Burn vs Hazmat (0.96 DPS) never floor to 60 DPS
+  const dt = 1 / 60;
+  const spikeTick = combatMod.resolveEnemyDamage({
+    rawDamage: 16 * dt,
+    armor: 0,
+    flatArmor: 0,
+    armorPierce: 0.15,
+    shredAmount: 0,
+    frontalReduction: 0,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: true,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+    tickDt: dt,
+  });
+  assert.ok(Math.abs(spikeTick.totalDamage / dt - 16) < 0.05, `Expected ~16 DPS, got ${spikeTick.totalDamage / dt}`);
+
+  const pyroHazmatTick = combatMod.resolveEnemyDamage({
+    rawDamage: 12 * (1 - 0.92) * dt,
+    armor: 0.08,
+    flatArmor: 0,
+    armorPierce: 1,
+    shredAmount: 0,
+    frontalReduction: 0,
+    burnResistance: 0,
+    isFireDamage: true,
+    isAoE: true,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+    tickDt: dt,
+  });
+  assert.ok(
+    Math.abs(pyroHazmatTick.totalDamage / dt - 0.96) < 0.05,
+    `Expected ~0.96 DPS vs Hazmat, got ${pyroHazmatTick.totalDamage / dt}`
+  );
+
+  // Direct hits without tickDt still keep the >= 1 damage floor
+  const directHit = combatMod.resolveEnemyDamage({
+    rawDamage: 0.4,
+    armor: 0.5,
+    flatArmor: 10,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: 0,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+  });
+  assert.equal(directHit.totalDamage, 1);
+
+  // 2. Boss slow resistance: halves slow strength and caps at 35% max slow
+  assert.equal(combatMod.BOSS_SLOW_RESISTANCE, 0.5);
+  assert.equal(combatMod.BOSS_MAX_SLOW_FACTOR, 0.35);
+  assert.ok(Math.abs(combatMod.computeEffectiveMoveSpeed(100, 2, 0.5, 0, 0, 1, false) - 50) < 0.01);
+  assert.ok(Math.abs(combatMod.computeEffectiveMoveSpeed(100, 2, 0.5, 0, 0, 1, true) - 75) < 0.01);
+  assert.ok(Math.abs(combatMod.computeEffectiveMoveSpeed(100, 2, 0.9, 0, 0, 1, true) - 65) < 0.01);
+
+  // 3. SwarmEngine wires tickDt on Burn, Acid, and Spike Strip, and passes isBoss to both move-speed calls
+  const engineSrc = fs.readFileSync(path.join(root, 'src/engine/SwarmEngine.ts'), 'utf8');
+  assert.equal(engineSrc.includes('tickDt: burnDt,'), true);
+  assert.equal(engineSrc.includes('tickDt: acidDt,'), true);
+  assert.equal(engineSrc.includes('tickDt: dt,'), true);
+  assert.equal(engineSrc.includes('tickDt: opts?.tickDt,'), true);
+  assert.equal(engineSrc.includes('pool.isBoss[idx] === 1'), true);
+  assert.equal(engineSrc.includes('pool.isBoss[eIdx] === 1'), true);
+
+  // 4. Across Sectors 1-10: monotonic EHP/PreFinalCash, FinEHP/PrevEHP >= 2.0, armorBonus >= 0.08, S1 W8 mix
+  let prevRatio = -Infinity;
+  for (let s = 1; s <= 10; s++) {
+    const lvl = levelsMod.LEVEL_DEFS.find((l) => l.id === `lvl_${s}`)!;
+    assert.ok(lvl, `Missing lvl_${s}`);
+    const wN = lvl.waves.length;
+    const finalW = lvl.waves[wN - 1];
+    const prevW = lvl.waves[wN - 2];
+    const balFinal = levelsMod.computeWaveBalance(lvl, wN - 1, 'normal');
+    const balPrev = levelsMod.computeWaveBalance(lvl, wN - 2, 'normal');
+    assert.ok((finalW.armorBonus ?? 0) >= 0.08, `lvl_${s} final wave armorBonus too low`);
+
+    let preCash = lvl.startingCash;
+    for (let i = 0; i < wN - 1; i++) {
+      const b = levelsMod.computeWaveBalance(lvl, i, 'normal');
+      for (const g of lvl.waves[i].groups) {
+        preCash += g.count * Math.max(0.5, enemiesMod.ENEMY_BY_ID[g.enemyType].bounty * b.killRewardMult);
+      }
+      preCash += b.waveClearBonus;
+    }
+
+    const waveEhp = (w: typeof finalW, b: typeof balFinal) =>
+      w.groups.reduce((sum, g) => {
+        const e = enemiesMod.ENEMY_BY_ID[g.enemyType];
+        const hp = e.hp * b.hpMult;
+        const arm = Math.min(0.78, e.armor + b.armorBonus);
+        return sum + g.count * (hp / (1 - arm));
+      }, 0);
+
+    const prevEhp = waveEhp(prevW, balPrev);
+    const finEhp = waveEhp(finalW, balFinal);
+    const finPerPrev = finEhp / prevEhp;
+    const ehpPerDollar = finEhp / preCash;
+    assert.ok(finPerPrev >= 2.0, `lvl_${s} FinEHP/PrevEHP expected >= 2.0, got ${finPerPrev.toFixed(2)}`);
+    assert.ok(
+      ehpPerDollar > prevRatio,
+      `lvl_${s} EHP/$ (${ehpPerDollar.toFixed(1)}) must exceed prior sector (${prevRatio.toFixed(1)})`
+    );
+    prevRatio = ehpPerDollar;
+
+    if (s === 1) {
+      const types = new Set(finalW.groups.map((g) => g.enemyType));
+      assert.equal(types.has('hazmat'), true);
+      assert.equal(types.has('field_medic'), true);
+      assert.equal(types.has('armored_brute'), true);
+      assert.equal(types.has('boss_juggernaut'), true);
+    }
+  }
+
+  // 5. Guardrails stay intact
+  assert.equal(typesMod.NEXT_WAVE_COOLDOWN_SECONDS, 3.0);
+  assert.equal(tracksMod.SELL_REFUND_RATE, 0.7);
+  assert.equal(tracksMod.computeSellRefund(100, false), 100);
+  assert.equal(tracksMod.computeSellRefund(100, true), 70);
+  assert.equal(tutorialMod.BOOTCAMP_LEVEL_DEF.waves.length, 5);
+
+  // 6. Changelog highlights both red (combat) and blue (system) keywords
+  const segs = changelogMod.CHANGELOG[0].changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  const redWords = segs.filter((s) => s.tone === 'combat').map((s) => s.text);
+  const blueWords = segs.filter((s) => s.tone === 'system').map((s) => s.text);
+  assert.equal(redWords.includes('Spike Strip'), true);
+  assert.equal(redWords.includes('Bosses'), true);
   assert.equal(blueWords.includes('Economy'), true);
 });
 

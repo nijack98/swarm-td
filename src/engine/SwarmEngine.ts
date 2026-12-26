@@ -5089,6 +5089,7 @@ export class SwarmEngine {
             isBurnTick: true,
             isFireDamage: true,
             isAoE: true,
+            tickDt: burnDt,
           });
           if (pool.active[idx] === 0 || pool.koTimer[idx] > 0) {
             continue;
@@ -5175,6 +5176,7 @@ export class SwarmEngine {
             isAoE: true,
             sourceArchetype: 'acid',
             synergyDepth: aDepth >= ACID_BURST_MAX_CHAIN_DEPTH ? 1 : 0,
+            tickDt: acidDt,
           });
           if (pool.active[idx] === 0 || pool.koTimer[idx] > 0) {
             continue;
@@ -5214,6 +5216,7 @@ export class SwarmEngine {
                 isBurnTick: true,
                 isAoE: true,
                 sourceArchetype: 'barricade',
+                tickDt: dt,
               });
               if (pool.active[idx] === 0 || pool.koTimer[idx] > 0) {
                 continue;
@@ -5236,7 +5239,8 @@ export class SwarmEngine {
         pool.slowFactor[idx],
         pool.stunTimer[idx],
         pool.rallyTimer[idx],
-        pool.rallyMult[idx]
+        pool.rallyMult[idx],
+        pool.isBoss[idx] === 1
       );
 
       if (speed <= 0) {
@@ -6335,7 +6339,8 @@ export class SwarmEngine {
       pool.slowFactor[eIdx],
       pool.stunTimer[eIdx],
       pool.rallyTimer[eIdx],
-      pool.rallyMult[eIdx]
+      pool.rallyMult[eIdx],
+      pool.isBoss[eIdx] === 1
     );
     if (effSpeed <= 1) return { x: tx, y: ty };
 
@@ -6875,6 +6880,7 @@ export class SwarmEngine {
       isThermalDetonation?: boolean;
       isCryoShatter?: boolean;
       synergyDepth?: number;
+      tickDt?: number;
     }
   ): { frontalBlocked: boolean; shieldAbsorbed: number } {
     const pool = this.enemies;
@@ -6902,6 +6908,7 @@ export class SwarmEngine {
       toSourceY: opts?.toSourceY,
       damageTakenBonus,
       bioShieldHp: pool.bioShieldHp[eIdx],
+      tickDt: opts?.tickDt,
     });
 
     pool.bioShieldHp[eIdx] = res.remainingShieldHp;

@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.20-alpha';
+export const CURRENT_VERSION = 'v0.12.21-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -426,6 +426,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.21-alpha',
+    stage: 'Alpha',
+    title: 'Synergy-Proof Final Waves & DoT Fix',
+    type: 'Update',
+    changes: [
+      'Fixed continuous Spike Strip, Pyro Burn, and Acid ticks so low-DPS hazards no longer floor to 60 DPS per second.',
+      'Added 50% slow resistance (35% max slow) on Bosses so stall-and-shred synergy combos stay balanced.',
+      'Scaled every final wave from Sector 1 to Sector 10 with bonus armor, denser swarms, and Hazmat/Medic support.',
+      'Smoothed late-sector Economy payouts while keeping the 2-run Biomass loop, sell refunds, and cooldowns intact.',
+    ],
+  },
   {
     version: 'v0.12.20-alpha',
     stage: 'Alpha',

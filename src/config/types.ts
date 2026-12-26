@@ -397,6 +397,8 @@ export interface WaveDef {
   earlyBonus: number;
   /** Optional per-wave HP multiplier (defaults to 1.0). */
   hpMultiplier?: number;
+  /** Optional per-wave bonus armor fraction (e.g. 0.08 = +8% armor & flat-armor plating). */
+  armorBonus?: number;
   /** Optional per-wave speed multiplier (defaults to 1.0). */
   speedMultiplier?: number;
   /** Optional per-wave kill reward multiplier (defaults to 1.0). */
