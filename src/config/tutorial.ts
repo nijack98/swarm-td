@@ -255,6 +255,31 @@ export const ALL_BOOTCAMP_STEP_IDS: readonly BootcampStepId[] = [
   'r5_final_combat',
 ] as const;
 
+export function isBootcampSpeedTourStep(
+  stepId: BootcampStepId | null | undefined
+): boolean {
+  return (
+    stepId === 'r1_open_speed_dial' ||
+    stepId === 'r1_speed_up' ||
+    stepId === 'r1_speed_down'
+  );
+}
+
+/**
+ * While Bootcamp is active outside the 3-step Speed Dial mini-tour, enforce 1x speed
+ * so players can never get stuck on 0.5x or paused unintentionally.
+ */
+export function resolveEnforcedTutorialSpeed(
+  isTutorial: boolean,
+  stepId: BootcampStepId | null | undefined,
+  currentSpeed: number,
+  isPlayingScreen: boolean
+): 1 | null {
+  if (!isTutorial || !isPlayingScreen) return null;
+  if (isBootcampSpeedTourStep(stepId)) return null;
+  return currentSpeed !== 1 ? 1 : null;
+}
+
 export interface BootcampStepCopy {
   title: string;
   body: string;

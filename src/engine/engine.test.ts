@@ -248,7 +248,9 @@ import {
   BOOTCAMP_PADS,
   getBootcampStepCopy,
   getMatchUnlockedTowers,
+  isBootcampSpeedTourStep,
   resolveBootcampTutorialStep,
+  resolveEnforcedTutorialSpeed,
 } from '../config/tutorial';
 import {
   MENU_NOTIFICATION_BUCKETS,
@@ -2889,13 +2891,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.14-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.14-alpha');
-  assert.equal(CHANGELOG.length, 59);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.15-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.15-alpha');
+  assert.equal(CHANGELOG.length, 60);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.15-alpha',
       'v0.12.14-alpha',
       'v0.12.13-alpha',
       'v0.12.12-alpha',
@@ -7579,5 +7582,44 @@ test('v0.12.14-alpha Direct-Tap Trap Slots, Loadout Cleanup & Armoury Trap Branc
   const systemSegs = parseChangelogHighlightSegments('Loadout Armoury Manual Tutorial');
   for (const seg of systemSegs.filter((s) => s.text.trim().length > 0)) {
     assert.equal(seg.tone, 'system', `Expected blue system highlight for "${seg.text}"`);
+  }
+});
+
+test('v0.12.15-alpha Bootcamp 1x Speed Lock & Normal-Play Speed Control', () => {
+  // 1. Speed Dial mini-tour steps allow player to test 2x/3x/0.5x freely
+  assert.equal(isBootcampSpeedTourStep('r1_open_speed_dial'), true);
+  assert.equal(isBootcampSpeedTourStep('r1_speed_up'), true);
+  assert.equal(isBootcampSpeedTourStep('r1_speed_down'), true);
+  assert.equal(resolveEnforcedTutorialSpeed(true, 'r1_speed_up', 2, true), null);
+  assert.equal(resolveEnforcedTutorialSpeed(true, 'r1_speed_down', 0.5, true), null);
+
+  // 2. All other active Bootcamp steps on playing screen enforce 1x speed (never stuck on 0.5x/0x/3x)
+  assert.equal(isBootcampSpeedTourStep('r1_combat'), false);
+  assert.equal(resolveEnforcedTutorialSpeed(true, 'r1_combat', 0.5, true), 1);
+  assert.equal(resolveEnforcedTutorialSpeed(true, 'r1_combat', 3, true), 1);
+  assert.equal(resolveEnforcedTutorialSpeed(true, 'r2_start_wave', 0.5, true), 1);
+  assert.equal(resolveEnforcedTutorialSpeed(true, 'r3_clone_turret', 0, true), 1);
+  assert.equal(resolveEnforcedTutorialSpeed(true, 'r1_combat', 1, true), null);
+
+  // 3. Paused modal steps (Manual/Settings/Menu) stay paused cleanly
+  assert.equal(resolveEnforcedTutorialSpeed(true, 'r1_settings_audio', 0, false), null);
+
+  // 4. Outside Bootcamp (normal play / after tutorial completed or skipped), speed is never locked
+  assert.equal(resolveEnforcedTutorialSpeed(false, null, 0.5, true), null);
+  assert.equal(resolveEnforcedTutorialSpeed(false, null, 3, true), null);
+
+  // 5. Verify SwarmEngine & App.tsx wiring enforce 1x on wave start, step transitions, and end of speed tour
+  const root = path.resolve(process.cwd());
+  const engineSrc = fs.readFileSync(path.join(root, 'src/engine/SwarmEngine.ts'), 'utf8');
+  assert.equal(engineSrc.includes('resolveEnforcedTutorialSpeed('), true);
+  assert.equal(engineSrc.includes('this.speed = 1;'), true);
+
+  const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  assert.equal(appSrc.includes('engineRef.current?.setSpeed(1);'), true);
+
+  // 6. Changelog blue highlights for Tutorial and Speed
+  const sysSegs = parseChangelogHighlightSegments('Tutorial Speed');
+  for (const seg of sysSegs.filter((s) => s.text.trim().length > 0)) {
+    assert.equal(seg.tone, 'system', `Expected blue highlight for "${seg.text}"`);
   }
 });

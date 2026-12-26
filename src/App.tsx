@@ -1160,6 +1160,9 @@ export default function App() {
     ) {
       setBootcampSpeedTourStage(2);
       setSpeedDialOpen(false);
+      if (hud.speed !== 1) {
+        engineRef.current?.setSpeed(1);
+      }
     }
   }, [hud.isTutorial, hud.wave, hud.speed, hud.screen, bootcampSpeedTourStage]);
 

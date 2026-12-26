@@ -11,6 +11,7 @@ import {
   BOOTCAMP_PADS,
   BootcampCanvasSpotlight,
   BootcampStepId,
+  resolveEnforcedTutorialSpeed,
 } from '../config/tutorial';
 import {
   BARRICADE_BRANCH_BY_ID,
@@ -1300,6 +1301,18 @@ export class SwarmEngine {
     if (this.screen === 'paused') {
       this.setPaused(false);
     }
+    if (this.level.isTutorial) {
+      const enforced = resolveEnforcedTutorialSpeed(
+        true,
+        this.tutorialStrictStepId,
+        this.speed,
+        this.screen === 'playing'
+      );
+      if (enforced === 1) {
+        this.speed = 1;
+        this.lastNonZeroSpeed = 1;
+      }
+    }
     const { bonus } = this.computeLiveEarlyCallBonus();
     this.isPrepPhase = false;
     this.waitingBetweenWaves = false;
@@ -1670,6 +1683,21 @@ export class SwarmEngine {
     this.tutorialHighlightTurretMode = turretMode;
     this.tutorialShowCloneArrow = showCloneArrow;
     this.tutorialStrictStepId = strictStepId;
+    const enforced = resolveEnforcedTutorialSpeed(
+      Boolean(this.level.isTutorial),
+      strictStepId,
+      this.speed,
+      this.screen === 'playing'
+    );
+    let speedCorrected = false;
+    if (enforced === 1) {
+      this.speed = 1;
+      this.lastNonZeroSpeed = 1;
+      speedCorrected = true;
+    }
+    if (speedCorrected && this.isInteractiveMatch()) {
+      this.emitHud(true);
+    }
     if (changed && this.isInteractiveMatch()) {
       this.render();
     }

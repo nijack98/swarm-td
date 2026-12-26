@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.14-alpha';
+export const CURRENT_VERSION = 'v0.12.15-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -305,6 +305,7 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Pre-Level',
   'Read All',
   'Speed Dial',
+  'Speed',
   'Single-Click',
   'Right-Click',
   'Multi-Place',
@@ -420,6 +421,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.15-alpha',
+    stage: 'Alpha',
+    title: 'Bootcamp 1x Speed Lock',
+    type: 'Fix',
+    changes: [
+      'Locked Tutorial Speed back to 1x on wave starts and step transitions so players never get stuck at 0.5x.',
+      'Snapped Speed straight back to 1x after the Speed Dial demo finishes and restored full control after Tutorial.',
+      'Kept normal levels and restarts defaulting cleanly to 1x Speed while preserving manual changes afterwards.',
+    ],
+  },
   {
     version: 'v0.12.14-alpha',
     stage: 'Alpha',
