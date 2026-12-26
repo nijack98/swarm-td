@@ -202,7 +202,13 @@ export function resolveMusicTrack(state: MusicContextState): MusicTrackId {
   if (state.screen === 'defeat') return 'defeat';
   if (state.isTutorial) return 'bootcamp';
 
-  if (state.hasActiveBoss || state.hasBossWarning) {
+  if (
+    state.hasActiveBoss ||
+    state.hasBossWarning ||
+    (state.mode !== 'endless' &&
+      state.totalWaves > 0 &&
+      state.wave >= state.totalWaves)
+  ) {
     return 'heavy_metal';
   }
   if (state.isBarricadeSetupPhase || state.isPrepPhase || state.wave <= 0) {

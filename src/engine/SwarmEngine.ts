@@ -1317,6 +1317,10 @@ export class SwarmEngine {
         this.lastNonZeroSpeed = 1;
       }
     }
+    const calledEarlyWhileActive =
+      !this.isPrepPhase &&
+      !this.waitingBetweenWaves &&
+      (this.enemies.aliveCount > 0 || this.activeStreams.length > 0);
     const { bonus } = this.computeLiveEarlyCallBonus();
     this.isPrepPhase = false;
     this.waitingBetweenWaves = false;
@@ -1336,7 +1340,7 @@ export class SwarmEngine {
         );
       }
     }
-    this.launchWave(this.currentWaveIdx);
+    this.launchWave(this.currentWaveIdx, calledEarlyWhileActive && bonus > 0);
     this.callWaveCooldown = NEXT_WAVE_COOLDOWN_SECONDS;
     this.audio.playWaveStart();
     if (bonus > 0) {
@@ -4519,11 +4523,16 @@ export class SwarmEngine {
     return { bonus, maxBonus, progress };
   }
 
-  private launchWave(waveIndex: number): void {
+  private launchWave(waveIndex: number, forfeitPrevClearBonus = false): void {
     const waveDef = getWaveDefForRun(this.level, waveIndex, this.mode);
     if (!waveDef) return;
-    // Ensure calling the next wave early never forfeits the previous wave's clear bonus
-    this.awardWaveClearBonusIfEligible(false);
+    // Prevent early-call bonus stacking: forfeit the overlapping previous wave-clear bonus
+    // when taking an early-call bonus while the previous wave is still active.
+    if (forfeitPrevClearBonus && this.currentWaveIdx > 0) {
+      this.waveClearAwardedForWave = this.currentWaveIdx;
+    } else {
+      this.awardWaveClearBonusIfEligible(false);
+    }
 
     const prevRemaining = this.getCurrentWaveRemainingToSpawn();
     const prevAlive = this.enemies.aliveCount;
@@ -4532,6 +4541,20 @@ export class SwarmEngine {
     this.spawningComplete = false;
     this.waitingBetweenWaves = false;
     this.nextWaveCountdown = 0;
+
+    // Trigger pre-wave warning banner & audio cue for the final wave of every sector (1-10)
+    // so Heavy_Metal.mp3 and the warning banner sync crisply right as the final assault starts.
+    if (
+      this.mode !== 'endless' &&
+      !this.level.isTutorial &&
+      waveIndex === this.level.waves.length - 1 &&
+      this.bossWarningTimer <= 0
+    ) {
+      this.bossWarningName = waveDef.label || 'Final Wave';
+      this.bossWarningRole = 'Final Assault — Hold the Line';
+      this.bossWarningTimer = 2.2;
+      this.audio.playBossWarning();
+    }
 
     const bal = computeWaveBalance(this.level, waveIndex, this.mode);
     let addedCount = 0;

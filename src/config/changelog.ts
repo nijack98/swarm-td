@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.19-alpha';
+export const CURRENT_VERSION = 'v0.12.20-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -284,6 +284,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  * Only matched keywords are coloured — never entire sentences.
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
+  'Economy',
   'Viewport',
   'Field Manual',
   'Next Wave',
@@ -425,6 +426,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.20-alpha',
+    stage: 'Alpha',
+    title: '2-Run Wall Curve, Final-Wave Audio & Balance Pass',
+    type: 'Update',
+    changes: [
+      'Synced the pre-wave warning banner and Heavy Metal Audio cue to trigger on the final wave of every sector.',
+      'Tightened Sector 1 cash, Wave 8 HP, and Juggernaut armor for a fair 2-run wall while smoothing the Sector 4 curve.',
+      'Trimmed Flak DPS and burst plus capped Tesla chain scaling so Vulcan and Railgun stay competitive.',
+      'Plugged Economy bonus stacking by forfeiting overlapping clear cash on early calls while keeping 70% / 100% sell refunds.',
+    ],
+  },
   {
     version: 'v0.12.19-alpha',
     stage: 'Alpha',

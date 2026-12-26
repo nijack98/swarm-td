@@ -995,17 +995,17 @@ test('Centralized level economy/difficulty knobs: forgiving Level 1 onboarding, 
     assert.ok(lvl.waveClearBonus > 0);
   }
 
-  // Level 1 onboarding economy: $320 starting cash (3-4 starter towers + barricade)
-  assert.equal(lvl1.startingCash, 320);
+  // Level 1 economy (tightened in v0.12.20-alpha for a fair 2-run wall): $285 starting cash
+  assert.equal(lvl1.startingCash, 285);
 
-  // Level 1 early waves (1-3) have ~30% reduced HP vs baseline 1.0/1.22/1.44 and boosted kill rewards
+  // Level 1 early waves (1-3) stay approachable while building toward the Wave 8 Heavy Metal wall
   const l1w1 = computeWaveBalance(lvl1, 0, 'normal');
   const l1w2 = computeWaveBalance(lvl1, 1, 'normal');
   const l1w3 = computeWaveBalance(lvl1, 2, 'normal');
-  assert.ok(l1w1.hpMult <= 0.72, `Expected L1 W1 hpMult <= 0.72, got ${l1w1.hpMult}`);
-  assert.ok(l1w2.hpMult <= 0.85, `Expected L1 W2 hpMult <= 0.85, got ${l1w2.hpMult}`);
-  assert.ok(l1w3.hpMult <= 1.0, `Expected L1 W3 hpMult <= 1.0, got ${l1w3.hpMult}`);
-  assert.ok(l1w1.killRewardMult >= 1.4, `Expected L1 W1 boosted kill reward, got ${l1w1.killRewardMult}`);
+  assert.ok(l1w1.hpMult <= 0.8, `Expected L1 W1 hpMult <= 0.8, got ${l1w1.hpMult}`);
+  assert.ok(l1w2.hpMult <= 0.92, `Expected L1 W2 hpMult <= 0.92, got ${l1w2.hpMult}`);
+  assert.ok(l1w3.hpMult <= 1.12, `Expected L1 W3 hpMult <= 1.12, got ${l1w3.hpMult}`);
+  assert.ok(l1w1.killRewardMult >= 1.1, `Expected L1 W1 boosted kill reward, got ${l1w1.killRewardMult}`);
   assert.ok(l1w1.waveClearBonus >= 35);
 
   // Progression curve: Level 1 < Level 2 < Level 3 in HP & speed difficulty
@@ -2891,13 +2891,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.19-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.19-alpha');
-  assert.equal(CHANGELOG.length, 64);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.20-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.20-alpha');
+  assert.equal(CHANGELOG.length, 65);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.20-alpha',
       'v0.12.19-alpha',
       'v0.12.18-alpha',
       'v0.12.17-alpha',
@@ -5160,7 +5161,8 @@ test('v0.11.3-alpha Soundtrack MP3 Wiring: All 7 Assets Exist, Track Routing, Eq
   assert.equal(resolveMusicTrack({ ...base, wave: 4 }), 'first_contact');
   assert.equal(resolveMusicTrack({ ...base, wave: 5 }), 'first_contact');
   assert.equal(resolveMusicTrack({ ...base, wave: 6 }), 'overrun');
-  assert.equal(resolveMusicTrack({ ...base, wave: 8 }), 'overrun');
+  assert.equal(resolveMusicTrack({ ...base, wave: 7 }), 'overrun');
+  assert.equal(resolveMusicTrack({ ...base, wave: 8 }), 'heavy_metal');
   assert.equal(resolveMusicTrack({ ...base, mode: 'hardcore', wave: 1 }), 'overrun');
   assert.equal(resolveMusicTrack({ ...base, mode: 'endless', wave: 2 }), 'overrun');
   assert.equal(resolveMusicTrack({ ...base, mode: 'hardcore', isPrepPhase: true, wave: 0 }), 'calm_before_storm');
@@ -6788,13 +6790,13 @@ test('v0.12.4-alpha Mathematical Balance Pass: Pyro, Flak, 2.50x Buff Cap & Hard
   const pyroR5 = resolveTowerCombatStats(pyro, { damage: 5, fireRate: 1, coreStat: 1, uniquePerk: 0 }, baseMods);
   assert.ok(pyroR5.burnDps > pyroR1.burnDps * 5.0);
 
-  // 2. Flak / Shredder single-target base DPS ~169 at $135 cost (~1.25 DPS/G)
+  // 2. Flak / Shredder single-target base DPS ~119.7 at $135 cost (~0.89 DPS/G, trimmed in v0.12.20-alpha)
   const flak = TOWER_BY_ID.flak;
   const flakBase = flak.tiers[0];
   const flakSingleDps = flakBase.damage * flakBase.fireRate;
   assert.equal(flak.buildCost, 135);
-  assert.ok(Math.abs(flakSingleDps - 169) < 0.5, `Flak base DPS expected ~169, got ${flakSingleDps}`);
-  assert.ok(Math.abs(flakSingleDps / flak.buildCost - 1.25) < 0.02);
+  assert.ok(Math.abs(flakSingleDps - 119.7) < 0.5, `Flak base DPS expected ~119.7, got ${flakSingleDps}`);
+  assert.ok(Math.abs(flakSingleDps / flak.buildCost - 0.887) < 0.02);
 
   // 3. Global external buff cap = 2.50x (clamps runaway Platform+Radar stacks cleanly)
   assert.equal(GLOBAL_BUFF_STACK_CAP, 2.5);
@@ -7841,12 +7843,81 @@ test('v0.12.19-alpha Narrow-Viewport Docked Breakpoint Alignment & Panel Caps', 
   assert.equal(panelSrc.match(/max-w-\[42vw\]/g)?.length, 2);
 
   // Required v0.12.19-alpha keywords highlight in blue
-  const segs = changelogMod.CHANGELOG[0].changes.flatMap((line) =>
+  const v19Entry = changelogMod.CHANGELOG.find((e) => e.version === 'v0.12.19-alpha');
+  assert.ok(v19Entry);
+  const segs = v19Entry.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
   const blueWords = segs.filter((s) => s.tone === 'system').map((s) => s.text);
   assert.equal(blueWords.includes('Viewport'), true);
   assert.equal(blueWords.includes('Upgrade Panel'), true);
+});
+
+test('v0.12.20-alpha Heavy Metal Final Wave, 2-Run Wall Curve, Flak/Tesla Balance & Early-Bonus Fix', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const changelogMod = await import('../config/changelog');
+  const enemiesMod = await import('../config/enemies');
+  const levelsMod = await import('../config/levels');
+  const towersMod = await import('../config/towers');
+  const audioMod = await import('./audio');
+  const root = path.resolve(process.cwd());
+
+  // 1. Final wave of every Normal/Hardcore sector triggers Heavy_Metal.mp3
+  const baseAudio = {
+    screen: 'playing' as const,
+    mode: 'normal' as const,
+    wave: 8,
+    totalWaves: 8,
+    isPrepPhase: false,
+    isBarricadeSetupPhase: false,
+    hasActiveBoss: false,
+    hasBossWarning: false,
+    isTutorial: false,
+  };
+  assert.equal(audioMod.resolveMusicTrack(baseAudio), 'heavy_metal');
+  assert.equal(
+    audioMod.resolveMusicTrack({ ...baseAudio, mode: 'hardcore', wave: 9, totalWaves: 9 }),
+    'heavy_metal'
+  );
+  // Endless stays overrun when no boss is active
+  assert.equal(
+    audioMod.resolveMusicTrack({ ...baseAudio, mode: 'endless', wave: 12, totalWaves: 8 }),
+    'overrun'
+  );
+
+  // 2. Sector 1 Run 1 wall & Juggernaut tuning
+  const jugg = enemiesMod.ENEMY_BY_ID.boss_juggernaut;
+  assert.equal(jugg.hp, 2150);
+  assert.equal(jugg.armor, 0.34);
+  const lvl1 = levelsMod.LEVEL_DEFS.find((l) => l.id === 'lvl_1')!;
+  const lvl3 = levelsMod.LEVEL_DEFS.find((l) => l.id === 'lvl_3')!;
+  const lvl4 = levelsMod.LEVEL_DEFS.find((l) => l.id === 'lvl_4')!;
+  assert.equal(lvl1.startingCash, 285);
+  assert.equal(lvl1.killRewardMultiplier, 1.05);
+  assert.equal(lvl1.waves[lvl1.waves.length - 1].hpMultiplier, 1.42);
+  assert.ok(lvl4.killRewardMultiplier < lvl3.killRewardMultiplier);
+
+  // 3. Flak and Tesla outlier rebalances
+  const flak = towersMod.TOWER_BY_ID.flak;
+  const flakMaxDps = flak.tracks!.damage.values[4] * flak.tracks!.fireRate.values[4];
+  assert.ok(flakMaxDps <= 1200, `Flak max AxB DPS should be <= 1200, got ${flakMaxDps}`);
+  const tesla = towersMod.TOWER_BY_ID.tesla;
+  assert.equal(tesla.tracks!.coreStat.values[4], 6);
+
+  // 4. Engine forfeits overlapping previous waveClearBonus on early calls and warns on final wave
+  const engineSrc = fs.readFileSync(path.join(root, 'src/engine/SwarmEngine.ts'), 'utf8');
+  assert.equal(engineSrc.includes('forfeitPrevClearBonus = false'), true);
+  assert.equal(engineSrc.includes('calledEarlyWhileActive && bonus > 0'), true);
+  assert.equal(engineSrc.includes('waveIndex === this.level.waves.length - 1'), true);
+
+  // 5. Required v0.12.20-alpha changelog keywords highlight in blue
+  const segs = changelogMod.CHANGELOG[0].changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  const blueWords = segs.filter((s) => s.tone === 'system').map((s) => s.text);
+  assert.equal(blueWords.includes('Audio'), true);
+  assert.equal(blueWords.includes('Economy'), true);
 });
 
 
