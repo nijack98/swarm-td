@@ -17,13 +17,14 @@ import {
   formatKeybindLabel,
 } from '../config/hotkeys';
 import {
+  LOADOUT_TOWER_DEFS,
   MAX_LOADOUT_SLOTS,
   clearLoadoutSlot,
   getEquippedTowerIds,
   getLoadoutSlotUnlockCost,
   toggleTowerInLoadout,
 } from '../config/loadout';
-import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
+import { TOWER_BY_ID } from '../config/towers';
 import { GameMode, LevelDef, SaveData } from '../config/types';
 import {
   TURRET_UPGRADES_BY_TOWER,
@@ -369,7 +370,7 @@ export const PreLevelSetupModal: React.FC<PreLevelSetupModalProps> = ({
             data-testid="mini-armory-grid"
             className="grid grid-cols-3 gap-1.5 sm:gap-2"
           >
-            {TOWER_DEFS.map((tower) => {
+            {LOADOUT_TOWER_DEFS.map((tower) => {
               const isUnlocked = adminMode || unlockedTowers.includes(tower.id);
               const equippedSlotIdx = loadout.findIndex(
                 (id, i) => i < unlockedSlots && id === tower.id

@@ -1,4 +1,5 @@
 import { AVATAR_DEFS, getUnlockedAvatars, isAvatarUnlocked } from '../config/account';
+import { BARRICADE_BRANCHES } from '../config/barricades';
 import { ENEMY_DEFS } from '../config/enemies';
 import { MAX_LOADOUT_SLOTS, sanitizeEquippedLoadout } from '../config/loadout';
 import { THEME_LIST } from '../config/themes';
@@ -133,6 +134,7 @@ export function getEffectiveSave(
     upgradeRanks: mergedRanks,
     turretUpgradeRanks: mergedTurretRanks,
     unlockedLoadoutSlots: MAX_LOADOUT_SLOTS,
+    unlockedTrapBranches: BARRICADE_BRANCHES.map((b) => b.id),
     equippedLoadout: sanitizeEquippedLoadout(
       realSave.equippedLoadout,
       Array.from(unlockedSet),

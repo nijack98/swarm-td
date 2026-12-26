@@ -13,9 +13,14 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { BARRICADE_BRANCHES, isTrapBranchUnlocked } from '../config/barricades';
 import { ManualJumpTarget } from '../config/manualData';
 import { TOWER_DEFS } from '../config/towers';
-import { MenuNotificationBucketId, SaveData } from '../config/types';
+import {
+  BarricadeBranchId,
+  MenuNotificationBucketId,
+  SaveData,
+} from '../config/types';
 import {
   SOFT_CAP_LEVEL,
   TURRET_UPGRADES_BY_TOWER,
@@ -36,6 +41,7 @@ import {
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
 import {
+  canUnlockTrapBranch,
   getAvailableBiomass,
   getAvailableStars,
   getTotalBiomassSpent,
@@ -74,6 +80,7 @@ interface ArmoryModalProps {
   showFirstDefeatGuide?: boolean;
   onDismissFirstDefeatGuide?: () => void;
   onUnlockTower: (towerId: string) => void;
+  onUnlockTrapBranch?: (branchId: BarricadeBranchId) => void;
   onBuyTurretUpgrade: (upgradeKey: string) => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
@@ -175,6 +182,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   showFirstDefeatGuide = false,
   onDismissFirstDefeatGuide,
   onUnlockTower,
+  onUnlockTrapBranch,
   onBuyTurretUpgrade,
   onBuyUpgrade,
   onRespec,
@@ -662,8 +670,68 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                         )}
                       </div>
                     ) : (
-                      <div className="text-[11px] font-mono-num text-[var(--sf-accent-text)]">
-                        # Trap Blueprint Slot Only · Cost reduction in Armoury → Skills
+                      <div className="space-y-2">
+                        <div className="text-[11px] font-mono-num text-[var(--sf-accent-text)]">
+                          Tap any empty Trap Slot on the map · Cost reduction in Armoury → Skills
+                        </div>
+                        <div
+                          data-testid="armory-trap-branches"
+                          className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1"
+                        >
+                          {BARRICADE_BRANCHES.map((branch) => {
+                            const unlocked = isTrapBranchUnlocked(
+                              branch.id,
+                              save.unlockedTrapBranches,
+                              adminMode
+                            );
+                            const canUnlock =
+                              !adminMode && canUnlockTrapBranch(save, branch.id);
+                            const cost = branch.starUnlockCost ?? 0;
+                            return (
+                              <div
+                                key={branch.id}
+                                data-testid={`armory-trap-branch-${branch.id}`}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--sf-border)] bg-[var(--sf-surface-2)] px-2.5 py-2 min-h-[48px]"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-display text-xs font-bold text-[var(--sf-text)] truncate">
+                                    {branch.letter} · {branch.name}
+                                  </div>
+                                  <div className="text-[10px] text-[var(--sf-text-muted)] truncate">
+                                    {branch.shortRole}
+                                  </div>
+                                </div>
+                                {unlocked ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--sf-bio-text)] shrink-0">
+                                    <Check className="w-3.5 h-3.5" />
+                                    Ready
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    data-testid={`armory-unlock-trap-${branch.id}`}
+                                    disabled={!canUnlock}
+                                    onClick={() => {
+                                      if (!canUnlock) return;
+                                      getSharedAudio().unlockFromGesture();
+                                      getSharedAudio().playDeployConfirm();
+                                      getSharedHaptics().upgradeConfirm();
+                                      onUnlockTrapBranch?.(branch.id);
+                                    }}
+                                    className={`inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-lg border font-mono-num text-[11px] font-extrabold shrink-0 transition-colors ${
+                                      canUnlock
+                                        ? 'bg-[var(--sf-star-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-star-border)] text-[var(--sf-star-text)]'
+                                        : 'bg-[var(--sf-surface-3)] border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
+                                    }`}
+                                  >
+                                    <Lock className="w-3 h-3 shrink-0" />
+                                    <span>{cost}★</span>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
                   </div>

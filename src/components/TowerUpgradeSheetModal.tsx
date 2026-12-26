@@ -17,6 +17,7 @@ import {
   MAX_BARRICADE_TIER,
   formatBarricadeSummaryLine,
   getNextBarricadeUpgradeCost,
+  isTrapBranchUnlocked,
 } from '../config/barricades';
 import { TOWER_BY_ID } from '../config/towers';
 import {
@@ -50,6 +51,8 @@ interface TowerUpgradeSheetModalProps {
   themeId?: ThemeId;
   docked?: boolean;
   pcSingleClick?: boolean;
+  unlockedTrapBranches?: readonly BarricadeBranchId[];
+  adminMode?: boolean;
   onUpgradeTrack: (trackId: TowerTrackId) => void;
   onPreviewTrackChange?: (trackId: TowerTrackId | null) => void;
   onActivateBarricadeBlueprint?: () => void;
@@ -120,6 +123,8 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   themeId,
   docked = false,
   pcSingleClick = false,
+  unlockedTrapBranches,
+  adminMode = false,
   onUpgradeTrack,
   onPreviewTrackChange,
   onActivateBarricadeBlueprint,
@@ -252,7 +257,17 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
           <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3">
             {!activeBranch ? (
               <>
-                {inspected.barricadeIsBlueprint && (
+                {inspected.barricadeIsBlueprint && (() => {
+                  const wallCost =
+                    inspected.totalInvested > 0
+                      ? 0
+                      : Math.max(
+                          1,
+                          Math.round(def.buildCost * (modifiers.barricadeCostMult ?? 1))
+                        );
+                  const canAffordWall = cash >= wallCost;
+                  const wallPriceLabel = wallCost > 0 ? `$${wallCost}` : 'Free';
+                  return (
                   <div className="rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] p-3 space-y-2.5">
                     <div className="text-xs text-[var(--sf-text-secondary)] leading-snug">
                       {inspected.barricadeWouldBlockAllPaths ? (
@@ -260,13 +275,19 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                           Sealing this lane would block all routes! Pick Spike/Slime Strip or keep another lane open.
                         </span>
                       ) : (
-                        'Activate this Trap Blueprint into a solid Barricade Wall for free, or specialize directly into a branch below.'
+                        `Build a solid Barricade Wall (${wallPriceLabel}) to seal this lane, or pick a trap branch below.`
                       )}
                     </div>
                     <button
                       type="button"
                       data-testid="barricade-blueprint-activate-btn"
+                      disabled={
+                        !inspected.barricadeWouldBlockAllPaths &&
+                        pcSingleClick &&
+                        !canAffordWall
+                      }
                       onClick={() => {
+                        if (!inspected.barricadeWouldBlockAllPaths && !canAffordWall) return;
                         if (pcSingleClick) {
                           setConfirmingActivateBlueprint(false);
                           onActivateBarricadeBlueprint?.();
@@ -282,24 +303,29 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                       className={`w-full min-h-[48px] px-3 py-2 rounded-xl font-display text-sm font-extrabold uppercase tracking-wide border transition-colors ${
                         inspected.barricadeWouldBlockAllPaths
                           ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
-                          : confirmingActivateBlueprint
-                            ? 'bg-[var(--sf-accent)] border-[var(--sf-accent-border)] text-[var(--sf-accent-fg)]'
-                            : 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]'
+                          : !canAffordWall
+                            ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] opacity-75 cursor-not-allowed'
+                            : confirmingActivateBlueprint
+                              ? 'bg-[var(--sf-accent)] border-[var(--sf-accent-border)] text-[var(--sf-accent-fg)]'
+                              : 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]'
                       }`}
                     >
                       {inspected.barricadeWouldBlockAllPaths
                         ? 'Seal Blocked — All Paths Closed'
-                        : pcSingleClick
-                          ? 'Activate Barricade Wall (Seal Lane) · Free'
-                          : confirmingActivateBlueprint
-                            ? 'Tap Again to Seal Lane · Free'
-                            : 'Activate Barricade Wall (Seal Lane) · Free'}
+                        : !canAffordWall
+                          ? `Need $${wallCost} for Barricade Wall`
+                          : pcSingleClick
+                            ? `Build Barricade Wall (Seal Lane) · ${wallPriceLabel}`
+                            : confirmingActivateBlueprint
+                              ? `Tap Again to Seal Lane · ${wallPriceLabel}`
+                              : `Build Barricade Wall (Seal Lane) · ${wallPriceLabel}`}
                     </button>
                   </div>
-                )}
+                  );
+                })()}
 
                 <div className="text-xs text-[var(--sf-text-secondary)] leading-relaxed">
-                  Choose <strong className="text-[var(--sf-text)]">1 permanent branch</strong> for this Trap Blueprint.{' '}
+                  Choose <strong className="text-[var(--sf-text)]">1 permanent branch</strong> for this Trap Slot.{' '}
                   {pcSingleClick
                     ? 'Hover to preview, click to build immediately.'
                     : 'Tap once to preview, tap again to confirm.'}
@@ -307,6 +333,11 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {BARRICADE_BRANCHES.map((branch) => {
                     const isPreview = selectedBranchPreview === branch.id;
+                    const branchUnlocked = isTrapBranchUnlocked(
+                      branch.id,
+                      unlockedTrapBranches,
+                      adminMode
+                    );
                     const canAfford = cash >= branch.chooseCost;
                     const blockedBySeal =
                       Boolean(inspected.barricadeIsBlueprint) &&
@@ -317,9 +348,9 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                         key={branch.id}
                         type="button"
                         data-testid={`barricade-branch-${branch.id}`}
-                        disabled={pcSingleClick && !canAfford && !blockedBySeal}
+                        disabled={!branchUnlocked || (pcSingleClick && !canAfford && !blockedBySeal)}
                         onMouseEnter={() => {
-                          if (pcSingleClick) setSelectedBranchPreview(branch.id);
+                          if (pcSingleClick && branchUnlocked) setSelectedBranchPreview(branch.id);
                         }}
                         onMouseLeave={() => {
                           if (pcSingleClick && selectedBranchPreview === branch.id) {
@@ -327,6 +358,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                           }
                         }}
                         onClick={() => {
+                          if (!branchUnlocked) return;
                           if (pcSingleClick) {
                             if (!canAfford && !blockedBySeal) return;
                             setSelectedBranchPreview(null);
@@ -341,12 +373,14 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                           onSpecializeBarricade?.(branch.id);
                         }}
                         className={`text-left p-3 rounded-xl border transition-all min-h-[112px] flex flex-col justify-between gap-2 ${
-                          blockedBySeal
-                            ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)]'
-                            : isPreview
-                              ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent-border)] ring-2 ring-[var(--sf-accent-border)]'
-                              : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)]'
-                        } ${pcSingleClick && !canAfford && !blockedBySeal ? 'opacity-65 cursor-not-allowed' : ''}`}
+                          !branchUnlocked
+                            ? 'bg-[var(--sf-surface-2)]/70 border-[var(--sf-border)] opacity-75 cursor-not-allowed'
+                            : blockedBySeal
+                              ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)]'
+                              : isPreview
+                                ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent-border)] ring-2 ring-[var(--sf-accent-border)]'
+                                : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)]'
+                        } ${branchUnlocked && pcSingleClick && !canAfford && !blockedBySeal ? 'opacity-65 cursor-not-allowed' : ''}`}
                       >
                         <div className="space-y-1">
                           <div className="flex items-center justify-between gap-2">
@@ -355,18 +389,22 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                             </span>
                             <span
                               className={`font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border ${
-                                blockedBySeal
-                                  ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
-                                  : branch.opensLane
-                                    ? 'bg-[var(--sf-warning-soft)] border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
-                                    : 'bg-[var(--sf-secondary-soft)] border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]'
+                                !branchUnlocked
+                                  ? 'bg-[var(--sf-surface-3)] border-[var(--sf-star-border)] text-[var(--sf-star-text)]'
+                                  : blockedBySeal
+                                    ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
+                                    : branch.opensLane
+                                      ? 'bg-[var(--sf-warning-soft)] border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
+                                      : 'bg-[var(--sf-secondary-soft)] border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]'
                               }`}
                             >
-                              {blockedBySeal
-                                ? 'Seals All'
-                                : branch.opensLane
-                                  ? 'Opens Lane'
-                                  : 'Seals Lane'}
+                              {!branchUnlocked
+                                ? `${branch.starUnlockCost ?? 0}★ Locked`
+                                : blockedBySeal
+                                  ? 'Seals All'
+                                  : branch.opensLane
+                                    ? 'Opens Lane'
+                                    : 'Seals Lane'}
                             </span>
                           </div>
                           <div className="text-[11px] font-semibold text-[var(--sf-text-secondary)]">
@@ -378,32 +416,36 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                         </div>
                         <div
                           className={`min-h-[36px] px-2.5 py-1.5 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center ${
-                            blockedBySeal
-                              ? 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
-                              : pcSingleClick
-                                ? canAfford
-                                  ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
-                                  : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
-                                : isPreview
+                            !branchUnlocked
+                              ? 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-star-text)]'
+                              : blockedBySeal
+                                ? 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
+                                : pcSingleClick
                                   ? canAfford
                                     ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
                                     : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
-                                  : canAfford
-                                    ? 'bg-[var(--sf-surface-3)] text-[var(--sf-text)] border border-[var(--sf-border-strong)]'
-                                    : 'bg-[var(--sf-surface-3)] text-[var(--sf-text-muted)] border border-[var(--sf-border)]'
+                                  : isPreview
+                                    ? canAfford
+                                      ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
+                                      : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
+                                    : canAfford
+                                      ? 'bg-[var(--sf-surface-3)] text-[var(--sf-text)] border border-[var(--sf-border-strong)]'
+                                      : 'bg-[var(--sf-surface-3)] text-[var(--sf-text-muted)] border border-[var(--sf-border)]'
                           }`}
                         >
-                          {blockedBySeal
-                            ? 'Blocked · Seals All Paths'
-                            : pcSingleClick
-                              ? canAfford
-                                ? `Build · $${branch.chooseCost}`
-                                : `Need $${branch.chooseCost}`
-                              : isPreview
+                          {!branchUnlocked
+                            ? `Unlock in Armoury (${branch.starUnlockCost ?? 0}★)`
+                            : blockedBySeal
+                              ? 'Blocked · Seals All Paths'
+                              : pcSingleClick
                                 ? canAfford
-                                  ? `Confirm ($${branch.chooseCost})`
-                                : `Need $${branch.chooseCost}`
-                              : `Select · $${branch.chooseCost}`}
+                                  ? `Build · $${branch.chooseCost}`
+                                  : `Need $${branch.chooseCost}`
+                                : isPreview
+                                  ? canAfford
+                                    ? `Confirm ($${branch.chooseCost})`
+                                    : `Need $${branch.chooseCost}`
+                                  : `Select · $${branch.chooseCost}`}
                         </div>
                       </button>
                     );

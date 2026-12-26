@@ -316,7 +316,7 @@ export const TOWER_DEFS: TowerDef[] = [
     name: 'Trap Blueprint',
     shortRole: 'Ghost Trap',
     description:
-      'Ghost trap blueprint snapped to # slots. Enemies pass through until activated as a solid Barricade Wall or trap branch.',
+      'Built directly from empty BP Trap Slots on the map—no loadout slot needed. Tap a slot to build a Barricade Wall or trap branch.',
     archetype: 'barricade',
     placementType: 'barricade',
     footprintRadius: 18,
@@ -334,7 +334,7 @@ export const TOWER_DEFS: TowerDef[] = [
     ],
     manual: {
       placementTip:
-        "Place Trap Blueprints freely on # slots without blocking paths. Activate one into a solid Barricade Wall or specialize into Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon.",
+        "Tap any empty BP Trap Slot directly on the map to build a solid Barricade Wall or specialize into Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon—no loadout slot required.",
       strength:
         "100% indestructible! Blueprints never block paths until activated, and Spike/Slime traps stay open with optional Lure upgrades to pull enemies in.",
       weakness:

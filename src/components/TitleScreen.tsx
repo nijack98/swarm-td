@@ -30,6 +30,7 @@ import { THEME_LIST } from '../config/themes';
 import { TOWER_DEFS } from '../config/towers';
 import {
   AvatarId,
+  BarricadeBranchId,
   EquippedCosmetics,
   GameMode,
   MenuNotificationBucketId,
@@ -98,6 +99,7 @@ interface TitleScreenProps {
   onStartBootcamp?: () => void;
   onSkipBootcamp?: () => void;
   onUnlockTower: (towerId: string) => void;
+  onUnlockTrapBranch?: (branchId: BarricadeBranchId) => void;
   onBuyTurretUpgrade: (upgradeKey: string) => void;
   onSelectTheme: (themeId: ThemeId) => void;
   onUpdateCosmetics: (patch: Partial<EquippedCosmetics>) => void;
@@ -135,6 +137,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStartBootcamp,
   onSkipBootcamp,
   onUnlockTower,
+  onUnlockTrapBranch,
   onBuyTurretUpgrade,
   onSelectTheme,
   onUpdateCosmetics,
@@ -1890,6 +1893,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 embedded
                 isPcHoverClear={isPcHoverClear}
                 onUnlockTower={onUnlockTower}
+                onUnlockTrapBranch={onUnlockTrapBranch}
                 onBuyTurretUpgrade={onBuyTurretUpgrade}
                 onBuyUpgrade={onBuyUpgrade}
                 onRespec={onRespec}

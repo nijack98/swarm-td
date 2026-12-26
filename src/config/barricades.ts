@@ -22,6 +22,8 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
       'Opens the lane and damages every enemy walking across it with spikes.',
     accentColor: '#f97316',
     opensLane: true,
+    unlockedByDefault: true,
+    starUnlockCost: 0,
     chooseCost: 55,
     baseTag: 'Opens lane · 16 DPS spikes',
     lureUpgrade: {
@@ -63,6 +65,8 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
       'Opens the lane and slows enemies walking across it.',
     accentColor: '#84cc16',
     opensLane: true,
+    unlockedByDefault: false,
+    starUnlockCost: 1,
     chooseCost: 50,
     baseTag: 'Opens lane · 35% slow',
     lureUpgrade: {
@@ -104,6 +108,8 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
       'Keeps the lane sealed and lets you build any turret on top with extra range.',
     accentColor: '#38bdf8',
     opensLane: false,
+    unlockedByDefault: false,
+    starUnlockCost: 2,
     chooseCost: 65,
     baseTag: 'Sealed · Build turret +20% range',
     upgrades: [
@@ -139,6 +145,8 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
       'Keeps the lane sealed and aims a cone that makes enemies take bonus damage.',
     accentColor: '#facc15',
     opensLane: false,
+    unlockedByDefault: false,
+    starUnlockCost: 2,
     chooseCost: 60,
     baseTag: 'Sealed · 195u cone · +18% mark',
     upgrades: [
@@ -172,6 +180,32 @@ export const BARRICADE_BRANCH_BY_ID: Record<BarricadeBranchId, BarricadeBranchDe
     BarricadeBranchId,
     BarricadeBranchDef
   >;
+
+export const DEFAULT_UNLOCKED_TRAP_BRANCHES: readonly BarricadeBranchId[] =
+  BARRICADE_BRANCHES.filter((b) => b.unlockedByDefault !== false).map((b) => b.id);
+
+export function sanitizeUnlockedTrapBranches(raw: unknown): BarricadeBranchId[] {
+  const validSet = new Set<string>(BARRICADE_BRANCHES.map((b) => b.id));
+  const out = new Set<BarricadeBranchId>(DEFAULT_UNLOCKED_TRAP_BRANCHES);
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item === 'string' && validSet.has(item)) {
+        out.add(item as BarricadeBranchId);
+      }
+    }
+  }
+  return Array.from(out);
+}
+
+export function isTrapBranchUnlocked(
+  branchId: BarricadeBranchId,
+  unlockedBranches: readonly BarricadeBranchId[] | undefined,
+  adminMode = false
+): boolean {
+  if (adminMode) return true;
+  if (DEFAULT_UNLOCKED_TRAP_BRANCHES.includes(branchId)) return true;
+  return Array.isArray(unlockedBranches) && unlockedBranches.includes(branchId);
+}
 
 export interface ResolvedBarricadeStats {
   branch: BarricadeBranchId | null;

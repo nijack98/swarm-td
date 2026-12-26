@@ -128,10 +128,10 @@ export function buildDynamicManualGuideSections(
     },
     {
       id: 'barricades',
-      badge: '04 · Trap Blueprints',
+      badge: '04 · Trap Slots',
       tag: `${BARRICADE_BRANCHES.length} Invincible Branches`,
-      title: 'Trap Blueprint Tree',
-      body: 'Place Trap Blueprints (ghosts) freely on # slots without blocking enemy paths. Activate a Blueprint into a solid Barricade Wall or specialize into one permanent invincible branch (path checks run only when sealing a lane). Spike & Slime traps stay open and offer optional Lure upgrades:',
+      title: 'Direct-Tap Trap Slots',
+      body: 'Every empty BP Trap Slot on the map is already a free ghost blueprint—no loadout slot needed. Tap any empty slot directly to build a solid Barricade Wall or specialize into an unlocked trap branch (unlock extra branches with Stars in the Armoury). Spike & Slime traps stay open and offer optional Lure upgrades:',
       highlights: BARRICADE_BRANCHES.map((branch) => ({
         title: `${branch.letter} · ${branch.name} (${branch.shortRole})`,
         detail: `${branch.opensLane ? 'Opens lane' : 'Keeps lane sealed'} · $${branch.chooseCost} — ${branch.baseTag}${branch.lureUpgrade ? ` · Optional ${branch.lureUpgrade.name} ($${branch.lureUpgrade.cost})` : ''}.`,

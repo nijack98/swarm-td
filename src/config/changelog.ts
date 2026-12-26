@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.13-alpha';
+export const CURRENT_VERSION = 'v0.12.14-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -236,6 +236,8 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Barricade',
   'Trap Blueprints',
   'Trap Blueprint',
+  'Trap Slots',
+  'Trap Slot',
   'Blueprint',
   'Spike',
   'Slime',
@@ -418,6 +420,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.14-alpha',
+    stage: 'Alpha',
+    title: 'Direct-Tap Trap Slots & Loadout Cleanup',
+    type: 'Update',
+    changes: [
+      'Removed Trap Blueprint from the Loadout, Mini Armoury, and build hotkeys to free up turret slots.',
+      'Turned every empty map Trap Slot into a tappable ghost opening Barricade, Spike, and Slime menus directly.',
+      'Added Star-unlock prep for trap branches in the Armoury with Spike unlocked first and Admin Mode override.',
+      'Synced the Manual and Bootcamp Tutorial hotkey hints so every prompt matches direct-tap Trap Slots.',
+    ],
+  },
   {
     version: 'v0.12.13-alpha',
     stage: 'Alpha',

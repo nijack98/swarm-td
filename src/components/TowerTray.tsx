@@ -47,11 +47,13 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
   onQuickSelect,
   onLockedTap,
 }) => {
-  const trayTowers = equippedLoadoutIds
-    ? equippedLoadoutIds
-        .map((id) => TOWER_BY_ID[id])
-        .filter((t): t is (typeof TOWER_DEFS)[number] => Boolean(t))
-    : TOWER_DEFS;
+  const trayTowers = (
+    equippedLoadoutIds
+      ? equippedLoadoutIds
+          .map((id) => TOWER_BY_ID[id])
+          .filter((t): t is (typeof TOWER_DEFS)[number] => Boolean(t))
+      : TOWER_DEFS
+  ).filter((t) => t.placementType !== 'barricade');
   const trayRef = useRef<HTMLDivElement | null>(null);
   const activeCleanupRef = useRef<(() => void) | null>(null);
 

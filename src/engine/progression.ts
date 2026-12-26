@@ -1,3 +1,8 @@
+import {
+  BARRICADE_BRANCH_BY_ID,
+  DEFAULT_UNLOCKED_TRAP_BRANCHES,
+  sanitizeUnlockedTrapBranches,
+} from '../config/barricades';
 import { ENEMY_BY_ID, LEGACY_ENEMY_ID_MAP } from '../config/enemies';
 import { LEVEL_DEFS } from '../config/levels';
 import {
@@ -37,6 +42,7 @@ import {
 import {
   AccountProfile,
   AvatarId,
+  BarricadeBranchId,
   EnemyArchetype,
   EquippedCosmetics,
   FpsCap,
@@ -188,6 +194,7 @@ export function createDefaultSave(): SaveData {
       DEFAULT_UNLOCKED_TOWERS,
       DEFAULT_UNLOCKED_LOADOUT_SLOTS
     ),
+    unlockedTrapBranches: [...DEFAULT_UNLOCKED_TRAP_BRANCHES],
   };
 }
 
@@ -439,6 +446,7 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       unlockedLoadoutSlots,
       equippedLoadout,
       firstDefeatArmouryGuideSeen: Boolean(parsed.firstDefeatArmouryGuideSeen),
+      unlockedTrapBranches: sanitizeUnlockedTrapBranches(parsed.unlockedTrapBranches),
     };
 
     if (!isAvatarUnlocked(draftSave, sanitizedAccount.avatarId)) {
@@ -608,15 +616,62 @@ export function getStarsSpentOnLoadoutSlots(save: SaveData): number {
   );
 }
 
+export function getUnlockedTrapBranches(save: SaveData): BarricadeBranchId[] {
+  return sanitizeUnlockedTrapBranches(save?.unlockedTrapBranches);
+}
+
+export function getStarsSpentOnTrapBranches(save: SaveData): number {
+  let spent = 0;
+  const unlocked = getUnlockedTrapBranches(save);
+  for (const branchId of unlocked) {
+    const def = hasOwn(BARRICADE_BRANCH_BY_ID, branchId)
+      ? BARRICADE_BRANCH_BY_ID[branchId]
+      : undefined;
+    if (def && def.unlockedByDefault === false && (def.starUnlockCost ?? 0) > 0) {
+      spent += def.starUnlockCost ?? 0;
+    }
+  }
+  return spent;
+}
+
+export function canUnlockTrapBranch(
+  save: SaveData,
+  branchId: BarricadeBranchId
+): boolean {
+  const def = hasOwn(BARRICADE_BRANCH_BY_ID, branchId)
+    ? BARRICADE_BRANCH_BY_ID[branchId]
+    : undefined;
+  if (!def || def.unlockedByDefault !== false) return false;
+  const unlocked = getUnlockedTrapBranches(save);
+  if (unlocked.includes(branchId)) return false;
+  return getAvailableStars(save) >= (def.starUnlockCost ?? 0);
+}
+
+export function unlockTrapBranchInSave(
+  save: SaveData,
+  branchId: BarricadeBranchId
+): SaveData {
+  if (!canUnlockTrapBranch(save, branchId)) return save;
+  const next = sanitizeUnlockedTrapBranches([
+    ...getUnlockedTrapBranches(save),
+    branchId,
+  ]);
+  return {
+    ...save,
+    unlockedTrapBranches: next,
+  };
+}
+
 /**
- * Stars are spent on Tower Unlocks and extra Loadout Slots (5–8).
+ * Stars are spent on Tower Unlocks, extra Loadout Slots (5–8), and Trap Branches.
  */
 export function getAvailableStars(save: SaveData): number {
   return Math.max(
     0,
     getTotalEarnedStars(save) -
       getStarsSpentOnTowers(save) -
-      getStarsSpentOnLoadoutSlots(save)
+      getStarsSpentOnLoadoutSlots(save) -
+      getStarsSpentOnTrapBranches(save)
   );
 }
 

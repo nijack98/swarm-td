@@ -53,9 +53,11 @@ import {
 } from '../config/levels';
 import {
   BARRICADE_BRANCHES,
+  DEFAULT_UNLOCKED_TRAP_BRANCHES,
   MAX_BARRICADE_TIER,
   formatBarricadeSummaryLine,
   getNextBarricadeUpgradeCost,
+  isTrapBranchUnlocked,
   resolveBarricadeBranchStats,
 } from '../config/barricades';
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
@@ -222,13 +224,18 @@ import {
   updateCosmeticsInSave,
   updateEquippedLoadoutInSave,
   markFirstDefeatArmouryGuideSeenInSave,
+  canUnlockTrapBranch,
+  getStarsSpentOnTrapBranches,
+  unlockTrapBranchInSave,
 } from './progression';
 import {
   DEFAULT_UNLOCKED_LOADOUT_SLOTS,
+  LOADOUT_TOWER_DEFS,
   MAX_LOADOUT_SLOTS,
   assignTowerToLoadoutSlot,
   clearLoadoutSlot,
   getLoadoutSlotUnlockCost,
+  isLoadoutTowerId,
   sanitizeEquippedLoadout,
   swapLoadoutSlots,
   toggleTowerInLoadout,
@@ -2882,13 +2889,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.13-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.13-alpha');
-  assert.equal(CHANGELOG.length, 58);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.14-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.14-alpha');
+  assert.equal(CHANGELOG.length, 59);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.14-alpha',
       'v0.12.13-alpha',
       'v0.12.12-alpha',
       'v0.12.11-alpha',
@@ -6536,8 +6544,9 @@ test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout Sys
   const defaultLoadout = getEquippedLoadout(fresh);
   assert.equal(defaultLoadout.length, 8);
   const activeDefaults = defaultLoadout.filter((id): id is string => id !== null);
-  assert.equal(activeDefaults.length, 4);
-  assert.equal(new Set(activeDefaults).size, 4);
+  assert.equal(activeDefaults.length, 3);
+  assert.equal(new Set(activeDefaults).size, 3);
+  assert.equal(activeDefaults.includes('barricade'), false);
 
   // 4. Slots 5–8 unlock sequentially with Stars and deduct cleanly from available Stars
   let save: typeof fresh = {
@@ -6589,7 +6598,7 @@ test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout Sys
     'pyro',
     'vulcan',
     'gunboat',
-    'barricade',
+    null,
     null,
   ]);
   const swappedSlots = swapLoadoutSlots(
@@ -6627,7 +6636,7 @@ test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout Sys
     fresh.unlockedTowers,
     4
   );
-  assert.equal(sanitizedEmpty.filter((id) => id !== null).length, 4);
+  assert.equal(sanitizedEmpty.filter((id) => id !== null).length, 3);
 
   // 7. Persisting updated loadout via updateEquippedLoadoutInSave keeps duplicates out
   const updated = updateEquippedLoadoutInSave(save, [
@@ -6653,7 +6662,7 @@ test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout Sys
 
   // 8. Tap/Click-to-toggle selection (v0.12.1-alpha): equip into first open slot, toggle off, Loadout Full guard
   const equipRes = toggleTowerInLoadout(
-    ['vulcan', null, 'gunboat', 'barricade', null, null, null, null],
+    ['vulcan', null, 'gunboat', 'mortar', null, null, null, null],
     'pyro',
     4,
     save.unlockedTowers
@@ -6664,7 +6673,7 @@ test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout Sys
     'vulcan',
     'pyro',
     'gunboat',
-    'barricade',
+    'mortar',
   ]);
 
   // Full loadout refuses extra turret without overwriting or duplicating
@@ -6679,7 +6688,7 @@ test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout Sys
     'vulcan',
     'pyro',
     'gunboat',
-    'barricade',
+    'mortar',
   ]);
 
   // Tapping an already-equipped turret toggles it off cleanly
@@ -6695,7 +6704,7 @@ test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout Sys
     'vulcan',
     null,
     'gunboat',
-    'barricade',
+    'mortar',
   ]);
 });
 
@@ -7462,9 +7471,9 @@ test('v0.12.13-alpha Mini Armoury Empty Loadout Control, Deploy Gating & Quick R
   assert.equal(singleOnly.action, 'removed');
   assert.equal(singleOnly.nextLoadout.filter((id) => id !== null).length, 0);
 
-  // 3. Corrupted / non-array save data still safely falls back to defaults
+  // 3. Corrupted / non-array save data still safely falls back to defaults (3 deployable starter turrets)
   const corrupted = sanitizeEquippedLoadout('corrupted', fresh.unlockedTowers, 4);
-  assert.equal(corrupted.filter((id) => id !== null).length, 4);
+  assert.equal(corrupted.filter((id) => id !== null).length, 3);
 
   // 4. PreLevelSetupModal gates Deploy when < 1 turret equipped with clear inline text
   const root = path.resolve(process.cwd());
@@ -7492,5 +7501,83 @@ test('v0.12.13-alpha Mini Armoury Empty Loadout Control, Deploy Gating & Quick R
   const sysSegs = parseChangelogHighlightSegments('Mini Armoury Loadout Quick Restart');
   for (const seg of sysSegs.filter((s) => s.text.trim().length > 0)) {
     assert.equal(seg.tone, 'system', `Expected blue highlight for "${seg.text}"`);
+  }
+});
+
+test('v0.12.14-alpha Direct-Tap Trap Slots, Loadout Cleanup & Armoury Trap Branch Star Unlocks', () => {
+  const fresh = createDefaultSave();
+
+  // 1. Trap Blueprint (barricade) is completely excluded from deployable loadouts & build bar
+  assert.equal(isLoadoutTowerId('barricade'), false);
+  assert.equal(isLoadoutTowerId('vulcan'), true);
+  assert.equal(
+    LOADOUT_TOWER_DEFS.some((t) => t.id === 'barricade'),
+    false,
+    'LOADOUT_TOWER_DEFS must exclude map Trap Slots'
+  );
+  const injected = sanitizeEquippedLoadout(
+    ['vulcan', 'barricade', 'pyro', null, null, null, null, null],
+    [...fresh.unlockedTowers, 'barricade'],
+    4
+  );
+  assert.equal(injected.includes('barricade'), false);
+  const toggledTrap = toggleTowerInLoadout(
+    ['vulcan', null, null, null, null, null, null, null],
+    'barricade',
+    4,
+    [...fresh.unlockedTowers, 'barricade']
+  );
+  assert.equal(toggledTrap.action, 'ignored');
+
+  // 2. Trap branch Star unlocks: Spike Strip unlocked by default; others unlock cleanly via Stars
+  assert.deepEqual(DEFAULT_UNLOCKED_TRAP_BRANCHES, ['spike_strip']);
+  assert.equal(isTrapBranchUnlocked('spike_strip', fresh.unlockedTrapBranches, false), true);
+  assert.equal(isTrapBranchUnlocked('slime_strip', fresh.unlockedTrapBranches, false), false);
+  assert.equal(isTrapBranchUnlocked('slime_strip', fresh.unlockedTrapBranches, true), true);
+
+  const starredSave = {
+    ...fresh,
+    levelStars: {
+      ...fresh.levelStars,
+      [LEVEL_DEFS[0].id]: {
+        normalClear: true,
+        perfectHp: true,
+        speedClear: true,
+        hardcoreClear: false,
+        endlessStar: false,
+        bestClearSeconds: 100,
+        bestPeakSwarm: 30,
+        bestBiomass: 200,
+      },
+    },
+  };
+  assert.equal(canUnlockTrapBranch(starredSave, 'slime_strip'), true);
+  const afterSlimeUnlock = unlockTrapBranchInSave(starredSave, 'slime_strip');
+  assert.equal(isTrapBranchUnlocked('slime_strip', afterSlimeUnlock.unlockedTrapBranches, false), true);
+  assert.equal(getStarsSpentOnTrapBranches(afterSlimeUnlock), 1);
+
+  // 3. Direct-tap trap slot wiring + empty ghost cleanup on close + Armoury & Manual sync
+  const root = path.resolve(process.cwd());
+  const engineSrc = fs.readFileSync(path.join(root, 'src/engine/SwarmEngine.ts'), 'utf8');
+  assert.equal(engineSrc.includes('openTrapBlueprintAtSlot'), true);
+  assert.equal(engineSrc.includes('isTrapBranchUnlocked'), true);
+
+  const traySrc = fs.readFileSync(path.join(root, 'src/components/TowerTray.tsx'), 'utf8');
+  assert.equal(traySrc.includes("placementType !== 'barricade'"), true);
+
+  const armorySrc = fs.readFileSync(path.join(root, 'src/components/ArmoryModal.tsx'), 'utf8');
+  assert.equal(armorySrc.includes('data-testid="armory-trap-branches"'), true);
+
+  const manualSrc = fs.readFileSync(path.join(root, 'src/config/manualData.ts'), 'utf8');
+  assert.equal(manualSrc.includes('Direct-Tap Trap Slots'), true);
+
+  // 4. Changelog colour-coding matches red/blue specification
+  const combatSegs = parseChangelogHighlightSegments('Trap Slots Barricade Spike Slime');
+  for (const seg of combatSegs.filter((s) => s.text.trim().length > 0)) {
+    assert.equal(seg.tone, 'combat', `Expected red combat highlight for "${seg.text}"`);
+  }
+  const systemSegs = parseChangelogHighlightSegments('Loadout Armoury Manual Tutorial');
+  for (const seg of systemSegs.filter((s) => s.text.trim().length > 0)) {
+    assert.equal(seg.tone, 'system', `Expected blue system highlight for "${seg.text}"`);
   }
 });

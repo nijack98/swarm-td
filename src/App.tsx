@@ -25,6 +25,7 @@ import {
 } from './config/tutorial';
 import {
   AvatarId,
+  BarricadeBranchId,
   EnemyArchetype,
   EquippedCosmetics,
   GameMode,
@@ -61,7 +62,11 @@ import {
   respecAdminSandbox,
   unlockTowerInAdminSandbox,
 } from './engine/adminMode';
-import { MAX_LOADOUT_SLOTS, getEquippedTowerIds } from './config/loadout';
+import {
+  LOADOUT_TOWER_DEFS,
+  MAX_LOADOUT_SLOTS,
+  getEquippedTowerIds,
+} from './config/loadout';
 import {
   buyTurretUpgradeInSave,
   buyUpgradeInSave,
@@ -82,6 +87,7 @@ import {
   sanitizeGameSettings,
   unlockLoadoutSlotInSave,
   unlockTowerInSave,
+  unlockTrapBranchInSave,
   updateAccountProfileInSave,
   updateCosmeticsInSave,
   updateEquippedLoadoutInSave,
@@ -1006,6 +1012,22 @@ export default function App() {
     [adminMode, adminSandbox, save, commitSave, showToast]
   );
 
+  const handleUnlockTrapBranch = useCallback(
+    (branchId: BarricadeBranchId) => {
+      if (adminMode) return;
+      const next = unlockTrapBranchInSave(save, branchId);
+      if (next !== save) {
+        const audio = getSharedAudio();
+        audio.unlockFromGesture();
+        audio.playMenuPurchase();
+        getSharedHaptics().uiTap();
+        commitSave(next);
+        showToast('Trap branch unlocked in Armory!', 'success');
+      }
+    },
+    [adminMode, save, commitSave, showToast]
+  );
+
   const handleBuyTurretUpgrade = useCallback(
     (upgradeKey: string) => {
       if (adminMode) {
@@ -1365,7 +1387,7 @@ export default function App() {
           const slotIdx = PC_KEYBIND_SLOT_IDS.findIndex((id) =>
             matchesKeybind(e, pcKeybinds[id], { allowShiftCombo: true })
           );
-          const cryoIdx = TOWER_DEFS.findIndex((t) => t.id === 'cryo');
+          const cryoIdx = LOADOUT_TOWER_DEFS.findIndex((t) => t.id === 'cryo');
           if (slotIdx === cryoIdx && slotIdx >= 0) {
             e.preventDefault();
             engineRef.current?.startPendingPlacement('cryo');
@@ -1496,7 +1518,7 @@ export default function App() {
           matchesKeybind(e, pcKeybinds[id], { allowShiftCombo: true })
         );
         const slotList = isBootcampActive
-          ? TOWER_DEFS.map((t) => t.id)
+          ? LOADOUT_TOWER_DEFS.map((t) => t.id)
           : equippedLoadoutIds;
         if (slotIdx >= 0 && slotIdx < slotList.length) {
           e.preventDefault();
@@ -1830,6 +1852,8 @@ export default function App() {
               cash={hud.cash}
               modifiers={playerModifiers}
               themeId={gameSettings.theme}
+              unlockedTrapBranches={effectiveSave.unlockedTrapBranches}
+              adminMode={adminMode}
               onPreviewTrackChange={handlePreviewTrackChange}
               onUpgradeTrack={handleUpgradeTowerTrack}
               onActivateBarricadeBlueprint={() => {
@@ -1964,6 +1988,7 @@ export default function App() {
           onStartBootcamp={handleStartBootcamp}
           onSkipBootcamp={handleSkipBootcamp}
           onUnlockTower={handleUnlockTower}
+          onUnlockTrapBranch={handleUnlockTrapBranch}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
           onSelectTheme={(theme: ThemeId) => handleUpdateSettings({ theme })}
           onUpdateCosmetics={handleUpdateCosmetics}
@@ -2095,6 +2120,8 @@ export default function App() {
           cash={hud.cash}
           modifiers={playerModifiers}
           themeId={gameSettings.theme}
+          unlockedTrapBranches={effectiveSave.unlockedTrapBranches}
+          adminMode={adminMode}
           onPreviewTrackChange={handlePreviewTrackChange}
           onUpgradeTrack={handleUpgradeTowerTrack}
           onActivateBarricadeBlueprint={() => {
@@ -2194,6 +2221,7 @@ export default function App() {
           }
           onDismissFirstDefeatGuide={handleDismissFirstDefeatGuide}
           onUnlockTower={handleUnlockTower}
+          onUnlockTrapBranch={handleUnlockTrapBranch}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}

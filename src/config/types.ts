@@ -264,6 +264,10 @@ export interface BarricadeBranchDef {
   accentColor: string;
   /** True for Spike Strip & Slime Strip (opens the lane so enemies walk over the hazard). */
   opensLane: boolean;
+  /** True when this trap specialization is unlocked on a fresh save. */
+  unlockedByDefault?: boolean;
+  /** Stars required to unlock this trap specialization in the Armoury (0 when default). */
+  starUnlockCost?: number;
   chooseCost: number;
   baseTag: string;
   /** Optional bait/lure upgrade available on open trap branches (Spike & Slime). */
@@ -658,6 +662,8 @@ export interface SaveData {
   equippedLoadout?: (string | null)[];
   /** True once the player has dismissed the one-time post-defeat Armoury / Skill Tree guide. */
   firstDefeatArmouryGuideSeen?: boolean;
+  /** Trap specialization branches unlocked via Stars in the Armoury (Spike Strip unlocked by default). */
+  unlockedTrapBranches?: BarricadeBranchId[];
 }
 
 export interface TutorialRuntimeSummary {

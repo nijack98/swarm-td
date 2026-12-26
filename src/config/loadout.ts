@@ -17,8 +17,18 @@ export const LOADOUT_SLOT_STAR_COSTS: Readonly<Record<number, number>> = {
   8: 5,
 };
 
-/** Default starter turrets equipped in Slots 1–4 (all unlocked by default). */
-export const DEFAULT_LOADOUT_TOWER_IDS: readonly string[] = TOWER_DEFS.filter(
+/** Deployable turrets eligible for the player's loadout bar & Mini Armoury (excludes map Trap Slots). */
+export const LOADOUT_TOWER_DEFS = TOWER_DEFS.filter(
+  (t) => t.placementType !== 'barricade'
+);
+
+export function isLoadoutTowerId(towerId: string): boolean {
+  const def = TOWER_BY_ID[towerId];
+  return Boolean(def && def.placementType !== 'barricade');
+}
+
+/** Default starter deployable turrets equipped in Slots 1–3 (all unlocked by default, excluding map Trap Slots). */
+export const DEFAULT_LOADOUT_TOWER_IDS: readonly string[] = LOADOUT_TOWER_DEFS.filter(
   (t) => t.unlockedByDefault
 )
   .slice(0, DEFAULT_UNLOCKED_LOADOUT_SLOTS)
@@ -71,7 +81,7 @@ export function createDefaultEquippedLoadout(
   let idx = 0;
   for (const id of candidates) {
     if (idx >= safeSlots) break;
-    if (!unlockedSet.has(id) || used.has(id) || !TOWER_BY_ID[id]) continue;
+    if (!unlockedSet.has(id) || used.has(id) || !isLoadoutTowerId(id)) continue;
     slots[idx] = id;
     used.add(id);
     idx += 1;
@@ -83,7 +93,7 @@ export function createDefaultEquippedLoadout(
  * Safely normalizes an equipped loadout array from localStorage/save data:
  * - Always returns exact length `MAX_LOADOUT_SLOTS` (8)
  * - Clears any slot index >= `unlockedSlots`
- * - Removes unknown or locked turret IDs
+ * - Removes unknown, locked, or non-loadout (e.g. map Trap Slot / barricade) IDs
  * - Strictly deduplicates (never allows two copies of the same turret)
  * - Falls back to starter unlocked turrets ONLY when `raw` is missing/corrupted (not an array),
  *   so players can intentionally sit at 0 equipped turrets in the Mini Armoury while editing.
@@ -109,6 +119,7 @@ export function sanitizeEquippedLoadout(
     const val = raw[i];
     if (typeof val !== 'string') continue;
     if (!Object.prototype.hasOwnProperty.call(TOWER_BY_ID, val)) continue;
+    if (!isLoadoutTowerId(val)) continue;
     if (!unlockedSet.has(val)) continue;
     if (used.has(val)) continue;
     result[i] = val;
@@ -134,7 +145,7 @@ export function assignTowerToLoadoutSlot(
   if (targetSlotIndex < 0 || targetSlotIndex >= safeSlots) {
     return [...loadout];
   }
-  if (!unlockedTowers.includes(towerId) || !TOWER_BY_ID[towerId]) {
+  if (!unlockedTowers.includes(towerId) || !isLoadoutTowerId(towerId)) {
     return [...loadout];
   }
   const next = sanitizeEquippedLoadout(loadout, unlockedTowers, safeSlots);
@@ -201,7 +212,7 @@ export function clearLoadoutSlot(
     if (
       typeof id !== 'string' ||
       !unlockedTowers.includes(id) ||
-      !TOWER_BY_ID[id] ||
+      !isLoadoutTowerId(id) ||
       used.has(id)
     ) {
       next[i] = null;
@@ -225,7 +236,7 @@ export function getEquippedTowerIds(
   const out: string[] = [];
   for (let i = 0; i < safeSlots; i++) {
     const id = loadout[i];
-    if (typeof id === 'string' && !seen.has(id) && TOWER_BY_ID[id]) {
+    if (typeof id === 'string' && !seen.has(id) && isLoadoutTowerId(id)) {
       seen.add(id);
       out.push(id);
     }
@@ -244,7 +255,7 @@ export interface ToggleLoadoutResult {
  * - If `towerId` is already equipped in an unlocked slot, removes it and frees that slot.
  * - Otherwise equips `towerId` into the first open unlocked slot.
  * - If every unlocked slot is already filled, returns `action: 'full'` without mutating.
- * - Strictly prevents duplicate turrets.
+ * - Strictly prevents duplicate turrets and excludes map Trap Slots.
  */
 export function toggleTowerInLoadout(
   loadout: readonly (string | null)[],
@@ -264,7 +275,7 @@ export function toggleTowerInLoadout(
     if (
       typeof id !== 'string' ||
       !unlockedTowers.includes(id) ||
-      !TOWER_BY_ID[id] ||
+      !isLoadoutTowerId(id) ||
       used.has(id)
     ) {
       normalized[i] = null;
@@ -273,7 +284,7 @@ export function toggleTowerInLoadout(
     }
   }
 
-  if (!unlockedTowers.includes(towerId) || !TOWER_BY_ID[towerId]) {
+  if (!unlockedTowers.includes(towerId) || !isLoadoutTowerId(towerId)) {
     return { nextLoadout: normalized, action: 'ignored', slotIndex: -1 };
   }
 

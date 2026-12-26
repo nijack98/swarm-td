@@ -16,6 +16,7 @@ import {
   BARRICADE_BRANCH_BY_ID,
   MAX_BARRICADE_TIER,
   getNextBarricadeUpgradeCost,
+  isTrapBranchUnlocked,
   resolveBarricadeBranchStats,
 } from '../config/barricades';
 import {
@@ -3207,6 +3208,19 @@ export class SwarmEngine {
   // -------------------------------------------------------------------------
 
   clearInspection(): void {
+    if (this.inspectedTowerId !== null) {
+      const idx = this.placedTowers.findIndex(
+        (t) =>
+          t.instanceId === this.inspectedTowerId &&
+          t.barricadeSlotId !== null &&
+          t.barricadeIsBlueprint &&
+          t.barricadeBranch === null &&
+          t.totalInvested === 0
+      );
+      if (idx >= 0) {
+        this.placedTowers.splice(idx, 1);
+      }
+    }
     if (
       this.inspectedTowerId !== null ||
       this.retargetingMortar ||
@@ -3507,6 +3521,63 @@ export class SwarmEngine {
   }
 
   /**
+   * Opens the Trap Specialization menu directly on an empty map trap slot by spawning
+   * a temporary $0 ghost blueprint marker (removed cleanly if closed without buying).
+   */
+  private openTrapBlueprintAtSlot(slot: BarricadeSlotDef): void {
+    const existing = this.placedTowers.find((t) => t.barricadeSlotId === slot.id);
+    if (existing) {
+      this.inspectedTowerId = existing.instanceId;
+      this.retargetingMortar = false;
+      this.retargetDraftWorld = null;
+      this.emitInspector();
+      return;
+    }
+
+    const def = TOWER_BY_ID.barricade;
+    if (!def) return;
+    this.clearInspection();
+    const placed: PlacedTower = {
+      instanceId: this.nextTowerInstanceId++,
+      x: slot.x,
+      y: slot.y,
+      footprintRadius: def.footprintRadius,
+      towerId: def.id,
+      trackRanks: createDefaultTrackRanks(),
+      angle: 0,
+      cooldown: 0,
+      recoil: 0,
+      shotCounter: 0,
+      flameVisualTimer: 0,
+      targetPriority: 'first',
+      kills: 0,
+      totalInvested: 0,
+      barricadeSlotId: slot.id,
+      barricadeBranch: null,
+      barricadeTier: 0,
+      barricadeIsBlueprint: true,
+      mountedTowerId: null,
+      mountedOnBarricadeId: null,
+      spotlightLockedAngle: null,
+      rampTargetIdx: -1,
+      rampStacks: 0,
+      rampDecayTimer: 0,
+      mortarTargetX: null,
+      mortarTargetY: null,
+      railgunAimAngle: null,
+    };
+    this.placedTowers.push(placed);
+    this.inspectedTowerId = placed.instanceId;
+    this.retargetingMortar = false;
+    this.retargetDraftWorld = null;
+    this.audio.unlockFromGesture();
+    this.audio.playMenuToggle(true);
+    this.haptics.uiTap();
+    this.emitInspector();
+    this.render();
+  }
+
+  /**
    * Commits a ghost Trap Blueprint into a live lane-sealing Barricade wall.
    * Runs the path-reachability/anti-lock check before sealing any route.
    */
@@ -3523,6 +3594,13 @@ export class SwarmEngine {
     }
     const slot = this.barricadeSlots.find((s) => s.id === st.barricadeSlotId);
     if (!slot) return false;
+
+    const wallCost = st.totalInvested > 0 ? 0 : this.getEffectiveBuildCost('barricade');
+    if (wallCost > 0 && this.cash < wallCost) {
+      this.audio.playError();
+      this.callbacks.onToast(`Need $${wallCost} for Barricade Wall`, 'error');
+      return false;
+    }
 
     this.syncBlockedEdgesFromTowers();
     const check = validateBarricadePlacement(
@@ -3544,6 +3622,17 @@ export class SwarmEngine {
       return false;
     }
 
+    if (wallCost > 0) {
+      this.cash -= wallCost;
+      st.totalInvested += wallCost;
+      this.recordUndoAction({
+        kind: 'place_barricade',
+        towerInstanceId: st.instanceId,
+        towerName: 'Barricade Wall',
+        cost: wallCost,
+        slotId: slot.id,
+      });
+    }
     st.barricadeIsBlueprint = false;
     for (const eid of slot.blocksEdges) {
       this.blockedEdgeIds.add(eid);
@@ -3569,6 +3658,14 @@ export class SwarmEngine {
     if (!st || st.barricadeSlotId === null || st.barricadeBranch !== null) return false;
     const branchDef = BARRICADE_BRANCH_BY_ID[branch];
     if (!branchDef) return false;
+    if (!isTrapBranchUnlocked(branch, this.saveSnapshot.unlockedTrapBranches)) {
+      this.audio.playError();
+      this.callbacks.onToast(
+        `Unlock ${branchDef.name} in the Armoury (${branchDef.starUnlockCost ?? 0}★)`,
+        'error'
+      );
+      return false;
+    }
     if (this.cash < branchDef.chooseCost) {
       this.audio.playError();
       this.callbacks.onToast(
@@ -7335,10 +7432,12 @@ export class SwarmEngine {
   }
 
   private renderBarricadeSlots(ctx: CanvasRenderingContext2D): void {
+    const pal = this.themePalette.canvas;
     const placingBarricade =
       this.pendingPlacement !== null &&
       TOWER_BY_ID[this.pendingPlacement.towerId]?.placementType === 'barricade';
     const snappedId = this.pendingPlacement?.snappedBarricadeSlotId ?? null;
+    const pulse = 0.5 + 0.5 * Math.sin(this.visualTime * 4.5);
 
     for (const slot of this.barricadeSlots) {
       const occupied = this.placedTowers.some((t) => t.barricadeSlotId === slot.id);
@@ -7352,55 +7451,33 @@ export class SwarmEngine {
       ctx.save();
       ctx.translate(slot.x, slot.y);
 
-      // Highlight ring when dragging/placing a barricade
-      if (placingBarricade) {
-        const pulse = 0.5 + 0.5 * Math.sin(this.visualTime * 7);
-        ctx.strokeStyle = isRejected
-          ? 'rgba(239, 68, 68, 0.9)'
-          : isSnapped
-            ? '#34d399'
-            : `rgba(250, 204, 21, ${0.45 + pulse * 0.45})`;
-        ctx.lineWidth = isSnapped ? 3 : 2;
-        ctx.beginPath();
-        ctx.roundRect(-24, -18, 48, 36, 7);
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = isRejected
-        ? 'rgba(239, 68, 68, 0.35)'
-        : isSnapped
-          ? 'rgba(16, 185, 129, 0.25)'
-          : 'rgba(15, 23, 34, 0.76)';
-      ctx.strokeStyle = isRejected
-        ? '#ef4444'
-        : isSnapped
-          ? '#34d399'
-          : 'rgba(234, 179, 8, 0.7)';
-      ctx.lineWidth = isRejected || isSnapped ? 2.5 : 1.8;
-      ctx.setLineDash([5, 4]);
+      // Subtle breathing outline indicating empty trap slots are directly tappable ghost blueprints
+      ctx.globalAlpha = isRejected || isSnapped ? 0.95 : 0.62 + pulse * 0.25;
+      ctx.fillStyle = isRejected ? pal.rangeInvalidFill : pal.rangeFill;
+      ctx.strokeStyle = isRejected ? pal.rangeInvalidStroke : pal.rangeStroke;
+      ctx.lineWidth = isRejected || isSnapped ? 2.5 : 2;
+      ctx.setLineDash([5, 3.5]);
       ctx.beginPath();
-      ctx.roundRect(-18, -13, 36, 26, 4);
+      ctx.roundRect(-20, -14, 40, 28, 5);
       ctx.fill();
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // '#' Barricade slot glyph
-      ctx.strokeStyle = isRejected
-        ? '#fca5a5'
-        : isSnapped
-          ? '#6ee7b7'
-          : 'rgba(234, 179, 8, 0.85)';
-      ctx.lineWidth = 1.6;
+      // Wireframe corner brackets
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(-7, -3);
-      ctx.lineTo(7, -3);
-      ctx.moveTo(-7, 3);
-      ctx.lineTo(7, 3);
-      ctx.moveTo(-3.5, -7);
-      ctx.lineTo(-3.5, 7);
-      ctx.moveTo(3.5, -7);
-      ctx.lineTo(3.5, 7);
+      ctx.moveTo(-16, -9); ctx.lineTo(-16, -11); ctx.lineTo(-12, -11);
+      ctx.moveTo(12, -11); ctx.lineTo(16, -11); ctx.lineTo(16, -9);
+      ctx.moveTo(-16, 9); ctx.lineTo(-16, 11); ctx.lineTo(-12, 11);
+      ctx.moveTo(12, 11); ctx.lineTo(16, 11); ctx.lineTo(16, 9);
       ctx.stroke();
+
+      // 'BP' ghost blueprint glyph
+      ctx.fillStyle = isRejected ? pal.rangeInvalidStroke : pal.rangeStroke;
+      ctx.font = '900 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('BP', 0, 0.5);
 
       ctx.restore();
     }
@@ -10913,7 +10990,22 @@ export class SwarmEngine {
         return;
       }
       if (!tower) {
-        this.clearInspection();
+        const tapRadius = Math.max(
+          BARRICADE_SNAP_RADIUS,
+          34 / Math.max(0.25, this.camera.zoom)
+        );
+        const tappedSlot = findNearestOpenBarricadeSlot(
+          x,
+          y,
+          this.barricadeSlots,
+          this.getOccupiedBarricadeSlotIds(),
+          tapRadius
+        );
+        if (tappedSlot) {
+          this.openTrapBlueprintAtSlot(tappedSlot);
+        } else {
+          this.clearInspection();
+        }
       } else if (tower.instanceId === this.inspectedTowerId) {
         this.clearInspection();
       } else {

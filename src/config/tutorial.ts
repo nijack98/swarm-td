@@ -409,7 +409,7 @@ export function getBootcampStepCopy(
       case 'r4_select_cryo':
         return {
           title: 'Select Cryo',
-          body: 'Click loaned Cryo (or press 5).',
+          body: 'Click loaned Cryo (or press 4).',
         };
       case 'r4_place_cryo':
       case 'r4_confirm_cryo':
