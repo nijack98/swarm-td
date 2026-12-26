@@ -195,7 +195,7 @@ export default function App() {
   const [upgradeSheetOpen, setUpgradeSheetOpen] = useState(false);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(min-width: 1024px)').matches
+      ? window.matchMedia('(min-width: 1024px) and (min-aspect-ratio: 115/100)').matches
       : false
   );
   const [isPcSingleClick, setIsPcSingleClick] = useState<boolean>(() =>
@@ -339,22 +339,26 @@ export default function App() {
       return;
     }
     const mqDesktop = window.matchMedia('(min-width: 1024px)');
+    const mqLandscape = window.matchMedia('(min-aspect-ratio: 115/100)');
     const mqFine = window.matchMedia('(pointer: fine)');
     const sync = () => {
-      const desktop = mqDesktop.matches;
-      const pcSingle = shouldUsePcSingleClick(desktop, mqFine.matches);
-      setIsDesktop(desktop);
+      const wideDesktop = mqDesktop.matches;
+      const dockedDesktop = wideDesktop && mqLandscape.matches;
+      const pcSingle = shouldUsePcSingleClick(wideDesktop, mqFine.matches);
+      setIsDesktop(dockedDesktop);
       setIsPcSingleClick(pcSingle);
       engineRef.current?.setPcSingleClickEnabled(pcSingle);
-      if (desktop) {
+      if (dockedDesktop) {
         setUpgradeSheetOpen(false);
       }
     };
     sync();
     mqDesktop.addEventListener?.('change', sync);
+    mqLandscape.addEventListener?.('change', sync);
     mqFine.addEventListener?.('change', sync);
     return () => {
       mqDesktop.removeEventListener?.('change', sync);
+      mqLandscape.removeEventListener?.('change', sync);
       mqFine.removeEventListener?.('change', sync);
     };
   }, []);
@@ -1672,7 +1676,7 @@ export default function App() {
               engineRef.current?.cancelOrDeselectActiveAction();
             }
           }}
-          className="relative z-0 flex-1 min-h-0 min-w-0 overflow-hidden bg-transparent"
+          className="relative z-0 flex-1 min-h-[160px] min-w-0 overflow-hidden bg-transparent"
         >
           <canvas
             ref={canvasRef}

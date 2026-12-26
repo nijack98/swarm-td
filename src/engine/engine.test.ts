@@ -2891,13 +2891,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.18-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.18-alpha');
-  assert.equal(CHANGELOG.length, 63);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.19-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.19-alpha');
+  assert.equal(CHANGELOG.length, 64);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.19-alpha',
       'v0.12.18-alpha',
       'v0.12.17-alpha',
       'v0.12.16-alpha',
@@ -7801,7 +7802,7 @@ test('v0.12.18-alpha Zero-Flash Inspector Drawers & Clear Canvas Stacking', asyn
   // 2. Playfield canvas has explicit relative z-0 stacking and transparent wrapper
   const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
   assert.equal(
-    appSrc.includes('relative z-0 flex-1 min-h-0 min-w-0 overflow-hidden bg-transparent'),
+    appSrc.includes('relative z-0 flex-1 min-h-[160px] min-w-0 overflow-hidden bg-transparent'),
     true
   );
   assert.equal(
@@ -7815,6 +7816,37 @@ test('v0.12.18-alpha Zero-Flash Inspector Drawers & Clear Canvas Stacking', asyn
     'utf8'
   );
   assert.equal(panelSrc.match(/data-backdrop="none"/g)?.length, 2);
+});
+
+test('v0.12.19-alpha Narrow-Viewport Docked Breakpoint Alignment & Panel Caps', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  // Docked panel layout requires BOTH >=1024px width AND landscape aspect-ratio >=115/100
+  assert.equal(
+    appSrc.includes('(min-width: 1024px) and (min-aspect-ratio: 115/100)'),
+    true
+  );
+  assert.equal(appSrc.includes("window.matchMedia('(min-aspect-ratio: 115/100)')"), true);
+  assert.equal(appSrc.includes('const dockedDesktop = wideDesktop && mqLandscape.matches;'), true);
+
+  // Both docked panels cap width at 42vw so narrow landscape windows stay unobstructed
+  const panelSrc = fs.readFileSync(
+    path.join(root, 'src/components/TowerUpgradeSheetModal.tsx'),
+    'utf8'
+  );
+  assert.equal(panelSrc.match(/max-w-\[42vw\]/g)?.length, 2);
+
+  // Required v0.12.19-alpha keywords highlight in blue
+  const segs = changelogMod.CHANGELOG[0].changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  const blueWords = segs.filter((s) => s.tone === 'system').map((s) => s.text);
+  assert.equal(blueWords.includes('Viewport'), true);
+  assert.equal(blueWords.includes('Upgrade Panel'), true);
 });
 
 

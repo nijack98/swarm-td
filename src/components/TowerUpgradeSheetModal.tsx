@@ -745,7 +745,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
         <aside
           data-testid="docked-turret-panel"
           aria-label="Trap Blueprint Inspector Panel"
-          className="w-[336px] xl:w-[356px] shrink-0 h-full border-l border-[var(--sf-border-strong)] shadow-xl z-20 overflow-hidden"
+          className="w-[336px] xl:w-[356px] max-w-[42vw] shrink-0 h-full border-l border-[var(--sf-border-strong)] shadow-xl z-20 overflow-hidden"
         >
           {barricadeInner}
         </aside>
@@ -1508,7 +1508,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
       <aside
         data-testid="docked-turret-panel"
         aria-label={`${def.name} Inspector Panel`}
-        className="w-[336px] xl:w-[356px] shrink-0 h-full border-l border-[var(--sf-border-strong)] shadow-xl z-20 overflow-hidden"
+        className="w-[336px] xl:w-[356px] max-w-[42vw] shrink-0 h-full border-l border-[var(--sf-border-strong)] shadow-xl z-20 overflow-hidden"
       >
         {combatInner}
       </aside>

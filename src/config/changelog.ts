@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.18-alpha';
+export const CURRENT_VERSION = 'v0.12.19-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -284,6 +284,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  * Only matched keywords are coloured — never entire sentences.
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
+  'Viewport',
   'Field Manual',
   'Next Wave',
   'Cooldown',
@@ -424,6 +425,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.19-alpha',
+    stage: 'Alpha',
+    title: 'Narrow Viewport Battlefield Blackout Fix',
+    type: 'Fix',
+    changes: [
+      'Matched the docked Upgrade Panel breakpoint to the landscape Viewport so narrowed windows never crush the map to zero height.',
+      'Capped side drawer width and guarded minimum canvas height across Trap Blueprint and Turret panels on narrow and mobile screens.',
+      'Kept the Next Wave Cooldown, Field Manual, Trap Slots, and Bootcamp 1x Speed lock untouched.',
+    ],
+  },
   {
     version: 'v0.12.18-alpha',
     stage: 'Alpha',
