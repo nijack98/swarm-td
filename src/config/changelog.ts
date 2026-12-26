@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.8-alpha';
+export const CURRENT_VERSION = 'v0.12.9-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -288,9 +288,11 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Upgrade Panel',
   'Armoury',
   'Labels',
+  'Map Generator',
   'Map Gen',
   'Canals',
   'Refund',
+  'Unlock',
   'Cloud Save',
   'localStorage',
   'Side Panel',
@@ -409,6 +411,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.9-alpha',
+    stage: 'Alpha',
+    title: 'Dedicated Map Generator Star Tile',
+    type: 'Update',
+    changes: [
+      'Removed the repeated Generate a Map button from inside Sectors 1–10 so every sector card stays clean.',
+      'Added a dedicated Star tile after Sector 10 in the selector strip to launch the Map Generator directly.',
+      'Locked the Star tile until Sector 10 is cleared with a clear Unlock prompt and Admin Mode override.',
+    ],
+  },
   {
     version: 'v0.12.8-alpha',
     stage: 'Alpha',

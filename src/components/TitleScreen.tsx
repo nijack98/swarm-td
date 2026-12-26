@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   SkipForward,
   Sparkles,
+  Star,
   Trophy,
   User,
   Wrench,
@@ -150,6 +151,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 }) => {
   const [playStage, setPlayStage] = useState<PlayStage>('biome');
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [mapGenSelected, setMapGenSelected] = useState(false);
   const [manualJumpTarget, setManualJumpTarget] =
     useState<ManualJumpTarget | null>(null);
   const swipeStartXRef = useRef<number | null>(null);
@@ -270,15 +272,37 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     setPlayStage(nextStage);
   };
 
+  const lastSector = LEVEL_DEFS[LEVEL_DEFS.length - 1];
+  const mapGenUnlocked = Boolean(
+    adminMode || (lastSector && getLevelRecord(save, lastSector.id).normalClear)
+  );
+  const totalStripCount = LEVEL_DEFS.length + 1;
+  const activeStripIndex = mapGenSelected ? LEVEL_DEFS.length : currentIndex;
+
+  const selectMapGeneratorTile = () => {
+    if (isDraining) return;
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuTab();
+    getSharedHaptics().uiTap();
+    setDetailsOpen(false);
+    setMapGenSelected(true);
+  };
+
   const switchToLevelIndex = (nextIdx: number) => {
     if (isDraining) return;
-    const wrapped = (nextIdx + LEVEL_DEFS.length) % LEVEL_DEFS.length;
+    const wrapped = (nextIdx + totalStripCount) % totalStripCount;
+    if (wrapped === LEVEL_DEFS.length) {
+      selectMapGeneratorTile();
+      return;
+    }
     const target = LEVEL_DEFS[wrapped];
     if (!target) return;
     const audio = getSharedAudio();
     audio.unlockFromGesture();
     audio.playMenuTab();
     getSharedHaptics().uiTap();
+    setMapGenSelected(false);
     onSelectLevel(target.id);
     if (
       selectedMode === 'endless' &&
@@ -312,7 +336,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     swipeStartXRef.current = null;
     swipeStartYRef.current = null;
     if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.25) {
-      switchToLevelIndex(dx < 0 ? currentIndex + 1 : currentIndex - 1);
+      switchToLevelIndex(dx < 0 ? activeStripIndex + 1 : activeStripIndex - 1);
     }
   };
 
@@ -957,12 +981,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
                   {/* Single Focused Sector Card with Prev/Next Arrows & Horizontal Touch Swipe */}
                   <section
-                    data-testid={`sector-card-${currentLevel.id}`}
-                    aria-label={`Selected Sector: ${currentLevel.name}`}
+                    data-testid={
+                      mapGenSelected
+                        ? 'sector-card-map-gen'
+                        : `sector-card-${currentLevel.id}`
+                    }
+                    aria-label={
+                      mapGenSelected
+                        ? 'Selected Sector: Map Generator'
+                        : `Selected Sector: ${currentLevel.name}`
+                    }
                     onTouchStart={handleCardTouchStart}
                     onTouchEnd={handleCardTouchEnd}
                     onMouseEnter={() => {
-                      if (isPcHoverClear && currentSectorUnseen) {
+                      if (!mapGenSelected && isPcHoverClear && currentSectorUnseen) {
                         onMarkNotificationSeen?.(
                           'play',
                           `sector:${currentLevel.id}`
@@ -970,7 +1002,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       }
                     }}
                     onClick={() => {
-                      if (currentSectorBaseUnseen) {
+                      if (!mapGenSelected && currentSectorBaseUnseen) {
                         onMarkNotificationSeen?.('play', [
                           `sector:${currentLevel.id}`,
                           `mode:${currentLevel.id}:normal`,
@@ -978,7 +1010,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       }
                     }}
                     className={`w-full bg-[var(--sf-surface)] rounded-2xl p-4 sm:p-6 shadow-xl space-y-4 ${
-                      currentSectorUnseen
+                      !mapGenSelected && currentSectorUnseen
                         ? 'border border-[var(--sf-accent-border)]'
                         : 'border border-[var(--sf-border)]'
                     }`}
@@ -989,7 +1021,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         type="button"
                         data-testid="sector-prev-btn"
                         disabled={isDraining}
-                        onClick={() => switchToLevelIndex(currentIndex - 1)}
+                        onClick={() => switchToLevelIndex(activeStripIndex - 1)}
                         aria-label="Previous Sector"
                         className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
                       >
@@ -1002,9 +1034,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             data-testid="sector-counter"
                             className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]"
                           >
-                            SECTOR {currentLevel.index + 1} / {LEVEL_DEFS.length}
+                            {mapGenSelected
+                              ? 'CUSTOM ARENA · ★'
+                              : `SECTOR ${currentLevel.index + 1} / ${LEVEL_DEFS.length}`}
                           </span>
-                          {currentSectorUnseen && (
+                          {!mapGenSelected && currentSectorUnseen && (
                             <NewItemPill
                               label="Unlocked"
                               testId={`sector-unseen-pill-${currentLevel.id}`}
@@ -1012,14 +1046,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           )}
                         </div>
                         <div className="flex items-center justify-center gap-1.5 mt-0.5">
-                          {!currentUnlocked && (
+                          {(mapGenSelected ? !mapGenUnlocked : !currentUnlocked) && (
                             <Lock
                               className="w-4 h-4 text-[var(--sf-text-muted)] shrink-0"
                               aria-hidden="true"
                             />
                           )}
                           <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] truncate leading-tight">
-                            {currentLevel.name}
+                            {mapGenSelected ? 'Map Generator' : currentLevel.name}
                           </h1>
                         </div>
                       </div>
@@ -1028,7 +1062,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         type="button"
                         data-testid="sector-next-btn"
                         disabled={isDraining}
-                        onClick={() => switchToLevelIndex(currentIndex + 1)}
+                        onClick={() => switchToLevelIndex(activeStripIndex + 1)}
                         aria-label="Next Sector"
                         className="w-12 h-12 shrink-0 flex items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40"
                       >
@@ -1036,15 +1070,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       </button>
                     </div>
 
-                    {/* Slim Touch-Friendly 1–10 Sector Quick-Jump Strip */}
+                    {/* Slim Touch-Friendly 1–10 + ★ Sector Quick-Jump Strip */}
                     <div
                       data-testid="sector-quick-jump"
-                      className="grid grid-cols-5 sm:grid-cols-10 gap-1.5"
+                      className="grid grid-cols-6 sm:grid-cols-11 gap-1.5"
                       role="group"
-                      aria-label="Quick-jump to Sector 1 through 10"
+                      aria-label="Quick-jump to Sector 1 through 10 or Map Generator"
                     >
                       {LEVEL_DEFS.map((lvl, idx) => {
-                        const isCurrent = idx === currentIndex;
+                        const isCurrent = !mapGenSelected && idx === currentIndex;
                         const lvlUnlocked = isEffectiveLevelUnlocked(
                           save,
                           lvl.index,
@@ -1143,259 +1177,342 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           </button>
                         );
                       })}
+
+                      {/* Dedicated Star (★) Map Generator Tile */}
+                      <button
+                        type="button"
+                        data-testid="sector-dot-map-gen"
+                        aria-label={`Open Map Generator${mapGenUnlocked ? '' : ' (Locked — Clear Sector 10)'}`}
+                        aria-current={mapGenSelected ? 'true' : undefined}
+                        title={
+                          mapGenUnlocked
+                            ? 'Map Generator — Custom procedural arenas'
+                            : 'Map Generator (Locked — Clear Sector 10 to unlock)'
+                        }
+                        disabled={isDraining}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          selectMapGeneratorTile();
+                        }}
+                        className={`relative min-h-[48px] sm:min-h-[40px] px-1 rounded-lg border font-mono-num text-xs font-bold flex items-center justify-center transition-all active:scale-95 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 ${
+                          mapGenSelected
+                            ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] border-[var(--sf-accent)] shadow-sm'
+                            : mapGenUnlocked
+                              ? 'bg-[var(--sf-surface-2)] text-[var(--sf-star-text)] border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] hover:bg-[var(--sf-surface-hover)]'
+                              : 'bg-[var(--sf-surface-3)]/75 text-[var(--sf-text-muted)] border-[var(--sf-border)] hover:text-[var(--sf-text)]'
+                        }`}
+                      >
+                        <Star
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            mapGenSelected || mapGenUnlocked ? 'fill-current' : ''
+                          }`}
+                        />
+                        {!mapGenUnlocked && !mapGenSelected && (
+                          <Lock
+                            aria-hidden="true"
+                            className="w-2.5 h-2.5 ml-0.5 opacity-80 shrink-0"
+                          />
+                        )}
+                      </button>
                     </div>
 
-                    {/* Clean Unboxed Sector Metadata + Map Size Badge + 5-Star Progress Pips */}
-                    <div className="flex flex-col items-center gap-2.5 pt-2 pb-2.5 border-y border-[var(--sf-border)]">
-                      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-[13px] sm:text-sm font-medium text-[var(--sf-text-secondary)]">
-                        <span
-                          data-testid="sector-map-size-badge"
-                          className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] font-mono-num text-[11px] font-bold text-[var(--sf-text)]"
-                        >
-                          {currentMapSize}
-                        </span>
-                        <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
-                          ·
-                        </span>
-                        <span
-                          data-testid="sector-lane-badge"
-                          className="font-mono-num font-bold text-[var(--sf-text)]"
-                        >
-                          {currentLevel.laneCount} Lanes
-                        </span>
-                        <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
-                          ·
-                        </span>
-                        <span>{displayDifficultyLabel}</span>
-                        {showBestBadge && (
-                          <>
+                    {mapGenSelected ? (
+                      <div
+                        data-testid="map-gen-card-body"
+                        className="flex flex-col items-center text-center gap-3 py-4 border-y border-[var(--sf-border)]"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] flex items-center justify-center">
+                          <Sparkles className="w-6 h-6" aria-hidden="true" />
+                        </div>
+                        <div className="space-y-1 max-w-sm">
+                          <p className="text-sm font-semibold text-[var(--sf-text)]">
+                            Build endless custom arenas with 6 layout archetypes.
+                          </p>
+                          <p className="text-xs text-[var(--sf-text-secondary)] leading-relaxed">
+                            Customize map size, water canals, tall cover, blocking freedom, and share seed codes with friends.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-mono-num font-bold text-[var(--sf-text-secondary)]">
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)]">
+                            6 Archetypes
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)]">
+                            Seed Sharing
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)]">
+                            Live Preview
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {/* Clean Unboxed Sector Metadata + Map Size Badge + 5-Star Progress Pips */}
+                        <div className="flex flex-col items-center gap-2.5 pt-2 pb-2.5 border-y border-[var(--sf-border)]">
+                          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-[13px] sm:text-sm font-medium text-[var(--sf-text-secondary)]">
+                            <span
+                              data-testid="sector-map-size-badge"
+                              className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] font-mono-num text-[11px] font-bold text-[var(--sf-text)]"
+                            >
+                              {currentMapSize}
+                            </span>
                             <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
                               ·
                             </span>
                             <span
-                              data-testid="title-best-biomass"
-                              className={`font-mono-num font-bold ${
-                                isDraining
-                                  ? 'text-[var(--sf-danger-text)] animate-pulse'
-                                  : 'text-[var(--sf-bio-text)]'
-                              }`}
+                              data-testid="sector-lane-badge"
+                              className="font-mono-num font-bold text-[var(--sf-text)]"
                             >
-                              Best {displayedBestBiomass.toLocaleString()} Bio
+                              {currentLevel.laneCount} Lanes
                             </span>
-                          </>
-                        )}
-                      </div>
-
-                      <div
-                        className="flex items-center gap-2"
-                        aria-label={`${displayedLevelStars} of 5 stars earned`}
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <StarGlyph
-                            filled={snap ? displayedLevelStars >= 1 : currentRecord.normalClear}
-                            className="w-5 h-5"
-                          />
-                          <StarGlyph
-                            filled={snap ? displayedLevelStars >= 2 : currentRecord.perfectHp}
-                            className="w-5 h-5"
-                          />
-                          <StarGlyph
-                            filled={snap ? displayedLevelStars >= 3 : currentRecord.speedClear}
-                            className="w-5 h-5"
-                          />
-                          <StarGlyph
-                            filled={snap ? displayedLevelStars >= 4 : currentRecord.hardcoreClear}
-                            hardcore
-                            className="w-5 h-5"
-                          />
-                          <StarGlyph
-                            filled={snap ? displayedLevelStars >= 5 : currentRecord.endlessStar}
-                            endless
-                            className="w-5 h-5"
-                          />
-                        </div>
-                        <span className="font-mono-num text-xs font-bold text-[var(--sf-text-muted)]">
-                          {displayedLevelStars}/5
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Collapsible Details Drawer (collapsed by default) */}
-                    <div>
-                      <button
-                        type="button"
-                        data-testid="sector-details-toggle"
-                        aria-expanded={detailsOpen}
-                        onClick={() => {
-                          const next = !detailsOpen;
-                          const audio = getSharedAudio();
-                          audio.unlockFromGesture();
-                          audio.playMenuToggle(next);
-                          getSharedHaptics().uiTap();
-                          setDetailsOpen(next);
-                        }}
-                        className="w-full min-h-[48px] px-2 flex items-center justify-between gap-2 rounded-xl text-left text-[13px] sm:text-sm font-semibold text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)]"
-                      >
-                        <span>Details &amp; 5-Star Objectives</span>
-                        <ChevronDown
-                          className={`w-4 h-4 shrink-0 text-[var(--sf-text-muted)] transition-transform duration-200 ${
-                            detailsOpen ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-
-                      {detailsOpen && (
-                        <div
-                          data-testid="sector-details-drawer"
-                          className="mt-2 px-2 pb-1 space-y-3"
-                        >
-                          <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] leading-relaxed">
-                            {currentLevel.subtitle}
-                          </p>
+                            <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                              ·
+                            </span>
+                            <span>{displayDifficultyLabel}</span>
+                            {showBestBadge && (
+                              <>
+                                <span aria-hidden="true" className="text-[var(--sf-text-dim)]">
+                                  ·
+                                </span>
+                                <span
+                                  data-testid="title-best-biomass"
+                                  className={`font-mono-num font-bold ${
+                                    isDraining
+                                      ? 'text-[var(--sf-danger-text)] animate-pulse'
+                                      : 'text-[var(--sf-bio-text)]'
+                                  }`}
+                                >
+                                  Best {displayedBestBiomass.toLocaleString()} Bio
+                                </span>
+                              </>
+                            )}
+                          </div>
 
                           <div
-                            data-testid="sector-details-map-size"
-                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-xs"
+                            className="flex items-center gap-2"
+                            aria-label={`${displayedLevelStars} of 5 stars earned`}
                           >
-                            <span className="font-semibold text-[var(--sf-text-secondary)]">
-                              Arena Size
-                            </span>
-                            <span className="font-mono-num font-bold text-[var(--sf-text)] px-2 py-0.5 rounded-full bg-[var(--sf-surface-3)] border border-[var(--sf-border-strong)]">
-                              {currentMapSize}
-                            </span>
-                          </div>
-
-                          <div className="space-y-2 text-[13px] text-[var(--sf-text-secondary)] pt-2 border-t border-[var(--sf-border)]">
-                            <div className="flex items-start gap-2">
+                            <div className="flex items-center gap-1.5">
                               <StarGlyph
-                                filled={currentRecord.normalClear}
-                                className="w-4 h-4 shrink-0 mt-0.5"
+                                filled={snap ? displayedLevelStars >= 1 : currentRecord.normalClear}
+                                className="w-5 h-5"
                               />
-                              <span className="leading-snug">
-                                {currentLevel.challenges.normalClearLabel}
-                              </span>
-                            </div>
-                            <div className="flex items-start gap-2">
                               <StarGlyph
-                                filled={currentRecord.perfectHp}
-                                className="w-4 h-4 shrink-0 mt-0.5"
+                                filled={snap ? displayedLevelStars >= 2 : currentRecord.perfectHp}
+                                className="w-5 h-5"
                               />
-                              <span className="leading-snug">
-                                {currentLevel.challenges.perfectHpLabel}
-                              </span>
-                            </div>
-                            <div className="flex items-start gap-2">
                               <StarGlyph
-                                filled={currentRecord.speedClear}
-                                className="w-4 h-4 shrink-0 mt-0.5"
+                                filled={snap ? displayedLevelStars >= 3 : currentRecord.speedClear}
+                                className="w-5 h-5"
                               />
-                              <span className="leading-snug">
-                                {currentLevel.challenges.speedClearLabel}
-                              </span>
-                            </div>
-                            <div className="flex items-start gap-2">
                               <StarGlyph
-                                filled={currentRecord.hardcoreClear}
+                                filled={snap ? displayedLevelStars >= 4 : currentRecord.hardcoreClear}
                                 hardcore
-                                className="w-4 h-4 shrink-0 mt-0.5"
+                                className="w-5 h-5"
                               />
-                              <span className="leading-snug">
-                                {currentLevel.challenges.hardcoreLabel}
-                              </span>
-                            </div>
-                            <div className="flex items-start gap-2">
                               <StarGlyph
-                                filled={currentRecord.endlessStar}
+                                filled={snap ? displayedLevelStars >= 5 : currentRecord.endlessStar}
                                 endless
-                                className="w-4 h-4 shrink-0 mt-0.5"
+                                className="w-5 h-5"
                               />
-                              <span className="leading-snug text-[var(--sf-admin-text)] font-medium">
-                                {currentLevel.challenges.endlessLabel}
-                              </span>
                             </div>
+                            <span className="font-mono-num text-xs font-bold text-[var(--sf-text-muted)]">
+                              {displayedLevelStars}/5
+                            </span>
                           </div>
                         </div>
-                      )}
-                    </div>
+
+                        {/* Collapsible Details Drawer (collapsed by default) */}
+                        <div>
+                          <button
+                            type="button"
+                            data-testid="sector-details-toggle"
+                            aria-expanded={detailsOpen}
+                            onClick={() => {
+                              const next = !detailsOpen;
+                              const audio = getSharedAudio();
+                              audio.unlockFromGesture();
+                              audio.playMenuToggle(next);
+                              getSharedHaptics().uiTap();
+                              setDetailsOpen(next);
+                            }}
+                            className="w-full min-h-[48px] px-2 flex items-center justify-between gap-2 rounded-xl text-left text-[13px] sm:text-sm font-semibold text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)]"
+                          >
+                            <span>Details &amp; 5-Star Objectives</span>
+                            <ChevronDown
+                              className={`w-4 h-4 shrink-0 text-[var(--sf-text-muted)] transition-transform duration-200 ${
+                                detailsOpen ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+
+                          {detailsOpen && (
+                            <div
+                              data-testid="sector-details-drawer"
+                              className="mt-2 px-2 pb-1 space-y-3"
+                            >
+                              <p className="text-[13px] sm:text-sm text-[var(--sf-text-secondary)] leading-relaxed">
+                                {currentLevel.subtitle}
+                              </p>
+
+                              <div
+                                data-testid="sector-details-map-size"
+                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-xs"
+                              >
+                                <span className="font-semibold text-[var(--sf-text-secondary)]">
+                                  Arena Size
+                                </span>
+                                <span className="font-mono-num font-bold text-[var(--sf-text)] px-2 py-0.5 rounded-full bg-[var(--sf-surface-3)] border border-[var(--sf-border-strong)]">
+                                  {currentMapSize}
+                                </span>
+                              </div>
+
+                              <div className="space-y-2 text-[13px] text-[var(--sf-text-secondary)] pt-2 border-t border-[var(--sf-border)]">
+                                <div className="flex items-start gap-2">
+                                  <StarGlyph
+                                    filled={currentRecord.normalClear}
+                                    className="w-4 h-4 shrink-0 mt-0.5"
+                                  />
+                                  <span className="leading-snug">
+                                    {currentLevel.challenges.normalClearLabel}
+                                  </span>
+                                </div>
+                                <div className="flex items-start gap-2">
+                                  <StarGlyph
+                                    filled={currentRecord.perfectHp}
+                                    className="w-4 h-4 shrink-0 mt-0.5"
+                                  />
+                                  <span className="leading-snug">
+                                    {currentLevel.challenges.perfectHpLabel}
+                                  </span>
+                                </div>
+                                <div className="flex items-start gap-2">
+                                  <StarGlyph
+                                    filled={currentRecord.speedClear}
+                                    className="w-4 h-4 shrink-0 mt-0.5"
+                                  />
+                                  <span className="leading-snug">
+                                    {currentLevel.challenges.speedClearLabel}
+                                  </span>
+                                </div>
+                                <div className="flex items-start gap-2">
+                                  <StarGlyph
+                                    filled={currentRecord.hardcoreClear}
+                                    hardcore
+                                    className="w-4 h-4 shrink-0 mt-0.5"
+                                  />
+                                  <span className="leading-snug">
+                                    {currentLevel.challenges.hardcoreLabel}
+                                  </span>
+                                </div>
+                                <div className="flex items-start gap-2">
+                                  <StarGlyph
+                                    filled={currentRecord.endlessStar}
+                                    endless
+                                    className="w-4 h-4 shrink-0 mt-0.5"
+                                  />
+                                  <span className="leading-snug text-[var(--sf-admin-text)] font-medium">
+                                    {currentLevel.challenges.endlessLabel}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </section>
 
-                  {/* Procedural Map Generator inside Testing Grounds */}
-                  <button
-                    type="button"
-                    data-testid="open-map-generator-btn"
-                    onClick={() => {
-                      const audio = getSharedAudio();
-                      audio.unlockFromGesture();
-                      audio.playMenuModal(true);
-                      getSharedHaptics().uiTap();
-                      onOpenMapGenerator?.();
-                    }}
-                    className="w-full min-h-[52px] px-4 py-2.5 rounded-xl bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] flex items-center justify-center gap-2 font-mono-num text-xs sm:text-[13px] font-bold tracking-wide active:scale-[0.985] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)]"
-                  >
-                    <Sparkles
-                      className="w-4 h-4 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>Generate a Map</span>
-                  </button>
-
-                  {/* Stage 2 Primary CTA: Advance to Stage 3 (Game Mode Select) */}
+                  {/* Stage 2 Primary CTA: Map Generator (on ★ tile) OR Advance to Stage 3 */}
                   <div className="w-full pt-1">
-                    <button
-                      type="button"
-                      data-testid="select-mode-btn"
-                      disabled={deployDisabled}
-                      onClick={() => {
-                        if (currentSectorUnseen) {
-                          onMarkNotificationSeen?.(
-                            'play',
-                            `sector:${currentLevel.id}`
-                          );
-                        }
-                        goToPlayStage('mode', false);
-                      }}
-                      className={`relative w-full flex items-center justify-center gap-2 px-6 min-h-[56px] rounded-2xl active:scale-[0.985] font-display text-2xl font-extrabold tracking-wider uppercase transition-all shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-55 disabled:cursor-not-allowed ${
-                        !currentUnlocked
-                          ? 'bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] shadow-none'
-                          : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
-                      }`}
-                    >
-                      {!currentUnlocked ? (
-                        <>
-                          <Lock className="w-5 h-5 shrink-0" />
-                          <span className="text-lg">
-                            Clear Sector {currentLevel.index} to Unlock
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span>Choose Game Mode</span>
-                          <ChevronRight className="w-6 h-6 shrink-0" />
-                          {!isDraining &&
-                            (isMenuNotificationItemUnseen(
-                              notifSource,
+                    {mapGenSelected ? (
+                      <button
+                        type="button"
+                        data-testid="open-map-generator-btn"
+                        disabled={!mapGenUnlocked || isDraining}
+                        onClick={() => {
+                          if (!mapGenUnlocked) return;
+                          const audio = getSharedAudio();
+                          audio.unlockFromGesture();
+                          audio.playMenuModal(true);
+                          getSharedHaptics().uiTap();
+                          onOpenMapGenerator?.();
+                        }}
+                        className={`relative w-full flex items-center justify-center gap-2 px-6 min-h-[56px] rounded-2xl active:scale-[0.985] font-display text-2xl font-extrabold tracking-wider uppercase transition-all shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-55 disabled:cursor-not-allowed ${
+                          !mapGenUnlocked
+                            ? 'bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] shadow-none'
+                            : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
+                        }`}
+                      >
+                        {!mapGenUnlocked ? (
+                          <>
+                            <Lock className="w-5 h-5 shrink-0" />
+                            <span className="text-lg">Clear Sector 10 to unlock</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-5 h-5 shrink-0" aria-hidden="true" />
+                            <span>Open Map Generator</span>
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="select-mode-btn"
+                        disabled={deployDisabled}
+                        onClick={() => {
+                          if (currentSectorUnseen) {
+                            onMarkNotificationSeen?.(
                               'play',
-                              `mode:${currentLevel.id}:normal`
-                            ) ||
-                              isMenuNotificationItemUnseen(
+                              `sector:${currentLevel.id}`
+                            );
+                          }
+                          goToPlayStage('mode', false);
+                        }}
+                        className={`relative w-full flex items-center justify-center gap-2 px-6 min-h-[56px] rounded-2xl active:scale-[0.985] font-display text-2xl font-extrabold tracking-wider uppercase transition-all shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-55 disabled:cursor-not-allowed ${
+                          !currentUnlocked
+                            ? 'bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] shadow-none'
+                            : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
+                        }`}
+                      >
+                        {!currentUnlocked ? (
+                          <>
+                            <Lock className="w-5 h-5 shrink-0" />
+                            <span className="text-lg">
+                              Clear Sector {currentLevel.index} to Unlock
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span>Choose Game Mode</span>
+                            <ChevronRight className="w-6 h-6 shrink-0" />
+                            {!isDraining &&
+                              (isMenuNotificationItemUnseen(
                                 notifSource,
                                 'play',
-                                `mode:${currentLevel.id}:hardcore`
+                                `mode:${currentLevel.id}:normal`
                               ) ||
-                              isMenuNotificationItemUnseen(
-                                notifSource,
-                                'play',
-                                `mode:${currentLevel.id}:endless`
-                              )) && (
-                              <NotificationDot
-                                onAccentFill
-                                testId="select-mode-unseen-dot"
-                                className="absolute top-2.5 right-3"
-                              />
-                            )}
-                        </>
-                      )}
-                    </button>
+                                isMenuNotificationItemUnseen(
+                                  notifSource,
+                                  'play',
+                                  `mode:${currentLevel.id}:hardcore`
+                                ) ||
+                                isMenuNotificationItemUnseen(
+                                  notifSource,
+                                  'play',
+                                  `mode:${currentLevel.id}:endless`
+                                )) && (
+                                <NotificationDot
+                                  onAccentFill
+                                  testId="select-mode-unseen-dot"
+                                  className="absolute top-2.5 right-3"
+                                />
+                              )}
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
