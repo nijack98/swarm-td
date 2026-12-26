@@ -1193,9 +1193,15 @@ export class SwarmEngine {
           : null,
       inspectedSellRefund:
         this.inspectedTowerId !== null
-          ? computeSellRefund(
-              this.findTowerByInstanceId(this.inspectedTowerId)?.totalInvested ?? 0
-            )
+          ? (() => {
+              const inspected = this.findTowerByInstanceId(this.inspectedTowerId);
+              return inspected
+                ? computeSellRefund(
+                    inspected.totalInvested,
+                    this.hasPurchasedUpgradesForSell(inspected)
+                  )
+                : null;
+            })()
           : null,
       retargetingMortar: this.retargetingMortar,
       rafActive: this.rafId !== 0,
@@ -3363,12 +3369,27 @@ export class SwarmEngine {
     return true;
   }
 
+  private hasPurchasedUpgradesForSell(st: PlacedTower): boolean {
+    const def = TOWER_BY_ID[st.towerId];
+    if (!def) return true;
+    if (st.barricadeSlotId !== null || def.archetype === 'barricade') {
+      if (st.barricadeBranch !== null || st.barricadeTier > 0) return true;
+      if (st.mountedTowerId !== null) {
+        const mounted = this.findTowerByInstanceId(st.mountedTowerId);
+        if (mounted) return this.hasPurchasedUpgradesForSell(mounted);
+      }
+      return false;
+    }
+    return countPurchasedTrackUpgrades(def, st.trackRanks) > 0;
+  }
+
   sellInspectedTower(): boolean {
     if (!this.isInteractiveMatch() || this.inspectedTowerId === null) return false;
     if (this.level.isTutorial) return false;
     const idx = this.placedTowers.findIndex((t) => t.instanceId === this.inspectedTowerId);
     if (idx < 0) return false;
     const st = this.placedTowers[idx];
+    const hasUpgrades = this.hasPurchasedUpgradesForSell(st);
 
     let totalToRefund = st.totalInvested;
     const removedIds: number[] = [st.instanceId];
@@ -3395,7 +3416,7 @@ export class SwarmEngine {
     }
     this.undoStack = pruneUndoStackForRemovedTowers(this.undoStack, removedIds);
 
-    const refund = computeSellRefund(totalToRefund);
+    const refund = computeSellRefund(totalToRefund, hasUpgrades);
     this.cash += refund;
 
     if (st.barricadeSlotId) {
@@ -10883,7 +10904,10 @@ export class SwarmEngine {
       targetPriority: st.targetPriority,
       kills: st.kills,
       totalInvested: totalInvestedWithMounted,
-      sellRefund: computeSellRefund(totalInvestedWithMounted),
+      sellRefund: computeSellRefund(
+        totalInvestedWithMounted,
+        this.hasPurchasedUpgradesForSell(st)
+      ),
       minRange,
       mortarTargetX: st.mortarTargetX,
       mortarTargetY: st.mortarTargetY,

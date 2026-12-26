@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.7-alpha';
+export const CURRENT_VERSION = 'v0.12.8-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -288,6 +288,9 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Upgrade Panel',
   'Armoury',
   'Labels',
+  'Map Gen',
+  'Canals',
+  'Refund',
   'Cloud Save',
   'localStorage',
   'Side Panel',
@@ -406,6 +409,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.8-alpha',
+    stage: 'Alpha',
+    title: 'Canals Map Gen Fix & Full Base-Turret Refund',
+    type: 'Fix',
+    changes: [
+      'Fixed Map Gen Canals to build real elongated water channels ready for Gunboat placement with aligned shorelines.',
+      'Selling an un-upgraded turret now gives a 100% Refund of its purchase cost, returning to 70% once upgraded.',
+      'Kept path reachability checks and PC Ctrl+Z Undo working cleanly across both desktop and mobile.',
+    ],
+  },
   {
     version: 'v0.12.7-alpha',
     stage: 'Alpha',

@@ -93,7 +93,12 @@ export function getMaxTrackUpgrades(def: TowerDef): number {
   return MAX_TOTAL_COMBAT_UPGRADES;
 }
 
-export function computeSellRefund(totalInvested: number): number {
+export function computeSellRefund(
+  totalInvested: number,
+  hasUpgrades = true
+): number {
+  const safe = Math.max(0, Math.round(totalInvested));
+  if (!hasUpgrades) return safe;
   return Math.max(0, Math.round(totalInvested * SELL_REFUND_RATE));
 }
 

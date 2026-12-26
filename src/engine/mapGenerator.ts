@@ -2110,45 +2110,108 @@ function hasValidGunboatSpotInZone(zone: WaterZoneDef, level: LevelDef): boolean
   return validateTowerPlacement(center.x, center.y, GUNBOAT_RADIUS, 'water', probeLevel, []).valid;
 }
 
-function generateCanals(level: LevelDef, symmetry: boolean, rng: () => number): WaterZoneDef[] {
+function generateCanals(
+  level: LevelDef,
+  symmetry: boolean,
+  rng: () => number,
+  preferredRects: RectShape[] = []
+): WaterZoneDef[] {
   const { mapWidth: W, mapHeight: H } = level;
   const targetCount = level.mapSize === 'small' ? 2 : level.mapSize === 'medium' ? 3 : 4;
   const zones: WaterZoneDef[] = [];
 
-  for (let attempt = 0; attempt < 110 && zones.length < targetCount; attempt++) {
-    const isCanal = rng() < 0.5;
-    const width = round1(isCanal ? 92 + rng() * 68 : 64 + rng() * 36);
-    const height = round1(isCanal ? 56 + rng() * 20 : 60 + rng() * 28);
-    const x = round1(20 + rng() * Math.max(10, W - width - 40));
-    const y = round1(18 + rng() * Math.max(10, H - height - 36));
-    const shape: TerrainShape = { kind: 'rect', x, y, width, height };
-
-    if (zones.some((z) => shapesTooClose(z.shape, shape, 20))) continue;
+  // 1. Honor archetype-aligned spanning canal rects first (e.g. Canal / Bridge Crossing)
+  for (const r of preferredRects) {
+    if (zones.length >= targetCount) break;
+    const isHoriz = r.width >= r.height;
+    const thick = round1(
+      clamp(isHoriz ? r.height : r.width, Math.max(GUNBOAT_RADIUS * 2 + 18, 62), 92)
+    );
+    const shape: RectShape = isHoriz
+      ? {
+          kind: 'rect',
+          x: r.x,
+          y: round1(clamp(r.y + (r.height - thick) * 0.5, 12, H - thick - 12)),
+          width: r.width,
+          height: thick,
+        }
+      : {
+          kind: 'rect',
+          x: round1(clamp(r.x + (r.width - thick) * 0.5, 12, W - thick - 12)),
+          y: r.y,
+          width: thick,
+          height: r.height,
+        };
     const cand: WaterZoneDef = { id: `gen_w_${zones.length}`, label: 'CANAL', shape };
-    if (!hasValidGunboatSpotInZone(cand, level)) continue;
+    if (shapeWithinBounds(shape, W, H, 4) && hasValidGunboatSpotInZone(cand, level)) {
+      zones.push(cand);
+    }
+  }
+
+  // 2. Generate recognizable elongated horizontal & vertical water canal channels (aspect >= 2.2)
+  const addChannelCandidate = (shape: RectShape): boolean => {
+    if (!shapeWithinBounds(shape, W, H, 8)) return false;
+    if (zones.some((z) => shapesTooClose(z.shape, shape, 22))) return false;
+    const cand: WaterZoneDef = { id: `gen_w_${zones.length}`, label: 'CANAL', shape };
+    if (!hasValidGunboatSpotInZone(cand, level)) return false;
     zones.push(cand);
+    return true;
+  };
+
+  for (let attempt = 0; attempt < 160 && zones.length < targetCount; attempt++) {
+    const horiz = rng() < 0.5;
+    const thick = round1(62 + rng() * 20); // Wide enough for Gunboats (r=22) with crisp shorelines
+    const minLen = Math.max(Math.round(thick * 2.4), 165);
+    const maxLen = horiz
+      ? Math.max(minLen + 20, Math.round(W * 0.72))
+      : Math.max(minLen + 20, Math.round(H * 0.78));
+    const len = round1(Math.min(maxLen, minLen + rng() * (maxLen - minLen)));
+    const width = horiz ? len : thick;
+    const height = horiz ? thick : len;
+    if (width > W - 32 || height > H - 28) continue;
+
+    const x = round1(16 + rng() * Math.max(1, W - width - 32));
+    const y = round1(14 + rng() * Math.max(1, H - height - 28));
+    const shape: RectShape = { kind: 'rect', x, y, width, height };
+    if (!addChannelCandidate(shape)) continue;
 
     if (symmetry && zones.length < targetCount) {
-      const mx = round1(clamp(x, 20, W - width - 20));
-      const my = round1(clamp(H - y - height, 18, H - height - 18));
-      const mShape: TerrainShape = { kind: 'rect', x: mx, y: my, width, height };
-      if (!zones.some((z) => shapesTooClose(z.shape, mShape, 18))) {
-        const mCand: WaterZoneDef = { id: `gen_w_${zones.length}`, label: 'CANAL', shape: mShape };
-        if (hasValidGunboatSpotInZone(mCand, level)) {
-          zones.push(mCand);
+      const mx = horiz ? x : round1(clamp(W - x - width, 16, W - width - 16));
+      const my = horiz ? round1(clamp(H - y - height, 14, H - height - 14)) : y;
+      addChannelCandidate({ kind: 'rect', x: mx, y: my, width, height });
+    }
+  }
+
+  // 3. Deterministic elongated canal sweep fallback (prioritizes true long channels over small ponds)
+  if (zones.length < 2) {
+    const sweeps: Array<{ horiz: boolean; len: number; thick: number }> = [
+      { horiz: true, len: Math.min(Math.round(W * 0.62), 360), thick: 64 },
+      { horiz: false, len: Math.min(Math.round(H * 0.68), 320), thick: 64 },
+      { horiz: true, len: 184, thick: 62 },
+      { horiz: false, len: 184, thick: 62 },
+      { horiz: true, len: 140, thick: 60 },
+      { horiz: false, len: 140, thick: 60 },
+    ];
+    for (const sw of sweeps) {
+      if (zones.length >= 2) break;
+      const width = sw.horiz ? sw.len : sw.thick;
+      const height = sw.horiz ? sw.thick : sw.len;
+      if (width > W - 24 || height > H - 24) continue;
+      for (let gx = 14; gx <= W - width - 14 && zones.length < 2; gx += 32) {
+        for (let gy = 14; gy <= H - height - 14 && zones.length < 2; gy += 32) {
+          addChannelCandidate({ kind: 'rect', x: gx, y: gy, width, height });
         }
       }
     }
   }
 
-  // Deterministic grid sweep fallback
-  if (zones.length < 2) {
-    const pw = 60;
-    const ph = 54;
-    for (let gx = 16; gx <= W - pw - 16 && zones.length < 2; gx += 26) {
-      for (let gy = 16; gy <= H - ph - 16 && zones.length < 2; gy += 26) {
+  // 4. Last-resort basin fallback only if the arena layout genuinely leaves zero room for a canal
+  if (zones.length < 1) {
+    const pw = 64;
+    const ph = 58;
+    for (let gx = 16; gx <= W - pw - 16 && zones.length < 1; gx += 24) {
+      for (let gy = 16; gy <= H - ph - 16 && zones.length < 1; gy += 24) {
         const shape: TerrainShape = { kind: 'rect', x: gx, y: gy, width: pw, height: ph };
-        if (zones.some((z) => shapesTooClose(z.shape, shape, 16))) continue;
         const cand: WaterZoneDef = { id: `gen_w_${zones.length}`, label: 'BASIN', shape };
         if (hasValidGunboatSpotInZone(cand, level)) {
           zones.push(cand);
@@ -2977,7 +3040,7 @@ function buildLevelFromSeed(
   if (effectiveWaterStyle === 'river_bridges') {
     level.waterZones = generateRiverAndBridges(level, topo.preferredWaterRects, norm.symmetry, rng);
   } else if (effectiveWaterStyle === 'canals') {
-    level.waterZones = generateCanals(level, norm.symmetry, rng);
+    level.waterZones = generateCanals(level, norm.symmetry, rng, topo.preferredWaterRects);
   }
 
   if (norm.coverDensity !== 'none') {

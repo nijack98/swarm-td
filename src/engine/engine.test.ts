@@ -2874,13 +2874,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.7-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.7-alpha');
-  assert.equal(CHANGELOG.length, 52);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.8-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.8-alpha');
+  assert.equal(CHANGELOG.length, 53);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.8-alpha',
       'v0.12.7-alpha',
       'v0.12.6-alpha',
       'v0.12.5-alpha',
@@ -6965,6 +6966,65 @@ test('v0.12.7-alpha Plain-English Upgrade Labels & Concise Descriptions Across A
       assert.ok(!bannedSet.has(upg.name), `Barricade ${branch.id} kept jargon name: ${upg.name}`);
       assert.ok(upg.description.length <= 90, `Barricade ${branch.id} tier ${upg.tier} desc too long`);
     }
+  }
+});
+
+test('v0.12.8-alpha Canals Generator Water Channels & 100% Un-Upgraded Turret Sell Refund', () => {
+  // 1. Un-upgraded turrets refund 100%; upgraded turrets refund standard 70%
+  assert.equal(computeSellRefund(60, false), 60);
+  assert.equal(computeSellRefund(135, false), 135);
+  assert.equal(computeSellRefund(60, true), Math.round(60 * SELL_REFUND_RATE));
+  assert.equal(computeSellRefund(200, true), Math.round(200 * SELL_REFUND_RATE));
+  // Backward-compatible default remains standard partial refund
+  assert.equal(computeSellRefund(100), Math.round(100 * SELL_REFUND_RATE));
+
+  // 2. Canals water style produces real elongated water channels (kind 'canal' or 'river')
+  //    with valid Gunboat spots and full BFS path connectivity
+  const archetypes: ConcreteGeneratorArchetype[] = [
+    'canal_crossing',
+    'serpent',
+    'split_fork',
+    'pincer',
+    'open_arena',
+  ];
+  for (const archetype of archetypes) {
+    const lvl = generateProceduralMap({
+      size: 'medium',
+      archetype,
+      blockingFreedom: 'mixed',
+      waterStyle: 'canals',
+      coverDensity: 'light',
+      seed: 0x51a7c + archetypes.indexOf(archetype) * 131,
+    });
+    assert.ok(lvl.waterZones.length >= 1, `${archetype} with canals must emit water zones`);
+
+    const elongated = lvl.waterZones.filter((wz) => {
+      if (wz.shape.kind !== 'rect') return false;
+      const aspect = Math.max(
+        wz.shape.width / wz.shape.height,
+        wz.shape.height / wz.shape.width
+      );
+      return aspect >= 1.9;
+    });
+    assert.ok(
+      elongated.length >= 1,
+      `${archetype} with canals must produce at least one elongated water channel`
+    );
+
+    // Every water zone produces a valid canal/river shoreline polygon matching water bounds
+    for (const wz of elongated) {
+      const poly = getWaterZoneShorelinePolygon(wz, lvl.mapWidth, lvl.mapHeight);
+      assert.ok(
+        poly.kind === 'canal' || poly.kind === 'river',
+        `Expected canal/river shoreline kind for ${wz.id}, got ${poly.kind}`
+      );
+      assert.ok(poly.pts.length >= 8);
+    }
+
+    // BFS route table stays completely connected from all spawns to base
+    const graph = compileLevelGraph(lvl);
+    const route = computeRouteTable(graph, new Set());
+    assert.equal(route.allSpawnsConnected, true, `${archetype} canals must keep all routes open`);
   }
 });
 
