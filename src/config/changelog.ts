@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.12.15-alpha';
+export const CURRENT_VERSION = 'v0.12.16-alpha';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -284,6 +284,9 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  * Only matched keywords are coloured — never entire sentences.
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
+  'Field Manual',
+  'Next Wave',
+  'Cooldown',
   'Error Boundary',
   'Defeat Summary',
   'Auto-Guide',
@@ -421,6 +424,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.12.16-alpha',
+    stage: 'Alpha',
+    title: 'Interactive Field Manual & 3s Next Wave Cooldown',
+    type: 'Update',
+    changes: [
+      'Merged the interactive Field Manual with 6 animated Basics demos and an opaque sticky tab header.',
+      'Added a 3-second real-time Cooldown after pressing Next Wave or W to prevent spam-calling cash bonuses.',
+      'Displayed a clean countdown bar on Next Wave while keeping Auto-Wave, restarts, and Bootcamp prompts smooth.',
+    ],
+  },
   {
     version: 'v0.12.15-alpha',
     stage: 'Alpha',

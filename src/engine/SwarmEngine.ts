@@ -33,6 +33,7 @@ import {
   InspectedTowerInfo,
   LevelDef,
   MapObstacleDef,
+  NEXT_WAVE_COOLDOWN_SECONDS,
   PendingPlacementInfo,
   PlayerModifiers,
   RunOutcome,
@@ -443,6 +444,7 @@ export class SwarmEngine {
   private bossWarningRole = '';
   private bossWarningTimer = 0;
   private nextWaveCountdown = 0;
+  private callWaveCooldown = 0;
   private autoWave = false;
   private waitingBetweenWaves = false;
   private currentWaveTotalEnemies = 0;
@@ -717,6 +719,7 @@ export class SwarmEngine {
     this.spawningComplete = false;
     this.waitingBetweenWaves = false;
     this.nextWaveCountdown = 0;
+    this.callWaveCooldown = 0;
     this.currentWaveIdx = 0;
     this.currentWaveTotalEnemies = 0;
     this.currentWaveProgressPeak = 0;
@@ -1275,6 +1278,7 @@ export class SwarmEngine {
 
   callNextWaveEarly(): void {
     if (!this.isInteractiveMatch() || this.isBarricadeSetupPhase) return;
+    if (this.callWaveCooldown > 0) return;
     if (this.level.isTutorial) {
       if (
         !this.isPrepPhase &&
@@ -1333,6 +1337,7 @@ export class SwarmEngine {
       }
     }
     this.launchWave(this.currentWaveIdx);
+    this.callWaveCooldown = NEXT_WAVE_COOLDOWN_SECONDS;
     this.audio.playWaveStart();
     if (bonus > 0) {
       this.callbacks.onToast(
@@ -4616,6 +4621,13 @@ export class SwarmEngine {
     }
 
     if (this.screen === 'playing' || this.attractMode) {
+      if (this.screen === 'playing' && this.callWaveCooldown > 0) {
+        const prevCeil = Math.ceil(this.callWaveCooldown);
+        this.callWaveCooldown = Math.max(0, this.callWaveCooldown - rawDt);
+        if (Math.ceil(this.callWaveCooldown) !== prevCeil) {
+          this.emitHud(true);
+        }
+      }
       if (this.screen === 'playing' && this.bossWarningTimer > 0) {
         this.bossWarningTimer = Math.max(0, this.bossWarningTimer - rawDt);
         if (this.bossWarningTimer === 0) {
@@ -4797,6 +4809,9 @@ export class SwarmEngine {
       if (hasMoreWaves && !this.waitingBetweenWaves) {
         this.waitingBetweenWaves = true;
         this.currentWaveProgressPeak = 1;
+        if (this.level.isTutorial) {
+          this.callWaveCooldown = 0;
+        }
         this.nextWaveCountdown =
           this.autoWave && !this.level.isTutorial ? AUTO_WAVE_BREATHER_SECONDS : 0;
         this.emitHud(true);
@@ -11308,13 +11323,16 @@ export class SwarmEngine {
       speed: this.speed,
       elapsedSeconds: this.elapsedSeconds,
       nextWaveCountdown: Math.max(0, this.nextWaveCountdown),
-      canCallWave: this.level.isTutorial
-        ? hasMoreWaves &&
-          (this.isPrepPhase ||
-            (this.waitingBetweenWaves &&
-              this.enemies.aliveCount === 0 &&
-              this.activeStreams.length === 0))
-        : hasMoreWaves,
+      callWaveCooldown: Math.max(0, this.callWaveCooldown),
+      canCallWave:
+        this.callWaveCooldown <= 0 &&
+        (this.level.isTutorial
+          ? hasMoreWaves &&
+            (this.isPrepPhase ||
+              (this.waitingBetweenWaves &&
+                this.enemies.aliveCount === 0 &&
+                this.activeStreams.length === 0))
+          : hasMoreWaves),
       earlyCallBonus: liveBonus.bonus,
       maxEarlyCallBonus: liveBonus.maxBonus,
       waveProgress: liveBonus.progress,

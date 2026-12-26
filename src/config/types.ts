@@ -799,6 +799,8 @@ export interface HudSnapshot {
   speed: SimSpeed;
   elapsedSeconds: number;
   nextWaveCountdown: number; // seconds until auto next wave, 0 if none or prep
+  /** Real-time anti-spam cooldown remaining on the Next Wave button (0..NEXT_WAVE_COOLDOWN_SECONDS). */
+  callWaveCooldown?: number;
   canCallWave: boolean;
   earlyCallBonus: number;
   maxEarlyCallBonus: number;
@@ -820,6 +822,9 @@ export interface HudSnapshot {
   /** Live tutorial completion counters pushed to the Bootcamp overlay. */
   tutorialSummary?: TutorialRuntimeSummary | null;
 }
+
+/** Real-time cooldown (seconds) applied after manually calling a wave to prevent spam-calling bonuses. */
+export const NEXT_WAVE_COOLDOWN_SECONDS = 3.0;
 
 export interface BossSpawnWarningInfo {
   name: string;

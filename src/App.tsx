@@ -161,6 +161,7 @@ const INITIAL_HUD: HudSnapshot = {
   speed: 1,
   elapsedSeconds: 0,
   nextWaveCountdown: 0,
+  callWaveCooldown: 0,
   canCallWave: true,
   earlyCallBonus: 0,
   maxEarlyCallBonus: 0,

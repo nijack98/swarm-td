@@ -2891,13 +2891,14 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.15-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.12.15-alpha');
-  assert.equal(CHANGELOG.length, 60);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.12.16-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.12.16-alpha');
+  assert.equal(CHANGELOG.length, 61);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.12.16-alpha',
       'v0.12.15-alpha',
       'v0.12.14-alpha',
       'v0.12.13-alpha',
@@ -7693,4 +7694,57 @@ test('Interactive Field Manual: opaque sticky tab bar, concise 1-line Basics cop
   assert.equal(cssSrc.includes('.manual-spotlight-sweep'), true);
   assert.equal(cssSrc.includes('animation: none !important;'), true);
 });
+
+test('v0.12.16-alpha 3-second Next Wave Cooldown & Blue Changelog Highlights', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const typesMod = await import('../config/types');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  // 1. Single source-of-truth cooldown constant is 3.0 seconds
+  assert.equal(typesMod.NEXT_WAVE_COOLDOWN_SECONDS, 3.0);
+
+  // 2. Engine blocks spam-calls, ticks cooldown in real time, resets on start/restart, and clears on Bootcamp wave clear
+  const engineSrc = fs.readFileSync(
+    path.join(root, 'src/engine/SwarmEngine.ts'),
+    'utf8'
+  );
+  assert.equal(engineSrc.includes('if (this.callWaveCooldown > 0) return;'), true);
+  assert.equal(
+    engineSrc.includes('this.callWaveCooldown = NEXT_WAVE_COOLDOWN_SECONDS;'),
+    true
+  );
+  assert.equal(
+    engineSrc.includes('Math.max(0, this.callWaveCooldown - rawDt)'),
+    true
+  );
+  assert.equal(engineSrc.includes('this.callWaveCooldown = 0;'), true);
+  assert.equal(
+    engineSrc.includes('callWaveCooldown: Math.max(0, this.callWaveCooldown)'),
+    true
+  );
+  assert.equal(engineSrc.includes('this.callWaveCooldown <= 0 &&'), true);
+
+  // 3. GameHud shows disabled state, countdown text, and theme-aware cooldown fill
+  const hudSrc = fs.readFileSync(
+    path.join(root, 'src/components/GameHud.tsx'),
+    'utf8'
+  );
+  assert.equal(hudSrc.includes('disabled={!hud.canCallWave || isOnCallCooldown}'), true);
+  assert.equal(hudSrc.includes('data-testid="call-wave-cooldown-fill"'), true);
+  assert.equal(hudSrc.includes('data-testid="call-wave-cooldown-timer"'), true);
+  assert.equal(hudSrc.includes('bg-[var(--sf-accent)]/25'), true);
+  assert.equal(hudSrc.includes('{callCooldownSeconds}s'), true);
+
+  // 4. Required v0.12.16-alpha keywords highlight in blue
+  const segs = changelogMod.CHANGELOG[0].changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  const blueWords = segs.filter((s) => s.tone === 'system').map((s) => s.text);
+  assert.equal(blueWords.includes('Field Manual'), true);
+  assert.equal(blueWords.includes('Next Wave'), true);
+  assert.equal(blueWords.includes('Cooldown'), true);
+});
+
 

@@ -13,7 +13,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { HudSnapshot, SimSpeed } from '../config/types';
+import {
+  HudSnapshot,
+  NEXT_WAVE_COOLDOWN_SECONDS,
+  SimSpeed,
+} from '../config/types';
 import { SpeedDial } from './SpeedDial';
 
 interface TopHudBarProps {
@@ -310,6 +314,14 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
   const hasBonus = hud.earlyCallBonus > 0;
   const isFinalWaveReached =
     hud.mode !== 'endless' && hud.wave >= hud.totalWaves;
+  const callWaveCooldown = Math.max(0, hud.callWaveCooldown ?? 0);
+  const isOnCallCooldown =
+    !hud.isPrepPhase && !isFinalWaveReached && callWaveCooldown > 0;
+  const callCooldownSeconds = Math.max(1, Math.ceil(callWaveCooldown));
+  const callCooldownPct = Math.max(
+    0,
+    Math.min(100, (callWaveCooldown / NEXT_WAVE_COOLDOWN_SECONDS) * 100)
+  );
 
   return (
     <div className="relative z-30 shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 h-12 [@media(max-height:460px)]:h-10 bg-[var(--sf-surface)] border-t border-[var(--sf-border)]">
@@ -391,22 +403,26 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
           type="button"
           tabIndex={-1}
           data-testid="call-wave-btn"
-          disabled={!hud.canCallWave}
+          data-cooldown={isOnCallCooldown ? 'true' : 'false'}
+          disabled={!hud.canCallWave || isOnCallCooldown}
           onClick={(e) => {
             e.currentTarget.blur();
+            if (isOnCallCooldown) return;
             onCallWave();
           }}
           aria-label={
             hud.isPrepPhase
               ? 'Start Wave 1'
-              : !hud.canCallWave
-                ? isFinalWaveReached
-                  ? 'Final Wave'
-                  : 'Clear current wave first'
-                : `Call next wave, bonus $${hud.earlyCallBonus}`
+              : isOnCallCooldown
+                ? `Next wave ready in ${callCooldownSeconds} second${callCooldownSeconds === 1 ? '' : 's'}`
+                : !hud.canCallWave
+                  ? isFinalWaveReached
+                    ? 'Final Wave'
+                    : 'Clear current wave first'
+                  : `Call next wave, bonus $${hud.earlyCallBonus}`
           }
-          className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 h-9 rounded-lg text-xs sm:text-sm font-display font-bold tracking-wide uppercase transition-colors whitespace-nowrap ${
-            !hud.canCallWave
+          className={`relative overflow-hidden flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 h-9 rounded-lg text-xs sm:text-sm font-display font-bold tracking-wide uppercase transition-colors whitespace-nowrap ${
+            !hud.canCallWave || isOnCallCooldown
               ? 'bg-[var(--sf-surface-3)] text-[var(--sf-text-dim)] border border-[var(--sf-border)] cursor-not-allowed'
               : hud.isPrepPhase
                 ? 'bg-emerald-600 hover:bg-emerald-500 text-white active:scale-[0.98]'
@@ -415,32 +431,55 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
                   : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] active:scale-[0.98]'
           }`}
         >
-          {hud.isPrepPhase ? (
-            <>
-              <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-              <span>Start Wave 1</span>
-            </>
-          ) : !hud.canCallWave ? (
-            <span>{isFinalWaveReached ? 'Final Wave' : 'Wave Active'}</span>
-          ) : (
-            <>
-              <FastForward className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span>
-                {hud.mode === 'endless' ? `Wave ${hud.wave + 1}` : 'Next Wave'}
-              </span>
-              <span
-                data-testid="early-bonus-readout"
-                data-zero={hasBonus ? 'false' : 'true'}
-                className={`font-mono-num text-[10px] sm:text-xs px-1 py-0.5 rounded leading-none transition-colors ${
-                  hasBonus
-                    ? 'bg-black/15 font-extrabold'
-                    : 'bg-black/20 opacity-75 font-semibold'
-                }`}
-              >
-                (+${hud.earlyCallBonus})
-              </span>
-            </>
+          {isOnCallCooldown && (
+            <span
+              aria-hidden="true"
+              data-testid="call-wave-cooldown-fill"
+              className="absolute inset-y-0 left-0 bg-[var(--sf-accent)]/25 transition-[width] duration-100 ease-linear pointer-events-none"
+              style={{ width: `${callCooldownPct}%` }}
+            />
           )}
+          <span className="relative z-10 flex items-center gap-1 sm:gap-1.5">
+            {hud.isPrepPhase ? (
+              <>
+                <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                <span>Start Wave 1</span>
+              </>
+            ) : isOnCallCooldown ? (
+              <>
+                <FastForward className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 opacity-60" />
+                <span>
+                  {hud.mode === 'endless' ? `Wave ${hud.wave + 1}` : 'Next Wave'}
+                </span>
+                <span
+                  data-testid="call-wave-cooldown-timer"
+                  className="font-mono-num text-[10px] sm:text-xs px-1.5 py-0.5 rounded leading-none bg-[var(--sf-surface)]/80 border border-[var(--sf-border)] text-[var(--sf-text)] font-extrabold"
+                >
+                  {callCooldownSeconds}s
+                </span>
+              </>
+            ) : !hud.canCallWave ? (
+              <span>{isFinalWaveReached ? 'Final Wave' : 'Wave Active'}</span>
+            ) : (
+              <>
+                <FastForward className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>
+                  {hud.mode === 'endless' ? `Wave ${hud.wave + 1}` : 'Next Wave'}
+                </span>
+                <span
+                  data-testid="early-bonus-readout"
+                  data-zero={hasBonus ? 'false' : 'true'}
+                  className={`font-mono-num text-[10px] sm:text-xs px-1 py-0.5 rounded leading-none transition-colors ${
+                    hasBonus
+                      ? 'bg-black/15 font-extrabold'
+                      : 'bg-black/20 opacity-75 font-semibold'
+                  }`}
+                >
+                  (+${hud.earlyCallBonus})
+                </span>
+              </>
+            )}
+          </span>
         </button>
       </div>
     </div>
