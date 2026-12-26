@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.13.1-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.13.1-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.13.2-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.13.2-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Iron Curtain');
-  assert.equal(CHANGELOG.length, 68);
+  assert.equal(CHANGELOG.length, 69);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.13.2-alpha',
       'v0.13.1-alpha',
       'v0.13.0-alpha',
       'v0.12.21-alpha',
@@ -8200,14 +8201,120 @@ test('v0.13.1-alpha First-Defeat Armoury Guided Tour: Persistence, Tether Spotli
   assert.equal(settingsSrc.includes('min-h-[48px]'), true);
 
   // 4. v0.13.1-alpha changelog highlights Armoury, Tutorial & Biomass in blue
-  const top = changelogMod.CHANGELOG[0];
-  assert.equal(top.version, 'v0.13.1-alpha');
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.13.1-alpha');
-  const segs = top.changes.flatMap((line) =>
+  const v131 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.13.1-alpha')!;
+  assert.ok(v131, 'Missing v0.13.1-alpha changelog entry');
+  const segs = v131.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
   const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
   for (const kw of ['Armoury', 'Tutorial', 'Biomass']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
+test('v0.13.2-alpha Export / Import Save Code Tool: Round-Trip, Checksum Validation, 1-Step Confirm & Theme Tokens', async () => {
+  const progMod = await import('./progression');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+  const settingsSrc = fs.readFileSync(path.join(root, 'src/components/SettingsModal.tsx'), 'utf8');
+
+  // 1. Round-trip preserves progress, Biomass, Armoury upgrades, tour flags, settings, and account
+  const sample = progMod.createDefaultSave();
+  sample.biomassBank = 12345;
+  sample.turretUpgradeRanks = { 'vulcan:damage': 4, 'pyro:damage': 2 };
+  sample.tutorialCompleted = true;
+  sample.hasSeenArmouryTour = true;
+  sample.firstDefeatArmouryGuideSeen = true;
+  if (sample.settings) {
+    sample.settings.gameplayVolume = 0.42;
+    sample.settings.uiVolume = 0.65;
+  }
+  if (sample.account) {
+    sample.account.username = 'IronCmdr';
+  }
+
+  const code = progMod.exportSaveCode(sample);
+  assert.equal(code.startsWith('SF1:'), true);
+  assert.equal(code.includes('.'), true);
+
+  const imported = progMod.importSaveCode(code);
+  assert.equal(imported.ok, true);
+  if (imported.ok) {
+    assert.equal(imported.save.biomassBank, 12345);
+    assert.equal(imported.save.turretUpgradeRanks?.['vulcan:damage'], 4);
+    assert.equal(imported.save.turretUpgradeRanks?.['pyro:damage'], 2);
+    assert.equal(imported.save.tutorialCompleted, true);
+    assert.equal(imported.save.hasSeenArmouryTour, true);
+    assert.equal(imported.save.firstDefeatArmouryGuideSeen, true);
+    assert.ok(Math.abs((imported.save.settings?.gameplayVolume ?? -1) - 0.42) < 0.001);
+    assert.ok(Math.abs((imported.save.settings?.uiVolume ?? -1) - 0.65) < 0.001);
+    assert.equal(imported.save.account?.username, 'IronCmdr');
+  }
+
+  // Whitespace-wrapped paste still succeeds cleanly
+  const wrapped = `  ${code.slice(0, 20)}\n${code.slice(20)}  `;
+  assert.equal(progMod.importSaveCode(wrapped).ok, true);
+
+  // 2. Strict validation rejects empty, malformed, tampered, wrong-format, and future-schema codes
+  assert.equal(progMod.importSaveCode('').ok, false);
+  assert.equal(progMod.importSaveCode('   ').ok, false);
+  assert.equal(progMod.importSaveCode('NOT_A_CODE').ok, false);
+  assert.equal(progMod.importSaveCode('SF1:no-dot-separator').ok, false);
+  assert.equal(progMod.importSaveCode(code.slice(0, -1)).ok, false); // truncated
+  assert.equal(progMod.importSaveCode(code.replace('SF1:', 'SF1:deadbeef').replace(/deadbeef[0-9a-f]{8}/, 'deadbeef')).ok, false);
+
+  // Future schema rejection
+  const makeCodeWithEnvelope = (env: unknown) => {
+    const payload = Buffer.from(JSON.stringify(env), 'utf8')
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < payload.length; i++) {
+      hash ^= payload.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    const csum = (hash >>> 0).toString(16).padStart(8, '0');
+    return `SF1:${csum}.${payload}`;
+  };
+  assert.equal(
+    progMod.importSaveCode(
+      makeCodeWithEnvelope({ fmt: 'other-game', schema: progMod.SAVE_SCHEMA_VERSION, data: {} })
+    ).ok,
+    false
+  );
+  assert.equal(
+    progMod.importSaveCode(
+      makeCodeWithEnvelope({ fmt: 'swarmfront-save', schema: progMod.SAVE_SCHEMA_VERSION + 1, data: {} })
+    ).ok,
+    false
+  );
+
+  // 3. SettingsModal Save Data UI: 48px+ targets, Copy confirmation, 1-step confirm, zero hardcoded hexes
+  const sectionIdx = settingsSrc.indexOf('data-testid="settings-save-data-section"');
+  assert.ok(sectionIdx > 0, 'Missing Save Data section in SettingsModal');
+  const sectionEnd = settingsSrc.indexOf('/* 5. Collapsible Alpha / Dev Tools', sectionIdx);
+  const sectionSlice = settingsSrc.slice(sectionIdx, sectionEnd);
+  assert.equal(sectionSlice.includes('data-testid="settings-export-save-btn"'), true);
+  assert.equal(sectionSlice.includes('data-testid="settings-export-copied-badge"'), true);
+  assert.equal(sectionSlice.includes('data-testid="settings-import-save-input"'), true);
+  assert.equal(sectionSlice.includes('data-testid="settings-import-save-btn"'), true);
+  assert.equal(sectionSlice.includes('data-testid="settings-import-confirm-panel"'), true);
+  assert.equal(sectionSlice.includes('data-testid="settings-import-error"'), true);
+  assert.equal(sectionSlice.includes('data-testid="settings-import-success"'), true);
+  assert.equal(sectionSlice.includes('min-h-[48px]'), true);
+  assert.equal(/#[0-9a-fA-F]{3,8}/.test(sectionSlice), false, 'Save Data UI must not hardcode hex colors');
+
+  // 4. v0.13.2-alpha changelog highlights Settings and Save Data in blue
+  const top = changelogMod.CHANGELOG[0];
+  assert.equal(top.version, 'v0.13.2-alpha');
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.13.2-alpha');
+  const segs = top.changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Settings', 'Save Data']) {
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });

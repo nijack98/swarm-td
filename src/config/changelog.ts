@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.13.1-alpha';
+export const CURRENT_VERSION = 'v0.13.2-alpha';
 export const CURRENT_SERIES_NAME = 'Iron Curtain';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -286,6 +286,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Economy',
+  'Save Data',
   'Biomass',
   'UI',
   'Viewport',
@@ -429,6 +430,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.13.2-alpha',
+    stage: 'Alpha',
+    title: 'Export & Import Save Code Tool',
+    type: 'Update',
+    changes: [
+      'Added a versioned Save Data export button inside Settings with a one-tap Copy confirmation.',
+      'Added strict Save Data import validation with checksum checks and a 1-step confirm before overwriting progress.',
+      'Kept Iron Curtain balance, 3s Next Wave Cooldown, and mobile layout unchanged ahead of Cloud Save.',
+    ],
+  },
   {
     version: 'v0.13.1-alpha',
     stage: 'Alpha',

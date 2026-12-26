@@ -885,6 +885,17 @@ export default function App() {
     setArmouryTourStep('nudge');
   }, []);
 
+  const handleImportSave = useCallback(
+    (importedSave: SaveData) => {
+      saveRef.current = importedSave;
+      setSave(importedSave);
+      persistSaveData(importedSave);
+      engineRef.current?.updateSave(importedSave);
+      showToast('Save imported successfully!', 'success');
+    },
+    [showToast]
+  );
+
   const handleOpenSkillTreeFromOutcome = useCallback(() => {
     const isFirstDefeat =
       outcome !== null &&
@@ -2409,6 +2420,8 @@ export default function App() {
       {activeOverlay === 'settings' && (
         <SettingsModal
           settings={gameSettings}
+          currentSave={save}
+          onImportSave={handleImportSave}
           inMatch={showGameplayHud}
           liveFps={hud.fps}
           adminMode={adminMode}

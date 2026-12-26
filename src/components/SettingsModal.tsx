@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   BatteryCharging,
+  Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   Crosshair,
+  Database,
   Gauge,
   GraduationCap,
   Keyboard,
@@ -15,6 +18,7 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Upload,
   Volume2,
   VolumeX,
   Wrench,
@@ -31,15 +35,23 @@ import {
   formatKeybindLabel,
 } from '../config/hotkeys';
 import { getThemePalette } from '../config/themes';
-import { FpsCap, GameSettings } from '../config/types';
+import { FpsCap, GameSettings, SaveData } from '../config/types';
 import { getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
+import {
+  exportSaveCode,
+  getAvailableBiomass,
+  getAvailableStars,
+  importSaveCode,
+} from '../engine/progression';
 import { FPS_CAP_OPTIONS } from '../engine/simClock';
 
 export type BootcampSettingsTourStep = 'audio' | 'theme' | 'controls' | 'close';
 
 interface SettingsModalProps {
   settings: GameSettings;
+  currentSave?: SaveData;
+  onImportSave?: (imported: SaveData) => void;
   inMatch: boolean;
   liveFps: number;
   adminMode: boolean;
@@ -58,6 +70,8 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
+  currentSave,
+  onImportSave,
   inMatch,
   liveFps,
   adminMode,
@@ -75,6 +89,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [devToolsOpen, setDevToolsOpen] = useState(false);
   const [capturingActionId, setCapturingActionId] = useState<PcKeybindActionId | null>(null);
+  const [saveCopied, setSaveCopied] = useState(false);
+  const [importInput, setImportInput] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [pendingImportSave, setPendingImportSave] = useState<SaveData | null>(null);
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
   const gameplayPercent = Math.round(settings.gameplayVolume * 100);
   const uiPercent = Math.round(settings.uiVolume * 100);
@@ -880,6 +899,211 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <GraduationCap className="w-4 h-4 shrink-0" />
                 <span>Replay Bootcamp</span>
               </button>
+            </section>
+          )}
+
+          {/* 4c. Save Data — Export / Import Save Code (temporary bridge before Cloud Save) */}
+          {currentSave && onImportSave && (
+            <section
+              aria-label="Save Data Export and Import"
+              data-testid="settings-save-data-section"
+              className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] p-3.5 space-y-3"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Database className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="font-display text-base font-bold uppercase tracking-wide text-[var(--sf-text)]">
+                      Save Data
+                    </div>
+                    <p className="text-xs text-[var(--sf-text-muted)] leading-snug">
+                      {inMatch
+                        ? 'Export anytime, or return to the Main Menu to import a save code.'
+                        : 'Copy your save code to back up progress or move between devices before Cloud Save.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="settings-export-save-btn"
+                  onClick={async () => {
+                    const code = exportSaveCode(currentSave);
+                    let copied = false;
+                    try {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(code);
+                        copied = true;
+                      }
+                    } catch {
+                      copied = false;
+                    }
+                    if (!copied && typeof document !== 'undefined') {
+                      try {
+                        const ta = document.createElement('textarea');
+                        ta.value = code;
+                        ta.setAttribute('readonly', '');
+                        ta.style.position = 'fixed';
+                        ta.style.opacity = '0';
+                        document.body.appendChild(ta);
+                        ta.select();
+                        copied = document.execCommand('copy');
+                        document.body.removeChild(ta);
+                      } catch {
+                        copied = false;
+                      }
+                    }
+                    setImportError(null);
+                    setImportSuccess(null);
+                    if (copied) {
+                      getSharedAudio().playMenuToggle(true);
+                      getSharedHaptics().uiTap();
+                      setSaveCopied(true);
+                      window.setTimeout(() => setSaveCopied(false), 2200);
+                    } else {
+                      setImportInput(code);
+                      setImportError('Clipboard blocked — code placed in the box below to copy manually.');
+                    }
+                  }}
+                  aria-label="Copy Save Code"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[48px] rounded-xl bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] text-xs font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors"
+                >
+                  {saveCopied ? (
+                    <>
+                      <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span data-testid="settings-export-copied-badge">Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Copy Save Code</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="space-y-2 pt-1 border-t border-[var(--sf-border)]">
+                <label
+                  htmlFor="sf-import-save-input"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)]"
+                >
+                  Import Save Code
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2 min-w-0">
+                  <textarea
+                    id="sf-import-save-input"
+                    data-testid="settings-import-save-input"
+                    value={importInput}
+                    disabled={inMatch}
+                    onChange={(e) => {
+                      setImportInput(e.target.value);
+                      if (importError) setImportError(null);
+                      if (importSuccess) setImportSuccess(null);
+                      if (pendingImportSave) setPendingImportSave(null);
+                    }}
+                    rows={2}
+                    spellCheck={false}
+                    placeholder="Paste save code (starts with SF1:)"
+                    className="w-full min-w-0 flex-1 rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 py-2 font-mono-num text-xs text-[var(--sf-text)] placeholder:text-[var(--sf-text-dim)] break-all resize-none focus:outline-none focus:border-[var(--sf-accent)] disabled:opacity-50"
+                  />
+                  <button
+                    type="button"
+                    data-testid="settings-import-save-btn"
+                    disabled={inMatch}
+                    onClick={() => {
+                      const result = importSaveCode(importInput);
+                      if (!result.ok) {
+                        getSharedAudio().playError();
+                        setPendingImportSave(null);
+                        setImportSuccess(null);
+                        setImportError(result.error);
+                        return;
+                      }
+                      getSharedAudio().playMenuToggle(true);
+                      getSharedHaptics().uiTap();
+                      setImportError(null);
+                      setImportSuccess(null);
+                      setPendingImportSave(result.save);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[48px] rounded-xl bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs font-extrabold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Import Save</span>
+                  </button>
+                </div>
+
+                {importError && (
+                  <p
+                    role="alert"
+                    data-testid="settings-import-error"
+                    className="rounded-xl border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] px-3 py-2 text-xs font-semibold text-[var(--sf-danger-text)] leading-snug"
+                  >
+                    {importError}
+                  </p>
+                )}
+
+                {importSuccess && (
+                  <p
+                    role="status"
+                    data-testid="settings-import-success"
+                    className="rounded-xl border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] px-3 py-2 text-xs font-semibold text-[var(--sf-success-text)] leading-snug"
+                  >
+                    {importSuccess}
+                  </p>
+                )}
+
+                {pendingImportSave && (
+                  <div
+                    role="alertdialog"
+                    aria-label="Confirm Save Overwrite"
+                    data-testid="settings-import-confirm-panel"
+                    className="rounded-xl border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] p-3 space-y-2.5"
+                  >
+                    <div className="text-xs text-[var(--sf-text)] leading-snug">
+                      <strong className="text-[var(--sf-warning-text)]">Overwrite local progress?</strong>{' '}
+                      Imported save has{' '}
+                      <strong className="font-mono-num">
+                        {getAvailableBiomass(pendingImportSave).toLocaleString()}
+                      </strong>{' '}
+                      Biomass and{' '}
+                      <strong className="font-mono-num">
+                        {getAvailableStars(pendingImportSave)}
+                      </strong>{' '}
+                      available Stars.
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="settings-import-cancel-btn"
+                        onClick={() => {
+                          getSharedAudio().playMenuToggle(false);
+                          getSharedHaptics().uiTap();
+                          setPendingImportSave(null);
+                        }}
+                        className="flex-1 min-h-[48px] px-3 rounded-xl bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)] text-xs font-bold uppercase tracking-wider transition-colors"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="settings-import-confirm-btn"
+                        onClick={() => {
+                          const target = pendingImportSave;
+                          setPendingImportSave(null);
+                          setImportInput('');
+                          setImportError(null);
+                          onImportSave(target);
+                          setImportSuccess('Save imported successfully! All progress and settings updated.');
+                          getSharedAudio().playDeployConfirm();
+                          getSharedHaptics().place();
+                        }}
+                        className="flex-1 min-h-[48px] px-3 rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] text-xs font-extrabold uppercase tracking-wider transition-colors"
+                      >
+                        Confirm Overwrite
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </section>
           )}
 

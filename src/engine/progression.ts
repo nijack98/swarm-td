@@ -507,6 +507,130 @@ export function persistSaveData(save: SaveData): void {
   }
 }
 
+export const SAVE_CODE_PREFIX = 'SF1:';
+
+function computeSaveCodeChecksum(payload: string): string {
+  // Deterministic 32-bit FNV-1a checksum for fast corruption / typo detection
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < payload.length; i++) {
+    hash ^= payload.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function encodeUtf8ToBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeBase64UrlToUtf8(b64url: string): string {
+  if (!/^[A-Za-z0-9\-_]+$/.test(b64url)) {
+    throw new Error('Invalid characters in save code.');
+  }
+  const padded = b64url.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const binary = atob(padded + '='.repeat(padLen));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * Serializes a SaveData snapshot into a compact versioned Base64URL string
+ * guarded by an FNV-1a checksum (`SF1:<checksum8>.<payload>`).
+ */
+export function exportSaveCode(save: SaveData): string {
+  const envelope = {
+    fmt: 'swarmfront-save',
+    schema: SAVE_SCHEMA_VERSION,
+    data: save,
+  };
+  const payload = encodeUtf8ToBase64Url(JSON.stringify(envelope));
+  const checksum = computeSaveCodeChecksum(payload);
+  return `${SAVE_CODE_PREFIX}${checksum}.${payload}`;
+}
+
+export type ImportSaveCodeResult =
+  | { ok: true; save: SaveData }
+  | { ok: false; error: string };
+
+/**
+ * Strictly validates, checksum-verifies, decodes, and safely migrates a save code.
+ * Never mutates or wipes existing localStorage on error.
+ */
+export function importSaveCode(rawInput: string): ImportSaveCodeResult {
+  if (typeof rawInput !== 'string') {
+    return { ok: false, error: 'Please paste a valid save code.' };
+  }
+  const trimmed = rawInput.trim().replace(/\s+/g, '');
+  if (!trimmed) {
+    return { ok: false, error: 'Save code is empty. Paste a code starting with SF1:.' };
+  }
+  if (!trimmed.startsWith(SAVE_CODE_PREFIX)) {
+    return { ok: false, error: 'Unrecognized format. Save codes must start with SF1:.' };
+  }
+
+  const body = trimmed.slice(SAVE_CODE_PREFIX.length);
+  const dotIdx = body.indexOf('.');
+  if (dotIdx <= 0 || dotIdx === body.length - 1) {
+    return { ok: false, error: 'Save code is incomplete or missing its checksum.' };
+  }
+
+  const providedChecksum = body.slice(0, dotIdx).toLowerCase();
+  const payload = body.slice(dotIdx + 1);
+  if (!/^[0-9a-f]{8}$/.test(providedChecksum)) {
+    return { ok: false, error: 'Save code checksum is invalid.' };
+  }
+
+  const expectedChecksum = computeSaveCodeChecksum(payload);
+  if (providedChecksum !== expectedChecksum) {
+    return {
+      ok: false,
+      error: 'Save code failed integrity check. Make sure the entire code was copied.',
+    };
+  }
+
+  let parsedEnvelope: unknown;
+  try {
+    const jsonText = decodeBase64UrlToUtf8(payload);
+    parsedEnvelope = JSON.parse(jsonText);
+  } catch {
+    return { ok: false, error: 'Save code could not be decoded.' };
+  }
+
+  if (!parsedEnvelope || typeof parsedEnvelope !== 'object') {
+    return { ok: false, error: 'Save data payload is corrupted.' };
+  }
+
+  const env = parsedEnvelope as Record<string, unknown>;
+  if (env.fmt !== 'swarmfront-save') {
+    return { ok: false, error: 'This code does not belong to Swarmfront.' };
+  }
+  const schema = typeof env.schema === 'number' ? env.schema : NaN;
+  if (!Number.isInteger(schema) || schema < 1) {
+    return { ok: false, error: 'Save code version is missing or invalid.' };
+  }
+  if (schema > SAVE_SCHEMA_VERSION) {
+    return {
+      ok: false,
+      error: 'This save code was created by a newer version of Swarmfront.',
+    };
+  }
+  if (!env.data || typeof env.data !== 'object' || Array.isArray(env.data)) {
+    return { ok: false, error: 'Save data payload is invalid.' };
+  }
+
+  const migrated = migrateSaveData(env.data);
+  return { ok: true, save: migrated };
+}
+
 export function resetSaveData(): SaveData {
   const clean = createDefaultSave();
   try {
