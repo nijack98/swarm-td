@@ -11,9 +11,13 @@ import {
 } from 'lucide-react';
 import {
   CRATE_AUDIO_CUES,
-  CrateBreakApartState,
   CrateRevealPhase,
+  ROULETTE_BEAT_TICKS_MS,
+  TierSpotlightBeamSpec,
   computeCrateBreakApartStage,
+  getTierSpotlightSpecs,
+  isSpotlightBeamIgnited,
+  sampleCrateAudioEnvelope,
   shouldTriggerCrateDrop,
 } from '../config/crateAudio';
 import {
@@ -30,7 +34,14 @@ import { CrateAudioHandle, getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
 import { BiomassOrbBurst, BiomassOrbBurstRequest } from './BiomassOrbBurst';
 import { CrateRewardSprite } from './CrateRewardSprite';
-import { IndustrialCrate3D } from './IndustrialCrate3D';
+import {
+  ALL_CRATE_FACES,
+  CrateSlabFaceId,
+  CrateSurfaceLightingFrame,
+  FACE_FLOOR_REST_TRANSFORM,
+  IndustrialCrate3D,
+  IndustrialCrate3DHandle,
+} from './IndustrialCrate3D';
 
 type DismantleStage = 'none' | 'showcase' | 'scanning' | 'shattering' | 'salvaged';
 
@@ -48,6 +59,39 @@ interface SupplyCrateRevealModalProps {
   onClose: () => void;
 }
 
+interface SlabBallisticBody {
+  face: CrateSlabFaceId;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  wrx: number;
+  wry: number;
+  wrz: number;
+  targetFloorRx: number;
+  targetScale: number;
+  scale: number;
+  bounced: boolean;
+  landed: boolean;
+}
+
+const TIER_BLAST_SCALE: Readonly<Record<SupplyCrateTierId, number>> = {
+  t1: 0.84,
+  t2: 0.93,
+  t3: 1.05,
+  t4: 1.2,
+  t5: 1.36,
+};
+
+const HIT_STOP_DURATION_MS = 48;
+const REVEAL_STAGE_DELAY_MS = 155;
+const SLAB_BOUNCE_RESTITUTION = 0.34;
+
 function readReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false;
@@ -61,6 +105,256 @@ const SHARD_TRANSFORMS = [
   'translate3d(-48px, 44px, 0) rotate3d(0, 0, 1, -64deg)',
   'translate3d(52px, 40px, 0) rotate3d(0, 0, 1, 58deg)',
 ] as const;
+
+function buildClampedSlabTransforms(
+  halfPx: number,
+  seamGapPx: number,
+  shearedStage: number
+): Record<CrateSlabFaceId, string> {
+  const clampGap = (g: number) => Math.min(14, Math.max(0.2, g));
+  const topGap = clampGap(seamGapPx * 1.15 + (shearedStage >= 3 ? 2.1 : 0));
+  const leftGap = clampGap(seamGapPx + (shearedStage >= 1 ? 1.5 : 0));
+  const rightGap = clampGap(seamGapPx + (shearedStage >= 2 ? 1.7 : 0));
+  const frontGap = clampGap(seamGapPx);
+  const backGap = clampGap(seamGapPx);
+  const bottomGap = clampGap(seamGapPx * 0.35);
+
+  const topTilt = shearedStage >= 3 ? 3.4 : seamGapPx * 0.14;
+  const leftTilt = shearedStage >= 1 ? -2.3 : -seamGapPx * 0.08;
+  const rightTilt = shearedStage >= 2 ? 2.3 : seamGapPx * 0.08;
+
+  return {
+    front: `translate3d(0px, 0px, ${(halfPx + frontGap).toFixed(1)}px) rotateY(0deg) rotateX(0deg) rotate3d(0, 0, 1, 0deg) scale(1)`,
+    back: `translate3d(0px, 0px, ${-(halfPx + backGap).toFixed(1)}px) rotateY(180deg) rotateX(0deg) rotate3d(0, 0, 1, 0deg) scale(1)`,
+    right: `translate3d(${(halfPx + rightGap).toFixed(1)}px, 0px, 0px) rotateY(90deg) rotateX(0deg) rotate3d(0, 1, 0, ${rightTilt.toFixed(2)}deg) scale(1)`,
+    left: `translate3d(${-(halfPx + leftGap).toFixed(1)}px, 0px, 0px) rotateY(-90deg) rotateX(0deg) rotate3d(0, 1, 0, ${leftTilt.toFixed(2)}deg) scale(1)`,
+    top: `translate3d(0px, ${-(halfPx + topGap).toFixed(1)}px, 0px) rotateY(0deg) rotateX(${(90 + topTilt).toFixed(2)}deg) rotate3d(0, 0, 1, 0deg) scale(1)`,
+    bottom: `translate3d(0px, ${(halfPx + bottomGap).toFixed(1)}px, 0px) rotateY(0deg) rotateX(-90deg) rotate3d(0, 0, 1, 0deg) scale(1)`,
+  };
+}
+
+function createInitialBallisticSlabs(
+  halfPx: number,
+  seamGapPx: number,
+  tierId: SupplyCrateTierId
+): SlabBallisticBody[] {
+  const s = halfPx / 84;
+  const blast = TIER_BLAST_SCALE[tierId];
+  const gap = Math.min(14, Math.max(2, seamGapPx));
+
+  return [
+    {
+      face: 'top',
+      x: 0,
+      y: -(halfPx + gap * 1.15),
+      z: 0,
+      vx: -148 * s * blast,
+      vy: -430 * s * blast,
+      vz: -182 * s * blast,
+      rx: 93,
+      ry: 0,
+      rz: 0,
+      wrx: -165,
+      wry: 18,
+      wrz: -78,
+      targetFloorRx: 84,
+      targetScale: 0.6,
+      scale: 1,
+      bounced: false,
+      landed: false,
+    },
+    {
+      face: 'front',
+      x: 0,
+      y: 0,
+      z: halfPx + gap,
+      vx: 88 * s * blast,
+      vy: -245 * s * blast,
+      vz: 224 * s * blast,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      wrx: 205,
+      wry: -12,
+      wrz: 38,
+      targetFloorRx: 82,
+      targetScale: 0.6,
+      scale: 1,
+      bounced: false,
+      landed: false,
+    },
+    {
+      face: 'left',
+      x: -(halfPx + gap),
+      y: 0,
+      z: 0,
+      vx: -248 * s * blast,
+      vy: -272 * s * blast,
+      vz: 48 * s * blast,
+      rx: 0,
+      ry: -90,
+      rz: 0,
+      wrx: 196,
+      wry: 14,
+      wrz: -44,
+      targetFloorRx: 82,
+      targetScale: 0.6,
+      scale: 1,
+      bounced: false,
+      landed: false,
+    },
+    {
+      face: 'right',
+      x: halfPx + gap,
+      y: 0,
+      z: 0,
+      vx: 244 * s * blast,
+      vy: -282 * s * blast,
+      vz: -46 * s * blast,
+      rx: 0,
+      ry: 90,
+      rz: 0,
+      wrx: 198,
+      wry: -15,
+      wrz: 48,
+      targetFloorRx: 82,
+      targetScale: 0.58,
+      scale: 1,
+      bounced: false,
+      landed: false,
+    },
+    {
+      face: 'back',
+      x: 0,
+      y: 0,
+      z: -(halfPx + gap),
+      vx: 136 * s * blast,
+      vy: -258 * s * blast,
+      vz: -210 * s * blast,
+      rx: 0,
+      ry: 180,
+      rz: 0,
+      wrx: 192,
+      wry: 10,
+      wrz: 42,
+      targetFloorRx: 84,
+      targetScale: 0.56,
+      scale: 1,
+      bounced: false,
+      landed: false,
+    },
+    {
+      face: 'bottom',
+      x: 0,
+      y: halfPx + gap * 0.35,
+      z: 0,
+      vx: -86 * s * blast,
+      vy: -135 * s * blast,
+      vz: 186 * s * blast,
+      rx: -90,
+      ry: 0,
+      rz: 0,
+      wrx: 28,
+      wry: 0,
+      wrz: -32,
+      targetFloorRx: -84,
+      targetScale: 0.57,
+      scale: 1,
+      bounced: false,
+      landed: false,
+    },
+  ];
+}
+
+function formatBallisticSlabTransform(b: SlabBallisticBody): string {
+  return `translate3d(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px, ${b.z.toFixed(1)}px) rotateY(${b.ry.toFixed(1)}deg) rotateX(${b.rx.toFixed(1)}deg) rotate3d(0, 0, 1, ${b.rz.toFixed(1)}deg) scale(${b.scale.toFixed(3)})`;
+}
+
+function computeLiveSurfaceLighting(
+  specs: readonly TierSpotlightBeamSpec[],
+  beamOpacities: Readonly<Record<string, number>>,
+  sweeperLeftDeg: number,
+  sweeperRightDeg: number,
+  rms: number,
+  low: number,
+  high: number,
+  bassPunch: number,
+  cavityGlow: number,
+  sheenSweepX: number,
+  dipMultiplier: number
+): CrateSurfaceLightingFrame {
+  let topLight = 0.1;
+  let leftLight = 0.08;
+  let rightLight = 0.08;
+  let totalLitBeams = 0;
+
+  for (const beam of specs) {
+    const op = beamOpacities[beam.id] ?? 0;
+    if (op <= 0.01) continue;
+    totalLitBeams += op;
+    if (beam.kind === 'fixed') {
+      if (beam.angleDeg === 0) {
+        topLight += op * 0.44;
+        leftLight += op * 0.12;
+        rightLight += op * 0.12;
+      } else if (beam.angleDeg < 0) {
+        const weight = Math.abs(beam.angleDeg) >= 55 ? 0.24 : 0.34;
+        leftLight += op * weight;
+        topLight += op * 0.12;
+      } else {
+        const weight = Math.abs(beam.angleDeg) >= 55 ? 0.24 : 0.34;
+        rightLight += op * weight;
+        topLight += op * 0.12;
+      }
+    } else if (beam.kind === 'sweeper-left') {
+      const hit = Math.exp(-Math.pow((sweeperLeftDeg - -45) / 11.5, 2));
+      leftLight += op * (0.14 + hit * 0.56);
+      topLight += op * hit * 0.22;
+    } else if (beam.kind === 'sweeper-right') {
+      const hit = Math.exp(-Math.pow((sweeperRightDeg - 45) / 11.5, 2));
+      rightLight += op * (0.14 + hit * 0.56);
+      topLight += op * hit * 0.22;
+    }
+  }
+
+  const sweeperCrossGlint =
+    (beamOpacities['spot-sweep-left'] ?? 0) *
+      Math.exp(-Math.pow((sweeperLeftDeg - -45) / 10, 2)) +
+    (beamOpacities['spot-sweep-right'] ?? 0) *
+      Math.exp(-Math.pow((sweeperRightDeg - 45) / 10, 2));
+
+  const rimTop = Math.min(
+    1,
+    (topLight + rms * 0.28 + bassPunch * 0.26) * dipMultiplier
+  );
+  const rimLeft = Math.min(
+    1,
+    (leftLight + low * 0.22 + high * 0.1) * dipMultiplier
+  );
+  const rimRight = Math.min(
+    1,
+    (rightLight + low * 0.22 + high * 0.1) * dipMultiplier
+  );
+  const sheenOpacity = Math.min(
+    0.92,
+    (0.14 + rms * 0.28 + high * 0.16 + sweeperCrossGlint * 0.36 + bassPunch * 0.18) *
+      dipMultiplier
+  );
+  const faceCastOpacity = Math.min(
+    0.48,
+    (0.07 + totalLitBeams * 0.036 + rms * 0.13) * dipMultiplier
+  );
+
+  return {
+    rimTop,
+    rimLeft,
+    rimRight,
+    sheenXPercent: sheenSweepX,
+    sheenOpacity,
+    faceCastOpacity,
+    cavityGlow: Math.min(1, cavityGlow),
+  };
+}
 
 export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   result,
@@ -78,17 +372,12 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   const tierDef = SUPPLY_CRATE_TIER_BY_ID[result.tierId];
   const [phase, setPhase] = useState<CrateRevealPhase>('arming');
   const [armLocked, setArmLocked] = useState(false);
+  const [armedLedCount, setArmedLedCount] = useState(0);
+  const [musicSwitchPulseKey, setMusicSwitchPulseKey] = useState(0);
+  const [shearBurstStage, setShearBurstStage] = useState(0);
+  const [bounceDustKey, setBounceDustKey] = useState(0);
   const [glowTierId, setGlowTierId] = useState<SupplyCrateTierId>('t1');
-  const [cameraZoom, setCameraZoom] = useState(1);
   const [buildBanner, setBuildBanner] = useState<string>('Arming Supply Seal…');
-  const [breakStage, setBreakStage] = useState<CrateBreakApartState>(() =>
-    computeCrateBreakApartStage(result.tierId, 0, false)
-  );
-  const [shakeOffset, setShakeOffset] = useState<{ x: number; y: number; rot: number }>({
-    x: 0,
-    y: 0,
-    rot: 0,
-  });
   const [dismantleStage, setDismantleStage] = useState<DismantleStage>('none');
   const [manualRelicSalvagedBio, setManualRelicSalvagedBio] = useState(0);
   const [displayedBiomass, setDisplayedBiomass] = useState<number>(
@@ -97,6 +386,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   const [pillPop, setPillPop] = useState(false);
   const [burst, setBurst] = useState<BiomassOrbBurstRequest | null>(null);
 
+  const crate3dRef = useRef<IndustrialCrate3DHandle | null>(null);
   const stageCenterRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
@@ -153,7 +443,9 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     const base = burstBaseRef.current;
     const target = burstTargetRef.current;
     setDisplayedBiomass(
-      landedCount >= orbCount ? target : Math.round(base + ((target - base) * landedCount) / orbCount)
+      landedCount >= orbCount
+        ? target
+        : Math.round(base + ((target - base) * landedCount) / orbCount)
     );
     setPillPop(false);
     requestAnimationFrame(() => setPillPop(true));
@@ -174,9 +466,48 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     audio.playSelect();
     getSharedHaptics().uiTap();
     setArmLocked(true);
+    setArmedLedCount(4);
     setGlowTierId(result.tierId);
-    setCameraZoom(1);
-    setShakeOffset({ x: 0, y: 0, rot: 0 });
+    setShearBurstStage(0);
+
+    const specs = getTierSpotlightSpecs(result.tierId);
+    const settledBeams: Record<string, number> = {};
+    const settledScaleY: Record<string, number> = {};
+    for (const b of specs) {
+      settledBeams[b.id] = 0.88;
+      settledScaleY[b.id] = 1;
+    }
+    const settledSlabs: Partial<Record<CrateSlabFaceId, string>> = {};
+    for (const face of ALL_CRATE_FACES) {
+      settledSlabs[face] = FACE_FLOOR_REST_TRANSFORM[face];
+    }
+    crate3dRef.current?.updateFrame({
+      cubeTransform:
+        'translate3d(0px, 0px, 0) scale(1.000) rotateX(-22.00deg) rotateY(32.00deg) rotateZ(0.00deg)',
+      slabTransforms: settledSlabs,
+      disableSlabTransition: true,
+      coreOpacity: 0,
+      beamOpacities: settledBeams,
+      beamScaleY: settledScaleY,
+      sweeperLeftDeg: -45,
+      sweeperRightDeg: 45,
+      floorPoolOpacity: 0.9,
+      floorPoolScale: 1.04,
+      lighting: computeLiveSurfaceLighting(
+        specs,
+        settledBeams,
+        -45,
+        45,
+        0.55,
+        0.4,
+        0.35,
+        0,
+        0.45,
+        12,
+        1
+      ),
+    });
+
     setPhase('revealed');
   }, [clearTimers, cancelRaf, phase, result.tierId]);
 
@@ -244,22 +575,31 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       setDismantleStage('salvaged');
     }
     if (award > 0) {
-      const id = setTimeout(() => {
-        fireBiomassBurst(baseBio, award);
-      }, skippedRef.current ? 40 : 200);
+      const id = setTimeout(
+        () => {
+          fireBiomassBurst(baseBio, award);
+        },
+        skippedRef.current ? 40 : 220
+      );
       timersRef.current.push(id);
     } else {
       setDisplayedBiomass(biomassAfterRoll);
     }
   }, [phase, biomassAfterRoll, result, fireBiomassBurst]);
 
-  // Extended 5-stage audio-synced reveal state machine
+  // Unified 60fps Audio-Clock-Driven Reveal & Ballistic Physics Controller
   useEffect(() => {
     const audio = getSharedAudio();
     audio.unlockFromGesture();
     audio.stopAllCrateAudio(0);
     audio.setCrateAudioDucking(true);
     const reducedMotion = readReducedMotion();
+    const revealCue = CRATE_AUDIO_CUES.reveals[result.tierId];
+    const rouletteDur = CRATE_AUDIO_CUES.roulette.cutoffMsByTier[result.tierId];
+
+    // Pre-buffer roulette & rolled rarity reveal clip immediately so beat-tick handoff has zero decode gap
+    audio.preloadCrateClip(CRATE_AUDIO_CUES.roulette.src);
+    audio.preloadCrateClip(revealCue.src);
 
     skippedRef.current = false;
     burstStartedRef.current = false;
@@ -269,114 +609,215 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     setDisplayedBiomass(Math.max(0, biomassAfterRoll - result.totalBiomassAwarded));
     setPhase('arming');
     setArmLocked(false);
+    setArmedLedCount(0);
+    setMusicSwitchPulseKey(0);
+    setShearBurstStage(0);
+    setBounceDustKey(0);
     setGlowTierId('t1');
-    setCameraZoom(1);
     setBuildBanner('Arming Supply Seal…');
-    setShakeOffset({ x: 0, y: 0, rot: 0 });
-    setBreakStage(computeCrateBreakApartStage(result.tierId, 0, reducedMotion));
 
     let disposed = false;
     let stage: CrateRevealPhase = 'arming';
     let armHandle: CrateAudioHandle | null = null;
+    let rouletteHandle: CrateAudioHandle | null = null;
     let revealHandle: CrateAudioHandle | null = null;
-    let armStartMs = performance.now();
+
+    const armStartWallMs = performance.now();
+    let lastFrameWallMs = armStartWallMs;
     let armLockTriggered = false;
-    let armLockAtMs = 0;
-    let rouletteStartMs = 0;
-    let rouletteNextStepMs = 0;
+    let armLockWallMs = 0;
+    let lastLedCount = 0;
+
+    let rouletteStartWallMs = 0;
+    let rouletteNextColorWallMs = 0;
     let rouletteColorIdx = 0;
-    let lockedStartMs = 0;
-    let buildStartMs = 0;
-    let fakeoutShown = false;
+    let rouletteTickCursor = 0;
+    let rouletteTickFlash = 0;
 
-    const rouletteDur = CRATE_AUDIO_CUES.roulette.cutoffMsByTier[result.tierId];
-    const rouletteFadeOutStart = Math.max(0, rouletteDur - CRATE_AUDIO_CUES.roulette.fadeOutMs);
-    const revealCue = CRATE_AUDIO_CUES.reveals[result.tierId];
+    let revealStartWallMs = 0;
+    let switchImpulse = 0;
+    let lastShearedStage = 0;
+    let fakeoutPeakAnnounced = false;
+    let fakeoutDipAnnounced = false;
 
-    // Stage 1: Extended ARM sequence (Peak 1 on tap, Peak 2 latch clamp at 1570ms + 420ms breath)
+    let detonationStartWallMs = 0;
+    let revealStageDispatched = false;
+    let bounceDustDispatched = false;
+    let slabBodies: SlabBallisticBody[] = [];
+
     armHandle = audio.playCrateClip(CRATE_AUDIO_CUES.arm.src, { volumeScale: 0.92 });
-    armStartMs = performance.now();
 
     const tick = (now: number) => {
       if (disposed || skippedRef.current) return;
+      const dt = Math.min(0.033, Math.max(0.001, (now - lastFrameWallMs) / 1000));
+      lastFrameWallMs = now;
+      const halfPx = crate3dRef.current?.getHalfSizePx() ?? 84;
 
       if (stage === 'arming') {
         const elapsed = armHandle?.isPlaying()
           ? armHandle.getCurrentTimeMs()
-          : now - armStartMs;
+          : now - armStartWallMs;
+        const env = sampleCrateAudioEnvelope('arm', elapsed);
         const pArm = Math.min(1, elapsed / CRATE_AUDIO_CUES.arm.peak2LockInMs);
-        setCameraZoom(reducedMotion ? 1 : 1 + pArm * 0.024);
-        const microAmp = reducedMotion ? 0 : pArm * 0.65;
-        if (!armLockTriggered) {
-          setShakeOffset({
-            x: Math.sin(now * 0.032) * microAmp,
-            y: Math.cos(now * 0.04) * microAmp * 0.55,
-            rot: 0,
-          });
+
+        const targetLeds =
+          elapsed >= 1340 ? 4 : elapsed >= 940 ? 3 : elapsed >= 520 ? 2 : elapsed >= 140 ? 1 : 0;
+        if (targetLeds > lastLedCount) {
+          lastLedCount = targetLeds;
+          setArmedLedCount(targetLeds);
         }
+
         if (!armLockTriggered && elapsed >= CRATE_AUDIO_CUES.arm.peak2LockInMs) {
           armLockTriggered = true;
-          armLockAtMs = now;
+          armLockWallMs = now;
+          lastLedCount = 4;
+          setArmedLedCount(4);
           setArmLocked(true);
-          setShakeOffset({ x: 0, y: 0, rot: 0 });
           setBuildBanner('Hydraulic Latches Engaged…');
           getSharedHaptics().place();
         }
-        if (armLockTriggered && now - armLockAtMs >= CRATE_AUDIO_CUES.arm.armPostLockMs) {
+
+        const lockAge = armLockTriggered ? now - armLockWallMs : -1;
+        const clampRecoilY =
+          lockAge >= 0 && !reducedMotion
+            ? Math.exp(-lockAge / 110) * Math.cos(lockAge * 0.045) * 5.2
+            : 0;
+        const microAmp = armLockTriggered || reducedMotion ? 0 : (0.25 + env.low * 0.65) * pArm;
+        const sx = Math.sin(now * 0.032) * microAmp;
+        const sy = Math.cos(now * 0.04) * microAmp * 0.55 + clampRecoilY;
+        const zoom = reducedMotion ? 1 : (armLockTriggered ? 0.962 : 0.988) + pArm * 0.024;
+        const gap = armLockTriggered ? 0.25 : 0.65 + env.low * 0.45;
+
+        const specs = getTierSpotlightSpecs('t1');
+        const spotOp = armLockTriggered ? 0.54 + env.rms * 0.14 : 0.34 + env.rms * 0.18;
+        const beamOps = { 'spot-0': spotOp };
+
+        crate3dRef.current?.updateFrame({
+          cubeTransform: `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0) scale(${zoom.toFixed(3)}) rotateX(${(-22 + sy * 0.35).toFixed(2)}deg) rotateY(${(32 + sx * 0.42).toFixed(2)}deg) rotateZ(0.00deg)`,
+          slabTransforms: buildClampedSlabTransforms(halfPx, gap, 0),
+          disableSlabTransition: true,
+          coreOpacity: 0.72,
+          beamOpacities: beamOps,
+          beamScaleY: { 'spot-0': 1 },
+          floorPoolOpacity: spotOp * 0.88,
+          floorPoolScale: 0.96 + env.low * 0.08,
+          lighting: computeLiveSurfaceLighting(
+            specs,
+            beamOps,
+            -45,
+            45,
+            env.rms,
+            env.low,
+            env.high,
+            env.bassPunch,
+            0.2 + env.rms * 0.15,
+            -38 + pArm * 26,
+            1
+          ),
+        });
+
+        if (armLockTriggered && now - armLockWallMs >= CRATE_AUDIO_CUES.arm.armPostLockMs) {
           stage = 'roulette';
-          rouletteStartMs = now;
-          rouletteNextStepMs = now;
+          rouletteStartWallMs = now;
+          rouletteNextColorWallMs = now;
+          rouletteTickCursor = 0;
           setPhase('roulette');
           setBuildBanner('Decrypting Manifest…');
-          audio.playCrateClip(CRATE_AUDIO_CUES.roulette.src, {
+          rouletteHandle = audio.playCrateClip(CRATE_AUDIO_CUES.roulette.src, {
             loop: true,
-            volumeScale: 0.86,
-            fadeOutAfterMs: rouletteDur,
-            fadeOutMs: CRATE_AUDIO_CUES.roulette.fadeOutMs,
+            volumeScale: 0.88,
           });
         }
       } else if (stage === 'roulette') {
-        const elapsed = now - rouletteStartMs;
-        const p = Math.min(1, elapsed / Math.max(1, rouletteFadeOutStart));
-        setCameraZoom(reducedMotion ? 1 : 1.024 + p * 0.03);
-        const tremor = reducedMotion ? 0 : 0.45 + p * 1.05;
-        setShakeOffset({
-          x: Math.sin(now * 0.042) * tremor,
-          y: Math.cos(now * 0.054) * tremor * 0.6,
-          rot: Math.sin(now * 0.03) * tremor * 0.2,
-        });
+        const elapsed = rouletteHandle?.isPlaying()
+          ? rouletteHandle.getCurrentTimeMs()
+          : now - rouletteStartWallMs;
+        const env = sampleCrateAudioEnvelope('roulette', elapsed);
+        const p = Math.min(1, elapsed / Math.max(1, rouletteDur));
 
-        if (elapsed >= rouletteFadeOutStart) {
-          // Stage 3: Extended Rarity Lock-In (720ms) as roulette tick fades out
+        while (
+          rouletteTickCursor < ROULETTE_BEAT_TICKS_MS.length &&
+          elapsed >= ROULETTE_BEAT_TICKS_MS[rouletteTickCursor]
+        ) {
+          rouletteTickCursor++;
+          rouletteTickFlash = 1;
+        }
+        rouletteTickFlash = Math.max(0, rouletteTickFlash - dt * 6.5);
+
+        if (elapsed >= rouletteDur) {
+          // Tight beat-tick crossfade (80ms) -> Frame-0 Music Switch Impact!
+          rouletteHandle?.stop(CRATE_AUDIO_CUES.handoffCrossfadeMs);
+          revealHandle = audio.playCrateClip(revealCue.src, {
+            volumeScale: 0.95,
+            fadeInMs: CRATE_AUDIO_CUES.handoffCrossfadeMs,
+          });
+          audio.playCrateSealSnap(Number(result.tierId.slice(1)) || 1);
+          getSharedHaptics().place();
+
           stage = 'locked';
-          lockedStartMs = now;
+          revealStartWallMs = now;
+          switchImpulse = 1;
           setGlowTierId(result.tierId);
           setPhase('locked');
-          setCameraZoom(reducedMotion ? 1 : 1.06);
+          setMusicSwitchPulseKey((k) => k + 1);
           setBuildBanner(`${tierDef.rarity} Signal Locked`);
-          getSharedHaptics().uiTap();
-        } else if (now >= rouletteNextStepMs) {
-          rouletteColorIdx = (rouletteColorIdx + 1) % SUPPLY_CRATE_TIERS.length;
-          setGlowTierId(SUPPLY_CRATE_TIERS[rouletteColorIdx].id);
-          // Smooth cubic deceleration: 70ms cycle easing smoothly to 330ms right before lock-in
-          const stepMs = 70 + Math.pow(p, 2.35) * 260;
-          rouletteNextStepMs = now + stepMs;
-          if (p > 0.72) {
-            audio.playSelect();
+        } else {
+          if (now >= rouletteNextColorWallMs) {
+            rouletteColorIdx = (rouletteColorIdx + 1) % SUPPLY_CRATE_TIERS.length;
+            setGlowTierId(SUPPLY_CRATE_TIERS[rouletteColorIdx].id);
+            const stepMs = 70 + Math.pow(p, 2.35) * 250;
+            rouletteNextColorWallMs = now + stepMs;
+            if (p > 0.72) {
+              audio.playSelect();
+            }
           }
+
+          const tremor = reducedMotion ? 0 : 0.45 + p * 1.1 + rouletteTickFlash * 0.55;
+          const sx = Math.sin(now * 0.044) * tremor;
+          const sy = Math.cos(now * 0.056) * tremor * 0.6 - rouletteTickFlash * (reducedMotion ? 0 : 1.8);
+          const srot = Math.sin(now * 0.032) * tremor * 0.22;
+          const zoom = reducedMotion ? 1 : 1.012 + p * 0.034 + rouletteTickFlash * 0.014;
+          const gap = 0.8 + env.low * 1.3 + rouletteTickFlash * 0.7;
+
+          const specs = getTierSpotlightSpecs('t1');
+          const spotOp = Math.min(0.92, 0.58 + env.rms * 0.24 + rouletteTickFlash * 0.14);
+          const beamOps = { 'spot-0': spotOp };
+          const sheenX = -46 + ((rouletteTickCursor % 5) / 4) * 92;
+
+          crate3dRef.current?.updateFrame({
+            cubeTransform: `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0) scale(${zoom.toFixed(3)}) rotateX(${(-22 + sy * 0.35).toFixed(2)}deg) rotateY(${(32 + sx * 0.42).toFixed(2)}deg) rotateZ(${(srot * 0.28).toFixed(2)}deg)`,
+            slabTransforms: buildClampedSlabTransforms(halfPx, gap, 0),
+            disableSlabTransition: true,
+            coreOpacity: 0.78,
+            beamOpacities: beamOps,
+            beamScaleY: { 'spot-0': 1 },
+            floorPoolOpacity: spotOp * 0.92,
+            floorPoolScale: 0.98 + rouletteTickFlash * 0.09 + env.low * 0.06,
+            lighting: computeLiveSurfaceLighting(
+              specs,
+              beamOps,
+              -45,
+              45,
+              env.rms,
+              env.low,
+              env.high,
+              Math.max(env.bassPunch, rouletteTickFlash * 0.6),
+              0.24 + p * 0.16,
+              sheenX,
+              1
+            ),
+          });
         }
-      } else if (stage === 'locked') {
-        const lp = Math.min(1, (now - lockedStartMs) / CRATE_AUDIO_CUES.lockInHoldMs);
-        const lockTremor = reducedMotion ? 0 : 0.75 + lp * 0.95;
-        setShakeOffset({
-          x: Math.sin(now * 0.048) * lockTremor,
-          y: Math.cos(now * 0.062) * lockTremor * 0.65,
-          rot: Math.sin(now * 0.036) * lockTremor * 0.22,
-        });
-        if (now - lockedStartMs >= CRATE_AUDIO_CUES.lockInHoldMs) {
-          // Stage 4: Rarity Music Fade-In (160ms) + Escalating Spotlight Ignition
+      }
+
+      if (stage === 'locked' || stage === 'building') {
+        const elapsedMs = revealHandle?.isPlaying()
+          ? revealHandle.getCurrentTimeMs()
+          : now - revealStartWallMs;
+        switchImpulse = Math.max(0, switchImpulse - dt * 3.1);
+
+        if (stage === 'locked' && elapsedMs >= Math.min(360, revealCue.dropRevealMs * 0.45)) {
           stage = 'building';
-          buildStartMs = now;
           setPhase('building');
           setBuildBanner(
             result.tierId === 't5'
@@ -385,49 +826,307 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
                 ? 'Black-Site Override…'
                 : 'Breaching Containment…'
           );
-          revealHandle = audio.playCrateClip(revealCue.src, {
-            volumeScale: 0.95,
-            fadeInMs: CRATE_AUDIO_CUES.rarityFadeInMs,
-          });
         }
-      } else if (stage === 'building') {
-        const elapsedMs = revealHandle?.isPlaying()
-          ? revealHandle.getCurrentTimeMs()
-          : now - buildStartMs;
 
-        if (revealCue.fakeoutPeakMs && !fakeoutShown && elapsedMs >= revealCue.fakeoutPeakMs) {
-          fakeoutShown = true;
+        if (
+          revealCue.fakeoutPeakMs &&
+          !fakeoutPeakAnnounced &&
+          elapsedMs >= revealCue.fakeoutPeakMs
+        ) {
+          fakeoutPeakAnnounced = true;
           setBuildBanner('Re-Calibrating… HOLD!');
           getSharedHaptics().place();
+        } else if (
+          !revealCue.fakeoutPeakMs &&
+          revealCue.fakeoutDipStartMs &&
+          !fakeoutDipAnnounced &&
+          elapsedMs >= revealCue.fakeoutDipStartMs
+        ) {
+          fakeoutDipAnnounced = true;
+          setBuildBanner('Containment Critical… HOLD!');
+          getSharedHaptics().uiTap();
         }
 
-        const nextStage = computeCrateBreakApartStage(result.tierId, elapsedMs, reducedMotion);
-        setBreakStage(nextStage);
-        setCameraZoom(reducedMotion ? 1 : 1.06 + nextStage.progress * 0.035);
+        const bStage = computeCrateBreakApartStage(result.tierId, elapsedMs, reducedMotion);
+
+        if (
+          !bStage.isDropFrame &&
+          bStage.detachedPanels > lastShearedStage &&
+          bStage.detachedPanels <= 3
+        ) {
+          lastShearedStage = bStage.detachedPanels;
+          setShearBurstStage(bStage.detachedPanels);
+          audio.playCrateBoltShear(bStage.detachedPanels);
+          getSharedHaptics().uiTap();
+        }
 
         if (shouldTriggerCrateDrop(result.tierId, elapsedMs)) {
-          // Stage 5: Exact Audio-Synced Drop -> steel panels glide smoothly onto the floor plane
+          // Exact Audio-Synced Drop -> 48ms Hit-Stop + 60fps Ballistic 3D Slab Launch!
           stage = 'detonating';
+          detonationStartWallMs = now;
+          revealStageDispatched = false;
+          bounceDustDispatched = false;
+          slabBodies = createInitialBallisticSlabs(halfPx, bStage.seamGapPx, result.tierId);
+          setShearBurstStage(4);
+          setBounceDustKey((k) => k + 1);
           setPhase('detonating');
-          setCameraZoom(1);
-          setShakeOffset({ x: 0, y: 0, rot: 0 });
           setBuildBanner(`${tierDef.rarity} Breach!`);
           getSharedHaptics().synergyBurst();
-          const id = setTimeout(() => {
-            if (!disposed && !skippedRef.current) {
-              setPhase('revealed');
-            }
-          }, 280);
-          timersRef.current.push(id);
+        } else {
+          const dipLightMult = bStage.inFakeoutDip
+            ? Math.max(0.14, 1 - bStage.fakeoutDipDepth * 0.84)
+            : 1;
+
+          const specs = getTierSpotlightSpecs(result.tierId);
+          const beamOps: Record<string, number> = {};
+          const beamScales: Record<string, number> = {};
+          for (const beam of specs) {
+            const ignited = isSpotlightBeamIgnited(beam, stage, bStage.progress);
+            const rawOp = !ignited
+              ? 0
+              : Math.min(
+                  1,
+                  (0.68 +
+                    bStage.rms * 0.24 +
+                    bStage.low * 0.14 +
+                    switchImpulse * 0.24) *
+                    dipLightMult
+                );
+            beamOps[beam.id] = rawOp;
+            beamScales[beam.id] = ignited ? 1 : 0.88;
+          }
+
+          // T5 wide-sweeping off-screen side beams cross directly through crate center (-28°..-62° & +28°..+62°)
+          const sweepPhase = elapsedMs * 0.0024;
+          const sweepAmp = reducedMotion ? 0 : bStage.inFakeoutDip ? 3.5 : 17;
+          const sweeperLeftDeg = -45 + Math.sin(sweepPhase) * sweepAmp;
+          const sweeperRightDeg = 45 + Math.sin(sweepPhase + 1.15) * sweepAmp;
+
+          // Frame-0 Music Switch damped spring recoil + bass-kick envelope tremor
+          const recoilDropY = reducedMotion
+            ? 0
+            : switchImpulse * Math.cos((1 - switchImpulse) * 9.5) * 7.5;
+          const amp = bStage.shakeAmpPx;
+          const sx = Math.sin(now * 0.056) * amp;
+          const sy = Math.cos(now * 0.072) * amp * 0.72 + recoilDropY;
+          const srot = Math.sin(now * 0.044) * amp * 0.34;
+          const zoom = reducedMotion
+            ? 1
+            : 1.035 +
+              bStage.progress * 0.042 +
+              bStage.bassPunch * 0.022 +
+              switchImpulse * 0.045;
+
+          const sheenX =
+            switchImpulse > 0.05
+              ? -60 + (1 - switchImpulse) * 120
+              : Math.sin(sweepPhase * 1.35) * 48 + bStage.high * 12;
+
+          const corePulse = 1 + bStage.low * 0.06 + bStage.bassPunch * 0.08;
+
+          crate3dRef.current?.updateFrame({
+            cubeTransform: `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0) scale(${zoom.toFixed(3)}) rotateX(${(-22 + sy * 0.35).toFixed(2)}deg) rotateY(${(32 + sx * 0.42).toFixed(2)}deg) rotateZ(${(srot * 0.28).toFixed(2)}deg)`,
+            slabTransforms: buildClampedSlabTransforms(
+              halfPx,
+              bStage.seamGapPx,
+              bStage.detachedPanels
+            ),
+            disableSlabTransition: true,
+            coreTransform: `scale3d(${corePulse.toFixed(3)}, ${corePulse.toFixed(3)}, ${corePulse.toFixed(3)})`,
+            coreOpacity: Math.min(1, 0.74 + bStage.crackGlow * 0.26),
+            beamOpacities: beamOps,
+            beamScaleY: beamScales,
+            sweeperLeftDeg,
+            sweeperRightDeg,
+            floorPoolOpacity: Math.min(
+              1,
+              (0.76 + bStage.rms * 0.2 + switchImpulse * 0.16) * dipLightMult
+            ),
+            floorPoolScale: 1 + bStage.low * 0.12 + bStage.bassPunch * 0.08,
+            lighting: computeLiveSurfaceLighting(
+              specs,
+              beamOps,
+              sweeperLeftDeg,
+              sweeperRightDeg,
+              bStage.rms,
+              bStage.low,
+              bStage.high,
+              Math.max(bStage.bassPunch, switchImpulse * 0.8),
+              bStage.crackGlow,
+              sheenX,
+              dipLightMult
+            ),
+          });
+        }
+      }
+
+      if (stage === 'detonating' || stage === 'revealed') {
+        const detAgeMs = now - detonationStartWallMs;
+        const hitStopMs = reducedMotion ? 0 : HIT_STOP_DURATION_MS;
+        const specs = getTierSpotlightSpecs(result.tierId);
+        const postDropElapsed = revealHandle?.isPlaying()
+          ? revealHandle.getCurrentTimeMs()
+          : revealCue.dropRevealMs + detAgeMs;
+        const env = sampleCrateAudioEnvelope(result.tierId, postDropElapsed);
+
+        const beamOps: Record<string, number> = {};
+        const beamScales: Record<string, number> = {};
+        const settleFade = Math.max(0.84, 1 - Math.min(1, detAgeMs / 900) * 0.14);
+        for (const beam of specs) {
+          beamOps[beam.id] = Math.min(1, settleFade + env.rms * 0.12);
+          beamScales[beam.id] = 1;
+        }
+        const sweeperLeftDeg = reducedMotion ? -45 : -45 + Math.sin(now * 0.0018) * 11;
+        const sweeperRightDeg = reducedMotion ? 45 : 45 + Math.sin(now * 0.0018 + 1.1) * 11;
+
+        if (reducedMotion) {
+          const settledSlabs: Partial<Record<CrateSlabFaceId, string>> = {};
+          for (const face of ALL_CRATE_FACES) {
+            settledSlabs[face] = FACE_FLOOR_REST_TRANSFORM[face];
+          }
+          crate3dRef.current?.updateFrame({
+            cubeTransform:
+              'translate3d(0px, 0px, 0) scale(1.000) rotateX(-22.00deg) rotateY(32.00deg) rotateZ(0.00deg)',
+            slabTransforms: settledSlabs,
+            disableSlabTransition: true,
+            coreOpacity: 0,
+            beamOpacities: beamOps,
+            beamScaleY: beamScales,
+            sweeperLeftDeg,
+            sweeperRightDeg,
+            floorPoolOpacity: 0.9,
+            floorPoolScale: 1.04,
+            lighting: computeLiveSurfaceLighting(
+              specs,
+              beamOps,
+              sweeperLeftDeg,
+              sweeperRightDeg,
+              env.rms,
+              env.low,
+              env.high,
+              env.bassPunch,
+              0.42,
+              10,
+              1
+            ),
+          });
+          stage = 'revealed';
+          setPhase('revealed');
           return;
         }
 
-        const amp = nextStage.shakeAmpPx;
-        setShakeOffset({
-          x: Math.sin(now * 0.055) * amp,
-          y: Math.cos(now * 0.071) * amp * 0.72,
-          rot: Math.sin(now * 0.043) * amp * 0.35,
+        const slabTransforms: Partial<Record<CrateSlabFaceId, string>> = {};
+        let allResting = detAgeMs > hitStopMs;
+
+        if (detAgeMs <= hitStopMs) {
+          // 48ms tactile hit-stop: hold strained slabs taut at peak tension right before outward blast
+          for (const b of slabBodies) {
+            slabTransforms[b.face] = formatBallisticSlabTransform(b);
+          }
+          allResting = false;
+        } else {
+          const s = halfPx / 84;
+          const gravity = 1480 * s;
+          const floorY = halfPx * 0.95;
+
+          for (const b of slabBodies) {
+            if (!b.landed) {
+              b.vy += gravity * dt;
+              b.x += b.vx * dt;
+              b.y += b.vy * dt;
+              b.z += b.vz * dt;
+              b.rx += b.wrx * dt;
+              b.ry += b.wry * dt;
+              b.rz += b.wrz * dt;
+              b.scale += (b.targetScale - b.scale) * Math.min(1, dt * 4.2);
+
+              if (b.y >= floorY && b.vy > 0) {
+                b.y = floorY;
+                if (!b.bounced) {
+                  // First floor collision: damped physical bounce + metallic floor thud + secondary dust puff!
+                  b.bounced = true;
+                  b.vy = -b.vy * SLAB_BOUNCE_RESTITUTION;
+                  b.vx *= 0.54;
+                  b.vz *= 0.54;
+                  b.rx = b.targetFloorRx - (b.targetFloorRx >= 0 ? 14 : -14);
+                  b.wrx = b.targetFloorRx >= 0 ? 64 : -64;
+                  b.wry *= 0.25;
+                  b.wrz *= 0.48;
+                  audio.playCrateFloorBounce(TIER_BLAST_SCALE[result.tierId] * 0.85);
+                  if (!bounceDustDispatched) {
+                    bounceDustDispatched = true;
+                    setBounceDustKey((k) => k + 1);
+                  }
+                } else {
+                  b.vy = 0;
+                  b.landed = true;
+                  b.rx = b.targetFloorRx;
+                  b.wrx = 0;
+                  b.wry = 0;
+                }
+              }
+              allResting = false;
+            } else {
+              // Post-bounce floor friction slide to rest around the perimeter
+              const friction = Math.exp(-9.5 * dt);
+              b.vx *= friction;
+              b.vz *= friction;
+              b.wrz *= Math.exp(-10.5 * dt);
+              b.x += b.vx * dt;
+              b.z += b.vz * dt;
+              b.rz += b.wrz * dt;
+              b.rx += (b.targetFloorRx - b.rx) * Math.min(1, dt * 14);
+              b.scale += (b.targetScale - b.scale) * Math.min(1, dt * 9);
+              if (Math.hypot(b.vx, b.vz) > 1.2 || Math.abs(b.wrz) > 0.8) {
+                allResting = false;
+              }
+            }
+            slabTransforms[b.face] = formatBallisticSlabTransform(b);
+          }
+        }
+
+        if (!revealStageDispatched && detAgeMs >= hitStopMs + REVEAL_STAGE_DELAY_MS) {
+          revealStageDispatched = true;
+          stage = 'revealed';
+          setPhase('revealed');
+        }
+
+        const flightAge = Math.max(0, detAgeMs - hitStopMs);
+        const coreOpacity = Math.max(0, 1 - flightAge / 170);
+        const blastCameraKick =
+          detAgeMs <= hitStopMs
+            ? 1.07
+            : 1 + Math.exp(-flightAge / 180) * 0.055;
+
+        crate3dRef.current?.updateFrame({
+          cubeTransform: `translate3d(0px, 0px, 0) scale(${blastCameraKick.toFixed(3)}) rotateX(-22.00deg) rotateY(32.00deg) rotateZ(0.00deg)`,
+          slabTransforms,
+          disableSlabTransition: true,
+          coreOpacity,
+          beamOpacities: beamOps,
+          beamScaleY: beamScales,
+          sweeperLeftDeg,
+          sweeperRightDeg,
+          floorPoolOpacity: Math.min(1, 0.88 + env.rms * 0.12),
+          floorPoolScale: 1.04 + env.low * 0.08,
+          lighting: computeLiveSurfaceLighting(
+            specs,
+            beamOps,
+            sweeperLeftDeg,
+            sweeperRightDeg,
+            env.rms,
+            env.low,
+            env.high,
+            env.bassPunch,
+            0.48,
+            Math.sin(now * 0.002) * 32,
+            1
+          ),
         });
+
+        if (allResting && revealStageDispatched) {
+          return;
+        }
       }
 
       rafRef.current = requestAnimationFrame(tick);
@@ -442,7 +1141,13 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       audio.stopAllCrateAudio(60);
       audio.setCrateAudioDucking(false);
     };
-  }, [result, tierDef.rarity, biomassAfterRoll, clearTimers, cancelRaf]);
+  }, [
+    result,
+    tierDef.rarity,
+    biomassAfterRoll,
+    clearTimers,
+    cancelRaf,
+  ]);
 
   const activeTierDisplay = useMemo(
     () => SUPPLY_CRATE_TIER_BY_ID[glowTierId],
@@ -530,7 +1235,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         </div>
       </div>
 
-      {/* Persistent In-Scene 3D Stage (crate stays as scattered floor rubble on reveal!) */}
+      {/* Persistent In-Scene 3D Stage (6 extruded slabs blast outward, bounce off floor & slide to rest!) */}
       <div
         onClick={phase !== 'revealed' ? handleSkip : undefined}
         className={`flex-1 flex flex-col items-center justify-center w-full max-w-xl mx-auto py-2 relative ${
@@ -542,17 +1247,19 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           className="relative flex items-center justify-center"
         >
           <IndustrialCrate3D
+            ref={crate3dRef}
             size="lg"
             phase={phase}
             glowTierId={glowTierId}
             rolledTierId={result.tierId}
             armLocked={armLocked}
-            cameraZoom={cameraZoom}
-            breakStage={breakStage}
-            shakeOffset={shakeOffset}
+            armedLedCount={armedLedCount}
+            musicSwitchPulseKey={musicSwitchPulseKey}
+            shearBurstStage={shearBurstStage}
+            bounceDustKey={bounceDustKey}
           />
 
-          {/* In-Scene Rising 3D Reward Showcase (Zero Flat Pop-Up Card!) */}
+          {/* In-Scene Rising 3D Reward Showcase */}
           {phase === 'revealed' && (
             <div
               data-testid="crate-revealed-stage"
@@ -561,7 +1268,6 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             >
               <div className="sf-reward-stage-rise -translate-y-6">
                 <div className="relative sf-reward-hover-3d flex items-center justify-center">
-                  {/* Targeting Reticle Corners during Duplicate Dismantle */}
                   {(dismantleStage === 'showcase' || dismantleStage === 'scanning') && (
                     <>
                       <div className="absolute -inset-3 pointer-events-none">
@@ -576,12 +1282,10 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
                     </>
                   )}
 
-                  {/* Active Laser Sweep Bar */}
                   {dismantleStage === 'scanning' && (
                     <div aria-hidden="true" className="sf-dismantle-laser" />
                   )}
 
-                  {/* Shattering Fragment Shards */}
                   {dismantleStage === 'shattering' &&
                     SHARD_TRANSFORMS.map((tx, idx) => (
                       <div
@@ -609,7 +1313,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
         {/* Floating Minimal Readout Strip Directly Below Rubble */}
         {phase !== 'revealed' ? (
-          <div className="mt-3 text-center space-y-1 z-10">
+          <div className="mt-3 text-center space-y-1 z-20">
             <p className="font-display text-xl sm:text-2xl font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
               {buildBanner}
             </p>
@@ -618,8 +1322,9 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             </p>
           </div>
         ) : (
-          <div className="mt-2 w-full text-center space-y-2 z-10 px-2">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold uppercase tracking-wider"
+          <div className="mt-2 w-full text-center space-y-2 z-20 px-2">
+            <div
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold uppercase tracking-wider"
               style={{
                 backgroundColor: tierDef.cssSoftVar,
                 borderColor: tierDef.cssBorderVar,
@@ -677,8 +1382,8 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         )}
       </div>
 
-      {/* Bottom Floating Action Strip (48px+ targets, zero heavy panel wrapper) */}
-      <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 max-w-xl w-full mx-auto z-10 pt-2">
+      {/* Bottom Floating Action Strip (48px+ targets, above foreground spotlight haze) */}
+      <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 max-w-xl w-full mx-auto z-20 pt-2">
         {phase === 'revealed' && isDuplicateRelicWaiting && onSalvageDuplicateRelic && relicDef && (
           <button
             type="button"

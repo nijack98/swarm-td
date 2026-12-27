@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.7-alpha';
+export const CURRENT_VERSION = 'v0.16.8-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -449,6 +449,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.8-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — Audio-Reactive Spotlights, 3D Steel Slabs & Ballistic Physics',
+    type: 'Update',
+    changes: [
+      'Synced Supply Crates to 25 Hz Audio beat envelopes with an instant music-switch impact and T4/T5 pre-drop silence holds.',
+      'Extended the theatre Spotlight rig off-screen across the full viewport with atmospheric haze and live metal UI sheen.',
+      'Upgraded crate walls into thick 3D steel slabs that launch outward, bounce once off the floor, and slide cleanly on Mobile and PC.',
+    ],
+  },
   {
     version: 'v0.16.7-alpha',
     stage: 'Alpha',

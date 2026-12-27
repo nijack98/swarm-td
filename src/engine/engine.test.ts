@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.7-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.7-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.8-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.8-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 78);
+  assert.equal(CHANGELOG.length, 79);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.8-alpha',
       'v0.16.7-alpha',
       'v0.16.6-alpha',
       'v0.16.5-alpha',
@@ -9315,11 +9316,10 @@ test('v0.16.7-alpha Black Market: Tier Spotlight Rig, Seam-Leak Removal, Smooth 
     assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
   }
 
-  // 5. Version bump & blue changelog highlights (Supply Crates, UI, Admin)
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.7-alpha');
+  // 5. Historical v0.16.7-alpha blue changelog highlights (Supply Crates, UI, Admin)
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
-  const v167 = changelogMod.CHANGELOG[0];
-  assert.equal(v167.version, 'v0.16.7-alpha');
+  const v167 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.7-alpha')!;
+  assert.ok(v167, 'Missing v0.16.7-alpha changelog entry');
   const segs = v167.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   assert.equal(
     segs.some((s) => s.tone === 'combat'),
@@ -9331,6 +9331,154 @@ test('v0.16.7-alpha Black Market: Tier Spotlight Rig, Seam-Leak Removal, Smooth 
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.16.8-alpha Black Market: 25 Hz Audio Envelopes, Full-Viewport Off-Screen Spotlights, Extruded 3D Steel Slabs, Reactive Metal Sheen & Ballistic Floor Bounce', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const envMod = await import('../config/crateAudioEnvelopes');
+  const cuesMod = await import('../config/crateAudio');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  // 1. 25 Hz Spectral Audio Envelopes & Exact Extracted Waveform Markers
+  const expectedKeys = ['arm', 'roulette', 't1', 't2', 't3', 't4', 't5'] as const;
+  for (const key of expectedKeys) {
+    const clip = envMod.CRATE_AUDIO_ENVELOPES[key];
+    assert.ok(clip, `Missing envelope data for ${key}`);
+    assert.equal(clip.sampleRateHz, 25);
+    assert.equal(clip.frameStepMs, 40);
+    assert.ok(clip.rms.length >= 50, `${key} rms array too short`);
+    assert.equal(clip.rms.length, clip.low.length);
+    assert.equal(clip.low.length, clip.high.length);
+    for (const arr of [clip.rms, clip.low, clip.high]) {
+      for (const v of arr) {
+        assert.ok(v >= 0 && v <= 1, `${key} sample out of [0,1]: ${v}`);
+      }
+    }
+  }
+  assert.ok(envMod.ROULETTE_BEAT_TICKS_MS.length >= 100);
+  for (const tid of ['t1', 't2', 't3', 't4', 't5'] as const) {
+    const cutoff = cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier[tid];
+    assert.equal(
+      envMod.ROULETTE_BEAT_TICKS_MS.includes(cutoff),
+      true,
+      `Roulette cutoff ${cutoff}ms for ${tid} must snap onto an exact detected beat tick`
+    );
+  }
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.handoffCrossfadeMs, 80);
+
+  // Exact T4 & T5 extracted markers
+  const t4Env = envMod.CRATE_AUDIO_ENVELOPES.t4.markers;
+  assert.equal(t4Env.handoffHitMs, 50);
+  assert.equal(t4Env.riserStartMs, 4150);
+  assert.equal(t4Env.fakeoutDipStartMs, 10750);
+  assert.equal(t4Env.fakeoutDipEndMs, 11460);
+  assert.equal(t4Env.dropMs, 11520);
+
+  const t5Env = envMod.CRATE_AUDIO_ENVELOPES.t5.markers;
+  assert.equal(t5Env.handoffHitMs, 50);
+  assert.equal(t5Env.riserStartMs, 1500);
+  assert.equal(t5Env.fakeoutPeakMs, 15600);
+  assert.equal(t5Env.fakeoutDipStartMs, 16550);
+  assert.equal(t5Env.fakeoutDipEndMs, 17280);
+  assert.equal(t5Env.dropMs, 17450);
+
+  assert.equal(envMod.sampleCrateAudioEnvelope('t4', 11120).inFakeoutDip, true);
+  assert.equal(envMod.sampleCrateAudioEnvelope('t4', 11520).inFakeoutDip, false);
+  assert.equal(envMod.sampleCrateAudioEnvelope('t5', 16950).inFakeoutDip, true);
+  assert.equal(envMod.sampleCrateAudioEnvelope('t5', 17450).inFakeoutDip, false);
+
+  // 2. Clamped build-up seam tension (<= 14px), staged bolt shears (35% / 60% / 85%) & fake-out dip stillness
+  for (let ms = 0; ms < 17450; ms += 250) {
+    const st = cuesMod.computeCrateBreakApartStage('t5', ms, false);
+    assert.ok(st.seamGapPx <= 14, `Pre-drop seamGapPx must stay clamped <= 14px, got ${st.seamGapPx} at ${ms}ms`);
+  }
+  assert.equal(cuesMod.computeCrateBreakApartStage('t5', 3000, false).detachedPanels, 0);
+  assert.equal(cuesMod.computeCrateBreakApartStage('t5', 6500, false).detachedPanels, 1);
+  assert.equal(cuesMod.computeCrateBreakApartStage('t5', 11000, false).detachedPanels, 2);
+  assert.equal(cuesMod.computeCrateBreakApartStage('t5', 15200, false).detachedPanels, 3);
+  assert.equal(cuesMod.computeCrateBreakApartStage('t5', 17450, false).detachedPanels, 6);
+
+  const preDipStage = cuesMod.computeCrateBreakApartStage('t5', 15540, false);
+  const inDipStage = cuesMod.computeCrateBreakApartStage('t5', 16950, false);
+  assert.equal(inDipStage.inFakeoutDip, true);
+  assert.ok(inDipStage.shakeAmpPx < preDipStage.shakeAmpPx * 0.45, 'T5 fake-out dip must drop eerie-still');
+
+  // 3. Full-viewport off-screen spotlights, extruded 6-face 3D steel slabs, reflective metal & ballistic physics
+  const crateSrc = fs.readFileSync(path.join(root, 'src/components/IndustrialCrate3D.tsx'), 'utf8');
+  const revealSrc = fs.readFileSync(path.join(root, 'src/components/SupplyCrateRevealModal.tsx'), 'utf8');
+  const audioSrc = fs.readFileSync(path.join(root, 'src/engine/audio.ts'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+
+  // Off-screen full-viewport beam anchoring + foreground atmospheric haze pass
+  assert.equal(cssSrc.includes('.sf-crate-viewport-spotlights {'), true);
+  assert.equal(cssSrc.includes('top: -28vmax;'), true);
+  assert.equal(cssSrc.includes('height: 170vmax;'), true);
+  assert.equal(cssSrc.includes('transform-origin: 50% calc(28vmax + 47vh);'), true);
+  assert.equal(cssSrc.includes('left: -32vmax;'), true);
+  assert.equal(cssSrc.includes('right: -32vmax;'), true);
+  assert.equal(crateSrc.includes('sf-crate-viewport-spotlights--back'), true);
+  assert.equal(crateSrc.includes('sf-crate-viewport-spotlights--haze'), true);
+  assert.equal(crateSrc.includes('sf-crate-cone-mote'), true);
+
+  // Watertight 6-face extruded 3D steel slabs + pressurized armored core + live surface reflections
+  assert.equal(cssSrc.includes('--slab-thick: clamp(12px, calc(var(--crate-size) * 0.084), 16px);'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-slab-inner'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-slab-edge--top'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-slab-edge--bottom'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-slab-edge--left'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-slab-edge--right'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-payload-core'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-core-vessel'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-face-sheen'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-rim-top'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-rim-left'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-rim-right'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-cavity-spill'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-led'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-shear-bolt'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-vent-spark'), true);
+  assert.equal(crateSrc.includes('sf-crate-switch-hit-ring'), true);
+
+  // Ballistic physics + damped floor bounce + procedural seal/bolt/bounce SFX
+  assert.equal(revealSrc.includes('SLAB_BOUNCE_RESTITUTION'), true);
+  assert.equal(revealSrc.includes('HIT_STOP_DURATION_MS'), true);
+  assert.equal(revealSrc.includes('createInitialBallisticSlabs'), true);
+  assert.equal(revealSrc.includes('computeLiveSurfaceLighting'), true);
+  assert.equal(revealSrc.includes('playCrateFloorBounce'), true);
+  assert.equal(revealSrc.includes('playCrateSealSnap'), true);
+  assert.equal(revealSrc.includes('playCrateBoltShear'), true);
+  assert.equal(revealSrc.includes('preloadCrateClip'), true);
+  assert.equal(audioSrc.includes('playCrateFloorBounce'), true);
+  assert.equal(audioSrc.includes('playCrateSealSnap'), true);
+  assert.equal(audioSrc.includes('playCrateBoltShear'), true);
+  assert.equal(audioSrc.includes('preloadCrateClip'), true);
+
+  // Zero hardcoded hexes across touched crate files
+  for (const [label, src] of [
+    ['IndustrialCrate3D.tsx', crateSrc],
+    ['SupplyCrateRevealModal.tsx', revealSrc],
+  ] as const) {
+    assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
+  }
+
+  // 4. Version bump & blue changelog highlights (Supply Crates, Audio, Spotlight, UI, Mobile)
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.8-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v168 = changelogMod.CHANGELOG[0];
+  assert.equal(v168.version, 'v0.16.8-alpha');
+  const segs = v168.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  assert.equal(
+    segs.some((s) => s.tone === 'combat'),
+    false,
+    'v0.16.8-alpha changelog must not highlight stray combat keywords in red'
+  );
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'Audio', 'Spotlight', 'UI', 'Mobile']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 
 

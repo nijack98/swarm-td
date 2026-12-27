@@ -319,6 +319,7 @@ export class TacticalAudio {
     fadeTimerId: ReturnType<typeof setTimeout> | null;
     fadeIntervalId: ReturnType<typeof setInterval> | null;
   }> = [];
+  private preloadedCratePool = new Map<string, HTMLAudioElement>();
   private crateMusicDuckFactor = 1.0;
 
   constructor(
@@ -1590,6 +1591,19 @@ export class TacticalAudio {
     this.syncAllMusicDeckVolumes();
   }
 
+  preloadCrateClip(src: string): void {
+    if (!src || this.preloadedCratePool.has(src)) return;
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    try {
+      const el = new Audio(src);
+      el.preload = 'auto';
+      el.load();
+      this.preloadedCratePool.set(src, el);
+    } catch {
+      // Ignore environments without HTMLAudioElement preload
+    }
+  }
+
   playCrateClip(
     src: string,
     opts?: {
@@ -1609,7 +1623,16 @@ export class TacticalAudio {
       return null;
     }
     try {
-      const el = new Audio(src);
+      const preloaded = this.preloadedCratePool.get(src);
+      if (preloaded) {
+        this.preloadedCratePool.delete(src);
+      }
+      const el = preloaded ?? new Audio(src);
+      try {
+        el.currentTime = 0;
+      } catch {
+        // ignore
+      }
       el.loop = Boolean(opts?.loop);
       const fadeInMs = Math.max(0, opts?.fadeInMs ?? 0);
       const initialGain = fadeInMs > 0 ? 0.01 : 1;
@@ -1841,6 +1864,33 @@ export class TacticalAudio {
     const freq = Math.min(1480, baseHz * Math.pow(1.068, clampedIdx));
     this.playTone(freq, freq * 1.24, 0.052, 0.044, 'triangle', 0, 'ui');
     this.playTone(freq * 1.5, freq * 1.85, 0.028, 0.02, 'sine', 0.008, 'ui');
+  }
+
+  /** Crisp hydraulic seal-break snap + sub thump on frame 0 of the roulette -> rarity music switch. */
+  playCrateSealSnap(tierRank = 1): void {
+    if (!this.canPlayChannel('ui', 'crate_seal_snap', 60, true)) return;
+    const rank = Math.max(1, Math.min(5, tierRank));
+    const subGain = 0.052 + rank * 0.007;
+    this.playTone(138, 44, 0.13, subGain, 'sine', 0, 'ui');
+    this.playTone(1680 + rank * 110, 340, 0.045, 0.042, 'triangle', 0, 'ui');
+    this.playTone(920, 480, 0.032, 0.028, 'square', 0.008, 'ui');
+  }
+
+  /** Metallic clamp / corner-bolt shear ping during pressurized build-up (35%, 60%, 85%). */
+  playCrateBoltShear(stageIndex = 1): void {
+    if (!this.canPlayChannel('ui', 'crate_bolt_shear', 90, true)) return;
+    const step = Math.max(1, Math.min(3, stageIndex));
+    const base = 1320 + step * 210;
+    this.playTone(base, base * 0.54, 0.055, 0.034, 'triangle', 0, 'ui');
+    this.playTone(base * 1.45, base * 1.15, 0.038, 0.02, 'sine', 0.006, 'ui');
+  }
+
+  /** Heavy damped brushed-steel slab floor impact thud on first ballistic bounce. */
+  playCrateFloorBounce(intensity = 1): void {
+    if (!this.canPlayChannel('ui', 'crate_floor_bounce', 90, true)) return;
+    const scale = Math.max(0.5, Math.min(1.25, intensity));
+    this.playTone(112 * scale, 38, 0.14, 0.05 * scale, 'sine', 0, 'ui');
+    this.playTone(420, 175, 0.048, 0.026 * scale, 'triangle', 0.006, 'ui');
   }
 }
 
