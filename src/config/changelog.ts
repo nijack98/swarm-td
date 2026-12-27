@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.11-alpha';
+export const CURRENT_VERSION = 'v0.17.0-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -307,6 +307,8 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Biomass',
   'Mobile',
   'UI',
+  'Layout',
+  'Performance',
   'Viewport',
   'Field Manual',
   'Next Wave',
@@ -449,6 +451,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.17.0-alpha',
+    stage: 'Alpha',
+    title: 'UI Shell Overhaul Phase 1 — Slim Header, Desktop Rail & Pop-Up Crate Reel',
+    type: 'Major',
+    changes: [
+      'Collapsed the Main Menu Header into one slim UI row, moved the series badge to Settings, and hid Read All when read.',
+      'Added a desktop sidebar rail, a two-column Armory Layout, high-density Mobile cards, and compact planned drawers.',
+      'Framed Supply Crates in a centered pop-up over a dimmed bezel scrim with cached metrics for 60 FPS Performance.',
+    ],
+  },
   {
     version: 'v0.16.11-alpha',
     stage: 'Alpha',

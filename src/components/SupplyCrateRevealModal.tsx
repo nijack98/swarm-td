@@ -1349,9 +1349,10 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`${tierDef.name} Supply Crate Reveal`}
-      className="fixed inset-0 z-50 overflow-hidden flex flex-col justify-between p-3 sm:p-5 sf-crate-reveal-backdrop"
+      onClick={phase !== 'revealed' ? handleSkip : finishAndClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 sf-crate-bezel-scrim"
     >
-      {/* Shared Curved Bezier Biomass Salvage Orbs */}
+      {/* Shared Curved Bezier Biomass Salvage Orbs (viewport-fixed sibling outside transformed popup) */}
       <BiomassOrbBurst
         burst={burst}
         targetRef={pillRef}
@@ -1359,275 +1360,288 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         onComplete={handleBurstComplete}
       />
 
-      {/* Top Bar: Tier Pill + Live Biomass Counter + SKIP >> */}
-      <div className="flex items-center justify-between gap-2 max-w-xl w-full mx-auto z-20">
-        <div
-          style={{
-            borderColor: activeTierDisplay.cssBorderVar,
-            backgroundColor: activeTierDisplay.cssSoftVar,
-            color: activeTierDisplay.cssVar,
-          }}
-          className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors duration-200"
-        >
-          <Package className="w-4 h-4 shrink-0" />
-          <span>
-            {phase === 'arming' || phase === 'roulette'
-              ? 'Supply Crate'
-              : `${tierDef.code} · ${tierDef.name}`}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
+      {/* Centered Pop-Up Modal Window (Underlying Active Screen Stays Visible as Dimmed Bezel) */}
+      <div
+        data-testid="crate-reveal-popup"
+        onClick={(e) => e.stopPropagation()}
+        style={{ borderColor: activeTierDisplay.cssBorderVar }}
+        className="sf-crate-popup-frame sf-crate-reveal-backdrop w-full max-w-[366px] sm:max-w-[580px] rounded-2xl border-2 shadow-2xl flex flex-col justify-between p-3 sm:p-4 gap-2"
+      >
+        {/* Pop-Up Top Bar: Tier Pill + Live Biomass Counter + SKIP >> / Close */}
+        <div className="flex items-center justify-between gap-2 w-full z-20 shrink-0">
           <div
-            ref={pillRef}
-            data-testid="crate-reveal-biomass-pill"
-            className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border border-[var(--sf-success-border)] bg-[var(--sf-surface-2)] text-[var(--sf-bio-text)] font-mono-num text-sm font-extrabold shadow-sm ${
-              pillPop ? 'sf-biomass-pill-pop' : ''
-            }`}
-            title={`Before: ${biomassBeforeRoll.toLocaleString()} Biomass`}
+            style={{
+              borderColor: activeTierDisplay.cssBorderVar,
+              backgroundColor: activeTierDisplay.cssSoftVar,
+              color: activeTierDisplay.cssVar,
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 min-h-[38px] rounded-xl border text-[11px] sm:text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors duration-200 truncate"
           >
-            <Dna className="w-4 h-4 shrink-0" />
-            <span>{formatCompactBiomass(displayedBiomass)}</span>
+            <Package className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {phase === 'arming' || phase === 'roulette'
+                ? 'Supply Crate'
+                : `${tierDef.code} · ${tierDef.name}`}
+            </span>
           </div>
 
-          {phase !== 'revealed' && (
-            <button
-              type="button"
-              data-testid="crate-skip-btn"
-              onClick={handleSkip}
-              className="inline-flex items-center gap-1.5 px-3.5 min-h-[48px] rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] hover:bg-[var(--sf-accent)] hover:text-[var(--sf-accent-fg)] text-[var(--sf-accent-text)] text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors"
-            >
-              <span>SKIP &gt;&gt;</span>
-              <FastForward className="w-3.5 h-3.5 shrink-0" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Persistent In-Scene 3D Stage (Horizontal Reel -> Hero Promotion -> 6-Slab Ballistic Explosion) */}
-      <div
-        onClick={phase !== 'revealed' ? handleSkip : undefined}
-        className={`flex-1 flex flex-col items-center justify-center w-full max-w-xl mx-auto py-2 relative ${
-          phase !== 'revealed' ? 'cursor-pointer select-none' : ''
-        }`}
-      >
-        <div
-          ref={stageCenterRef}
-          className="relative flex items-center justify-center"
-        >
-          {/* Virtualized CS:GO Horizontal 3D Crate Strip (Left -> Right, unmounts cleanly after Hero Promotion) */}
-          {reelVisible && (
-            <CrateReelStrip
-              ref={crateReelRef}
-              strip={reelStrip}
-              windowCenterIndex={reelWindowIndex}
-              reticleTierId={reelReticleTierId}
-              reticleLocked={reelReticleLocked}
-              hideWinnerSlot={reelHideWinnerSlot}
-            />
-          )}
-
-          <IndustrialCrate3D
-            ref={crate3dRef}
-            size="lg"
-            phase={phase}
-            glowTierId={glowTierId}
-            rolledTierId={result.tierId}
-            armLocked={armLocked}
-            armedLedCount={armedLedCount}
-            musicSwitchPulseKey={musicSwitchPulseKey}
-            shearBurstStage={shearBurstStage}
-            bounceDustKey={bounceDustKey}
-            cameraZoom={
-              reelVisible && !reelHideWinnerSlot ? 0.001 : 1
-            }
-          />
-
-          {/* In-Scene Rising 3D Reward Showcase */}
-          {phase === 'revealed' && (
+          <div className="flex items-center gap-1.5 shrink-0">
             <div
-              data-testid="crate-revealed-stage"
-              data-dismantle-stage={dismantleStage}
-              className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none"
+              ref={pillRef}
+              data-testid="crate-reveal-biomass-pill"
+              className={`inline-flex items-center gap-1 px-2.5 min-h-[38px] rounded-xl border border-[var(--sf-success-border)] bg-[var(--sf-surface-2)] text-[var(--sf-bio-text)] font-mono-num text-xs sm:text-sm font-extrabold shadow-sm ${
+                pillPop ? 'sf-biomass-pill-pop' : ''
+              }`}
+              title={`Before: ${biomassBeforeRoll.toLocaleString()} Biomass`}
             >
-              <div className="sf-reward-stage-rise -translate-y-6">
-                <div className="relative sf-reward-hover-3d flex items-center justify-center">
-                  {(dismantleStage === 'showcase' || dismantleStage === 'scanning') && (
-                    <>
-                      <div className="absolute -inset-3 pointer-events-none">
-                        <span className="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 border-[var(--sf-danger-text)]" />
-                        <span className="absolute top-0 right-0 w-4 h-4 border-t-2 border-r-2 border-[var(--sf-danger-text)]" />
-                        <span className="absolute bottom-0 left-0 w-4 h-4 border-b-2 border-l-2 border-[var(--sf-danger-text)]" />
-                        <span className="absolute bottom-0 right-0 w-4 h-4 border-b-2 border-r-2 border-[var(--sf-danger-text)]" />
+              <Dna className="w-3.5 h-3.5 shrink-0" />
+              <span>{formatCompactBiomass(displayedBiomass)}</span>
+            </div>
+
+            {phase !== 'revealed' ? (
+              <button
+                type="button"
+                data-testid="crate-skip-btn"
+                onClick={handleSkip}
+                className="inline-flex items-center gap-1 px-3 min-h-[48px] rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] hover:bg-[var(--sf-accent)] hover:text-[var(--sf-accent-fg)] text-[var(--sf-accent-text)] text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors"
+              >
+                <span>SKIP &gt;&gt;</span>
+                <FastForward className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="crate-close-x-btn"
+                onClick={finishAndClose}
+                aria-label="Close Supply Crate Reveal"
+                className="w-12 h-12 flex items-center justify-center rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-text)] transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Pop-Up In-Scene 3D Stage (Horizontal CS:GO Reel -> Hero Promotion -> 6-Slab Ballistic Explosion) */}
+        <div
+          onClick={phase !== 'revealed' ? handleSkip : undefined}
+          className={`flex-1 flex flex-col items-center justify-center w-full py-1 relative z-10 ${
+            phase !== 'revealed' ? 'cursor-pointer select-none' : ''
+          }`}
+        >
+          <div
+            ref={stageCenterRef}
+            className="sf-crate-popup-stage relative w-full flex items-center justify-center"
+          >
+            {/* Virtualized CS:GO Horizontal 3D Crate Strip (Left -> Right, unmounts cleanly after Hero Promotion) */}
+            {reelVisible && (
+              <CrateReelStrip
+                ref={crateReelRef}
+                strip={reelStrip}
+                windowCenterIndex={reelWindowIndex}
+                reticleTierId={reelReticleTierId}
+                reticleLocked={reelReticleLocked}
+                hideWinnerSlot={reelHideWinnerSlot}
+              />
+            )}
+
+            <IndustrialCrate3D
+              ref={crate3dRef}
+              size="lg"
+              phase={phase}
+              glowTierId={glowTierId}
+              rolledTierId={result.tierId}
+              armLocked={armLocked}
+              armedLedCount={armedLedCount}
+              musicSwitchPulseKey={musicSwitchPulseKey}
+              shearBurstStage={shearBurstStage}
+              bounceDustKey={bounceDustKey}
+              cameraZoom={reelVisible && !reelHideWinnerSlot ? 0.001 : 1}
+            />
+
+            {/* In-Scene Rising 3D Reward Showcase */}
+            {phase === 'revealed' && (
+              <div
+                data-testid="crate-revealed-stage"
+                data-dismantle-stage={dismantleStage}
+                className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none"
+              >
+                <div className="sf-reward-stage-rise -translate-y-4">
+                  <div className="relative sf-reward-hover-3d flex items-center justify-center">
+                    {(dismantleStage === 'showcase' || dismantleStage === 'scanning') && (
+                      <>
+                        <div className="absolute -inset-2.5 pointer-events-none">
+                          <span className="absolute top-0 left-0 w-3.5 h-3.5 border-t-2 border-l-2 border-[var(--sf-danger-text)]" />
+                          <span className="absolute top-0 right-0 w-3.5 h-3.5 border-t-2 border-r-2 border-[var(--sf-danger-text)]" />
+                          <span className="absolute bottom-0 left-0 w-3.5 h-3.5 border-b-2 border-l-2 border-[var(--sf-danger-text)]" />
+                          <span className="absolute bottom-0 right-0 w-3.5 h-3.5 border-b-2 border-r-2 border-[var(--sf-danger-text)]" />
+                        </div>
+                        <span className="absolute -top-8 whitespace-nowrap px-2 py-0.5 rounded-full border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] text-[var(--sf-danger-text)] text-[10px] font-extrabold uppercase tracking-wider">
+                          {dismantleStage === 'scanning' ? 'Dismantling…' : 'Duplicate Detected'}
+                        </span>
+                      </>
+                    )}
+
+                    {dismantleStage === 'scanning' && (
+                      <div aria-hidden="true" className="sf-dismantle-laser" />
+                    )}
+
+                    {dismantleStage === 'shattering' &&
+                      SHARD_TRANSFORMS.map((tx, idx) => (
+                        <div
+                          key={idx}
+                          aria-hidden="true"
+                          className="sf-dismantle-shard"
+                          style={{ transform: tx, opacity: 0.25 }}
+                        />
+                      ))}
+
+                    {dismantleStage !== 'shattering' && (
+                      <div className={dismantleStage === 'scanning' ? 'sf-dismantle-glitch' : ''}>
+                        <CrateRewardSprite
+                          result={effectiveBiomassSpriteResult}
+                          showAsBiomassSalvage={showAsSalvagedBiomass}
+                          size={104}
+                        />
                       </div>
-                      <span className="absolute -top-9 whitespace-nowrap px-2 py-0.5 rounded-full border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] text-[var(--sf-danger-text)] text-[10px] font-extrabold uppercase tracking-wider">
-                        {dismantleStage === 'scanning' ? 'Dismantling…' : 'Duplicate Detected'}
-                      </span>
-                    </>
-                  )}
-
-                  {dismantleStage === 'scanning' && (
-                    <div aria-hidden="true" className="sf-dismantle-laser" />
-                  )}
-
-                  {dismantleStage === 'shattering' &&
-                    SHARD_TRANSFORMS.map((tx, idx) => (
-                      <div
-                        key={idx}
-                        aria-hidden="true"
-                        className="sf-dismantle-shard"
-                        style={{ transform: tx, opacity: 0.25 }}
-                      />
-                    ))}
-
-                  {dismantleStage !== 'shattering' && (
-                    <div className={dismantleStage === 'scanning' ? 'sf-dismantle-glitch' : ''}>
-                      <CrateRewardSprite
-                        result={effectiveBiomassSpriteResult}
-                        showAsBiomassSalvage={showAsSalvagedBiomass}
-                        size={118}
-                      />
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* Readout Strip Below Rubble */}
+          {phase !== 'revealed' ? (
+            <div className="mt-1.5 text-center space-y-0.5 z-20">
+              <p className="font-display text-lg sm:text-xl font-extrabold uppercase tracking-wide text-[var(--sf-text)] leading-tight">
+                {buildBanner}
+              </p>
+              <p className="text-[11px] text-[var(--sf-text-muted)]">
+                Tap stage or press SKIP &gt;&gt; to reveal immediately
+              </p>
+            </div>
+          ) : (
+            <div className="mt-1 w-full text-center space-y-1.5 z-20 px-1">
+              <div
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider"
+                style={{
+                  backgroundColor: tierDef.cssSoftVar,
+                  borderColor: tierDef.cssBorderVar,
+                  color: tierDef.cssVar,
+                }}
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>
+                  {result.pityTriggered ? 'Pity Guarantee · ' : ''}
+                  {tierDef.rarity} · {tierDef.name}
+                </span>
+              </div>
+
+              <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[var(--sf-text)] leading-tight">
+                {manualRelicSalvagedBio > 0
+                  ? `+${manualRelicSalvagedBio.toLocaleString()} Salvaged Biomass`
+                  : result.title}
+              </h2>
+              <p className="text-xs text-[var(--sf-text-secondary)] max-w-md mx-auto leading-snug">
+                {manualRelicSalvagedBio > 0
+                  ? `Spare ${result.title} dismantled · 1 copy kept safely in Relic Vault.`
+                  : result.subtitle}
+              </p>
+
+              {/* Compact Inline Reward Pills */}
+              <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+                {(result.xpAwarded ?? 0) > 0 && (
+                  <span
+                    data-testid="crate-xp-reward-pill"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] text-[var(--sf-accent-text)] font-mono-num text-[11px] font-extrabold"
+                  >
+                    +{result.xpAwarded!.toLocaleString()} XP
+                    {result.leveledUp
+                      ? ` · Lv ${result.accountLevelBefore} → ${result.accountLevelAfter} LEVEL UP!`
+                      : result.accountLevelAfter
+                        ? ` · Lv ${result.accountLevelAfter}`
+                        : ''}
+                  </span>
+                )}
+
+                {(result.totalBiomassAwarded > 0 || manualRelicSalvagedBio > 0) && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] text-[var(--sf-bio-text)] font-mono-num text-[11px] font-extrabold">
+                    <Dna className="w-3 h-3" />
+                    +{(result.totalBiomassAwarded + manualRelicSalvagedBio).toLocaleString()} Biomass
+                  </span>
+                )}
+
+                {result.secondaryReward && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] text-[var(--sf-warning-text)] text-[11px] font-bold">
+                    Bonus: {result.secondaryReward.title}
+                  </span>
+                )}
               </div>
             </div>
           )}
         </div>
 
-        {/* Floating Minimal Readout Strip Directly Below Rubble */}
-        {phase !== 'revealed' ? (
-          <div className="mt-3 text-center space-y-1 z-20">
-            <p className="font-display text-xl sm:text-2xl font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
-              {buildBanner}
-            </p>
-            <p className="text-xs text-[var(--sf-text-muted)]">
-              Tap anywhere or press SKIP &gt;&gt; to reveal immediately
-            </p>
-          </div>
-        ) : (
-          <div className="mt-2 w-full text-center space-y-2 z-20 px-2">
-            <div
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold uppercase tracking-wider"
-              style={{
-                backgroundColor: tierDef.cssSoftVar,
-                borderColor: tierDef.cssBorderVar,
-                color: tierDef.cssVar,
-              }}
+        {/* Pop-Up Bottom Action Strip (48px+ touch targets) */}
+        {phase === 'revealed' && (
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 w-full z-20 pt-1 shrink-0">
+            {isDuplicateRelicWaiting && onSalvageDuplicateRelic && relicDef && (
+              <button
+                type="button"
+                data-testid="crate-dismantle-relic-btn"
+                disabled={dismantleStage !== 'none'}
+                onClick={handleDismantleSpareRelic}
+                className="px-3.5 min-h-[48px] rounded-xl border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-bio-text)] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+              >
+                <Recycle className="w-3.5 h-3.5 shrink-0" />
+                <span>Dismantle (+{formatCompactBiomass(relicSalvageVal)})</span>
+              </button>
+            )}
+
+            {relicDef && onEquipRelic && (
+              <button
+                type="button"
+                data-testid="crate-equip-relic-btn"
+                onClick={() => onEquipRelic(relicDef.id)}
+                className="px-3.5 min-h-[48px] rounded-xl border border-[var(--sf-secondary-border)] bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-secondary-text)] text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+              >
+                {isRelicEquipped ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                )}
+                <span>{isRelicEquipped ? 'Equipped' : 'Equip Relic'}</span>
+              </button>
+            )}
+
+            {onOpenAnother && (
+              <button
+                type="button"
+                disabled={!canOpenAnother && !canUseStashNext}
+                onClick={() => onOpenAnother(result.tierId)}
+                className={`flex-1 sm:flex-initial px-3.5 min-h-[48px] rounded-xl border text-xs font-extrabold transition-colors ${
+                  canOpenAnother || canUseStashNext
+                    ? 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)] text-[var(--sf-text)]'
+                    : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] text-[var(--sf-text-dim)] opacity-60 cursor-not-allowed'
+                }`}
+              >
+                {canUseStashNext
+                  ? `Open Stashed (${stashedCount})`
+                  : `Open Another (${formatCompactBiomass(SINGLE_SUPPLY_CRATE_COST)} Bio)`}
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="crate-done-btn"
+              onClick={finishAndClose}
+              className="px-4 min-h-[48px] rounded-xl border border-[var(--sf-accent)] bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
             >
-              <Sparkles className="w-3 h-3" />
-              <span>
-                {result.pityTriggered ? 'Pity Guarantee · ' : ''}
-                {tierDef.rarity} · {tierDef.name}
-              </span>
-            </div>
-
-            <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--sf-text)] leading-tight">
-              {manualRelicSalvagedBio > 0
-                ? `+${manualRelicSalvagedBio.toLocaleString()} Salvaged Biomass`
-                : result.title}
-            </h2>
-            <p className="text-xs sm:text-sm text-[var(--sf-text-secondary)] max-w-md mx-auto">
-              {manualRelicSalvagedBio > 0
-                ? `Spare ${result.title} dismantled · 1 copy kept safely in Relic Vault.`
-                : result.subtitle}
-            </p>
-
-            {/* Compact Inline Reward Pills */}
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
-              {(result.xpAwarded ?? 0) > 0 && (
-                <span
-                  data-testid="crate-xp-reward-pill"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] text-[var(--sf-accent-text)] font-mono-num text-xs font-extrabold"
-                >
-                  +{result.xpAwarded!.toLocaleString()} XP
-                  {result.leveledUp
-                    ? ` · Lv ${result.accountLevelBefore} → ${result.accountLevelAfter} LEVEL UP!`
-                    : result.accountLevelAfter
-                      ? ` · Lv ${result.accountLevelAfter}`
-                      : ''}
-                </span>
-              )}
-
-              {(result.totalBiomassAwarded > 0 || manualRelicSalvagedBio > 0) && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] text-[var(--sf-bio-text)] font-mono-num text-xs font-extrabold">
-                  <Dna className="w-3.5 h-3.5" />
-                  +{(result.totalBiomassAwarded + manualRelicSalvagedBio).toLocaleString()} Biomass
-                </span>
-              )}
-
-              {result.secondaryReward && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] text-[var(--sf-warning-text)] text-xs font-bold">
-                  Bonus: {result.secondaryReward.title}
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Bottom Floating Action Strip (48px+ targets, above foreground spotlight haze) */}
-      <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 max-w-xl w-full mx-auto z-20 pt-2">
-        {phase === 'revealed' && isDuplicateRelicWaiting && onSalvageDuplicateRelic && relicDef && (
-          <button
-            type="button"
-            data-testid="crate-dismantle-relic-btn"
-            disabled={dismantleStage !== 'none'}
-            onClick={handleDismantleSpareRelic}
-            className="px-4 min-h-[48px] rounded-xl border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-bio-text)] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
-          >
-            <Recycle className="w-4 h-4 shrink-0" />
-            <span>Dismantle Spare (+{formatCompactBiomass(relicSalvageVal)})</span>
-          </button>
-        )}
-
-        {phase === 'revealed' && relicDef && onEquipRelic && (
-          <button
-            type="button"
-            data-testid="crate-equip-relic-btn"
-            onClick={() => onEquipRelic(relicDef.id)}
-            className="px-4 min-h-[48px] rounded-xl border border-[var(--sf-secondary-border)] bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-secondary-text)] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
-          >
-            {isRelicEquipped ? <Check className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
-            <span>{isRelicEquipped ? 'Equipped' : 'Equip Relic'}</span>
-          </button>
-        )}
-
-        {phase === 'revealed' && onOpenAnother && (
-          <button
-            type="button"
-            disabled={!canOpenAnother && !canUseStashNext}
-            onClick={() => onOpenAnother(result.tierId)}
-            className={`px-4 min-h-[48px] rounded-xl border text-xs sm:text-sm font-extrabold transition-colors ${
-              canOpenAnother || canUseStashNext
-                ? 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)] text-[var(--sf-text)]'
-                : 'bg-[var(--sf-surface-2)]/50 border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
-            }`}
-          >
-            {canUseStashNext
-              ? `Open Stashed (${stashedCount} left)`
-              : `Open Another (${formatCompactBiomass(SINGLE_SUPPLY_CRATE_COST)} Bio)`}
-          </button>
-        )}
-
-        <button
-          type="button"
-          data-testid="crate-done-btn"
-          onClick={finishAndClose}
-          className="px-5 min-h-[48px] rounded-xl border border-[var(--sf-accent)] bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
-        >
-          {phase === 'revealed' ? (
-            <>
               <Check className="w-4 h-4" />
               <span>Done</span>
-            </>
-          ) : (
-            <>
-              <X className="w-4 h-4" />
-              <span>Close</span>
-            </>
-          )}
-        </button>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

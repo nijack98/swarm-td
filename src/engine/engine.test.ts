@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.11-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.11-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.17.0-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.17.0-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 82);
+  assert.equal(CHANGELOG.length, 83);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.17.0-alpha',
       'v0.16.11-alpha',
       'v0.16.10-alpha',
       'v0.16.9-alpha',
@@ -8105,19 +8106,21 @@ test('v0.13.0-alpha Iron Curtain Series Badge, Reduced-Motion Glow & Balance Mil
 
   const root = path.resolve(process.cwd());
   const titleSrc = fs.readFileSync(path.join(root, 'src/components/TitleScreen.tsx'), 'utf8');
+  const settingsSrc = fs.readFileSync(path.join(root, 'src/components/SettingsModal.tsx'), 'utf8');
   const modalSrc = fs.readFileSync(path.join(root, 'src/components/ChangelogModal.tsx'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
 
   // 1. Version & Series Name exports remain active
   assert.ok(changelogMod.CURRENT_SERIES_NAME.length > 0);
 
-  // 2. TitleScreen & ChangelogModal integration (responsive mobile-safe pill)
+  // 2. Series badge relocated out of persistent TitleScreen header into SettingsModal & ChangelogModal
   assert.equal(titleSrc.includes('CURRENT_SERIES_NAME'), true);
-  assert.equal(titleSrc.includes('data-testid="top-version-label"'), true);
-  assert.equal(titleSrc.includes('data-series={CURRENT_SERIES_NAME}'), true);
-  assert.equal(titleSrc.includes('sf-series-badge'), true);
-  assert.equal(titleSrc.includes('col-span-2 sm:col-span-1'), true);
+  assert.equal(titleSrc.includes('sf-series-badge'), false);
+  assert.equal(settingsSrc.includes('data-testid="settings-version-badge"'), true);
+  assert.equal(settingsSrc.includes('data-series={CURRENT_SERIES_NAME}'), true);
+  assert.equal(settingsSrc.includes('sf-series-badge'), true);
   assert.equal(modalSrc.includes('CURRENT_SERIES_NAME'), true);
+  assert.equal(modalSrc.includes('sf-series-badge'), true);
   assert.equal(modalSrc.includes('{CURRENT_VERSION} · {CURRENT_SERIES_NAME}'), true);
 
   // 3. Calm breathing glow uses ONLY --sf-* tokens (zero hardcoded hexes) & respects reduced motion
@@ -9943,11 +9946,10 @@ test('v0.16.11-alpha Black Market: Q/E Speed Keybinds Migration, Live Tooltips &
   assert.equal(armorySrc.includes('min-h-[48px]'), true);
   assert.equal(/#[0-9a-fA-F]{3,8}/.test(armorySrc), false, 'ArmoryModal must not hardcode hex colors');
 
-  // 5. Version bump & blue changelog highlights (`Controls`, `Armoury`, `UI`)
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.11-alpha');
+  // 5. Historical v0.16.11-alpha blue changelog highlights (`Controls`, `Armoury`, `UI`)
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
-  const v1611 = changelogMod.CHANGELOG[0];
-  assert.equal(v1611.version, 'v0.16.11-alpha');
+  const v1611 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.11-alpha')!;
+  assert.ok(v1611, 'Missing v0.16.11-alpha changelog entry');
   const segs1611 = v1611.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   assert.equal(
     segs1611.some((s) => s.tone === 'combat'),
@@ -9959,4 +9961,122 @@ test('v0.16.11-alpha Black Market: Q/E Speed Keybinds Migration, Live Tooltips &
     assert.equal(blueWords1611.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.17.0-alpha UI Shell Overhaul Phase 1: Slim Header, Desktop Rail, High-Density Cards & Pop-Up Crate Bezel Modal', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  const titleSrc = fs.readFileSync(path.join(root, 'src/components/TitleScreen.tsx'), 'utf8');
+  const armorySrc = fs.readFileSync(path.join(root, 'src/components/ArmoryModal.tsx'), 'utf8');
+  const bmSrc = fs.readFileSync(path.join(root, 'src/components/BlackMarketPanel.tsx'), 'utf8');
+  const notifSrc = fs.readFileSync(path.join(root, 'src/components/NotificationDot.tsx'), 'utf8');
+  const revealSrc = fs.readFileSync(
+    path.join(root, 'src/components/SupplyCrateRevealModal.tsx'),
+    'utf8'
+  );
+  const reelSrc = fs.readFileSync(path.join(root, 'src/components/CrateReelStrip.tsx'), 'utf8');
+  const crateSrc = fs.readFileSync(
+    path.join(root, 'src/components/IndustrialCrate3D.tsx'),
+    'utf8'
+  );
+  const settingsSrc = fs.readFileSync(
+    path.join(root, 'src/components/SettingsModal.tsx'),
+    'utf8'
+  );
+  const changelogModalSrc = fs.readFileSync(
+    path.join(root, 'src/components/ChangelogModal.tsx'),
+    'utf8'
+  );
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+
+  // 1. Single Slim Header, Series Badge Relocation, Non-Floating Rail Toggle & Unread-Only Read All
+  assert.equal(titleSrc.includes('data-testid="title-slim-header"'), true);
+  assert.equal(titleSrc.includes('data-testid="top-version-label"'), false);
+  assert.equal(titleSrc.includes('sf-series-badge'), false);
+  assert.equal(titleSrc.includes('data-testid="desktop-rail-toggle-btn"'), true);
+  assert.equal(settingsSrc.includes('data-testid="settings-version-badge"'), true);
+  assert.equal(changelogModalSrc.includes('testId="read-all-updates-btn"'), true);
+  assert.equal(notifSrc.includes('if (unseenCount <= 0)'), true);
+  assert.equal(notifSrc.includes('return null;'), true);
+
+  // 2. Responsive Split Navigation (<1024px bottom nav, >=1024px left sidebar rail) & Collapsed Coming Soon Bloat
+  assert.equal(titleSrc.includes('flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden'), true);
+  assert.equal(titleSrc.includes('order-2 lg:order-1'), true);
+  assert.equal(titleSrc.includes('data-testid="upcoming-biomes-toggle"'), true);
+  assert.equal(armorySrc.includes('aria-label="Armory Live Sections"'), true);
+  assert.equal(armorySrc.includes('data-testid="armory-planned-toggle"'), true);
+  assert.equal(armorySrc.includes('data-testid="armory-desktop-turret-list"'), true);
+  assert.equal(armorySrc.includes('data-testid="armory-active-turret-panel"'), true);
+  assert.equal(armorySrc.includes('{!embedded && ('), true);
+
+  // 3. Duplicate Biomass Banner Removed & Unique Single Supply Crate Card Placed Above Stash
+  assert.equal(bmSrc.includes('black-market-biomass-pill'), false);
+  assert.equal(
+    (bmSrc.match(/data-testid="single-supply-crate-card"/g) ?? []).length,
+    1,
+    'Must render exactly one single-supply-crate-card'
+  );
+  assert.ok(
+    bmSrc.indexOf('data-testid="single-supply-crate-card"') <
+      bmSrc.indexOf('data-testid="crate-stash-strip"'),
+    'Supply Crate card must render above Crate Stash strip for 390x844 above-the-fold priority'
+  );
+
+  // 4. Pop-Up Crate Modal over Lightweight Translucent Bezel Scrim (Zero Blur, Zero Layout Thrashing, Zero Nested Overflow)
+  assert.equal(revealSrc.includes('sf-crate-bezel-scrim'), true);
+  assert.equal(revealSrc.includes('data-testid="crate-reveal-popup"'), true);
+  assert.equal(revealSrc.includes('sf-crate-popup-frame'), true);
+  assert.equal(revealSrc.includes('backdrop-blur'), false);
+  const bezelBlock = cssSrc.slice(
+    cssSrc.indexOf('.sf-crate-bezel-scrim'),
+    cssSrc.indexOf('}', cssSrc.indexOf('.sf-crate-bezel-scrim')) + 1
+  );
+  assert.equal(bezelBlock.includes('backdrop-filter'), false);
+  assert.equal(reelSrc.includes('ResizeObserver'), true);
+  assert.equal(reelSrc.includes('metricsCacheRef.current'), true);
+  assert.equal(crateSrc.includes('ResizeObserver'), true);
+  assert.equal(crateSrc.includes('halfSizeCacheRef.current'), true);
+
+  const spotBlock = cssSrc.slice(
+    cssSrc.indexOf('.sf-crate-viewport-spotlights {'),
+    cssSrc.indexOf('}', cssSrc.indexOf('.sf-crate-viewport-spotlights {')) + 1
+  );
+  assert.equal(spotBlock.includes('overflow: visible;'), true);
+
+  // 5. Token Purity: Zero Hardcoded Hexes Across All Overhauled Shell Components
+  for (const [label, src] of [
+    ['TitleScreen.tsx', titleSrc],
+    ['ArmoryModal.tsx', armorySrc],
+    ['BlackMarketPanel.tsx', bmSrc],
+    ['NotificationDot.tsx', notifSrc],
+    ['SupplyCrateRevealModal.tsx', revealSrc],
+    ['CrateReelStrip.tsx', reelSrc],
+    ['IndustrialCrate3D.tsx', crateSrc],
+    ['ChangelogModal.tsx', changelogModalSrc],
+  ] as const) {
+    assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
+  }
+
+  // 6. Version Bump & Blue Changelog Highlights (`UI`, `Layout`, `Performance`)
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.17.0-alpha');
+  const v170 = changelogMod.CHANGELOG[0];
+  assert.equal(v170.version, 'v0.17.0-alpha');
+  const segs170 = v170.changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  assert.equal(
+    segs170.some((s) => s.tone === 'combat'),
+    false,
+    'v0.17.0-alpha UI overhaul changelog must not highlight stray combat keywords in red'
+  );
+  const blueWords170 = new Set(
+    segs170.filter((s) => s.tone === 'system').map((s) => s.text)
+  );
+  for (const kw of ['UI', 'Layout', 'Performance']) {
+    assert.equal(blueWords170.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 

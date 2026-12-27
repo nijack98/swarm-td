@@ -1,4 +1,4 @@
-import React, { useImperativeHandle, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import {
   CrateBreakApartState,
   CrateRevealPhase,
@@ -257,13 +257,24 @@ export const IndustrialCrate3D = React.forwardRef<
               ? 1
               : 0.88;
 
+  const halfSizeCacheRef = useRef<number>(68);
+
+  useEffect(() => {
+    const syncHalf = () => {
+      const w = cubeRef.current?.offsetWidth ?? 136;
+      halfSizeCacheRef.current = Math.max(46, w * 0.5);
+    };
+    syncHalf();
+    if (typeof ResizeObserver === 'undefined' || !cubeRef.current) return;
+    const ro = new ResizeObserver(syncHalf);
+    ro.observe(cubeRef.current);
+    return () => ro.disconnect();
+  }, []);
+
   useImperativeHandle(
     ref,
     () => ({
-      getHalfSizePx: () => {
-        const w = cubeRef.current?.offsetWidth ?? 164;
-        return Math.max(54, w * 0.5);
-      },
+      getHalfSizePx: () => halfSizeCacheRef.current,
       updateFrame: (frame: CrateLiveFramePayload) => {
         const cubeEl = cubeRef.current;
         if (cubeEl) {

@@ -62,8 +62,7 @@ interface ReadAllNotificationsButtonProps {
 }
 
 /**
- * Compact, theme-aware 48px+ "Read All" action button placed at the top of each
- * Main Menu tab section on both PC and Mobile.
+ * Compact, theme-aware "All Read" action rendered ONLY when unread items actually exist.
  */
 export const ReadAllNotificationsButton: React.FC<ReadAllNotificationsButtonProps> = ({
   unseenCount,
@@ -71,34 +70,20 @@ export const ReadAllNotificationsButton: React.FC<ReadAllNotificationsButtonProp
   testId = 'read-all-notifications-btn',
   className = '',
 }) => {
-  const hasUnseen = unseenCount > 0;
+  if (unseenCount <= 0) {
+    return null;
+  }
   return (
     <button
       type="button"
-      onClick={() => {
-        if (hasUnseen) {
-          onReadAll();
-        }
-      }}
-      disabled={!hasUnseen}
+      onClick={onReadAll}
       data-testid={testId}
-      aria-label={
-        hasUnseen
-          ? `Mark all ${unseenCount} notifications in this tab as read`
-          : 'All notifications in this tab are read'
-      }
-      className={`min-h-[48px] px-3.5 rounded-xl border inline-flex items-center justify-center gap-2 text-xs font-extrabold uppercase tracking-wider transition shrink-0 ${
-        hasUnseen
-          ? 'bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] backdrop-blur-sm active:scale-[0.98] cursor-pointer'
-          : 'sf-glass-subtle border-[var(--sf-border)] text-[var(--sf-text-secondary)] opacity-90 cursor-default'
-      } ${className}`}
+      aria-label={`Mark all ${unseenCount} unread notifications as read`}
+      className={`min-h-[40px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider transition shrink-0 bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] active:scale-[0.98] cursor-pointer ${className}`}
     >
-      {hasUnseen ? (
-        <NotificationDot className="w-2 h-2" />
-      ) : (
-        <CheckCheck className="w-3.5 h-3.5 shrink-0" />
-      )}
-      <span>{hasUnseen ? `Read All (${unseenCount})` : 'All Read'}</span>
+      <CheckCheck className="w-3.5 h-3.5 shrink-0" />
+      <span>✓ All Read ({unseenCount})</span>
     </button>
   );
 };
+

@@ -44,11 +44,17 @@ export const BiomassOrbBurst: React.FC<BiomassOrbBurstProps> = ({
 
     const orbCount = Math.min(12, Math.max(8, Math.round(burst.awardBiomass / 180) + 6));
     const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-    const endRect = targetRef.current?.getBoundingClientRect();
+    const fallbackEl =
+      typeof document !== 'undefined'
+        ? (document.querySelector(
+            '[data-testid="title-biomass-counter"], [data-testid="armory-biomass-balance"]'
+          ) as HTMLElement | null)
+        : null;
+    const endRect = (targetRef.current ?? fallbackEl)?.getBoundingClientRect();
     const sx = burst.startX;
     const sy = burst.startY;
     const ex = endRect ? endRect.left + endRect.width * 0.5 : vw * 0.5;
-    const ey = endRect ? endRect.top + endRect.height * 0.5 : 44;
+    const ey = endRect ? endRect.top + endRect.height * 0.5 : 32;
 
     // Route along a smooth outer curved arc toward the top-right counter (never straight up through center UI text)
     const arcSide = ex >= sx - 24 ? 1 : -1;

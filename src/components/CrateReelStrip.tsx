@@ -1,4 +1,4 @@
-import React, { useImperativeHandle, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import {
   CrateRouletteStrip,
   computeReelTrackTranslateXPx,
@@ -20,14 +20,14 @@ export interface CrateReelLiveFramePayload {
 }
 
 export interface CrateReelStripHandle {
-  /** Returns `{ crateWidthPx, gapPx, stridePx, widthToStrideRatio }` from live responsive DOM layout. */
+  /** Returns `{ crateWidthPx, gapPx, stridePx, widthToStrideRatio }` from cached ResizeObserver metrics. */
   getMetrics: () => {
     crateWidthPx: number;
     gapPx: number;
     stridePx: number;
     widthToStrideRatio: number;
   };
-  /** High-frequency 60fps imperative track, slot-parting & reticle update (zero VDOM churn). */
+  /** High-frequency 60fps imperative track, slot-parting & reticle update (zero VDOM churn, zero layout reads). */
   updateFrame: (frame: CrateReelLiveFramePayload) => void;
 }
 
@@ -47,10 +47,10 @@ interface CrateReelStripProps {
 const VIRTUAL_WINDOW_RADIUS = 6;
 
 /**
- * Virtualized CS:GO-Style Horizontal 3D Supply Crate Reel (`v0.16.9-alpha`).
- * - Scrolls static rarity-coloured 3D `SF-CRATE` units smoothly from LEFT to RIGHT.
- * - Keeps `.sf-reel-viewport` -> `.sf-reel-track` -> `.sf-reel-crate-cube` strictly pure `preserve-3d`
- *   with sibling 2D floor reflection pools, tunnel edge vignette, and center laser selector reticle.
+ * Virtualized CS:GO-Style Horizontal 3D Supply Crate Reel (`v0.17.0-alpha`).
+ * - Scrolls static rarity-coloured 3D `SF-CRATE` units smoothly from LEFT to RIGHT inside the pop-up modal frame.
+ * - Caches layout metrics via ResizeObserver so the 60fps rAF loop never reads `offsetWidth` (zero layout thrashing).
+ * - Keeps `.sf-reel-viewport` -> `.sf-reel-track` -> `.sf-reel-crate-cube` strictly pure `preserve-3d`.
  */
 export const CrateReelStrip = React.forwardRef<
   CrateReelStripHandle,
@@ -79,14 +79,14 @@ export const CrateReelStrip = React.forwardRef<
 
   const reticleTierDef = SUPPLY_CRATE_TIER_BY_ID[reticleTierId];
 
-  const readMetrics = () => {
+  const computeMetricsFromProbes = () => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-    const fallbackW = Math.max(72, Math.min(118, vw * 0.195));
-    const fallbackGap = Math.max(46, Math.min(76, vw * 0.125));
+    const fallbackW = Math.max(62, Math.min(92, vw * 0.16));
+    const fallbackGap = Math.max(36, Math.min(56, vw * 0.095));
     const probeW = measureProbeRef.current?.offsetWidth || fallbackW;
     const probeGap = gapProbeRef.current?.offsetWidth || fallbackGap;
-    const crateWidthPx = Math.max(60, probeW);
-    const gapPx = Math.max(34, probeGap);
+    const crateWidthPx = Math.max(54, probeW);
+    const gapPx = Math.max(30, probeGap);
     const stridePx = crateWidthPx + gapPx;
     return {
       crateWidthPx,
@@ -96,12 +96,27 @@ export const CrateReelStrip = React.forwardRef<
     };
   };
 
+  const metricsCacheRef = useRef(computeMetricsFromProbes());
+
+  useEffect(() => {
+    const syncMetrics = () => {
+      metricsCacheRef.current = computeMetricsFromProbes();
+    };
+    syncMetrics();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncMetrics);
+    if (stageRef.current) ro.observe(stageRef.current);
+    if (measureProbeRef.current) ro.observe(measureProbeRef.current);
+    if (gapProbeRef.current) ro.observe(gapProbeRef.current);
+    return () => ro.disconnect();
+  }, []);
+
   useImperativeHandle(
     ref,
     () => ({
-      getMetrics: readMetrics,
+      getMetrics: () => metricsCacheRef.current,
       updateFrame: (frame: CrateReelLiveFramePayload) => {
-        const { stridePx } = readMetrics();
+        const { stridePx } = metricsCacheRef.current;
         const txPx = computeReelTrackTranslateXPx(frame.slotUnits, stridePx);
         const shakeY = frame.railShakeY ?? 0;
         const trackTx = `translate3d(${txPx.toFixed(2)}px, ${shakeY.toFixed(2)}px, 0)`;
@@ -208,7 +223,7 @@ export const CrateReelStrip = React.forwardRef<
     windowCenterIndex + VIRTUAL_WINDOW_RADIUS
   );
   const visibleSlots = strip.slots.slice(minIdx, maxIdx + 1);
-  const initialMetrics = readMetrics();
+  const initialMetrics = metricsCacheRef.current;
   const initialTrackTx = `translate3d(${computeReelTrackTranslateXPx(
     windowCenterIndex,
     initialMetrics.stridePx

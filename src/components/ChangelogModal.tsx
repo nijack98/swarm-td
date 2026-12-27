@@ -19,9 +19,12 @@ import {
   getRoadmapStatusGroups,
   parseChangelogHighlightSegments,
 } from '../config/changelog';
+import { ReadAllNotificationsButton } from './NotificationDot';
 
 interface ChangelogModalProps {
   inMatch: boolean;
+  totalUnreadCount?: number;
+  onMarkAllRead?: () => void;
   onClose: () => void;
 }
 
@@ -123,6 +126,8 @@ const HighlightedBullet: React.FC<{ text: string }> = ({ text }) => {
  */
 export const ChangelogModal: React.FC<ChangelogModalProps> = ({
   inMatch,
+  totalUnreadCount = 0,
+  onMarkAllRead,
   onClose,
 }) => {
   const [mobilePane, setMobilePane] = useState<'changelog' | 'roadmap'>('changelog');
@@ -148,7 +153,8 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
                 </h2>
                 <span
                   data-testid="changelog-version-pill"
-                  className="font-mono-num text-[11px] font-bold text-[var(--sf-accent-text)] bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] rounded-full px-2.5 py-0.5"
+                  data-series={CURRENT_SERIES_NAME}
+                  className="sf-series-badge font-mono-num text-[11px] font-bold text-[var(--sf-accent-text)] border rounded-full px-2.5 py-0.5"
                 >
                   {CURRENT_VERSION} · {CURRENT_SERIES_NAME}
                 </span>
@@ -159,15 +165,24 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            data-testid="close-changelog-btn"
-            onClick={onClose}
-            aria-label="Close Update Log"
-            className="w-12 h-12 flex items-center justify-center rounded-xl bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onMarkAllRead && totalUnreadCount > 0 && (
+              <ReadAllNotificationsButton
+                unseenCount={totalUnreadCount}
+                onReadAll={onMarkAllRead}
+                testId="read-all-updates-btn"
+              />
+            )}
+            <button
+              type="button"
+              data-testid="close-changelog-btn"
+              onClick={onClose}
+              aria-label="Close Update Log"
+              className="w-12 h-12 flex items-center justify-center rounded-xl bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Mobile-Only View Switcher (48px+ touch targets) */}

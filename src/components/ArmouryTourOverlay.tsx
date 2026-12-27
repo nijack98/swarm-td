@@ -24,14 +24,14 @@ export const ARMOURY_TOUR_STEPS: readonly ArmouryTourStepConfig[] = [
   },
   {
     id: 'upgrades',
-    selector: '[data-testid="armory-biomass-balance"]',
+    selector: '[data-testid="title-biomass-counter"]',
     badge: '1 / 3 · Upgrades',
     message: 'Turret Upgrades (Biomass): Permanent stat buffs that carry into every run.',
     ctaLabel: 'Next',
   },
   {
     id: 'unlocks',
-    selector: '[data-testid="armory-stars-balance"]',
+    selector: '[data-testid="title-stars-counter"]',
     badge: '2 / 3 · Unlocks',
     message: 'Unlocks & Stars: Spend Stars to unlock new turrets and trap branches.',
     ctaLabel: 'Next',

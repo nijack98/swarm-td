@@ -121,6 +121,8 @@ import {
   buildResetDrainSnapshot,
 } from './engine/resetProgress';
 import {
+  MENU_NOTIFICATION_BUCKETS,
+  getUnseenCountsByBucket,
   markAllBucketNotificationsSeenInSave,
   markMenuNotificationSeenInSave,
 } from './engine/seenNotifications';
@@ -2689,16 +2691,46 @@ export default function App() {
       )}
 
       {/* Version, Update Log & Visual Roadmap Modal (auto-pauses when opened in-match, never auto-unpauses) */}
-      {activeOverlay === 'changelog' && (
-        <ChangelogModal
-          inMatch={showGameplayHud}
-          onClose={() => {
-            getSharedAudio().playMenuModal(false);
-            getSharedHaptics().uiTap();
-            setActiveOverlay('none');
-          }}
-        />
-      )}
+      {activeOverlay === 'changelog' && (() => {
+        const counts = getUnseenCountsByBucket(save, CURRENT_VERSION);
+        const totalUnread = MENU_NOTIFICATION_BUCKETS.reduce(
+          (sum, b) => sum + (counts[b] ?? 0),
+          0
+        );
+        return (
+          <ChangelogModal
+            inMatch={showGameplayHud}
+            totalUnreadCount={totalUnread}
+            onMarkAllRead={() => {
+              const audio = getSharedAudio();
+              audio.unlockFromGesture();
+              audio.playMenuToggle(true);
+              getSharedHaptics().uiTap();
+              let nextReal = saveRef.current;
+              for (const b of MENU_NOTIFICATION_BUCKETS) {
+                nextReal = markAllBucketNotificationsSeenInSave(
+                  nextReal,
+                  b,
+                  CURRENT_VERSION
+                );
+              }
+              if (nextReal !== saveRef.current) {
+                saveRef.current = nextReal;
+                setSave(nextReal);
+                persistSaveData(nextReal);
+                if (!adminModeRef.current) {
+                  engineRef.current?.updateSave(nextReal);
+                }
+              }
+            }}
+            onClose={() => {
+              getSharedAudio().playMenuModal(false);
+              getSharedHaptics().uiTap();
+              setActiveOverlay('none');
+            }}
+          />
+        );
+      })()}
 
       {/* Dedicated Persisted Settings Modal (accessible from Main Menu and in-match Pause) */}
       {activeOverlay === 'settings' && (

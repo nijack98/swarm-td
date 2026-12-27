@@ -34,6 +34,7 @@ import {
   findKeybindConflict,
   formatKeybindLabel,
 } from '../config/hotkeys';
+import { CURRENT_SERIES_NAME, CURRENT_VERSION } from '../config/changelog';
 import { getThemePalette } from '../config/themes';
 import { FpsCap, GameSettings, SaveData } from '../config/types';
 import { getSharedAudio } from '../engine/audio';
@@ -190,11 +191,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <Settings className="w-5 h-5 text-[var(--sf-accent-text)] shrink-0" />
             <div className="min-w-0">
-              <h2 className="font-display text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight">
-                Settings
-              </h2>
-              <p className="text-[13px] text-[var(--sf-text-muted)]">
-                Audio channels, haptics, visual juice, FPS cap &amp; dev tools
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-display text-xl font-bold tracking-wide text-[var(--sf-text)] leading-tight">
+                  Settings
+                </h2>
+                <span
+                  data-testid="settings-version-badge"
+                  data-series={CURRENT_SERIES_NAME}
+                  className="sf-series-badge inline-flex items-center px-2.5 py-0.5 rounded-full border font-mono-num text-[10px] sm:text-[11px] font-semibold tracking-tight whitespace-nowrap"
+                >
+                  <span className="text-[var(--sf-text-secondary)]">{CURRENT_VERSION}</span>
+                  <span aria-hidden="true" className="mx-1 text-[var(--sf-accent-text)] opacity-75">·</span>
+                  <span className="font-display font-bold uppercase tracking-wider text-[var(--sf-accent-text)]">
+                    {CURRENT_SERIES_NAME}
+                  </span>
+                </span>
+              </div>
+              <p className="text-[13px] text-[var(--sf-text-muted)] truncate">
+                Audio channels, haptics, visual juice, FPS cap &amp; build info
               </p>
             </div>
           </div>

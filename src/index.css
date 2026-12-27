@@ -1113,7 +1113,84 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   initial-value: transparent;
 }
 
-/* Deep 92–97% near-opaque dark vignette reveal stage (--sf-* tokens only, zero UI bleed-through) */
+@keyframes sfCratePopupIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.965);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Lightweight translucent rgba bezel scrim (NO backdrop-filter: blur() over animating reels/canvases) */
+.sf-crate-bezel-scrim {
+  background-color: color-mix(in srgb, var(--sf-backdrop) 72%, transparent);
+}
+
+/* Centered pop-up crate modal frame (single outer clip boundary; contains position:fixed spotlight rig via GPU transform) */
+.sf-crate-popup-frame {
+  position: relative;
+  overflow: hidden;
+  max-height: min(500px, 84dvh);
+  -webkit-transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0);
+  will-change: transform, opacity;
+  animation: sfCratePopupIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sf-crate-popup-stage {
+  min-height: 196px;
+}
+
+.sf-crate-popup-frame .sf-crate3d-scene--lg {
+  --crate-size: clamp(114px, 26vw, 152px);
+  width: calc(var(--crate-size) * 1.56);
+  height: calc(var(--crate-size) * 1.56);
+}
+
+.sf-crate-popup-frame .sf-reel-stage {
+  --crate-size: clamp(114px, 26vw, 152px);
+  --reel-crate-size: clamp(66px, 16vw, 94px);
+  --reel-gap: clamp(38px, 9.5vw, 56px);
+}
+
+.sf-crate-popup-frame .sf-reel-rail-frame,
+.sf-crate-popup-frame .sf-reel-edge-vignette {
+  width: 100%;
+}
+
+.sf-crate-popup-frame .sf-crate3d-spotlight-cone {
+  transform-origin: 50% calc(28vmax + 50%);
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .sf-crate-popup-frame {
+    max-width: min(84vw, 540px);
+    max-height: 92dvh;
+    padding: 8px 12px;
+    gap: 4px;
+  }
+
+  .sf-crate-popup-stage {
+    min-height: 136px;
+  }
+
+  .sf-crate-popup-frame .sf-crate3d-scene--lg {
+    --crate-size: clamp(88px, 23vh, 112px);
+    width: calc(var(--crate-size) * 1.48);
+    height: calc(var(--crate-size) * 1.48);
+  }
+
+  .sf-crate-popup-frame .sf-reel-stage {
+    --crate-size: clamp(88px, 23vh, 112px);
+    --reel-crate-size: clamp(54px, 14.5vh, 72px);
+    --reel-gap: clamp(32px, 7vw, 46px);
+  }
+}
+
+/* Deep 92–97% near-opaque dark vignette reveal stage inside the pop-up frame (--sf-* tokens only) */
 .sf-crate-reveal-backdrop {
   background:
     radial-gradient(
@@ -1124,11 +1201,11 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
     );
 }
 
-/* Full-Viewport Off-Screen Theatre Spotlight Stage (position: fixed; inset: 0; strictly outside preserve-3d) */
+/* Off-Screen Theatre Spotlight Stage (clipped cleanly by .sf-crate-popup-frame — zero nested overflow clipping) */
 .sf-crate-viewport-spotlights {
   position: fixed;
   inset: 0;
-  overflow: hidden;
+  overflow: visible;
   pointer-events: none;
   --spot-color: var(--crate-glow);
   transition: --spot-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -1291,12 +1368,22 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
 }
 
 .sf-crate3d-scene--sm {
-  --crate-size: 92px;
+  --crate-size: 64px;
   --crate-half: calc(var(--crate-size) / 2);
-  --crate-perspective: 680px;
-  --slab-thick: 9px;
-  width: 144px;
-  height: 144px;
+  --crate-perspective: 620px;
+  --slab-thick: 7px;
+  width: 96px;
+  height: 96px;
+}
+
+@media (min-width: 640px) {
+  .sf-crate3d-scene--sm {
+    --crate-size: 86px;
+    --crate-perspective: 680px;
+    --slab-thick: 9px;
+    width: 132px;
+    height: 132px;
+  }
 }
 
 @media (max-height: 480px) and (orientation: landscape) {
@@ -1320,7 +1407,7 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
 .sf-crate3d-spotlight-rig {
   position: fixed;
   inset: 0;
-  overflow: hidden;
+  overflow: visible;
   pointer-events: none;
 }
 
@@ -2394,6 +2481,7 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   .manual-dot-fast,
   .manual-dot-slow,
   .sf-series-badge,
+  .sf-crate-popup-frame,
   .sf-crate-lock-snap,
   .sf-crate-card-flip,
   .sf-biomass-pill-pop,

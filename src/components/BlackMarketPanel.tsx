@@ -161,7 +161,7 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
   );
 
   return (
-    <div data-testid="black-market-panel" className="space-y-4">
+    <div data-testid="black-market-panel" className="space-y-3">
       <BiomassOrbBurst
         burst={burst}
         targetRef={pillRef}
@@ -169,53 +169,223 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
         onComplete={handleBurstComplete}
       />
 
-      {/* 100% Biomass / Zero Real Money Banner */}
-      <div className="rounded-2xl border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <h3 className="font-display text-base sm:text-lg font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
-            Black Market Supply Bay
-          </h3>
-          <p className="text-xs sm:text-sm text-[var(--sf-text-secondary)]">
-            100% Biomass · Zero Real Money · Every turret also unlocks with Armoury Stars.
-          </p>
-        </div>
-        <div
-          ref={pillRef}
-          data-testid="black-market-biomass-pill"
-          className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] text-[var(--sf-bio-text)] font-mono-num text-sm font-extrabold self-start sm:self-center ${
-            pillPop ? 'sf-biomass-pill-pop' : ''
-          }`}
-        >
-          <Dna className="w-4 h-4 shrink-0" />
-          <span>{adminMode ? '∞' : formatCompactBiomass(displayedBiomass)}</span>
-          <span className="text-[11px] font-bold text-[var(--sf-text-muted)]">
-            ({bm.totalOpened} opened)
+      {/* Above-the-Fold Single Purchasable Supply Crate (100% Biomass, Zero Duplicate Balance Pill) */}
+      <section
+        data-testid="single-supply-crate-card"
+        className="rounded-2xl border-2 border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-3 sm:p-4 space-y-2.5"
+      >
+        {/* Top Meta Strip: 100% Biomass Guarantee + Total Opened (No duplicate Biomass counter) */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] text-[var(--sf-bio-text)] text-[10px] font-extrabold uppercase tracking-wider">
+              100% Biomass · Zero Real Money
+            </span>
+            {adminMode && (() => {
+              const status = getAdminCrateOverrideStatus(adminCrateTestConfig);
+              if (!status.active || !status.badgeLabel) return null;
+              return (
+                <span
+                  data-testid="crate-card-admin-override-pill"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] text-[var(--sf-warning-text)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider"
+                >
+                  {status.badgeLabel}
+                </span>
+              );
+            })()}
+          </div>
+          <span className="font-mono-num text-[11px] font-bold text-[var(--sf-text-muted)]">
+            {bm.totalOpened} Opened
           </span>
         </div>
-      </div>
 
-      {/* Unopened Crate Stash Strip (Earned from First Clears & Boss Kills) */}
+        {/* Compact Horizontal Hero Row: 3D Crate Thumbnail + Title & T1–T5 Odds Strip */}
+        <div className="flex items-center gap-3 sm:gap-5">
+          <div className="shrink-0 flex items-center justify-center">
+            <IndustrialCrate3D
+              size="sm"
+              phase="idle"
+              glowTierId={
+                adminMode && adminCrateTestConfig?.forcedTier
+                  ? adminCrateTestConfig.forcedTier
+                  : 't3'
+              }
+            />
+          </div>
+
+          <div className="flex-1 min-w-0 space-y-2">
+            <div>
+              <h3 className="font-display text-lg sm:text-2xl font-extrabold text-[var(--sf-text)] leading-tight">
+                Black Market Supply Crate
+              </h3>
+              <p className="text-[11px] sm:text-xs text-[var(--sf-text-secondary)] leading-snug mt-0.5">
+                Rolls T1–T5 Blueprints, Trap Vouchers, bounded Relics, XP &amp; cosmetics.
+              </p>
+            </div>
+
+            {/* Transparent T1–T5 Odds Strip */}
+            <div className="grid grid-cols-5 gap-1">
+              {SINGLE_CRATE_TIER_ODDS.map((row) => {
+                const tier = SUPPLY_CRATE_TIER_BY_ID[row.tierId];
+                const adminStatus = adminMode
+                  ? getAdminCrateOverrideStatus(adminCrateTestConfig)
+                  : null;
+                const shownPct =
+                  adminStatus && adminStatus.active
+                    ? formatOddsPct(adminStatus.normalizedPct[row.tierId])
+                    : `${row.pct}%`;
+                return (
+                  <div
+                    key={row.tierId}
+                    style={{
+                      borderColor: tier.cssBorderVar,
+                      backgroundColor: tier.cssSoftVar,
+                    }}
+                    className="rounded-lg border px-1 py-1 text-center"
+                  >
+                    <div
+                      style={{ color: tier.cssVar }}
+                      className="text-[9px] sm:text-[10px] font-extrabold uppercase leading-none"
+                    >
+                      {tier.code}
+                    </div>
+                    <div className="mt-0.5 font-mono-num text-[10px] sm:text-[11px] font-extrabold text-[var(--sf-text)] leading-none">
+                      {shownPct}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* 20-Roll High-Tier Pity Guarantee Bar */}
+        <div
+          data-testid="crate-pity-indicator"
+          className="rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-2.5 py-1.5 space-y-1"
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+            <span className="text-[var(--sf-text-secondary)] truncate">
+              {bm.crateRollsSinceHighTier + 1 >= CRATE_PITY_THRESHOLD
+                ? 'Next Roll: Guaranteed T4+ (85% T4 / 15% T5)'
+                : `${bm.crateRollsSinceHighTier} / ${CRATE_PITY_THRESHOLD} Pity to Guaranteed T4+`}
+            </span>
+            <span className="font-mono-num text-[10px] font-extrabold uppercase text-[var(--sf-rarity-t4)] shrink-0">
+              85% T4 · 15% T5
+            </span>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-[var(--sf-surface-3)] overflow-hidden">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.min(
+                  100,
+                  Math.round((bm.crateRollsSinceHighTier / CRATE_PITY_THRESHOLD) * 100)
+                )}%`,
+                background:
+                  bm.crateRollsSinceHighTier + 1 >= CRATE_PITY_THRESHOLD
+                    ? 'var(--sf-rarity-t5)'
+                    : 'var(--sf-rarity-t4)',
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Primary Action Row: OPEN / 750 Bio + Tier Rewards Toggle (Side-by-Side 48px+ on 390px Mobile) */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="buy-supply-crate-btn"
+            disabled={!adminMode && availableBiomass < SINGLE_SUPPLY_CRATE_COST}
+            onClick={onOpenStandardCrate}
+            className={`flex-1 min-h-[48px] px-3 sm:px-4 rounded-xl border text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              adminMode || availableBiomass >= SINGLE_SUPPLY_CRATE_COST
+                ? 'bg-[var(--sf-accent)] border-[var(--sf-accent)] text-[var(--sf-accent-fg)] hover:bg-[var(--sf-accent-hover)]'
+                : 'bg-[var(--sf-surface)] border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
+            }`}
+          >
+            <Dna className="w-4 h-4 shrink-0" />
+            <span>
+              {adminMode
+                ? (() => {
+                    const status = getAdminCrateOverrideStatus(adminCrateTestConfig);
+                    return status.active && status.badgeLabel
+                      ? `Test Open (${status.badgeLabel})`
+                      : 'Test Open Crate';
+                  })()
+                : `Open · ${SINGLE_SUPPLY_CRATE_COST.toLocaleString()} Bio`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="crate-odds-toggle"
+            onClick={() => setShowOddsDetails((prev) => !prev)}
+            className="min-h-[48px] px-3 rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-text-secondary)] text-xs font-bold inline-flex items-center justify-center gap-1 shrink-0"
+          >
+            <span>Tiers</span>
+            {showOddsDetails ? (
+              <ChevronUp className="w-4 h-4" />
+            ) : (
+              <ChevronDown className="w-4 h-4" />
+            )}
+          </button>
+        </div>
+
+        {showOddsDetails && (
+          <div className="pt-2 border-t border-[var(--sf-border)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            {SUPPLY_CRATE_TIERS.map((tier) => {
+              const tierOdd =
+                SINGLE_CRATE_TIER_ODDS.find((o) => o.tierId === tier.id)?.pct ?? 0;
+              return (
+                <div
+                  key={tier.id}
+                  style={{ borderColor: tier.cssBorderVar }}
+                  className="rounded-xl border bg-[var(--sf-surface)] p-2 space-y-0.5"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      style={{ color: tier.cssVar }}
+                      className="text-[11px] font-extrabold uppercase"
+                    >
+                      {tier.code} · {tier.rarity}
+                    </span>
+                    <span className="font-mono-num text-[11px] font-extrabold text-[var(--sf-text)]">
+                      {tierOdd}%
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[var(--sf-text-muted)] leading-snug">
+                    {tier.tagline}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Slim Unopened Crate Stash Strip */}
       <section
         data-testid="crate-stash-strip"
-        className="rounded-2xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] p-3.5 space-y-2.5"
+        className="rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] px-3 py-2.5 space-y-2"
       >
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <Package className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />
-            <h4 className="font-display text-sm sm:text-base font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
-              Unopened Crate Stash
+            <h4 className="font-display text-sm font-extrabold uppercase tracking-wide text-[var(--sf-text)] truncate">
+              Crate Stash
             </h4>
+            {totalStashed === 0 && (
+              <span className="text-[11px] text-[var(--sf-text-muted)] truncate hidden sm:inline">
+                · Earned from first clears &amp; boss kills
+              </span>
+            )}
           </div>
-          <span className="px-2 py-0.5 rounded-full border border-[var(--sf-border)] bg-[var(--sf-surface)] font-mono-num text-[11px] font-bold text-[var(--sf-text-secondary)]">
+          <span className="px-2 py-0.5 rounded-full border border-[var(--sf-border)] bg-[var(--sf-surface)] font-mono-num text-[11px] font-bold text-[var(--sf-text-secondary)] shrink-0">
             {totalStashed} Ready
           </span>
         </div>
 
-        {totalStashed === 0 ? (
-          <p className="text-xs text-[var(--sf-text-muted)] leading-relaxed">
-            No stashed crates right now. Earn free Supply Crates from first-time Sector clears and Heavy Metal boss kills.
-          </p>
-        ) : (
+        {totalStashed > 0 && (
           <div className="flex flex-wrap gap-2">
             {SUPPLY_CRATE_TIER_ORDER.map((tierId) => {
               const count = bm.crateStash[tierId] ?? 0;
@@ -228,7 +398,7 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
                     borderColor: tier.cssBorderVar,
                     backgroundColor: tier.cssSoftVar,
                   }}
-                  className="flex-1 min-w-[200px] sm:flex-initial rounded-xl border p-2.5 flex items-center justify-between gap-3"
+                  className="flex-1 min-w-[180px] sm:flex-initial rounded-xl border p-2 flex items-center justify-between gap-2.5"
                 >
                   <div className="min-w-0">
                     <div
@@ -245,7 +415,7 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
                     type="button"
                     data-testid={`open-stashed-crate-btn-${tierId}`}
                     onClick={() => onOpenStashedCrate(tierId)}
-                    className="min-h-[48px] px-4 rounded-xl border border-[var(--sf-accent)] bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] text-xs font-extrabold uppercase tracking-wide shrink-0 transition-colors"
+                    className="min-h-[48px] px-3.5 rounded-xl border border-[var(--sf-accent)] bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] text-xs font-extrabold uppercase tracking-wide shrink-0 transition-colors"
                   >
                     Open
                   </button>
@@ -264,7 +434,7 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
         return (
           <section
             data-testid="admin-crate-test-controls"
-            className="rounded-2xl border-2 border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-3.5 sm:p-4 space-y-3"
+            className="rounded-2xl border-2 border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-3 sm:p-4 space-y-3"
           >
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="flex items-center gap-2 flex-wrap">
@@ -425,179 +595,6 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
           </section>
         );
       })()}
-
-      {/* Single Purchasable Supply Crate (100% Biomass, rolls T1–T5) */}
-      <section
-        data-testid="single-supply-crate-card"
-        className="rounded-2xl border-2 border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-4 sm:p-5"
-      >
-        <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
-          <div className="shrink-0 flex items-center justify-center">
-            <IndustrialCrate3D
-              size="sm"
-              phase="idle"
-              glowTierId={adminMode && adminCrateTestConfig?.forcedTier ? adminCrateTestConfig.forcedTier : 't3'}
-            />
-          </div>
-
-          <div className="flex-1 min-w-0 w-full space-y-3">
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] text-[var(--sf-accent-text)] text-[10px] font-extrabold uppercase tracking-wider">
-                  Unified Supply Drop · T1–T5
-                </span>
-                {adminMode && (() => {
-                  const status = getAdminCrateOverrideStatus(adminCrateTestConfig);
-                  if (!status.active || !status.badgeLabel) return null;
-                  return (
-                    <span
-                      data-testid="crate-card-admin-override-pill"
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] text-[var(--sf-warning-text)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider"
-                    >
-                      {status.badgeLabel}
-                    </span>
-                  );
-                })()}
-              </div>
-              <h4 className="mt-1 font-display text-xl sm:text-2xl font-extrabold text-[var(--sf-text)]">
-                Black Market Supply Crate
-              </h4>
-              <p className="text-xs sm:text-sm text-[var(--sf-text-secondary)]">
-                One crate rolls across all 5 rarity tiers — Blueprints, Trap Vouchers, bounded Relics, Account XP, cosmetics, or Biomass.
-              </p>
-            </div>
-
-            {/* 20-Roll High-Tier Pity Guarantee Indicator */}
-            <div
-              data-testid="crate-pity-indicator"
-              className="rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 py-2 space-y-1.5"
-            >
-              <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
-                <span className="text-[var(--sf-text-secondary)]">
-                  {bm.crateRollsSinceHighTier + 1 >= CRATE_PITY_THRESHOLD
-                    ? 'Next Roll: Guaranteed T4+ (85% T4 / 15% T5)'
-                    : `${bm.crateRollsSinceHighTier} / ${CRATE_PITY_THRESHOLD} to Guaranteed T4+`}
-                </span>
-                <span className="font-mono-num text-[10px] font-extrabold uppercase text-[var(--sf-rarity-t4)]">
-                  85% T4 · 15% T5
-                </span>
-              </div>
-              <div className="h-2 w-full rounded-full bg-[var(--sf-surface-3)] overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-300"
-                  style={{
-                    width: `${Math.min(100, Math.round((bm.crateRollsSinceHighTier / CRATE_PITY_THRESHOLD) * 100))}%`,
-                    background:
-                      bm.crateRollsSinceHighTier + 1 >= CRATE_PITY_THRESHOLD
-                        ? 'var(--sf-rarity-t5)'
-                        : 'var(--sf-rarity-t4)',
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Transparent T1–T5 Odds Strip */}
-            <div className="grid grid-cols-5 gap-1.5">
-              {SINGLE_CRATE_TIER_ODDS.map((row) => {
-                const tier = SUPPLY_CRATE_TIER_BY_ID[row.tierId];
-                const adminStatus = adminMode
-                  ? getAdminCrateOverrideStatus(adminCrateTestConfig)
-                  : null;
-                const shownPct =
-                  adminStatus && adminStatus.active
-                    ? formatOddsPct(adminStatus.normalizedPct[row.tierId])
-                    : `${row.pct}%`;
-                return (
-                  <div
-                    key={row.tierId}
-                    style={{
-                      borderColor: tier.cssBorderVar,
-                      backgroundColor: tier.cssSoftVar,
-                    }}
-                    className="rounded-lg border px-1 py-1.5 text-center"
-                  >
-                    <div
-                      style={{ color: tier.cssVar }}
-                      className="text-[10px] font-extrabold uppercase leading-none"
-                    >
-                      {tier.code}
-                    </div>
-                    <div className="mt-1 font-mono-num text-[11px] font-extrabold text-[var(--sf-text)] leading-none">
-                      {shownPct}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <button
-                type="button"
-                data-testid="buy-supply-crate-btn"
-                disabled={!adminMode && availableBiomass < SINGLE_SUPPLY_CRATE_COST}
-                onClick={onOpenStandardCrate}
-                className={`flex-1 min-h-[48px] px-4 rounded-xl border text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors ${
-                  adminMode || availableBiomass >= SINGLE_SUPPLY_CRATE_COST
-                    ? 'bg-[var(--sf-accent)] border-[var(--sf-accent)] text-[var(--sf-accent-fg)] hover:bg-[var(--sf-accent-hover)]'
-                    : 'bg-[var(--sf-surface)] border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
-                }`}
-              >
-                <Dna className="w-4 h-4 shrink-0" />
-                <span>
-                  {adminMode
-                    ? (() => {
-                        const status = getAdminCrateOverrideStatus(adminCrateTestConfig);
-                        return status.active && status.badgeLabel
-                          ? `Test Open Supply Crate (${status.badgeLabel})`
-                          : 'Test Open Supply Crate';
-                      })()
-                    : `Open Supply Crate · ${SINGLE_SUPPLY_CRATE_COST.toLocaleString()} Bio`}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="crate-odds-toggle"
-                onClick={() => setShowOddsDetails((prev) => !prev)}
-                className="min-h-[48px] px-3.5 rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-text-secondary)] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
-              >
-                <span>Tier Rewards</span>
-                {showOddsDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {showOddsDetails && (
-          <div className="mt-3 pt-3 border-t border-[var(--sf-border)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-            {SUPPLY_CRATE_TIERS.map((tier) => {
-              const tierOdd = SINGLE_CRATE_TIER_ODDS.find((o) => o.tierId === tier.id)?.pct ?? 0;
-              return (
-                <div
-                  key={tier.id}
-                  style={{ borderColor: tier.cssBorderVar }}
-                  className="rounded-xl border bg-[var(--sf-surface)] p-2.5 space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span
-                      style={{ color: tier.cssVar }}
-                      className="text-[11px] font-extrabold uppercase"
-                    >
-                      {tier.code} · {tier.rarity}
-                    </span>
-                    <span className="font-mono-num text-[11px] font-extrabold text-[var(--sf-text)]">
-                      {tierOdd}%
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-[var(--sf-text-muted)] leading-snug">
-                    {tier.tagline}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
 
       {/* Relic Inventory Vault & 3-Slot Active Loadout */}
       <section

@@ -10,6 +10,8 @@ import {
   GraduationCap,
   Infinity as InfinityIcon,
   Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
   ScrollText,
   Palette,
   Play,
@@ -186,6 +188,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 }) => {
   const [playStage, setPlayStage] = useState<PlayStage>('biome');
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [upcomingBiomesOpen, setUpcomingBiomesOpen] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const [mapGenSelected, setMapGenSelected] = useState(false);
   const [manualJumpTarget, setManualJumpTarget] =
     useState<ManualJumpTarget | null>(null);
@@ -387,31 +391,31 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       badge: mainSectorsUnlocked
         ? `${clearedSectorsCount}/${LEVEL_DEFS.length}`
         : 'Bootcamp',
-      icon: <Play className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
+      icon: <Play className="w-4 h-4 shrink-0" />,
     },
     {
       id: 'armory',
       label: 'Armory',
       badge: `${unlockedTowersDisplay}/${TOWER_DEFS.length}`,
-      icon: <Wrench className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
+      icon: <Wrench className="w-4 h-4 shrink-0" />,
     },
     {
       id: 'cosmetics',
       label: 'Cosmetics',
       badge: `${unlockedThemes.length}/${THEME_LIST.length}`,
-      icon: <Palette className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
+      icon: <Palette className="w-4 h-4 shrink-0" />,
     },
     {
       id: 'manual',
       label: 'Manual',
       badge: `${seenEnemiesDisplay}/${ENEMY_DEFS.length}`,
-      icon: <BookOpen className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
+      icon: <BookOpen className="w-4 h-4 shrink-0" />,
     },
     {
       id: 'account',
       label: 'Account',
       badge: `Lv ${accountLevel}`,
-      icon: <User className="w-5 h-5 md:w-4 md:h-4 shrink-0" />,
+      icon: <User className="w-4 h-4 shrink-0" />,
     },
   ];
 
@@ -425,25 +429,59 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         isDraining ? 'select-none' : ''
       }`}
     >
-      {/* Subtle crimson vignette while draining stats down to zero */}
+      {/* Subtle danger vignette while draining stats down to zero */}
       {isDraining && (
         <div
           aria-hidden="true"
           data-testid="reset-drain-overlay"
-          className="pointer-events-none fixed inset-0 z-30 ring-2 ring-inset ring-red-500/45 bg-red-950/[0.08]"
+          className="pointer-events-none fixed inset-0 z-30 border-2 border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] opacity-60"
         />
       )}
 
-      {/* Compact Top Bar (Order 1 on both Mobile and Desktop) */}
-      <header className="order-1 shrink-0 w-full border-b border-[var(--sf-border)] sf-glass-bar">
-        <div className="max-w-5xl mx-auto px-2 sm:px-6 min-h-[60px] py-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 sm:gap-x-3 gap-y-1 sm:gap-y-0.5">
-          {/* Row 1 Col 1: Compact SWARMFRONT Mark */}
-          <div className="flex items-center min-w-0">
-            <SwarmfrontEmblem className="w-[96px] sm:w-[160px] h-auto shrink-0" />
+      {/* Single Slim Persistent Top Header Row (Logo, Stars, Biomass, Ranks, Updates dot, Settings) */}
+      <header
+        data-testid="title-slim-header"
+        className="shrink-0 w-full border-b border-[var(--sf-border)] sf-glass-bar"
+      >
+        <div className="w-full px-2 sm:px-4 lg:px-5 h-13 min-h-[52px] flex items-center justify-between gap-1.5 sm:gap-3">
+          {/* Left: Non-floating Desktop Rail Toggle + Compact SWARMFRONT Mark + Optional Admin Chip */}
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              data-testid="desktop-rail-toggle-btn"
+              onClick={() => {
+                const audio = getSharedAudio();
+                audio.unlockFromGesture();
+                audio.playMenuToggle(!railCollapsed);
+                getSharedHaptics().uiTap();
+                setRailCollapsed((prev) => !prev);
+              }}
+              aria-label={railCollapsed ? 'Expand navigation rail' : 'Collapse navigation rail'}
+              title={railCollapsed ? 'Expand sidebar rail' : 'Collapse sidebar rail'}
+              className="hidden lg:inline-flex w-10 h-10 items-center justify-center rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)] hover:text-[var(--sf-text)] transition-colors shrink-0"
+            >
+              {railCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+            </button>
+
+            <SwarmfrontEmblem className="w-[82px] sm:w-[132px] h-auto shrink-0" />
+
+            {showAdminInfinity && (
+              <span
+                data-testid="title-admin-badge"
+                title="Admin Mode active — all sectors, modes, turrets & Field Manual unlocked (real save untouched)"
+                className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] font-mono-num text-[10px] font-extrabold uppercase tracking-tight text-[var(--sf-admin-text)] whitespace-nowrap shrink-0"
+              >
+                ADMIN
+              </span>
+            )}
           </div>
 
-          {/* Right: Compact Stars / Biomass readouts + clearly labeled Ranks, Updates & Settings buttons */}
-          <div className="flex items-center justify-end gap-1 sm:gap-2 shrink-0 sm:row-span-2">
+          {/* Right: Stars + Biomass Capsule, Ranks, Updates (with dot), Settings */}
+          <div className="flex items-center justify-end gap-1 sm:gap-1.5 shrink-0">
             {isDraining && (
               <span
                 data-testid="reset-drain-banner"
@@ -453,9 +491,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </span>
             )}
 
-            {/* Compact Combined Stars & Biomass Capsule */}
+            {/* Combined Stars & Biomass Capsule */}
             <div
-              className={`flex items-center rounded-xl px-1.5 sm:px-3 min-h-[40px] border transition-colors ${
+              className={`flex items-center rounded-xl px-1.5 sm:px-2.5 min-h-[38px] sm:min-h-[40px] border transition-colors ${
                 isDraining
                   ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] animate-pulse'
                   : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)]'
@@ -519,7 +557,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Leaderboards Button */}
+            {/* Ranks / Leaderboards Button */}
             <button
               type="button"
               data-testid="open-leaderboards-btn"
@@ -527,16 +565,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenLeaderboards}
               aria-label="Open Leaderboards"
               title="Leaderboards (Top Biomass Runs)"
-              className="min-w-[48px] min-h-[48px] px-1 sm:px-2.5 lg:px-3 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
+              className="min-w-[44px] sm:min-w-[48px] min-h-[44px] sm:min-h-[44px] h-11 px-1 sm:px-2.5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
             >
-              <Trophy className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px] shrink-0 text-[var(--sf-star-text)]" aria-hidden="true" />
-              <span className="font-display text-[10px] sm:text-xs font-bold uppercase tracking-wide leading-none">
-                <span className="lg:hidden">Ranks</span>
-                <span className="hidden lg:inline">Leaderboards</span>
+              <Trophy className="w-4 h-4 shrink-0 text-[var(--sf-star-text)]" aria-hidden="true" />
+              <span className="font-display text-[9px] sm:text-xs font-bold uppercase tracking-wide leading-none">
+                Ranks
               </span>
             </button>
 
-            {/* Update Log / Visual Roadmap Button (ScrollText replaces cryptic backward-clock icon) */}
+            {/* Updates Button + Unread Dot */}
             <button
               type="button"
               data-testid="title-version-badge"
@@ -544,12 +581,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenChangelog}
               aria-label={`Open Update Log and Visual Roadmap (${CURRENT_VERSION} — ${CURRENT_SERIES_NAME})`}
               title={`Update Log & Visual Roadmap (${CURRENT_VERSION} — ${CURRENT_SERIES_NAME})`}
-              className="relative min-w-[48px] min-h-[48px] px-1 sm:px-2.5 lg:px-3 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
+              className="relative min-w-[44px] sm:min-w-[48px] min-h-[44px] h-11 px-1 sm:px-2.5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
             >
-              <ScrollText className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px] shrink-0 text-[var(--sf-secondary-text)]" aria-hidden="true" />
-              <span className="font-display text-[10px] sm:text-xs font-bold uppercase tracking-wide leading-none">
-                <span className="lg:hidden">Updates</span>
-                <span className="hidden lg:inline">Update Log</span>
+              <ScrollText className="w-4 h-4 shrink-0 text-[var(--sf-secondary-text)]" aria-hidden="true" />
+              <span className="font-display text-[9px] sm:text-xs font-bold uppercase tracking-wide leading-none">
+                Updates
               </span>
               {!isDraining && unseenCounts.changelog > 0 && (
                 <NotificationDot
@@ -566,147 +602,145 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               disabled={isDraining}
               onClick={onOpenSettings}
               aria-label="Open Settings"
-              title="Settings, Audio, FPS Cap & Dev Tools"
-              className="min-w-[48px] min-h-[48px] px-1 sm:px-2.5 lg:px-3 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
+              title="Settings, Audio, FPS Cap & Build Info"
+              className="min-w-[44px] sm:min-w-[48px] min-h-[44px] h-11 px-1 sm:px-2.5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
             >
-              <Settings className="w-[16px] h-[16px] sm:w-[17px] sm:h-[17px] shrink-0 text-[var(--sf-text-secondary)]" aria-hidden="true" />
-              <span className="font-display text-[10px] sm:text-xs font-bold uppercase tracking-wide leading-none">
+              <Settings className="w-4 h-4 shrink-0 text-[var(--sf-text-secondary)]" aria-hidden="true" />
+              <span className="font-display text-[9px] sm:text-xs font-bold uppercase tracking-wide leading-none">
                 Settings
               </span>
             </button>
           </div>
-
-          {/* Row 2: Compact Series Badge (full-width on <640px mobile, beneath emblem on desktop) */}
-          <div className="col-span-2 sm:col-span-1 flex items-center gap-1.5 min-w-0 leading-none">
-            <span
-              data-testid="top-version-label"
-              data-series={CURRENT_SERIES_NAME}
-              className="sf-series-badge inline-flex items-center px-2 py-0.5 rounded-full border font-mono-num text-[10px] sm:text-[11px] font-semibold tracking-tight whitespace-nowrap max-w-full"
-            >
-              <span className="text-[var(--sf-text-secondary)]">{CURRENT_VERSION}</span>
-              <span aria-hidden="true" className="mx-1 text-[var(--sf-accent-text)] opacity-75">·</span>
-              <span className="font-display font-bold uppercase tracking-wider text-[var(--sf-accent-text)]">
-                {CURRENT_SERIES_NAME}
-              </span>
-            </span>
-            {showAdminInfinity && (
-              <span
-                data-testid="title-admin-badge"
-                title="Admin Mode active — all sectors, modes, turrets & Field Manual unlocked (real save untouched)"
-                className="font-mono-num text-[10px] sm:text-[11px] font-extrabold uppercase tracking-tight text-[var(--sf-admin-text)] whitespace-nowrap"
-              >
-                · ADMIN
-              </span>
-            )}
-          </div>
         </div>
       </header>
 
-      {/* Primary 5-Destination Navigation:
-          - Mobile (< 768px): Docked Bottom Navigation Bar (order-3)
-          - Desktop (>= 768px): Centered Top Pill Bar (md:order-2) */}
-      <nav
-        data-testid="main-menu-tabs"
-        role="tablist"
-        aria-label="Primary Menu Navigation"
-        className="order-3 md:order-2 shrink-0 w-full border-t md:border-t-0 border-[var(--sf-border)] sf-glass-bar md:bg-transparent md:backdrop-blur-none sf-safe-bottom md:pb-0 md:pt-3 md:px-6"
-      >
-        <div className="grid grid-cols-5 md:flex md:items-center md:justify-center md:w-fit md:mx-auto md:p-1 md:rounded-2xl md:sf-glass-bar md:border md:border-[var(--sf-border)] md:shadow-sm md:gap-1">
-          {primaryTabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            const hasUnseen = !isDraining && unseenCounts[tab.id] > 0;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                data-testid={`menu-tab-${tab.id}`}
-                data-has-unseen={hasUnseen ? 'true' : 'false'}
-                disabled={isDraining}
-                onClick={() => {
-                  const audio = getSharedAudio();
-                  audio.unlockFromGesture();
-                  audio.playMenuTab();
-                  getSharedHaptics().uiTap();
-                  handleSelectMainTab(tab.id);
-                }}
-                className={`relative flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-2 px-1 md:px-4 min-h-[56px] md:min-h-[48px] md:rounded-xl font-display font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
-                  isActive
-                    ? 'text-[var(--sf-accent-text)] bg-[var(--sf-accent-soft)] md:bg-[var(--sf-accent)] md:text-[var(--sf-accent-fg)] md:shadow-sm'
-                    : 'text-[var(--sf-text-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)]'
-                }`}
-              >
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="md:hidden absolute top-0 inset-x-2.5 h-0.5 rounded-b-full bg-[var(--sf-accent)]"
-                  />
-                )}
-                {tab.icon}
-                <span className="text-[10px] md:text-sm uppercase leading-none">
-                  {tab.label}
-                </span>
-                {tab.badge && (
-                  <span
-                    className={`hidden md:inline font-mono-num text-[11px] font-semibold px-1.5 py-0.5 rounded-md ${
-                      isActive
-                        ? 'bg-[var(--sf-surface)]/20 text-[var(--sf-accent-fg)]'
-                        : 'bg-[var(--sf-surface-2)] text-[var(--sf-text-muted)]'
-                    }`}
-                  >
-                    {tab.badge}
+      {/* Responsive Split Shell:
+          - Mobile / Compact (<1024px): Scrollable center stage on top + Slim docked bottom nav
+          - Desktop (>=1024px): Non-floating left sidebar rail + Scrollable center stage */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        <nav
+          data-testid="main-menu-tabs"
+          data-rail-collapsed={railCollapsed ? 'true' : 'false'}
+          role="tablist"
+          aria-label="Primary Menu Navigation"
+          className={`order-2 lg:order-1 shrink-0 w-full border-t lg:border-t-0 lg:border-r border-[var(--sf-border)] sf-glass-bar sf-safe-bottom lg:pb-0 lg:py-3 lg:px-2.5 transition-[width] duration-150 ${
+            railCollapsed ? 'lg:w-[68px]' : 'lg:w-52 xl:w-56'
+          }`}
+        >
+          <div className="grid grid-cols-5 lg:flex lg:flex-col lg:gap-1.5">
+            {primaryTabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              const hasUnseen = !isDraining && unseenCounts[tab.id] > 0;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-label={tab.label}
+                  title={railCollapsed ? `${tab.label}${tab.badge ? ` (${tab.badge})` : ''}` : undefined}
+                  data-testid={`menu-tab-${tab.id}`}
+                  data-has-unseen={hasUnseen ? 'true' : 'false'}
+                  disabled={isDraining}
+                  onClick={() => {
+                    const audio = getSharedAudio();
+                    audio.unlockFromGesture();
+                    audio.playMenuTab();
+                    getSharedHaptics().uiTap();
+                    handleSelectMainTab(tab.id);
+                  }}
+                  className={`relative flex flex-col [@media(max-height:440px)]:flex-row lg:flex-row items-center ${
+                    railCollapsed ? 'lg:justify-center lg:px-0' : 'lg:justify-between lg:px-3'
+                  } justify-center gap-0.5 [@media(max-height:440px)]:gap-1.5 lg:gap-2.5 px-1 min-h-[50px] [@media(max-height:440px)]:min-h-[44px] lg:min-h-[48px] lg:rounded-xl font-display font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-50 ${
+                    isActive
+                      ? 'text-[var(--sf-accent-text)] bg-[var(--sf-accent-soft)] lg:bg-[var(--sf-accent)] lg:text-[var(--sf-accent-fg)] lg:shadow-sm'
+                      : 'text-[var(--sf-text-muted)] hover:text-[var(--sf-text)] hover:bg-[var(--sf-surface-2)]'
+                  }`}
+                >
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="lg:hidden absolute top-0 inset-x-2.5 h-0.5 rounded-b-full bg-[var(--sf-accent)]"
+                    />
+                  )}
+                  <span className="flex items-center gap-2 min-w-0">
+                    {tab.icon}
+                    <span
+                      className={`text-[10px] [@media(max-height:440px)]:text-xs lg:text-sm uppercase leading-none ${
+                        railCollapsed ? 'lg:sr-only' : ''
+                      }`}
+                    >
+                      {tab.label}
+                    </span>
                   </span>
-                )}
-                {hasUnseen && (
-                  <NotificationDot
-                    testId={`menu-tab-dot-${tab.id}`}
-                    className="absolute top-1.5 right-2 md:top-1 md:right-1.5"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+                  {tab.badge && !railCollapsed && (
+                    <span
+                      className={`hidden lg:inline font-mono-num text-[11px] font-semibold px-1.5 py-0.5 rounded-md ${
+                        isActive
+                          ? 'bg-[var(--sf-surface)]/20 text-[var(--sf-accent-fg)]'
+                          : 'bg-[var(--sf-surface-2)] text-[var(--sf-text-muted)]'
+                      }`}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                  {hasUnseen && (
+                    <NotificationDot
+                      onAccentFill={isActive}
+                      testId={`menu-tab-dot-${tab.id}`}
+                      className="absolute top-1.5 right-2 lg:top-1.5 lg:right-1.5"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
 
-      {/* Single-Focus Scrollable Center Stage (Order 2 on Mobile, Order 3 on Desktop) */}
-      <div
-        data-testid="menu-center-stage"
-        className="order-2 md:order-3 flex-1 min-h-0 overflow-y-auto overscroll-contain"
-      >
-        {activeTab === 'play' ? (
-          effectivePlayStage === 'biome' ? (
-            /* =============================================================
-               STAGE 1: BIOME SELECT (Testing Grounds + 10 Coming Soon Packs)
-               ============================================================= */
-            <div
-              data-testid="menu-panel-play"
-              data-play-stage="biome"
-              className="max-w-2xl mx-auto w-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col gap-4"
-            >
-              <div className="flex flex-wrap items-end justify-between gap-2 px-0.5">
-                <div>
-                  <div className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]">
-                    Step 1 / 3 · Select Biome
+        {/* Single-Focus Scrollable Center Stage */}
+        <div
+          data-testid="menu-center-stage"
+          className="order-1 lg:order-2 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain"
+        >
+          {activeTab === 'play' ? (
+            effectivePlayStage === 'biome' ? (
+              /* =============================================================
+                 STAGE 1: BIOME SELECT (Testing Grounds + Collapsible Upcoming Biomes)
+                 ============================================================= */
+              <div
+                data-testid="menu-panel-play"
+                data-play-stage="biome"
+                className="max-w-3xl mx-auto w-full px-3.5 sm:px-6 py-3.5 sm:py-5 flex flex-col gap-3.5"
+              >
+                <div className="flex flex-wrap items-end justify-between gap-2 px-0.5">
+                  <div>
+                    <div className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]">
+                      Step 1 / 3 · Select Biome
+                    </div>
+                    <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight mt-0.5">
+                      Deployment Zones
+                    </h1>
                   </div>
-                  <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-wide text-[var(--sf-text)] leading-tight mt-0.5">
-                    Deployment Zones
-                  </h1>
-                </div>
-                <div className="flex items-center gap-2">
                   <span className="font-mono-num text-[11px] font-semibold text-[var(--sf-text-muted)]">
                     1 / {BIOME_PACKS.length} Active
                   </span>
-                  {onReadAllNotifications && (
+                </div>
+
+                {!isDraining && unseenCounts.play > 0 && onReadAllNotifications && (
+                  <div
+                    data-testid="play-unread-strip"
+                    className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)]"
+                  >
+                    <span className="text-xs font-semibold text-[var(--sf-text)]">
+                      {unseenCounts.play} unread deployment notification{unseenCounts.play === 1 ? '' : 's'}
+                    </span>
                     <ReadAllNotificationsButton
-                      unseenCount={isDraining ? 0 : unseenCounts.play}
+                      unseenCount={unseenCounts.play}
                       onReadAll={() => onReadAllNotifications('play')}
                       testId="read-all-play-btn"
                     />
-                  )}
-                </div>
-              </div>
+                  </div>
+                )}
 
               {/* First-Time Bootcamp Gate Card */}
               {!mainSectorsUnlocked &&
@@ -937,42 +971,61 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </div>
               )}
 
-              {/* Locked Non-Clickable Coming Soon Biome Pack Cards */}
-              <div className="space-y-2.5 pt-1">
-                <div className="flex items-center justify-between px-0.5">
-                  <span className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-[var(--sf-text-muted)]">
-                    Upcoming Biomes
-                  </span>
-                  <span className="font-mono-num text-[11px] font-semibold text-[var(--sf-text-muted)]">
-                    Coming Soon
-                  </span>
-                </div>
-
-                <div
-                  data-testid="upcoming-biomes-grid"
-                  className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pb-2"
+              {/* Condensed Collapsible Upcoming Biomes Drawer */}
+              <div className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)] overflow-hidden">
+                <button
+                  type="button"
+                  data-testid="upcoming-biomes-toggle"
+                  aria-expanded={upcomingBiomesOpen}
+                  onClick={() => {
+                    const next = !upcomingBiomesOpen;
+                    const audio = getSharedAudio();
+                    audio.unlockFromGesture();
+                    audio.playMenuToggle(next);
+                    getSharedHaptics().uiTap();
+                    setUpcomingBiomesOpen(next);
+                  }}
+                  className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--sf-surface-2)] transition-colors"
                 >
-                  {upcomingBiomes.map((pack) => (
-                    <div
-                      key={pack.id}
-                      data-testid={`biome-card-${pack.id}`}
-                      aria-disabled="true"
-                      className="min-h-[64px] px-3.5 py-3 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)] flex items-center justify-between gap-2.5 select-none cursor-not-allowed"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-lg bg-[var(--sf-surface-3)] border border-[var(--sf-border)] flex items-center justify-center text-[var(--sf-text-muted)] shrink-0">
-                          <Lock className="w-4 h-4" aria-hidden="true" />
-                        </div>
-                        <span className="font-display text-lg font-bold tracking-wide text-[var(--sf-text-secondary)] truncate leading-tight">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Lock className="w-3.5 h-3.5 text-[var(--sf-text-muted)] shrink-0" aria-hidden="true" />
+                    <span className="font-mono-num text-xs font-bold uppercase tracking-wider text-[var(--sf-text-secondary)]">
+                      Upcoming Biomes
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-2)] border border-[var(--sf-border)] font-mono-num text-[10px] font-bold text-[var(--sf-text-muted)] whitespace-nowrap">
+                      {upcomingBiomes.length} Planned
+                    </span>
+                    <span className="hidden sm:inline text-xs text-[var(--sf-text-muted)] truncate">
+                      · {upcomingBiomes.slice(0, 2).map((b) => b.name).join(', ')} +{Math.max(0, upcomingBiomes.length - 2)}
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 text-[var(--sf-text-muted)] transition-transform duration-200 ${
+                      upcomingBiomesOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {upcomingBiomesOpen && (
+                  <div
+                    data-testid="upcoming-biomes-grid"
+                    className="px-3 pb-3 pt-1.5 border-t border-[var(--sf-border)] grid grid-cols-2 sm:grid-cols-3 gap-1.5"
+                  >
+                    {upcomingBiomes.map((pack) => (
+                      <div
+                        key={pack.id}
+                        data-testid={`biome-card-${pack.id}`}
+                        aria-disabled="true"
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] flex items-center gap-2 select-none"
+                      >
+                        <Lock className="w-3 h-3 text-[var(--sf-text-dim)] shrink-0" aria-hidden="true" />
+                        <span className="font-display text-sm font-bold tracking-wide text-[var(--sf-text-secondary)] truncate leading-tight">
                           {pack.name}
                         </span>
                       </div>
-                      <span className="px-2 py-0.5 rounded-full bg-[var(--sf-surface-3)] border border-[var(--sf-border)] font-mono-num text-[10px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] whitespace-nowrap shrink-0">
-                        Coming Soon
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           ) : effectivePlayStage === 'level' ? (
@@ -1004,7 +1057,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   data-play-stage="level"
                   className="max-w-xl mx-auto w-full min-h-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col justify-between md:justify-center gap-3.5"
                 >
-                  {/* Top Stage Bar: Back to Biomes + Breadcrumb + Read All */}
+                  {/* Top Stage Bar: Back to Biomes + Breadcrumb */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
@@ -1016,18 +1069,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       <ArrowLeft className="w-4 h-4 shrink-0" />
                       <span>Back to Biomes</span>
                     </button>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] text-right truncate">
-                        {playableBiome?.name ?? 'Testing Grounds'} · 2 / 3
-                      </span>
-                      {onReadAllNotifications && (
-                        <ReadAllNotificationsButton
-                          unseenCount={isDraining ? 0 : unseenCounts.play}
-                          onReadAll={() => onReadAllNotifications('play')}
-                          testId="read-all-play-btn"
-                        />
-                      )}
-                    </div>
+                    <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] text-right truncate">
+                      {playableBiome?.name ?? 'Testing Grounds'} · 2 / 3
+                    </span>
                   </div>
 
                   {/* Single Focused Sector Card with Prev/Next Arrows & Horizontal Touch Swipe */}
@@ -1604,7 +1648,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   data-play-stage="mode"
                   className="max-w-xl mx-auto w-full min-h-full px-3.5 sm:px-6 py-4 sm:py-6 flex flex-col justify-between md:justify-center gap-3.5"
                 >
-                  {/* Top Stage Bar: Back to Levels + Breadcrumb + Read All */}
+                  {/* Top Stage Bar: Back to Levels + Breadcrumb */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
@@ -1616,18 +1660,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       <ArrowLeft className="w-4 h-4 shrink-0" />
                       <span>Back to Levels</span>
                     </button>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] text-right truncate">
-                        Step 3 / 3 · Game Mode
-                      </span>
-                      {onReadAllNotifications && (
-                        <ReadAllNotificationsButton
-                          unseenCount={isDraining ? 0 : unseenCounts.play}
-                          onReadAll={() => onReadAllNotifications('play')}
-                          testId="read-all-play-btn"
-                        />
-                      )}
-                    </div>
+                    <span className="font-mono-num text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)] text-right truncate">
+                      Step 3 / 3 · Game Mode
+                    </span>
                   </div>
 
                   {/* Game Mode Selection Card */}
@@ -1766,7 +1801,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             !hardcoreReady
                               ? 'text-[var(--sf-text-muted)] opacity-80 cursor-not-allowed'
                               : selectedMode === 'hardcore'
-                                ? 'bg-red-600 text-white shadow-sm'
+                                ? 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shadow-sm'
                                 : 'text-[var(--sf-danger-text)] hover:text-[var(--sf-text)]'
                           }`}
                         >
@@ -1819,7 +1854,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             !endlessReady
                               ? 'text-[var(--sf-text-muted)] opacity-80 cursor-not-allowed'
                               : selectedMode === 'endless'
-                                ? 'bg-violet-600 text-white shadow-sm'
+                                ? 'bg-[var(--sf-surface-3)] border border-[var(--sf-border-strong)] text-[var(--sf-admin-text)] shadow-sm'
                                 : 'text-[var(--sf-admin-text)] hover:text-[var(--sf-text)]'
                           }`}
                         >
@@ -1900,9 +1935,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         !currentUnlocked
                           ? 'bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] text-[var(--sf-text-muted)] shadow-none'
                           : selectedMode === 'endless'
-                            ? 'bg-violet-600 hover:bg-violet-500 text-white'
+                            ? 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border-2 border-[var(--sf-border-strong)] text-[var(--sf-admin-text)]'
                             : selectedMode === 'hardcore'
-                              ? 'bg-red-600 hover:bg-red-500 text-white'
+                              ? 'bg-[var(--sf-danger-soft)] hover:bg-[var(--sf-surface-hover)] border-2 border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
                               : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
                       }`}
                     >
@@ -1923,8 +1958,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           )
         ) : (
           <div
-            className={`max-w-5xl mx-auto px-3 sm:px-6 ${
-              activeTab === 'manual' ? 'pt-0 pb-4 sm:pb-5' : 'py-4 sm:py-5'
+            className={`max-w-6xl mx-auto px-3 sm:px-5 ${
+              activeTab === 'manual' ? 'pt-0 pb-3.5 sm:pb-5' : 'py-3 sm:py-4'
             }`}
           >
             {activeTab === 'armory' && (
@@ -2024,6 +2059,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* First-Defeat Armoury Guided Tour (Main Menu nudge + 3-step Armoury walkthrough) */}
