@@ -305,12 +305,12 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           ? armHandle.getCurrentTimeMs()
           : now - armStartMs;
         const pArm = Math.min(1, elapsed / CRATE_AUDIO_CUES.arm.peak2LockInMs);
-        setCameraZoom(reducedMotion ? 1 : 1 + pArm * 0.03);
-        const microAmp = reducedMotion ? 0 : pArm * 1.1;
+        setCameraZoom(reducedMotion ? 1 : 1 + pArm * 0.024);
+        const microAmp = reducedMotion ? 0 : pArm * 0.65;
         if (!armLockTriggered) {
           setShakeOffset({
-            x: Math.sin(now * 0.04) * microAmp,
-            y: Math.cos(now * 0.05) * microAmp * 0.6,
+            x: Math.sin(now * 0.032) * microAmp,
+            y: Math.cos(now * 0.04) * microAmp * 0.55,
             rot: 0,
           });
         }
@@ -318,6 +318,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           armLockTriggered = true;
           armLockAtMs = now;
           setArmLocked(true);
+          setShakeOffset({ x: 0, y: 0, rot: 0 });
           setBuildBanner('Hydraulic Latches Engaged…');
           getSharedHaptics().place();
         }
@@ -337,12 +338,12 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       } else if (stage === 'roulette') {
         const elapsed = now - rouletteStartMs;
         const p = Math.min(1, elapsed / Math.max(1, rouletteFadeOutStart));
-        setCameraZoom(reducedMotion ? 1 : 1.03 + p * 0.035);
-        const tremor = reducedMotion ? 0 : 0.7 + p * 1.9;
+        setCameraZoom(reducedMotion ? 1 : 1.024 + p * 0.03);
+        const tremor = reducedMotion ? 0 : 0.45 + p * 1.05;
         setShakeOffset({
-          x: Math.sin(now * 0.05) * tremor,
-          y: Math.cos(now * 0.065) * tremor * 0.65,
-          rot: Math.sin(now * 0.036) * tremor * 0.25,
+          x: Math.sin(now * 0.042) * tremor,
+          y: Math.cos(now * 0.054) * tremor * 0.6,
+          rot: Math.sin(now * 0.03) * tremor * 0.2,
         });
 
         if (elapsed >= rouletteFadeOutStart) {
@@ -351,14 +352,14 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           lockedStartMs = now;
           setGlowTierId(result.tierId);
           setPhase('locked');
-          setCameraZoom(reducedMotion ? 1 : 1.075);
+          setCameraZoom(reducedMotion ? 1 : 1.06);
           setBuildBanner(`${tierDef.rarity} Signal Locked`);
           getSharedHaptics().uiTap();
         } else if (now >= rouletteNextStepMs) {
           rouletteColorIdx = (rouletteColorIdx + 1) % SUPPLY_CRATE_TIERS.length;
           setGlowTierId(SUPPLY_CRATE_TIERS[rouletteColorIdx].id);
-          // Smooth cubic deceleration: 60ms rapid cycle easing to 320ms right before lock-in
-          const stepMs = 60 + Math.pow(p, 2.4) * 260;
+          // Smooth cubic deceleration: 70ms cycle easing smoothly to 330ms right before lock-in
+          const stepMs = 70 + Math.pow(p, 2.35) * 260;
           rouletteNextStepMs = now + stepMs;
           if (p > 0.72) {
             audio.playSelect();
@@ -366,14 +367,14 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         }
       } else if (stage === 'locked') {
         const lp = Math.min(1, (now - lockedStartMs) / CRATE_AUDIO_CUES.lockInHoldMs);
-        const lockTremor = reducedMotion ? 0 : 1.2 + lp * 1.4;
+        const lockTremor = reducedMotion ? 0 : 0.75 + lp * 0.95;
         setShakeOffset({
-          x: Math.sin(now * 0.06) * lockTremor,
-          y: Math.cos(now * 0.08) * lockTremor * 0.7,
-          rot: Math.sin(now * 0.045) * lockTremor * 0.3,
+          x: Math.sin(now * 0.048) * lockTremor,
+          y: Math.cos(now * 0.062) * lockTremor * 0.65,
+          rot: Math.sin(now * 0.036) * lockTremor * 0.22,
         });
         if (now - lockedStartMs >= CRATE_AUDIO_CUES.lockInHoldMs) {
-          // Stage 4: Rarity Music Fade-In (160ms) + Volumetric Leak & Break-Away
+          // Stage 4: Rarity Music Fade-In (160ms) + Escalating Spotlight Ignition
           stage = 'building';
           buildStartMs = now;
           setPhase('building');
@@ -402,10 +403,10 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
         const nextStage = computeCrateBreakApartStage(result.tierId, elapsedMs, reducedMotion);
         setBreakStage(nextStage);
-        setCameraZoom(reducedMotion ? 1 : 1.075 + nextStage.progress * 0.04);
+        setCameraZoom(reducedMotion ? 1 : 1.06 + nextStage.progress * 0.035);
 
         if (shouldTriggerCrateDrop(result.tierId, elapsedMs)) {
-          // Stage 5: Exact Audio-Synced Drop Detonation -> panels settle as floor rubble
+          // Stage 5: Exact Audio-Synced Drop -> steel panels glide smoothly onto the floor plane
           stage = 'detonating';
           setPhase('detonating');
           setCameraZoom(1);
@@ -416,7 +417,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             if (!disposed && !skippedRef.current) {
               setPhase('revealed');
             }
-          }, 260);
+          }, 280);
           timersRef.current.push(id);
           return;
         }
@@ -474,7 +475,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`${tierDef.name} Supply Crate Reveal`}
-      className="fixed inset-0 z-50 overflow-hidden flex flex-col justify-between p-3 sm:p-5 bg-[var(--sf-backdrop)]"
+      className="fixed inset-0 z-50 overflow-hidden flex flex-col justify-between p-3 sm:p-5 sf-crate-reveal-backdrop"
     >
       {/* Shared Curved Bezier Biomass Salvage Orbs */}
       <BiomassOrbBurst
@@ -485,14 +486,14 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       />
 
       {/* Top Bar: Tier Pill + Live Biomass Counter + SKIP >> */}
-      <div className="flex items-center justify-between gap-2 max-w-xl w-full mx-auto z-10">
+      <div className="flex items-center justify-between gap-2 max-w-xl w-full mx-auto z-20">
         <div
           style={{
             borderColor: activeTierDisplay.cssBorderVar,
             backgroundColor: activeTierDisplay.cssSoftVar,
             color: activeTierDisplay.cssVar,
           }}
-          className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border text-xs font-extrabold uppercase tracking-wider"
+          className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors duration-200"
         >
           <Package className="w-4 h-4 shrink-0" />
           <span>
@@ -506,7 +507,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           <div
             ref={pillRef}
             data-testid="crate-reveal-biomass-pill"
-            className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border border-[var(--sf-success-border)] bg-[var(--sf-surface)] text-[var(--sf-bio-text)] font-mono-num text-sm font-extrabold ${
+            className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border border-[var(--sf-success-border)] bg-[var(--sf-surface-2)] text-[var(--sf-bio-text)] font-mono-num text-sm font-extrabold shadow-sm ${
               pillPop ? 'sf-biomass-pill-pop' : ''
             }`}
             title={`Before: ${biomassBeforeRoll.toLocaleString()} Biomass`}
@@ -520,7 +521,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
               type="button"
               data-testid="crate-skip-btn"
               onClick={handleSkip}
-              className="inline-flex items-center gap-1.5 px-3.5 min-h-[48px] rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-accent)] hover:text-[var(--sf-accent-fg)] text-[var(--sf-accent-text)] text-xs font-extrabold uppercase tracking-wider transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 min-h-[48px] rounded-xl border border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] hover:bg-[var(--sf-accent)] hover:text-[var(--sf-accent-fg)] text-[var(--sf-accent-text)] text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors"
             >
               <span>SKIP &gt;&gt;</span>
               <FastForward className="w-3.5 h-3.5 shrink-0" />
@@ -544,6 +545,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             size="lg"
             phase={phase}
             glowTierId={glowTierId}
+            rolledTierId={result.tierId}
             armLocked={armLocked}
             cameraZoom={cameraZoom}
             breakStage={breakStage}
@@ -555,7 +557,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             <div
               data-testid="crate-revealed-stage"
               data-dismantle-stage={dismantleStage}
-              className="absolute inset-0 flex items-center justify-center pointer-events-none"
+              className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none"
             >
               <div className="sf-reward-stage-rise -translate-y-6">
                 <div className="relative sf-reward-hover-3d flex items-center justify-center">

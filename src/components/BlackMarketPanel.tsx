@@ -38,6 +38,10 @@ import {
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
 import { BlackMarketRelicId, SaveData, SupplyCrateTierId } from '../config/types';
 import { formatCompactBiomass } from '../config/upgrades';
+import {
+  AdminCrateTestConfig,
+  getAdminCrateOverrideStatus,
+} from '../engine/adminMode';
 import { getAvailableBiomass } from '../engine/progression';
 import { BiomassOrbBurst, BiomassOrbBurstRequest } from './BiomassOrbBurst';
 import { IndustrialCrate3D } from './IndustrialCrate3D';
@@ -45,6 +49,10 @@ import { IndustrialCrate3D } from './IndustrialCrate3D';
 interface BlackMarketPanelProps {
   save: SaveData;
   adminMode?: boolean;
+  adminCrateTestConfig?: AdminCrateTestConfig;
+  onSetAdminForcedCrateTier?: (tierId: SupplyCrateTierId | null) => void;
+  onSetAdminCustomCrateWeight?: (tierId: SupplyCrateTierId, weight: number) => void;
+  onResetAdminCrateTestConfig?: () => void;
   onOpenStandardCrate: () => void;
   onOpenStashedCrate: (tierId: SupplyCrateTierId) => void;
   onToggleRelic: (relicId: BlackMarketRelicId) => void;
@@ -66,9 +74,17 @@ const RELIC_ICON_MAP: Record<BlackMarketRelicId, React.ReactNode> = {
   black_market_charter: <Coins className="w-4 h-4 shrink-0" />,
 };
 
+function formatOddsPct(pct: number): string {
+  return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
+}
+
 export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
   save,
   adminMode = false,
+  adminCrateTestConfig,
+  onSetAdminForcedCrateTier,
+  onSetAdminCustomCrateWeight,
+  onResetAdminCrateTestConfig,
   onOpenStandardCrate,
   onOpenStashedCrate,
   onToggleRelic,
@@ -235,6 +251,176 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
         )}
       </section>
 
+      {/* Admin Mode Only: Supply Crate Test Controls (isolated from player saves & SF1 exports) */}
+      {adminMode && (() => {
+        const overrideStatus = getAdminCrateOverrideStatus(adminCrateTestConfig);
+        const forcedTier = adminCrateTestConfig?.forcedTier ?? null;
+        const rawWeights = adminCrateTestConfig?.customWeights;
+        return (
+          <section
+            data-testid="admin-crate-test-controls"
+            className="rounded-2xl border-2 border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-3.5 sm:p-4 space-y-3"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider text-[var(--sf-admin-text)]">
+                  ADMIN
+                </span>
+                <h4 className="font-display text-sm sm:text-base font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
+                  Supply Crate Test Controls
+                </h4>
+                <span
+                  data-testid="admin-crate-override-badge"
+                  className={`px-2.5 py-0.5 rounded-full border font-mono-num text-[11px] font-extrabold uppercase tracking-wide ${
+                    overrideStatus.active
+                      ? 'border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] text-[var(--sf-warning-text)]'
+                      : 'border-[var(--sf-border)] bg-[var(--sf-surface)] text-[var(--sf-text-muted)]'
+                  }`}
+                >
+                  {overrideStatus.badgeLabel ?? 'Normal Odds'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                data-testid="admin-crate-reset-odds-btn"
+                onClick={() => onResetAdminCrateTestConfig?.()}
+                className="min-h-[48px] px-3.5 rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-text-secondary)] text-xs font-extrabold uppercase tracking-wide shrink-0 transition-colors"
+              >
+                Reset to Default Odds
+              </button>
+            </div>
+
+            {/* Force Next Roll Tier One-Tap Chips */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--sf-text-secondary)]">
+                Force Next Roll Tier
+              </div>
+              <div
+                data-testid="admin-force-tier-group"
+                className="grid grid-cols-3 sm:grid-cols-6 gap-1.5"
+              >
+                <button
+                  type="button"
+                  data-testid="admin-force-tier-normal"
+                  onClick={() => onSetAdminForcedCrateTier?.(null)}
+                  className={`min-h-[48px] px-2 rounded-xl border text-xs font-extrabold uppercase tracking-wide transition-colors ${
+                    forcedTier === null
+                      ? 'border-[var(--sf-accent)] bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
+                      : 'border-[var(--sf-border-strong)] bg-[var(--sf-surface)] text-[var(--sf-text-secondary)] hover:bg-[var(--sf-surface-hover)]'
+                  }`}
+                >
+                  Normal Odds
+                </button>
+                {SUPPLY_CRATE_TIER_ORDER.map((tierId) => {
+                  const tier = SUPPLY_CRATE_TIER_BY_ID[tierId];
+                  const selected = forcedTier === tierId;
+                  return (
+                    <button
+                      key={tierId}
+                      type="button"
+                      data-testid={`admin-force-tier-${tierId}`}
+                      onClick={() => onSetAdminForcedCrateTier?.(tierId)}
+                      style={
+                        selected
+                          ? {
+                              borderColor: tier.cssVar,
+                              backgroundColor: tier.cssSoftVar,
+                              color: tier.cssVar,
+                            }
+                          : { borderColor: tier.cssBorderVar }
+                      }
+                      className={`min-h-[48px] px-2 rounded-xl border text-xs font-extrabold uppercase tracking-wide transition-colors ${
+                        selected
+                          ? 'shadow-sm'
+                          : 'bg-[var(--sf-surface)] text-[var(--sf-text)] hover:bg-[var(--sf-surface-hover)]'
+                      }`}
+                    >
+                      Force {tier.code}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Custom Drop Chance Weights (T1–T5, live-normalized to 100%) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--sf-text-secondary)]">
+                  Custom Drop Chance Weights (T1–T5)
+                </span>
+                <span
+                  data-testid="admin-weights-total-label"
+                  className="font-mono-num text-[11px] font-extrabold text-[var(--sf-accent-text)]"
+                >
+                  Normalized Total: 100%
+                </span>
+              </div>
+              <div
+                data-testid="admin-custom-weights-grid"
+                className="grid grid-cols-2 sm:grid-cols-5 gap-2"
+              >
+                {SUPPLY_CRATE_TIER_ORDER.map((tierId) => {
+                  const tier = SUPPLY_CRATE_TIER_BY_ID[tierId];
+                  const defaultPct =
+                    SINGLE_CRATE_TIER_ODDS.find((r) => r.tierId === tierId)?.pct ?? 0;
+                  const weightVal = rawWeights ? rawWeights[tierId] : defaultPct;
+                  const effectivePct = overrideStatus.normalizedPct[tierId];
+                  return (
+                    <label
+                      key={tierId}
+                      style={{ borderColor: tier.cssBorderVar }}
+                      className="rounded-xl border bg-[var(--sf-surface)] p-2 space-y-1.5 block"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          style={{ color: tier.cssVar }}
+                          className="text-[11px] font-extrabold uppercase"
+                        >
+                          {tier.code}
+                        </span>
+                        <span className="font-mono-num text-[11px] font-extrabold text-[var(--sf-text)]">
+                          {formatOddsPct(effectivePct)}
+                        </span>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000}
+                        step={1}
+                        aria-label={`${tier.code} drop weight`}
+                        data-testid={`admin-weight-input-${tierId}`}
+                        value={weightVal}
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
+                          onSetAdminCustomCrateWeight?.(
+                            tierId,
+                            Number.isFinite(parsed) ? Math.max(0, parsed) : 0
+                          );
+                        }}
+                        className="w-full min-h-[40px] px-2 rounded-lg border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] font-mono-num text-xs font-bold text-[var(--sf-text)]"
+                      />
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        aria-label={`${tier.code} drop weight slider`}
+                        value={Math.min(100, Math.round(weightVal))}
+                        onChange={(e) =>
+                          onSetAdminCustomCrateWeight?.(tierId, Number(e.target.value))
+                        }
+                        className="w-full accent-[var(--sf-accent)]"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Single Purchasable Supply Crate (100% Biomass, rolls T1–T5) */}
       <section
         data-testid="single-supply-crate-card"
@@ -242,14 +428,32 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
       >
         <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
           <div className="shrink-0 flex items-center justify-center">
-            <IndustrialCrate3D size="sm" phase="idle" glowTierId="t3" />
+            <IndustrialCrate3D
+              size="sm"
+              phase="idle"
+              glowTierId={adminMode && adminCrateTestConfig?.forcedTier ? adminCrateTestConfig.forcedTier : 't3'}
+            />
           </div>
 
           <div className="flex-1 min-w-0 w-full space-y-3">
             <div>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] text-[var(--sf-accent-text)] text-[10px] font-extrabold uppercase tracking-wider">
-                Unified Supply Drop · T1–T5
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] text-[var(--sf-accent-text)] text-[10px] font-extrabold uppercase tracking-wider">
+                  Unified Supply Drop · T1–T5
+                </span>
+                {adminMode && (() => {
+                  const status = getAdminCrateOverrideStatus(adminCrateTestConfig);
+                  if (!status.active || !status.badgeLabel) return null;
+                  return (
+                    <span
+                      data-testid="crate-card-admin-override-pill"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] text-[var(--sf-warning-text)] font-mono-num text-[10px] font-extrabold uppercase tracking-wider"
+                    >
+                      {status.badgeLabel}
+                    </span>
+                  );
+                })()}
+              </div>
               <h4 className="mt-1 font-display text-xl sm:text-2xl font-extrabold text-[var(--sf-text)]">
                 Black Market Supply Crate
               </h4>
@@ -291,6 +495,13 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
             <div className="grid grid-cols-5 gap-1.5">
               {SINGLE_CRATE_TIER_ODDS.map((row) => {
                 const tier = SUPPLY_CRATE_TIER_BY_ID[row.tierId];
+                const adminStatus = adminMode
+                  ? getAdminCrateOverrideStatus(adminCrateTestConfig)
+                  : null;
+                const shownPct =
+                  adminStatus && adminStatus.active
+                    ? formatOddsPct(adminStatus.normalizedPct[row.tierId])
+                    : `${row.pct}%`;
                 return (
                   <div
                     key={row.tierId}
@@ -307,7 +518,7 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
                       {tier.code}
                     </div>
                     <div className="mt-1 font-mono-num text-[11px] font-extrabold text-[var(--sf-text)] leading-none">
-                      {row.pct}%
+                      {shownPct}
                     </div>
                   </div>
                 );
@@ -329,7 +540,12 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
                 <Dna className="w-4 h-4 shrink-0" />
                 <span>
                   {adminMode
-                    ? 'Test Open Supply Crate'
+                    ? (() => {
+                        const status = getAdminCrateOverrideStatus(adminCrateTestConfig);
+                        return status.active && status.badgeLabel
+                          ? `Test Open Supply Crate (${status.badgeLabel})`
+                          : 'Test Open Supply Crate';
+                      })()
                     : `Open Supply Crate · ${SINGLE_SUPPLY_CRATE_COST.toLocaleString()} Bio`}
                 </span>
               </button>

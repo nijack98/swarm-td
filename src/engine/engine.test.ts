@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.6-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.6-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.7-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.7-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 77);
+  assert.equal(CHANGELOG.length, 78);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.7-alpha',
       'v0.16.6-alpha',
       'v0.16.5-alpha',
       'v0.16.4-alpha',
@@ -8968,7 +8969,7 @@ test('v0.16.3-alpha Black Market: 20-Roll Pity 85/15 Split, XP Drops, 10 Biomass
     assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
   }
   assert.equal(bmSrc.includes('data-testid="crate-pity-indicator"'), true);
-  assert.equal(crateSrc.includes('sf-crate3d-core-bloom'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-spotlight-cone'), true);
   assert.equal(crateSrc.includes('sf-crate3d-floor-plane'), true);
   assert.equal(crateSrc.includes('sf-crate3d-floor-spotlight'), true);
   assert.equal(crateSrc.includes('<svg'), false, 'Flat SVG crack lines must be replaced by volumetric core glow');
@@ -9078,7 +9079,7 @@ test('v0.16.4-alpha Black Market: Isometric 3D Geometry, Normal-Drifting Steel P
   }
 });
 
-test('v0.16.5-alpha Black Market: Soft Radial Plasma Core Bloom & 3D Directional Seam Light Beams', async () => {
+test('v0.16.5-alpha Historical Inner Cube Removal & Changelog Hygiene', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const changelogMod = await import('../config/changelog');
@@ -9088,60 +9089,14 @@ test('v0.16.5-alpha Black Market: Soft Radial Plasma Core Bloom & 3D Directional
   const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
   const crateCssSlice = cssSrc.slice(cssSrc.indexOf('.sf-crate3d-scene'));
 
-  // 1. Hard-edged 6-sided inner core cube (.sf-crate3d-core-face) removed completely
-  assert.equal(crateSrc.includes('sf-crate3d-core-face'), false, '6-sided solid inner core cube must be removed');
-  assert.equal(crateCssSlice.includes('.sf-crate3d-core-face'), false, 'Solid inner cube CSS rule must be removed');
-
-  // 2. Soft, borderless radial plasma bloom inside crate center
-  const bloomBlock = crateCssSlice.slice(
-    crateCssSlice.indexOf('.sf-crate3d-core-bloom {'),
-    crateCssSlice.indexOf('}', crateCssSlice.indexOf('.sf-crate3d-core-bloom {')) + 1
-  );
-  assert.equal(crateSrc.includes('data-testid="crate-core-bloom"'), true);
-  assert.equal(bloomBlock.includes('border: 0'), true);
-  assert.equal(bloomBlock.includes('radial-gradient'), true);
-  assert.equal(bloomBlock.includes('transparent'), true);
-  assert.equal(bloomBlock.includes('mix-blend-mode: screen'), true);
-  assert.equal(bloomBlock.includes('filter: blur(18px)'), true);
-
-  // 3. Directional feathered seam light-shaft planes anchored to top, side & front lid seams
-  const beamBlock = crateCssSlice.slice(
-    crateCssSlice.indexOf('.sf-crate3d-seam-beam {'),
-    crateCssSlice.indexOf('}', crateCssSlice.indexOf('.sf-crate3d-seam-beam {')) + 1
-  );
-  assert.equal(beamBlock.includes('clip-path: polygon(35% 0%, 65% 0%, 100% 100%, 0% 100%)'), true);
-  assert.equal(beamBlock.includes('linear-gradient'), true);
-  assert.equal(beamBlock.includes('mix-blend-mode: screen'), true);
-  assert.equal(beamBlock.includes('pointer-events: none'), true);
-
-  for (const seamId of [
-    'front-top-lid',
-    'top-left-lid',
-    'top-apex-lid',
-    'side-front-left',
-    'side-front-right',
-    'front-lower-lid',
-  ]) {
-    assert.equal(crateSrc.includes(`id: '${seamId}'`), true, `Missing 3D seam shaft "${seamId}"`);
-  }
-  assert.equal(crateSrc.includes('scale3d(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)}, 1)'), true);
-  assert.equal(crateSrc.includes("phase === 'idle' || phase === 'arming' || phase === 'roulette'"), true);
-
-  // 4. Toned down under prefers-reduced-motion & zero hardcoded hex colors
-  const rmSlice = cssSrc.slice(cssSrc.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
-  assert.equal(rmSlice.includes('.sf-crate3d-seam-beam'), true);
-  assert.equal(rmSlice.includes('.sf-crate3d-core-bloom'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-core-face'), false, '6-sided solid inner core cube must remain removed');
+  assert.equal(crateCssSlice.includes('.sf-crate3d-core-face'), false, 'Solid inner cube CSS rule must remain removed');
   assert.equal(/#[0-9a-fA-F]{3,8}/.test(crateSrc), false, 'IndustrialCrate3D.tsx must not hardcode hex colors');
 
-  // 5. v0.16.5-alpha changelog highlights preserved
   const v165 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.5-alpha')!;
   assert.ok(v165, 'Missing v0.16.5-alpha changelog entry');
   const segs = v165.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
-  assert.equal(
-    segs.some((s) => s.tone === 'combat'),
-    false,
-    'v0.16.5-alpha lighting fix changelog must not highlight stray combat keywords in red'
-  );
+  assert.equal(segs.some((s) => s.tone === 'combat'), false);
   const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
   for (const kw of ['Supply Crates', 'UI']) {
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
@@ -9164,26 +9119,16 @@ test('v0.16.6-alpha Black Market: Mobile/Desktop preserve-3d Isolation, Sibling 
   assert.equal(crateCssSlice.includes('--crate-half: calc(var(--crate-size) / 2)'), true);
   assert.equal(crateCssSlice.includes('--crate-perspective: clamp(680px, 140vw, 1100px)'), true);
 
-  // 2. Pure unclipped 3D viewport & cube: bloom and seam beams moved into sibling FX layers OUTSIDE .sf-crate3d-viewport
+  // 2. Pure unclipped 3D viewport & cube: zero blur/blend/clip layers inside .sf-crate3d-viewport
   const viewportStart = crateSrc.indexOf('data-testid="crate-3d-viewport"');
   const frontFxStart = crateSrc.indexOf('className="sf-crate3d-front-fx"');
   assert.ok(viewportStart > 0 && frontFxStart > viewportStart);
   const pure3dSubtree = crateSrc.slice(viewportStart, frontFxStart);
-  assert.equal(
-    pure3dSubtree.includes('sf-crate3d-core-bloom'),
-    false,
-    'filter:blur/mix-blend-mode core bloom must sit outside the preserve-3d viewport subtree'
-  );
-  assert.equal(
-    pure3dSubtree.includes('sf-crate3d-seam-beam'),
-    false,
-    'clip-path/mix-blend-mode seam beams must sit outside the preserve-3d viewport subtree'
-  );
-  assert.equal(
-    pure3dSubtree.includes('-translate-y-'),
-    false,
-    'Tailwind individual translate property must not mix with transform on preserve-3d cube'
-  );
+  assert.equal(pure3dSubtree.includes('sf-crate3d-spotlight'), false);
+  assert.equal(pure3dSubtree.includes('filter'), false);
+  assert.equal(pure3dSubtree.includes('mix-blend-mode'), false);
+  assert.equal(pure3dSubtree.includes('clip-path'), false);
+  assert.equal(pure3dSubtree.includes('-translate-y-'), false);
 
   // 3. No overflow-hidden on single-supply-crate-card & pure will-change: transform + WebKit prefixes on faceplates
   const singleCardLine = bmSrc.slice(
@@ -9204,22 +9149,189 @@ test('v0.16.6-alpha Black Market: Mobile/Desktop preserve-3d Isolation, Sibling 
   assert.equal(crateCssSlice.includes('-webkit-perspective: var(--crate-perspective, 840px)'), true);
   assert.equal(crateSrc.includes('WebkitTransform:'), true);
 
-  // 4. Version bump & blue changelog highlights (Supply Crates, UI, Mobile)
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.6-alpha');
-  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
-  const v166 = changelogMod.CHANGELOG[0];
-  assert.equal(v166.version, 'v0.16.6-alpha');
+  // 4. v0.16.6-alpha changelog highlights preserved
+  const v166 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.6-alpha')!;
+  assert.ok(v166, 'Missing v0.16.6-alpha changelog entry');
   const segs = v166.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
-  assert.equal(
-    segs.some((s) => s.tone === 'combat'),
-    false,
-    'v0.16.6-alpha 3D parity fix changelog must not highlight stray combat keywords in red'
-  );
+  assert.equal(segs.some((s) => s.tone === 'combat'), false);
   const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
   for (const kw of ['Supply Crates', 'UI', 'Mobile']) {
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.16.7-alpha Black Market: Tier Spotlight Rig, Seam-Leak Removal, Smooth Breach, Curved Salvage Arc & Admin Crate Odds', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const cuesMod = await import('../config/crateAudio');
+  const adminMod = await import('./adminMode');
+  const progMod = await import('./progression');
+  const cratesMod = await import('../config/supplyCrates');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  const bmSrc = fs.readFileSync(path.join(root, 'src/components/BlackMarketPanel.tsx'), 'utf8');
+  const crateSrc = fs.readFileSync(path.join(root, 'src/components/IndustrialCrate3D.tsx'), 'utf8');
+  const revealSrc = fs.readFileSync(path.join(root, 'src/components/SupplyCrateRevealModal.tsx'), 'utf8');
+  const orbSrc = fs.readFileSync(path.join(root, 'src/components/BiomassOrbBurst.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  const crateCssSlice = cssSrc.slice(cssSrc.indexOf('.sf-crate-reveal-backdrop'));
+
+  // 1. Seam light-leak, internal white puff & blinding white starburst flash completely removed
+  for (const removedCls of [
+    'sf-crate3d-core-bloom',
+    'sf-crate3d-seam-beam',
+    'sf-crate3d-flash',
+    'sf-crate3d-rays',
+    'sf-crate3d-core-face',
+  ]) {
+    assert.equal(crateSrc.includes(removedCls), false, `${removedCls} must be removed from IndustrialCrate3D.tsx`);
+    assert.equal(crateCssSlice.includes(removedCls), false, `${removedCls} must be removed from crate CSS`);
+  }
+
+  // 2. Dark 92–96% vignette backdrop, smooth badge flip, continuous 6-panel floor glide & curved salvage arc
+  assert.equal(revealSrc.includes('sf-crate-reveal-backdrop'), true);
+  assert.equal(crateCssSlice.includes('color-mix(in srgb, var(--sf-bg) 92%'), true);
+  assert.equal(crateCssSlice.includes('color-mix(in srgb, var(--sf-bg) 95%'), true);
+  assert.equal(crateSrc.includes('FACE_FLOOR_REST_TRANSFORM'), true);
+  assert.equal(crateSrc.includes('opacity: 0,'), false, 'Steel panels must glide onto the floor at opacity: 1 without vanishing');
+  assert.equal(crateSrc.includes('SF-CRATE'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-dust-puff'), true);
+  assert.equal(orbSrc.includes('lateralEdge + arcSide *'), true, 'Duplicate salvage orbs must arc outward around center UI text');
+
+  // 3. Exact Tier Spotlight Rig counts, angles, T5 side sweepers, ignition stagger & reduced-motion rules
+  const sT1 = cuesMod.getTierSpotlightSpecs('t1');
+  const sT2 = cuesMod.getTierSpotlightSpecs('t2');
+  const sT3 = cuesMod.getTierSpotlightSpecs('t3');
+  const sT4 = cuesMod.getTierSpotlightSpecs('t4');
+  const sT5 = cuesMod.getTierSpotlightSpecs('t5');
+
+  assert.deepEqual(sT1.map((b) => [b.kind, b.angleDeg]), [['fixed', 0]]);
+  assert.deepEqual(sT2.map((b) => [b.kind, b.angleDeg]), [['fixed', 0]]);
+  assert.deepEqual(sT3.map((b) => [b.kind, b.angleDeg]), [
+    ['fixed', 0],
+    ['fixed', -45],
+    ['fixed', 45],
+  ]);
+  assert.deepEqual(sT4.map((b) => [b.kind, b.angleDeg]), [
+    ['fixed', -60],
+    ['fixed', -30],
+    ['fixed', 0],
+    ['fixed', 30],
+    ['fixed', 60],
+  ]);
+  assert.equal(sT5.filter((b) => b.kind === 'fixed').length, 5);
+  assert.deepEqual(
+    sT5.filter((b) => b.kind === 'fixed').map((b) => b.angleDeg),
+    [-60, -30, 0, 30, 60]
+  );
+  assert.deepEqual(
+    sT5.filter((b) => b.kind !== 'fixed').map((b) => b.kind),
+    ['sweeper-left', 'sweeper-right']
+  );
+
+  // Ignition stagger: center (0°) ignites first -> inner pair -> outer pair -> T5 sweepers
+  const centerBeam = sT5.find((b) => b.staggerGroup === 0)!;
+  const innerBeam = sT5.find((b) => b.staggerGroup === 1)!;
+  const outerBeam = sT5.find((b) => b.staggerGroup === 2)!;
+  const sweeperBeam = sT5.find((b) => b.staggerGroup === 3)!;
+  assert.equal(cuesMod.isSpotlightBeamIgnited(centerBeam, 'locked', 0), true);
+  assert.equal(cuesMod.isSpotlightBeamIgnited(innerBeam, 'locked', 0), false);
+  assert.equal(cuesMod.isSpotlightBeamIgnited(innerBeam, 'building', 0.15), true);
+  assert.equal(cuesMod.isSpotlightBeamIgnited(outerBeam, 'building', 0.15), false);
+  assert.equal(cuesMod.isSpotlightBeamIgnited(outerBeam, 'building', 0.35), true);
+  assert.equal(cuesMod.isSpotlightBeamIgnited(sweeperBeam, 'building', 0.35), false);
+  assert.equal(cuesMod.isSpotlightBeamIgnited(sweeperBeam, 'building', 0.55), true);
+
+  const rmSlice = cssSrc.slice(cssSrc.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+  assert.equal(rmSlice.includes('.sf-spotlight-sweeper-left'), true);
+  assert.equal(rmSlice.includes('.sf-spotlight-sweeper-right'), true);
+
+  // 4. Admin Mode Crate Odds & Force Tier Controls (override, normalization, reset & strict SaveData / SF1 isolation)
+  let sandbox = adminMod.createEmptyAdminSandbox();
+  assert.equal(adminMod.getAdminCrateOverrideStatus(sandbox.crateTestConfig).active, false);
+
+  for (const forced of cratesMod.SUPPLY_CRATE_TIER_ORDER) {
+    sandbox = adminMod.setAdminForcedCrateTier(sandbox, forced);
+    const status = adminMod.getAdminCrateOverrideStatus(sandbox.crateTestConfig);
+    assert.equal(status.active, true);
+    assert.equal(status.mode, 'forced');
+    assert.equal(status.badgeLabel, `Forced: ${forced.toUpperCase()}`);
+    assert.equal(adminMod.rollAdminCrateTier(sandbox.crateTestConfig, () => 0.01), forced);
+    assert.equal(adminMod.rollAdminCrateTier(sandbox.crateTestConfig, () => 0.99), forced);
+  }
+
+  // Clear force tier and set custom weights (e.g. 0 / 0 / 0 / 1 / 3 -> 25% T4 / 75% T5 = 100%)
+  sandbox = adminMod.setAdminForcedCrateTier(sandbox, null);
+  for (const [tierId, w] of [
+    ['t1', 0],
+    ['t2', 0],
+    ['t3', 0],
+    ['t4', 1],
+    ['t5', 3],
+  ] as const) {
+    sandbox = adminMod.setAdminCustomCrateWeight(sandbox, tierId, w);
+  }
+  const customStatus = adminMod.getAdminCrateOverrideStatus(sandbox.crateTestConfig);
+  assert.equal(customStatus.active, true);
+  assert.equal(customStatus.mode, 'custom');
+  assert.equal(customStatus.badgeLabel, 'Custom Odds');
+  assert.equal(customStatus.normalizedPct.t4, 25);
+  assert.equal(customStatus.normalizedPct.t5, 75);
+  const pctSum = Object.values(customStatus.normalizedPct).reduce((a, b) => a + b, 0);
+  assert.equal(Math.round(pctSum * 10) / 10, 100);
+  assert.equal(adminMod.rollAdminCrateTier(sandbox.crateTestConfig, () => 0.2), 't4');
+  assert.equal(adminMod.rollAdminCrateTier(sandbox.crateTestConfig, () => 0.3), 't5');
+
+  // All-zero fallback safely normalizes back to default 100% odds
+  const zeroNorm = adminMod.normalizeAdminCrateWeights({ t1: 0, t2: 0, t3: 0, t4: 0, t5: 0 });
+  assert.deepEqual(zeroNorm, { t1: 52, t2: 27, t3: 13, t4: 6, t5: 2 });
+
+  // Player SaveData & SF1 export remain 100% isolated from active Admin crate overrides
+  const playerSave = progMod.bankBiomassInSave(progMod.createDefaultSave(), 5000);
+  const exportedSf1 = progMod.exportSaveCode(playerSave);
+  assert.equal(exportedSf1.startsWith('SF1:'), true);
+  const normalPlayerRoll = progMod.openStandardSupplyCrateInSave(playerSave, () => 0.1);
+  assert.ok(normalPlayerRoll);
+  assert.equal(normalPlayerRoll!.result.tierId, 't1', 'Normal player save roll must ignore Admin T4/T5 custom weights');
+
+  // Reset to Default Odds cleanly restores default state
+  sandbox = adminMod.resetAdminCrateTestConfig(sandbox);
+  const resetStatus = adminMod.getAdminCrateOverrideStatus(sandbox.crateTestConfig);
+  assert.equal(resetStatus.active, false);
+  assert.equal(resetStatus.badgeLabel, null);
+  assert.deepEqual(resetStatus.normalizedPct, { t1: 52, t2: 27, t3: 13, t4: 6, t5: 2 });
+
+  // UI strictly gated behind adminMode & zero hardcoded hexes
+  assert.equal(bmSrc.includes('{adminMode && (() => {'), true);
+  assert.equal(bmSrc.includes('data-testid="admin-crate-test-controls"'), true);
+  assert.equal(bmSrc.includes('data-testid="admin-crate-reset-odds-btn"'), true);
+  for (const [label, src] of [
+    ['BlackMarketPanel.tsx', bmSrc],
+    ['IndustrialCrate3D.tsx', crateSrc],
+    ['SupplyCrateRevealModal.tsx', revealSrc],
+    ['BiomassOrbBurst.tsx', orbSrc],
+  ] as const) {
+    assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
+  }
+
+  // 5. Version bump & blue changelog highlights (Supply Crates, UI, Admin)
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.7-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v167 = changelogMod.CHANGELOG[0];
+  assert.equal(v167.version, 'v0.16.7-alpha');
+  const segs = v167.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  assert.equal(
+    segs.some((s) => s.tone === 'combat'),
+    false,
+    'v0.16.7-alpha changelog must not highlight stray combat keywords in red'
+  );
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'UI', 'Admin']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 
 

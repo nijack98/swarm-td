@@ -1106,16 +1106,36 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   animation: sfBiomassPillPop 190ms ease-out;
 }
 
-/* 3D Industrial Steel Supply Crate (v0.16.6-alpha, mobile/desktop preserve-3d parity, --sf-* tokens only) */
+/* Smoothly interpolatable spotlight rarity colour wash for Roulette -> Lock-In */
+@property --spot-color {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+/* Deep 92–96% near-opaque dark vignette reveal stage (--sf-* tokens only, zero UI bleed-through) */
+.sf-crate-reveal-backdrop {
+  background:
+    radial-gradient(
+      ellipse 76% 66% at 50% 48%,
+      color-mix(in srgb, var(--sf-bg) 92%, var(--sf-backdrop)) 0%,
+      color-mix(in srgb, var(--sf-bg) 95%, var(--sf-backdrop)) 66%,
+      color-mix(in srgb, var(--sf-bg) 97%, var(--sf-backdrop)) 100%
+    );
+}
+
+/* 3D Industrial Steel Supply Crate (v0.16.7-alpha, Tier Spotlight Rig + pure preserve-3d steel box) */
 .sf-crate3d-scene {
   --crate-size: clamp(132px, 34vw, 196px);
   --crate-half: calc(var(--crate-size) / 2);
   --crate-perspective: clamp(680px, 140vw, 1100px);
+  --spot-color: var(--crate-glow);
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: visible;
+  transition: --spot-color 210ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sf-crate3d-scene--lg {
@@ -1137,7 +1157,7 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   }
 }
 
-/* Sibling Layer 1 (Back 2D Ambient & Core Plasma Bloom — strictly outside the 3D preserve-3d rig) */
+/* Sibling Layer 1 (Back 2D Theatre Spotlight Rig & Floor Pool — strictly outside preserve-3d) */
 .sf-crate3d-back-fx {
   position: absolute;
   inset: 0;
@@ -1149,12 +1169,80 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   pointer-events: none;
 }
 
-.sf-crate3d-fx-tracker {
-  position: relative;
-  width: var(--crate-size);
-  height: var(--crate-size);
+.sf-crate3d-spotlight-rig {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
   pointer-events: none;
-  will-change: transform;
+}
+
+/* Soft, feathered conical theatre spotlight (pure elliptical radial gradients fading to transparent, GPU transform+opacity only) */
+.sf-crate3d-spotlight-cone {
+  position: absolute;
+  left: 50%;
+  bottom: 14%;
+  width: calc(var(--crate-size) * 1.24);
+  height: min(68vh, calc(var(--crate-size) * 2.9));
+  margin-left: calc(var(--crate-size) * -0.62);
+  transform-origin: 50% 90%;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      46% 84% at 50% 82%,
+      color-mix(in srgb, var(--spot-color) 36%, transparent) 0%,
+      color-mix(in srgb, var(--spot-color) 15%, transparent) 52%,
+      transparent 86%
+    ),
+    radial-gradient(
+      19% 92% at 50% 42%,
+      color-mix(in srgb, var(--spot-color) 42%, var(--sf-text) 8%) 0%,
+      color-mix(in srgb, var(--spot-color) 16%, transparent) 56%,
+      transparent 88%
+    );
+  will-change: transform, opacity;
+  transition:
+    opacity 230ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* T5 Mythic sweeping side theatre spotlights anchored on upper-left & upper-right trusses */
+.sf-crate3d-spotlight-sweeper {
+  position: absolute;
+  bottom: 8%;
+  width: calc(var(--crate-size) * 1.12);
+  height: min(70vh, calc(var(--crate-size) * 3.05));
+  margin-left: calc(var(--crate-size) * -0.56);
+  transform-origin: 50% 8%;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      42% 86% at 50% 78%,
+      color-mix(in srgb, var(--spot-color) 34%, transparent) 0%,
+      color-mix(in srgb, var(--spot-color) 14%, transparent) 52%,
+      transparent 86%
+    ),
+    radial-gradient(
+      17% 92% at 50% 44%,
+      color-mix(in srgb, var(--spot-color) 40%, var(--sf-text) 10%) 0%,
+      color-mix(in srgb, var(--spot-color) 14%, transparent) 58%,
+      transparent 88%
+    );
+  will-change: transform, opacity;
+  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sf-spotlight-sweeper-left {
+  left: calc(50% - var(--crate-size) * 1.05);
+  -webkit-transform: rotate(-24deg);
+  transform: rotate(-24deg);
+  animation: sfSpotlightSweepLeft 4.1s ease-in-out infinite;
+}
+
+.sf-spotlight-sweeper-right {
+  left: calc(50% + var(--crate-size) * 1.05);
+  -webkit-transform: rotate(24deg);
+  transform: rotate(24deg);
+  animation: sfSpotlightSweepRight 4.1s ease-in-out infinite;
 }
 
 /* Sibling Layer 2 (Pure Unclipped 3D Camera & Isometric Steel Rig — zero filter/blend/clip/opacity<1) */
@@ -1183,9 +1271,10 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   transform: translate3d(0, 0, 0) rotateX(-22deg) rotateY(32deg);
   pointer-events: none;
   will-change: transform;
+  transition: transform 95ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Sibling Layer 3 (Front 2D Seam Light-Shafts & Breach FX — leaf divs only, outside preserve-3d) */
+/* Sibling Layer 3 (Subtle Floor Shockwave Ring, Floor Dust Puff & Rising Embers — outside preserve-3d) */
 .sf-crate3d-front-fx {
   position: absolute;
   inset: 0;
@@ -1195,55 +1284,6 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   justify-content: center;
   overflow: visible;
   pointer-events: none;
-}
-
-/* Soft, borderless radial plasma bloom on leaf div (never renders sharp cube corners) */
-.sf-crate3d-core-bloom {
-  position: absolute;
-  inset: -6%;
-  border: 0;
-  border-radius: 9999px;
-  pointer-events: none;
-  mix-blend-mode: screen;
-  filter: blur(18px);
-  background: radial-gradient(
-    circle at 50% 50%,
-    color-mix(in srgb, var(--sf-text) 92%, var(--crate-glow)) 0%,
-    color-mix(in srgb, var(--crate-glow) 84%, var(--sf-text)) 24%,
-    color-mix(in srgb, var(--crate-glow) 46%, transparent) 52%,
-    transparent 74%
-  );
-  will-change: transform, opacity;
-}
-
-/* Directional feathered seam light-shaft leaf divs aligned to top, side, and front lid seams */
-.sf-crate3d-seam-beam {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: calc(var(--crate-size) * 0.46);
-  height: calc(var(--crate-size) * 0.96);
-  margin-left: calc(var(--crate-size) * -0.23);
-  transform-origin: 50% 0%;
-  pointer-events: none;
-  mix-blend-mode: screen;
-  clip-path: polygon(35% 0%, 65% 0%, 100% 100%, 0% 100%);
-  background:
-    radial-gradient(
-      48% 94% at 50% 0%,
-      color-mix(in srgb, var(--sf-text) 92%, var(--crate-glow)) 0%,
-      color-mix(in srgb, var(--crate-glow) 76%, transparent) 46%,
-      transparent 100%
-    ),
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--sf-text) 82%, var(--crate-glow)) 0%,
-      color-mix(in srgb, var(--crate-glow) 64%, transparent) 38%,
-      color-mix(in srgb, var(--crate-glow) 20%, transparent) 74%,
-      transparent 100%
-    );
-  opacity: var(--beam-opacity, 0);
-  will-change: transform, opacity;
 }
 
 /* Opaque brushed-steel outer armor plates (strictly pure 3D planes, pure will-change: transform) */
@@ -1425,29 +1465,30 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   background:
     radial-gradient(
       ellipse at 50% 48%,
-      color-mix(in srgb, var(--crate-glow) 26%, var(--sf-surface-2)) 0%,
-      color-mix(in srgb, var(--sf-bg) 86%, var(--sf-surface)) 54%,
+      color-mix(in srgb, var(--spot-color) 28%, var(--sf-surface-2)) 0%,
+      color-mix(in srgb, var(--sf-bg) 88%, var(--sf-surface)) 54%,
       transparent 76%
     );
   box-shadow: inset 0 0 28px color-mix(in srgb, var(--sf-bg) 85%, transparent);
 }
 
-/* Soft, wide elliptical floor spotlight replacing harsh circular badge halos */
+/* Soft, wide elliptical floor spotlight pool underneath the crate */
 .sf-crate3d-floor-spotlight {
   position: absolute;
   left: 50%;
   bottom: 10%;
-  width: calc(var(--crate-size) * 1.48);
-  height: calc(var(--crate-size) * 0.38);
+  width: calc(var(--crate-size) * 1.54);
+  height: calc(var(--crate-size) * 0.42);
   border-radius: 9999px;
   pointer-events: none;
   transform: translateX(-50%);
   background: radial-gradient(
     ellipse at 50% 50%,
-    color-mix(in srgb, var(--crate-glow) 56%, transparent) 0%,
-    color-mix(in srgb, var(--crate-glow) 22%, transparent) 46%,
-    transparent 76%
+    color-mix(in srgb, var(--spot-color) 52%, transparent) 0%,
+    color-mix(in srgb, var(--spot-color) 20%, transparent) 48%,
+    transparent 78%
   );
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sf-crate3d-ember {
@@ -1456,13 +1497,13 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   height: 4px;
   border-radius: 9999px;
   pointer-events: none;
-  background: color-mix(in srgb, var(--crate-glow) 80%, var(--sf-text));
-  box-shadow: 0 0 6px var(--crate-glow);
+  background: color-mix(in srgb, var(--spot-color) 80%, var(--sf-text));
+  box-shadow: 0 0 6px var(--spot-color);
   animation: sfCrateEmberFloat 2.9s ease-out infinite;
 }
 
 .sf-reward-stage-rise {
-  animation: sfRewardStageRise 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: sfRewardStageRise 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .sf-reward-hover-3d {
@@ -1509,24 +1550,52 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   }
 }
 
-@keyframes sfCrateDetonateShockwave {
+@keyframes sfSpotlightSweepLeft {
+  0%,
+  100% {
+    -webkit-transform: rotate(-34deg);
+    transform: rotate(-34deg);
+  }
+  50% {
+    -webkit-transform: rotate(-11deg);
+    transform: rotate(-11deg);
+  }
+}
+
+@keyframes sfSpotlightSweepRight {
+  0%,
+  100% {
+    -webkit-transform: rotate(34deg);
+    transform: rotate(34deg);
+  }
+  50% {
+    -webkit-transform: rotate(11deg);
+    transform: rotate(11deg);
+  }
+}
+
+@keyframes sfCrateFloorShockwave {
   0% {
-    transform: scale(0.45);
-    opacity: 0.95;
+    -webkit-transform: translateX(-50%) rotateX(72deg) scale(0.45);
+    transform: translateX(-50%) rotateX(72deg) scale(0.45);
+    opacity: 0.85;
   }
   100% {
-    transform: scale(2.65);
+    -webkit-transform: translateX(-50%) rotateX(72deg) scale(1.75);
+    transform: translateX(-50%) rotateX(72deg) scale(1.75);
     opacity: 0;
   }
 }
 
-@keyframes sfCrateDetonateFlash {
+@keyframes sfCrateFloorDustPuff {
   0% {
-    transform: scale(0.4);
-    opacity: 0.92;
+    -webkit-transform: translateX(-50%) scale(0.55);
+    transform: translateX(-50%) scale(0.55);
+    opacity: 0.55;
   }
   100% {
-    transform: scale(2.2);
+    -webkit-transform: translateX(-50%) scale(1.55);
+    transform: translateX(-50%) scale(1.55);
     opacity: 0;
   }
 }
@@ -1536,12 +1605,34 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
 }
 
 .sf-crate3d-shockwave {
-  animation: sfCrateDetonateShockwave 400ms cubic-bezier(0.12, 0.88, 0.28, 1) forwards;
+  position: absolute;
+  left: 50%;
+  bottom: 0%;
+  width: calc(var(--crate-size) * 1.45);
+  height: calc(var(--crate-size) * 1.1);
+  border-radius: 9999px;
+  border: 2.5px solid var(--spot-color);
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: sfCrateFloorShockwave 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-.sf-crate3d-flash {
-  mix-blend-mode: screen;
-  animation: sfCrateDetonateFlash 320ms ease-out forwards;
+.sf-crate3d-dust-puff {
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  width: calc(var(--crate-size) * 1.65);
+  height: calc(var(--crate-size) * 0.44);
+  border-radius: 9999px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    color-mix(in srgb, var(--sf-surface-3) 65%, var(--spot-color) 25%) 0%,
+    color-mix(in srgb, var(--sf-surface-2) 32%, transparent) 55%,
+    transparent 82%
+  );
+  animation: sfCrateFloorDustPuff 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes sfCrateEmberFloat {
@@ -1557,11 +1648,11 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
 
 @keyframes sfRewardStageRise {
   0% {
-    transform: translate3d(0, 48px, 0) scale(0.5);
+    transform: translate3d(0, 42px, 0) scale(0.58);
     opacity: 0;
   }
-  65% {
-    transform: translate3d(0, -8px, 0) scale(1.05);
+  68% {
+    transform: translate3d(0, -6px, 0) scale(1.04);
     opacity: 1;
   }
   100% {
@@ -1623,21 +1714,19 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   .sf-biomass-pill-pop,
   .sf-crate3d-idle,
   .sf-crate3d-shockwave,
-  .sf-crate3d-flash,
+  .sf-crate3d-dust-puff,
   .sf-crate3d-ember,
+  .sf-spotlight-sweeper-left,
+  .sf-spotlight-sweeper-right,
   .sf-reward-hover-3d,
   .sf-dismantle-laser,
   .sf-dismantle-glitch {
     animation: none !important;
   }
 
-  .sf-crate3d-seam-beam {
-    opacity: calc(var(--beam-opacity, 0) * 0.42) !important;
-    transition: opacity 180ms ease-out !important;
-  }
-
-  .sf-crate3d-core-bloom {
-    transition: opacity 180ms ease-out !important;
+  .sf-crate3d-spotlight-cone,
+  .sf-crate3d-spotlight-sweeper {
+    transition: opacity 200ms ease-out !important;
   }
 }
 

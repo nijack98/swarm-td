@@ -2,9 +2,20 @@ import { AVATAR_DEFS, getUnlockedAvatars, isAvatarUnlocked } from '../config/acc
 import { BARRICADE_BRANCHES } from '../config/barricades';
 import { ENEMY_DEFS } from '../config/enemies';
 import { MAX_LOADOUT_SLOTS, sanitizeEquippedLoadout } from '../config/loadout';
+import {
+  SINGLE_CRATE_TIER_ODDS,
+  SUPPLY_CRATE_TIER_BY_ID,
+  SUPPLY_CRATE_TIER_ORDER,
+} from '../config/supplyCrates';
 import { THEME_LIST } from '../config/themes';
 import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
-import { AvatarId, EnemyArchetype, SaveData, ThemeId } from '../config/types';
+import {
+  AvatarId,
+  EnemyArchetype,
+  SaveData,
+  SupplyCrateTierId,
+  ThemeId,
+} from '../config/types';
 import { TURRET_UPGRADE_BY_KEY, UPGRADE_BY_ID } from '../config/upgrades';
 import {
   areUpgradePrereqsMet,
@@ -23,16 +34,39 @@ import {
 /** Separate localStorage key isolated from player progression SaveData. */
 export const ADMIN_MODE_STORAGE_KEY = 'swarmfront_td_admin_mode_v1';
 
+export type AdminCrateOddsWeights = Record<SupplyCrateTierId, number>;
+
+export interface AdminCrateTestConfig {
+  forcedTier: SupplyCrateTierId | null;
+  customWeights: AdminCrateOddsWeights;
+}
+
+export function createDefaultAdminCrateWeights(): AdminCrateOddsWeights {
+  const weights = { t1: 52, t2: 27, t3: 13, t4: 6, t5: 2 };
+  for (const row of SINGLE_CRATE_TIER_ODDS) {
+    weights[row.tierId] = row.pct;
+  }
+  return weights;
+}
+
+export function createDefaultAdminCrateTestConfig(): AdminCrateTestConfig {
+  return {
+    forcedTier: null,
+    customWeights: createDefaultAdminCrateWeights(),
+  };
+}
+
 /**
  * Ephemeral in-memory sandbox overrides used while Admin Mode is ON so
- * unlocking towers or buying infinite Skill Tree ranks NEVER mutates or
- * overwrites the player's real SaveData in localStorage.
+ * unlocking towers, testing custom Supply Crate odds, or buying infinite Skill
+ * Tree ranks NEVER mutates or overwrites the player's real SaveData or SF1 exports.
  */
 export interface AdminSandboxOverrides {
   extraUnlockedTowers: string[];
   upgradeRankOverrides: Record<string, number>;
   turretUpgradeRankOverrides: Record<string, number>;
   respecCleared: boolean;
+  crateTestConfig: AdminCrateTestConfig;
 }
 
 export function createEmptyAdminSandbox(): AdminSandboxOverrides {
@@ -41,6 +75,7 @@ export function createEmptyAdminSandbox(): AdminSandboxOverrides {
     upgradeRankOverrides: {},
     turretUpgradeRankOverrides: {},
     respecCleared: false,
+    crateTestConfig: createDefaultAdminCrateTestConfig(),
   };
 }
 
@@ -313,3 +348,158 @@ export function respecAdminSandbox(
     respecCleared: true,
   };
 }
+
+/**
+ * Live-normalizes custom Admin T1–T5 crate weights into clean percentages (1 decimal precision)
+ * guaranteed to sum to exact `100%`. Falls back to default odds if all weights are `<= 0`.
+ */
+export function normalizeAdminCrateWeights(
+  raw?: Partial<Record<SupplyCrateTierId, number>> | null
+): AdminCrateOddsWeights {
+  const defaults = createDefaultAdminCrateWeights();
+  if (!raw) return defaults;
+
+  const clean: Record<SupplyCrateTierId, number> = { t1: 0, t2: 0, t3: 0, t4: 0, t5: 0 };
+  let total = 0;
+  for (const tierId of SUPPLY_CRATE_TIER_ORDER) {
+    const v = raw[tierId];
+    const safe = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0;
+    clean[tierId] = safe;
+    total += safe;
+  }
+
+  if (total <= 0) return defaults;
+
+  // Largest-remainder normalization in tenths of a percent (1000 tenths = 100.0%)
+  const exactTenths = SUPPLY_CRATE_TIER_ORDER.map((tierId) => ({
+    tierId,
+    rawTenths: (clean[tierId] / total) * 1000,
+  }));
+  const floored = exactTenths.map((item) => ({
+    tierId: item.tierId,
+    tenths: Math.floor(item.rawTenths),
+    rem: item.rawTenths - Math.floor(item.rawTenths),
+  }));
+  let remainderTenths = 1000 - floored.reduce((acc, item) => acc + item.tenths, 0);
+  const byRemainder = [...floored].sort((a, b) => b.rem - a.rem);
+  for (let i = 0; i < byRemainder.length && remainderTenths > 0; i++) {
+    byRemainder[i].tenths += 1;
+    remainderTenths -= 1;
+  }
+
+  const normalized: AdminCrateOddsWeights = { t1: 0, t2: 0, t3: 0, t4: 0, t5: 0 };
+  for (const item of floored) {
+    normalized[item.tierId] = item.tenths / 10;
+  }
+  return normalized;
+}
+
+export function isCustomAdminCrateWeights(
+  weights?: Partial<Record<SupplyCrateTierId, number>> | null
+): boolean {
+  if (!weights) return false;
+  const norm = normalizeAdminCrateWeights(weights);
+  const defaults = createDefaultAdminCrateWeights();
+  return SUPPLY_CRATE_TIER_ORDER.some((tierId) => Math.abs(norm[tierId] - defaults[tierId]) >= 0.05);
+}
+
+export interface AdminCrateOverrideStatus {
+  active: boolean;
+  mode: 'default' | 'forced' | 'custom';
+  badgeLabel: string | null;
+  normalizedPct: AdminCrateOddsWeights;
+}
+
+export function getAdminCrateOverrideStatus(
+  config?: AdminCrateTestConfig | null
+): AdminCrateOverrideStatus {
+  const normalizedPct = normalizeAdminCrateWeights(config?.customWeights);
+  if (config?.forcedTier && SUPPLY_CRATE_TIER_BY_ID[config.forcedTier]) {
+    const forced = config.forcedTier;
+    const forcedPct: AdminCrateOddsWeights = { t1: 0, t2: 0, t3: 0, t4: 0, t5: 0 };
+    forcedPct[forced] = 100;
+    return {
+      active: true,
+      mode: 'forced',
+      badgeLabel: `Forced: ${SUPPLY_CRATE_TIER_BY_ID[forced].code}`,
+      normalizedPct: forcedPct,
+    };
+  }
+  if (isCustomAdminCrateWeights(config?.customWeights)) {
+    return {
+      active: true,
+      mode: 'custom',
+      badgeLabel: 'Custom Odds',
+      normalizedPct,
+    };
+  }
+  return {
+    active: false,
+    mode: 'default',
+    badgeLabel: null,
+    normalizedPct,
+  };
+}
+
+/**
+ * Rolls a Supply Crate tier using Admin Mode test overrides (Force Tier or Custom Weights).
+ * Never mutates player SaveData or pity counters.
+ */
+export function rollAdminCrateTier(
+  config?: AdminCrateTestConfig | null,
+  rng: () => number = Math.random
+): SupplyCrateTierId {
+  if (config?.forcedTier && SUPPLY_CRATE_TIER_BY_ID[config.forcedTier]) {
+    return config.forcedTier;
+  }
+  const pctMap = normalizeAdminCrateWeights(config?.customWeights);
+  const roll = Math.max(0, Math.min(99.9999, rng() * 100));
+  let acc = 0;
+  for (const tierId of SUPPLY_CRATE_TIER_ORDER) {
+    acc += pctMap[tierId];
+    if (roll < acc) return tierId;
+  }
+  return 't5';
+}
+
+export function setAdminForcedCrateTier(
+  sandbox: AdminSandboxOverrides,
+  forcedTier: SupplyCrateTierId | null
+): AdminSandboxOverrides {
+  return {
+    ...sandbox,
+    crateTestConfig: {
+      ...(sandbox.crateTestConfig ?? createDefaultAdminCrateTestConfig()),
+      forcedTier,
+    },
+  };
+}
+
+export function setAdminCustomCrateWeight(
+  sandbox: AdminSandboxOverrides,
+  tierId: SupplyCrateTierId,
+  weight: number
+): AdminSandboxOverrides {
+  const prev = sandbox.crateTestConfig ?? createDefaultAdminCrateTestConfig();
+  const safeWeight = Number.isFinite(weight) ? Math.max(0, Math.min(1000, weight)) : 0;
+  return {
+    ...sandbox,
+    crateTestConfig: {
+      ...prev,
+      customWeights: {
+        ...prev.customWeights,
+        [tierId]: safeWeight,
+      },
+    },
+  };
+}
+
+export function resetAdminCrateTestConfig(
+  sandbox: AdminSandboxOverrides
+): AdminSandboxOverrides {
+  return {
+    ...sandbox,
+    crateTestConfig: createDefaultAdminCrateTestConfig(),
+  };
+}
+

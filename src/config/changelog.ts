@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.6-alpha';
+export const CURRENT_VERSION = 'v0.16.7-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -337,6 +337,7 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Right-Click',
   'Multi-Place',
   'Admin Mode',
+  'Admin',
   'Bootcamp.mp3',
   'Notifications',
   'Notification',
@@ -448,6 +449,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.7-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — Tier Spotlight Rig & Admin Crate Odds',
+    type: 'Update',
+    changes: [
+      'Replaced Supply Crates seam flashes with a dark theatre vignette and smooth steel panels gliding onto the floor.',
+      'Added a rarity-scaled theatre Spotlight rig (1 to 5 overhead beams plus T5 side sweepers) and curved salvage UI flight.',
+      'Added Admin crate odds controls with one-tap forced T1–T5 rolls, custom weights, and full player Save isolation.',
+    ],
+  },
   {
     version: 'v0.16.6-alpha',
     stage: 'Alpha',

@@ -42,6 +42,7 @@ import {
 } from '../config/types';
 import { formatCompactBiomass } from '../config/upgrades';
 import {
+  AdminCrateTestConfig,
   areMainSectorsUnlocked,
   isEffectiveEndlessUnlocked,
   isEffectiveHardcoreUnlocked,
@@ -121,6 +122,10 @@ interface TitleScreenProps {
   onSalvageDuplicateRelic?: (relicId: BlackMarketRelicId) => number;
   onSetOverwatchTarget?: (towerId: string | null) => void;
   onEquipCrateCosmetic?: (cosmeticId: string | null) => void;
+  adminCrateTestConfig?: AdminCrateTestConfig;
+  onSetAdminForcedCrateTier?: (tierId: SupplyCrateTierId | null) => void;
+  onSetAdminCustomCrateWeight?: (tierId: SupplyCrateTierId, weight: number) => void;
+  onResetAdminCrateTestConfig?: () => void;
   onOpenLeaderboards: () => void;
   onOpenSettings: () => void;
   onOpenChangelog: () => void;
@@ -165,6 +170,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onSalvageDuplicateRelic,
   onSetOverwatchTarget,
   onEquipCrateCosmetic,
+  adminCrateTestConfig,
+  onSetAdminForcedCrateTier,
+  onSetAdminCustomCrateWeight,
+  onResetAdminCrateTestConfig,
   onOpenLeaderboards,
   onOpenSettings,
   onOpenChangelog,
@@ -1920,6 +1929,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <ArmoryModal
                 save={save}
                 adminMode={adminMode}
+                adminCrateTestConfig={adminCrateTestConfig}
+                onSetAdminForcedCrateTier={onSetAdminForcedCrateTier}
+                onSetAdminCustomCrateWeight={onSetAdminCustomCrateWeight}
+                onResetAdminCrateTestConfig={onResetAdminCrateTestConfig}
                 embedded
                 isPcHoverClear={isPcHoverClear}
                 onUnlockTower={onUnlockTower}

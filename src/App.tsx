@@ -45,7 +45,6 @@ import {
 import {
   SINGLE_SUPPLY_CRATE_COST,
   SupplyCrateRollResult,
-  rollSingleCrateTier,
   rollSupplyCrate,
 } from './config/supplyCrates';
 import { SwarmEngine } from './engine/SwarmEngine';
@@ -67,7 +66,11 @@ import {
   isEffectiveThemeUnlocked,
   loadAdminMode,
   persistAdminMode,
+  resetAdminCrateTestConfig,
   respecAdminSandbox,
+  rollAdminCrateTier,
+  setAdminCustomCrateWeight,
+  setAdminForcedCrateTier,
   unlockTowerInAdminSandbox,
 } from './engine/adminMode';
 import {
@@ -1199,11 +1202,30 @@ export default function App() {
     openedFromStash: boolean;
   } | null>(null);
 
+  const handleSetAdminForcedCrateTier = useCallback((tierId: SupplyCrateTierId | null) => {
+    getSharedAudio().playSelect();
+    getSharedHaptics().uiTap();
+    setAdminSandbox((prev) => setAdminForcedCrateTier(prev, tierId));
+  }, []);
+
+  const handleSetAdminCustomCrateWeight = useCallback(
+    (tierId: SupplyCrateTierId, weight: number) => {
+      setAdminSandbox((prev) => setAdminCustomCrateWeight(prev, tierId, weight));
+    },
+    []
+  );
+
+  const handleResetAdminCrateTestConfig = useCallback(() => {
+    getSharedAudio().playSelect();
+    getSharedHaptics().uiTap();
+    setAdminSandbox((prev) => resetAdminCrateTestConfig(prev));
+  }, []);
+
   const handleOpenStandardCrate = useCallback(() => {
     const audio = getSharedAudio();
     audio.unlockFromGesture();
     if (adminMode) {
-      const tierId = rollSingleCrateTier();
+      const tierId = rollAdminCrateTier(adminSandbox.crateTestConfig);
       const previewResult = rollSupplyCrate(effectiveSave, tierId);
       const curBio = getAvailableBiomass(save);
       setActiveCrateReveal({
@@ -1231,7 +1253,7 @@ export default function App() {
       biomassAfterRoll: getAvailableBiomass(outcome.nextSave),
       openedFromStash: false,
     });
-  }, [adminMode, effectiveSave, save, commitSave, showToast]);
+  }, [adminMode, adminSandbox.crateTestConfig, effectiveSave, save, commitSave, showToast]);
 
   const handleOpenStashedCrate = useCallback(
     (tierId: SupplyCrateTierId) => {
@@ -2250,6 +2272,10 @@ export default function App() {
           onSalvageDuplicateRelic={handleSalvageDuplicateRelic}
           onSetOverwatchTarget={handleSetOverwatchTarget}
           onEquipCrateCosmetic={handleEquipCrateCosmetic}
+          adminCrateTestConfig={adminSandbox.crateTestConfig}
+          onSetAdminForcedCrateTier={handleSetAdminForcedCrateTier}
+          onSetAdminCustomCrateWeight={handleSetAdminCustomCrateWeight}
+          onResetAdminCrateTestConfig={handleResetAdminCrateTestConfig}
           onOpenLeaderboards={() => {
             const audio = getSharedAudio();
             audio.unlockFromGesture();
@@ -2490,6 +2516,10 @@ export default function App() {
           onSalvageDuplicateRelic={handleSalvageDuplicateRelic}
           onSetOverwatchTarget={handleSetOverwatchTarget}
           onEquipCrateCosmetic={handleEquipCrateCosmetic}
+          adminCrateTestConfig={adminSandbox.crateTestConfig}
+          onSetAdminForcedCrateTier={handleSetAdminForcedCrateTier}
+          onSetAdminCustomCrateWeight={handleSetAdminCustomCrateWeight}
+          onResetAdminCrateTestConfig={handleResetAdminCrateTestConfig}
           notificationSave={save}
           onMarkNotificationSeen={handleMarkNotificationSeen}
           onReadAll={() => handleReadAllNotifications('armory')}

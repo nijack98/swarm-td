@@ -94,12 +94,84 @@ export const CRATE_AUDIO_CUES = {
 } as const;
 
 const MAX_SHAKE_BY_TIER: Record<SupplyCrateTierId, number> = {
-  t1: 2.2,
-  t2: 3.8,
-  t3: 6.0,
-  t4: 9.0,
-  t5: 12.5,
+  t1: 1.6,
+  t2: 2.5,
+  t3: 3.8,
+  t4: 5.8,
+  t5: 8.2,
 };
+
+export interface TierSpotlightBeamSpec {
+  id: string;
+  angleDeg: number;
+  kind: 'fixed' | 'sweeper-left' | 'sweeper-right';
+  /** Escalating ignition order: 0 = center (0°), 1 = inner pair, 2 = outer pair, 3 = T5 sweepers */
+  staggerGroup: 0 | 1 | 2 | 3;
+}
+
+const SPOTLIGHTS_T1_T2: readonly TierSpotlightBeamSpec[] = [
+  { id: 'spot-0', angleDeg: 0, kind: 'fixed', staggerGroup: 0 },
+] as const;
+
+const SPOTLIGHTS_T3: readonly TierSpotlightBeamSpec[] = [
+  { id: 'spot-0', angleDeg: 0, kind: 'fixed', staggerGroup: 0 },
+  { id: 'spot-l45', angleDeg: -45, kind: 'fixed', staggerGroup: 1 },
+  { id: 'spot-r45', angleDeg: 45, kind: 'fixed', staggerGroup: 1 },
+] as const;
+
+const SPOTLIGHTS_T4: readonly TierSpotlightBeamSpec[] = [
+  { id: 'spot-l60', angleDeg: -60, kind: 'fixed', staggerGroup: 2 },
+  { id: 'spot-l30', angleDeg: -30, kind: 'fixed', staggerGroup: 1 },
+  { id: 'spot-0', angleDeg: 0, kind: 'fixed', staggerGroup: 0 },
+  { id: 'spot-r30', angleDeg: 30, kind: 'fixed', staggerGroup: 1 },
+  { id: 'spot-r60', angleDeg: 60, kind: 'fixed', staggerGroup: 2 },
+] as const;
+
+const SPOTLIGHTS_T5: readonly TierSpotlightBeamSpec[] = [
+  ...SPOTLIGHTS_T4,
+  { id: 'spot-sweep-left', angleDeg: -26, kind: 'sweeper-left', staggerGroup: 3 },
+  { id: 'spot-sweep-right', angleDeg: 26, kind: 'sweeper-right', staggerGroup: 3 },
+] as const;
+
+/**
+ * Exact Tier Spotlight Rig counts & angles (`v0.16.7-alpha`):
+ * - T1 & T2: 1 overhead spotlight (`0°`)
+ * - T3: 3 spotlights (`0°`, `-45°`, `+45°`)
+ * - T4: 5 spotlights `30°` apart (`-60°`, `-30°`, `0°`, `+30°`, `+60°`)
+ * - T5: 5 spotlights (`-60°`, `-30°`, `0°`, `+30°`, `+60°`) + 2 sweeping side spotlights
+ */
+export function getTierSpotlightSpecs(
+  tierId: SupplyCrateTierId
+): readonly TierSpotlightBeamSpec[] {
+  if (tierId === 't1' || tierId === 't2') return SPOTLIGHTS_T1_T2;
+  if (tierId === 't3') return SPOTLIGHTS_T3;
+  if (tierId === 't4') return SPOTLIGHTS_T4;
+  return SPOTLIGHTS_T5;
+}
+
+/**
+ * Escalating theatrical ignition stagger:
+ * - Arming / Roulette / Locked: overhead (`0°`, staggerGroup 0) washes & locks first.
+ * - Building: center (`0°`) -> inner pair (`±45°`/`±30°`) -> outer pair (`±60°`) -> T5 side sweepers.
+ * - Detonating / Revealed: all spotlights for the rolled tier remain lit.
+ */
+export function isSpotlightBeamIgnited(
+  beam: TierSpotlightBeamSpec,
+  phase: CrateRevealPhase | 'idle',
+  buildProgress: number
+): boolean {
+  if (phase === 'idle') return false;
+  if (phase === 'arming' || phase === 'roulette' || phase === 'locked') {
+    return beam.staggerGroup === 0;
+  }
+  if (phase === 'detonating' || phase === 'revealed') {
+    return true;
+  }
+  if (beam.staggerGroup === 0) return true;
+  if (beam.staggerGroup === 1) return buildProgress >= 0.1;
+  if (beam.staggerGroup === 2) return buildProgress >= 0.28;
+  return buildProgress >= 0.46;
+}
 
 export interface CrateBreakApartState {
   progress: number;
@@ -120,8 +192,8 @@ export function shouldTriggerCrateDrop(
 }
 
 /**
- * Computes progressive shake intensity, volumetric crack glow, physical seam gap,
- * latch release, and panel break-away stages synced to the active rarity audio clock.
+ * Computes progressive damped shake intensity, physical seam separation,
+ * latch release, and panel lift stages synced to the active rarity audio clock.
  */
 export function computeCrateBreakApartStage(
   tierId: SupplyCrateTierId,
@@ -131,7 +203,7 @@ export function computeCrateBreakApartStage(
   const dropMs = CRATE_AUDIO_CUES.reveals[tierId].dropRevealMs;
   const progress = Math.max(0, Math.min(1, elapsedAudioMs / Math.max(1, dropMs)));
   const isDropFrame = elapsedAudioMs >= dropMs;
-  const latchesDetached = isDropFrame || progress >= 0.2;
+  const latchesDetached = isDropFrame || progress >= 0.22;
   const detachedPanels = isDropFrame
     ? 6
     : progress >= 0.82
@@ -142,14 +214,14 @@ export function computeCrateBreakApartStage(
           ? 1
           : 0;
 
-  let rawShake = MAX_SHAKE_BY_TIER[tierId] * Math.pow(progress, 1.5);
+  let rawShake = MAX_SHAKE_BY_TIER[tierId] * Math.pow(progress, 1.55);
   // T5 Mythic tension-valley breath right before the 17,450ms drop impact
   if (tierId === 't5' && elapsedAudioMs >= 16300 && elapsedAudioMs < 17200) {
     rawShake *= 0.35;
   }
-  const shakeAmpPx = reducedMotion ? Math.min(1.5, rawShake * 0.15) : rawShake;
+  const shakeAmpPx = reducedMotion ? Math.min(1.0, rawShake * 0.12) : rawShake;
   const crackGlow = Math.min(1, 0.35 + progress * 0.65);
-  const seamGapPx = isDropFrame ? 36 : Math.round(progress * 18 * 10) / 10;
+  const seamGapPx = isDropFrame ? 24 : Math.round(progress * 13 * 10) / 10;
 
   return {
     progress,
@@ -161,3 +233,4 @@ export function computeCrateBreakApartStage(
     isDropFrame,
   };
 }
+

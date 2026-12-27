@@ -39,6 +39,7 @@ import {
   getUpgradeRankCost,
 } from '../config/upgrades';
 import {
+  AdminCrateTestConfig,
   canEffectivePurchaseTurretUpgrade,
   canEffectivePurchaseUpgrade,
   canEffectiveUnlockTower,
@@ -80,6 +81,10 @@ interface ArmoryModalProps {
   save: SaveData;
   notificationSave?: SaveData;
   adminMode?: boolean;
+  adminCrateTestConfig?: AdminCrateTestConfig;
+  onSetAdminForcedCrateTier?: (tierId: SupplyCrateTierId | null) => void;
+  onSetAdminCustomCrateWeight?: (tierId: SupplyCrateTierId, weight: number) => void;
+  onResetAdminCrateTestConfig?: () => void;
   embedded?: boolean;
   isPcHoverClear?: boolean;
   initialSubTab?: ArmorySubTab;
@@ -188,6 +193,10 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   save,
   notificationSave,
   adminMode = false,
+  adminCrateTestConfig,
+  onSetAdminForcedCrateTier,
+  onSetAdminCustomCrateWeight,
+  onResetAdminCrateTestConfig,
   embedded = false,
   isPcHoverClear = false,
   initialSubTab = 'towers',
@@ -1040,6 +1049,10 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
           <BlackMarketPanel
             save={save}
             adminMode={adminMode}
+            adminCrateTestConfig={adminCrateTestConfig}
+            onSetAdminForcedCrateTier={onSetAdminForcedCrateTier}
+            onSetAdminCustomCrateWeight={onSetAdminCustomCrateWeight}
+            onResetAdminCrateTestConfig={onResetAdminCrateTestConfig}
             onOpenStandardCrate={() => onOpenStandardCrate?.()}
             onOpenStashedCrate={(tierId) => onOpenStashedCrate?.(tierId)}
             onToggleRelic={(relicId) => onToggleRelic?.(relicId)}

@@ -50,16 +50,21 @@ export const BiomassOrbBurst: React.FC<BiomassOrbBurstProps> = ({
     const ex = endRect ? endRect.left + endRect.width * 0.5 : vw * 0.5;
     const ey = endRect ? endRect.top + endRect.height * 0.5 : 44;
 
+    // Route along a smooth outer curved arc toward the top-right counter (never straight up through center UI text)
+    const arcSide = ex >= sx - 24 ? 1 : -1;
+    const lateralEdge = arcSide > 0 ? Math.max(sx, ex) : Math.min(sx, ex);
+
     const specs = Array.from({ length: orbCount }, (_, i) => {
-      const spread = (i / Math.max(1, orbCount - 1) - 0.5) * 2;
-      const ctrlX = (sx + ex) * 0.5 + spread * 120 + (i % 2 === 0 ? -36 : 36);
-      const ctrlY = Math.min(sy, ey) - 65 - (i % 3) * 34;
+      const band = i / Math.max(1, orbCount - 1);
+      const rawCtrlX = lateralEdge + arcSide * (68 + band * 54);
+      const ctrlX = Math.max(22, Math.min(vw - 22, rawCtrlX));
+      const ctrlY = sy - (sy - ey) * (0.24 + band * 0.16);
       return {
         id: i,
         ctrlX,
         ctrlY,
-        delayMs: i * 64,
-        durMs: 500 + (i % 3) * 55,
+        delayMs: i * 56,
+        durMs: 520 + (i % 3) * 45,
         landed: false,
       };
     });
