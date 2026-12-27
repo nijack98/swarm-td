@@ -63,7 +63,6 @@ import {
 type DismantleStage = 'none' | 'showcase' | 'scanning' | 'shattering' | 'salvaged';
 
 type TimelineStage =
-  | 'arming'
   | 'roulette'
   | 'reel-lock'
   | 'reel-promote'
@@ -406,16 +405,16 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   onClose,
 }) => {
   const tierDef = SUPPLY_CRATE_TIER_BY_ID[result.tierId];
-  const [phase, setPhase] = useState<CrateRevealPhase>('arming');
-  const [armLocked, setArmLocked] = useState(false);
-  const [armedLedCount, setArmedLedCount] = useState(0);
+  const [phase, setPhase] = useState<CrateRevealPhase>('roulette');
+  const [armLocked, setArmLocked] = useState(true);
+  const [armedLedCount, setArmedLedCount] = useState(4);
   const [musicSwitchPulseKey, setMusicSwitchPulseKey] = useState(0);
   const [shearBurstStage, setShearBurstStage] = useState(0);
   const [bounceDustKey, setBounceDustKey] = useState(0);
   const [glowTierId, setGlowTierId] = useState<SupplyCrateTierId>('t1');
-  const [buildBanner, setBuildBanner] = useState<string>('Arming Supply Conveyor…');
+  const [buildBanner, setBuildBanner] = useState<string>('Decrypting Supply Reel…');
 
-  // Horizontal CS:GO Crate Reel state (`v0.16.9-alpha`)
+  // Horizontal CS:GO Crate Reel state (`v0.16.10-alpha`)
   const [reelStrip, setReelStrip] = useState<CrateRouletteStrip>(() =>
     generateCrateRouletteStrip({
       winningTierId: result.tierId,
@@ -489,6 +488,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     setBurst(null);
     const audio = getSharedAudio();
     audio.stopAllCrateAudio(0);
+    audio.clearMediaSessionState();
     audio.setCrateAudioDucking(false);
     audio.playMenuModal(false);
     onClose();
@@ -513,14 +513,17 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
   const handleSkip = useCallback(() => {
     if (phase === 'revealed') {
-      getSharedAudio().stopAllCrateAudio(0);
+      const audio = getSharedAudio();
+      audio.stopAllCrateAudio(0);
+      audio.clearMediaSessionState();
       return;
     }
     skippedRef.current = true;
     clearTimers();
     cancelRaf();
     const audio = getSharedAudio();
-    audio.stopAllCrateAudio(60);
+    audio.stopAllCrateAudio(0);
+    audio.clearMediaSessionState();
     audio.playSelect();
     getSharedHaptics().uiTap();
     setReelVisible(false);
@@ -571,18 +574,22 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     setPhase('revealed');
   }, [clearTimers, cancelRaf, phase, result.tierId]);
 
-  // Strict background / visibilitychange / pagehide crate audio teardown
+  // Strict background / visibilitychange / pagehide crate audio & MediaSession teardown
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const onHiddenOrUnload = () => {
       if (typeof document !== 'undefined' && !document.hidden) return;
-      getSharedAudio().stopAllCrateAudio(0);
+      const audio = getSharedAudio();
+      audio.stopAllCrateAudio(0);
+      audio.clearMediaSessionState();
       if (phase !== 'revealed') {
         handleSkip();
       }
     };
     const onPageHide = () => {
-      getSharedAudio().stopAllCrateAudio(0);
+      const audio = getSharedAudio();
+      audio.stopAllCrateAudio(0);
+      audio.clearMediaSessionState();
     };
     document.addEventListener('visibilitychange', onHiddenOrUnload);
     if (typeof window !== 'undefined') {
@@ -690,9 +697,8 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     });
     const startSlotTier = nextStrip.slots[nextStrip.startIndex]?.tierId ?? 't1';
 
-    // Pre-decode Web Audio roulette buffer + pre-buffer rolled rarity reveal track
+    // Pre-decode Web Audio roulette buffer + pre-buffer rolled rarity reveal track only
     audio.preloadRouletteReelBuffer(CRATE_AUDIO_CUES.roulette.src);
-    audio.preloadCrateClip(CRATE_AUDIO_CUES.roulette.src);
     audio.preloadCrateClip(revealCue.src);
 
     skippedRef.current = false;
@@ -708,28 +714,23 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     setReelReticleLocked(false);
     setReelHideWinnerSlot(false);
 
-    setPhase('arming');
-    setArmLocked(false);
-    setArmedLedCount(0);
+    // Start directly in horizontal scrolling reel (0ms dead wait, zero opening boom)
+    setPhase('roulette');
+    setArmLocked(true);
+    setArmedLedCount(4);
     setMusicSwitchPulseKey(0);
     setShearBurstStage(0);
     setBounceDustKey(0);
     setGlowTierId(startSlotTier);
-    setBuildBanner('Arming Supply Conveyor…');
+    setBuildBanner('Decrypting Supply Reel…');
 
     let disposed = false;
-    let stage: TimelineStage = 'arming';
-    let armHandle: CrateAudioHandle | null = null;
+    let stage: TimelineStage = 'roulette';
     let rouletteBedHandle: RouletteReelAudioHandle | null = null;
     let revealHandle: CrateAudioHandle | null = null;
 
-    const armStartWallMs = performance.now();
-    let lastFrameWallMs = armStartWallMs;
-    let armLockTriggered = false;
-    let armLockWallMs = 0;
-    let lastLedCount = 0;
-
-    let rouletteStartWallMs = 0;
+    const rouletteStartWallMs = performance.now();
+    let lastFrameWallMs = rouletteStartWallMs;
     let maxObservedAudioPosMs = 0;
     let rouletteBeatTickCursor = 0;
     let rouletteBeatFlash = 0;
@@ -754,7 +755,12 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     let bounceDustDispatched = false;
     let slabBodies: SlabBallisticBody[] = [];
 
-    armHandle = audio.playCrateClip(CRATE_AUDIO_CUES.arm.src, { volumeScale: 0.9 });
+    // Single roll audio source only (`crate_roulette.mp3` at 1.0x speed, zero layered synthetic ticks)
+    rouletteBedHandle = audio.startDeceleratingRouletteBed(
+      CRATE_AUDIO_CUES.roulette.src,
+      CRATE_REEL_PLAYBACK_RATE_MAX,
+      0.78
+    );
 
     const tick = (now: number) => {
       if (disposed || skippedRef.current) return;
@@ -768,77 +774,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         widthToStrideRatio: 0.614,
       };
 
-      if (stage === 'arming') {
-        const elapsed = armHandle?.isPlaying()
-          ? armHandle.getCurrentTimeMs()
-          : now - armStartWallMs;
-        const env = sampleCrateAudioEnvelope('arm', elapsed);
-        const pArm = Math.min(1, elapsed / CRATE_AUDIO_CUES.arm.peak2LockInMs);
-
-        const targetLeds =
-          elapsed >= 1340 ? 4 : elapsed >= 940 ? 3 : elapsed >= 520 ? 2 : elapsed >= 140 ? 1 : 0;
-        if (targetLeds > lastLedCount) {
-          lastLedCount = targetLeds;
-          setArmedLedCount(targetLeds);
-        }
-
-        if (!armLockTriggered && elapsed >= CRATE_AUDIO_CUES.arm.peak2LockInMs) {
-          armLockTriggered = true;
-          armLockWallMs = now;
-          lastLedCount = 4;
-          setArmedLedCount(4);
-          setArmLocked(true);
-          setBuildBanner('Magnetic Rail Unlocked…');
-          getSharedHaptics().place();
-        }
-
-        const lockAge = armLockTriggered ? now - armLockWallMs : -1;
-        const clampRecoilY =
-          lockAge >= 0 && !reducedMotion
-            ? Math.exp(-lockAge / 95) * Math.cos(lockAge * 0.05) * 3.8
-            : 0;
-        const microY =
-          armLockTriggered || reducedMotion
-            ? clampRecoilY
-            : Math.cos(now * 0.04) * (0.2 + env.low * 0.5) * pArm;
-
-        crateReelRef.current?.updateFrame({
-          slotUnits: nextStrip.startIndex,
-          reticlePulse: armLockTriggered ? Math.max(0, 1 - Math.max(0, lockAge) / 220) : pArm * 0.35,
-          railShakeY: microY,
-        });
-
-        const spotOp = armLockTriggered ? 0.56 + env.rms * 0.14 : 0.36 + env.rms * 0.16;
-        crate3dRef.current?.updateFrame({
-          cubeTransform:
-            'translate3d(0px, 0px, 0) scale(0.001) rotateX(-22.00deg) rotateY(32.00deg) rotateZ(0.00deg)',
-          slabTransforms: buildClampedSlabTransforms(halfPx, 0.4, 0),
-          disableSlabTransition: true,
-          coreOpacity: 0,
-          beamOpacities: { 'spot-0': spotOp },
-          beamScaleY: { 'spot-0': 1 },
-          floorPoolOpacity: spotOp * 0.85,
-          floorPoolScale: 0.96 + env.low * 0.08,
-        });
-
-        const postArmHoldMs = reducedMotion ? 160 : 240;
-        if (armLockTriggered && now - armLockWallMs >= postArmHoldMs) {
-          stage = 'roulette';
-          rouletteStartWallMs = now;
-          maxObservedAudioPosMs = 0;
-          rouletteBeatTickCursor = 0;
-          rouletteBeatFlash = 0;
-          lastCrossedSlotIdx = nextStrip.startIndex;
-          setPhase('roulette');
-          setBuildBanner('Decrypting Supply Reel…');
-          armHandle?.stop(75);
-          rouletteBedHandle = audio.startDeceleratingRouletteBed(
-            CRATE_AUDIO_CUES.roulette.src,
-            CRATE_REEL_PLAYBACK_RATE_MAX,
-            0.66
-          );
-        }
-      } else if (stage === 'roulette') {
+      if (stage === 'roulette') {
         const elapsed = now - rouletteStartWallMs;
         const tNorm = Math.min(1, elapsed / Math.max(1, nextStrip.durationMs));
         const velNorm = computeReelVelocityNorm(tNorm);
@@ -884,7 +820,6 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           reticlePulse = 1;
           const crossedSlot = nextStrip.slots[crossingIdx];
           const crossedTierId = crossedSlot?.tierId ?? 't1';
-          audio.playCrateReelCrossingTick(tierIdToRank(crossedTierId), velNorm);
           setReelReticleTierId(crossedTierId);
           setGlowTierId(crossedTierId);
           if (crossingIdx !== lastRenderedWindowIdx) {
@@ -910,6 +845,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         crate3dRef.current?.updateFrame({
           cubeTransform:
             'translate3d(0px, 0px, 0) scale(0.001) rotateX(-22.00deg) rotateY(32.00deg) rotateZ(0.00deg)',
+          slabTransforms: buildClampedSlabTransforms(halfPx, 0.4, 0),
           disableSlabTransition: true,
           coreOpacity: 0,
           beamOpacities: { 'spot-0': spotOp },
@@ -919,15 +855,14 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         });
 
         if (audioPosMs >= nextStrip.audioStopMs || tNorm >= 1) {
-          // Stage 3A: Lock-In Beat (~300ms) — halt on winning crate, fade & release roulette bed, center sub-offset
+          // Stage 3A: Lock-In Beat (~240ms) — halt on winning crate, fade & release roulette bed, center sub-offset
           landedSlotUnits = computeReelSlotUnitsAtAudioTime(
             nextStrip,
             nextStrip.audioStopMs,
             reelMetrics.widthToStrideRatio
           );
-          rouletteBedHandle?.stop(90);
+          rouletteBedHandle?.stop(CRATE_AUDIO_CUES.roulette.fadeOutMs);
           rouletteBedHandle = null;
-          audio.playCrateReelLockClunk(winningTierRank);
           getSharedHaptics().place();
 
           stage = 'reel-lock';
@@ -1025,11 +960,15 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         });
 
         if (pProm >= 1) {
-          // Stage 4: Frame 0 of Rarity Music -> Music Switch Impact & Full v0.16.8-alpha Choreography!
+          // Stage 4: Frame 0 of Rarity Music -> Snappy T1/T2 Chime or T3-T5 Build-Up Choreography!
           setReelVisible(false);
           revealHandle = audio.playCrateClip(revealCue.src, {
             volumeScale: 0.95,
-            fadeInMs: CRATE_AUDIO_CUES.handoffCrossfadeMs,
+            fadeInMs:
+              result.tierId === 't1' || result.tierId === 't2'
+                ? 0
+                : CRATE_AUDIO_CUES.handoffCrossfadeMs,
+            startOffsetMs: revealCue.startOffsetMs ?? 0,
           });
           audio.playCrateSealSnap(winningTierRank);
           getSharedHaptics().place();
@@ -1043,7 +982,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       } else if (stage === 'locked' || stage === 'building') {
         const elapsedMs = revealHandle?.isPlaying()
           ? revealHandle.getCurrentTimeMs()
-          : now - revealStartWallMs;
+          : (revealCue.startOffsetMs ?? 0) + (now - revealStartWallMs);
         switchImpulse = Math.max(0, switchImpulse - dt * 3.1);
 
         if (stage === 'locked' && elapsedMs >= Math.min(240, revealCue.dropRevealMs * 0.4)) {
@@ -1366,6 +1305,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       cancelRaf();
       rouletteBedHandle?.stop(0);
       audio.stopAllCrateAudio(0);
+      audio.clearMediaSessionState();
       audio.setCrateAudioDucking(false);
     };
   }, [

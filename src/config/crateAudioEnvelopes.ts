@@ -2,7 +2,7 @@ import { SupplyCrateTierId } from './types';
 
 /**
  * Auto-extracted 25 Hz (40ms frame step) PCM waveform & spectral beat envelopes
- * from `public/audio/crate_*.mp3` via 48 kHz mono FFmpeg/PyAV band-split analysis (`v0.16.8-alpha`).
+ * from `public/audio/crate_*.mp3` via 48 kHz mono FFmpeg/PyAV band-split analysis (`v0.16.10-alpha`).
  *
  * Channels:
  * - `rms` (0..1): full-band loudness envelope
@@ -114,7 +114,7 @@ export const CRATE_AUDIO_ENVELOPES: Readonly<Record<CrateEnvelopeClipKey, CrateC
       fakeoutPeakMs: null,
       fakeoutDipStartMs: null,
       fakeoutDipEndMs: null,
-      dropMs: 4465,
+      dropMs: 4915,
       bassHitPeaksMs: [],
     },
     rouletteBeatTicks: ROULETTE_BEAT_TICKS_MS,

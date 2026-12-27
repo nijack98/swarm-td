@@ -35,36 +35,35 @@ import {
 export const CRATE_REEL_START_INDEX = 4;
 export const CRATE_REEL_LOOKAHEAD_TAIL = 5;
 
-export const CRATE_REEL_FIXED_TRAVEL_SLOTS = 24;
-export const CRATE_REEL_FIXED_DURATION_MS = 5000;
-export const CRATE_REEL_FIXED_AUDIO_STOP_MS = 4700;
+export const CRATE_REEL_FIXED_TRAVEL_SLOTS = 25;
+export const CRATE_REEL_FIXED_DURATION_MS = 4915;
+export const CRATE_REEL_FIXED_AUDIO_STOP_MS = 4915;
 
 export const CRATE_REEL_REDUCED_TRAVEL_SLOTS = 8;
-export const CRATE_REEL_REDUCED_DURATION_MS = 1450;
-export const CRATE_REEL_REDUCED_AUDIO_STOP_MS = 1785;
+export const CRATE_REEL_REDUCED_DURATION_MS = 1565;
+export const CRATE_REEL_REDUCED_AUDIO_STOP_MS = 1565;
 
-/** Subtle pitch/rate deceleration bounds (`1.06x -> 0.86x`, average `0.940x`) — zero mud. */
-export const CRATE_REEL_PLAYBACK_RATE_MAX = 1.06;
-export const CRATE_REEL_PLAYBACK_RATE_MIN = 0.86;
-export const CRATE_REEL_PLAYBACK_RATE_EXP = 1.5;
+/** Fixed `1.0x` native studio playback rate so `crate_roulette.mp3` stays 100% crisp and un-muddied. */
+export const CRATE_REEL_PLAYBACK_RATE_MAX = 1.0;
+export const CRATE_REEL_PLAYBACK_RATE_MIN = 1.0;
+export const CRATE_REEL_PLAYBACK_RATE_EXP = 1.0;
 
-export const CRATE_REEL_LOCK_HOLD_MS = 300;
-export const CRATE_REEL_PROMOTE_MS = 400;
+export const CRATE_REEL_LOCK_HOLD_MS = 240;
+export const CRATE_REEL_PROMOTE_MS = 320;
 
 /**
- * Builds the exact `24` audio-clock timestamps (ms) at which each crate boundary
+ * Builds the exact `25` audio-clock timestamps (ms) at which each crate boundary
  * (`startIndex + 0.5 .. winningIndex - 0.5`) crosses the center selector reticle,
- * derived directly from `ROULETTE_BEAT_TICKS_MS`:
+ * derived directly from `ROULETTE_BEAT_TICKS_MS` (`crate_roulette.mp3` at `1.0x`):
  * - Fast launch (`ticks[0..7]` = `25..1565 ms`): 16th-note beat + midpoint subdivisions (`15` crossings)
- * - Cruise (`ticks[8..13]` = `1785..2905 ms`): 1-to-1 on every detected eighth-note tick (`6` crossings)
- * - Final crawl (`3350, 3800, 4260 ms`): half-time detected ticks (`3` crossings), coming to rest on `4700 ms`!
+ * - Cruise (`ticks[8..14]` = `1785..3130 ms`): 1-to-1 on every detected eighth-note tick (`7` crossings)
+ * - Final crawl (`3570, 4035, 4465 ms`): half-time detected ticks (`3` crossings), coming to rest on `4915 ms`!
  */
 function buildTickLockedCrossingScheduleMs(): readonly number[] {
   const ticks = ROULETTE_BEAT_TICKS_MS;
-  if (ticks.length < 22) {
-    // Safe fallback if custom envelope array is shorter
+  if (ticks.length < 23) {
     return Array.from({ length: CRATE_REEL_FIXED_TRAVEL_SLOTS }, (_, k) =>
-      Math.round(80 + ((k + 1) / (CRATE_REEL_FIXED_TRAVEL_SLOTS + 1)) * 4300)
+      Math.round(80 + ((k + 1) / (CRATE_REEL_FIXED_TRAVEL_SLOTS + 1)) * 4465)
     );
   }
   const schedule: number[] = [];
@@ -75,13 +74,13 @@ function buildTickLockedCrossingScheduleMs(): readonly number[] {
   }
   schedule.push(ticks[7]); // 1565ms (15th crossing)
 
-  // 6 one-to-one eighth-note tick crossings: 1785, 2010, 2235, 2460, 2680, 2905ms (crossings 16..21)
-  for (let i = 8; i <= 13; i++) {
+  // 7 one-to-one eighth-note tick crossings: 1785, 2010, 2235, 2460, 2680, 2905, 3130ms (crossings 16..22)
+  for (let i = 8; i <= 14; i++) {
     schedule.push(ticks[i]);
   }
 
-  // 3 tense half-time tick crossings: 3350 (idx 15), 3800 (idx 17), 4260 (idx 19) -> total 24 crossings!
-  schedule.push(ticks[15], ticks[17], ticks[19]);
+  // 3 tense half-time tick crossings: 3570 (idx 16), 4035 (idx 18), 4465 (idx 20) -> total 25 crossings, stop at 4915ms (idx 22)!
+  schedule.push(ticks[16], ticks[18], ticks[20]);
   return schedule;
 }
 
@@ -89,9 +88,18 @@ export const CRATE_REEL_CROSSING_AUDIO_TICKS_MS: readonly number[] =
   buildTickLockedCrossingScheduleMs();
 
 const REDUCED_CROSSING_AUDIO_TICKS_MS: readonly number[] =
-  ROULETTE_BEAT_TICKS_MS.length >= 9
-    ? ROULETTE_BEAT_TICKS_MS.slice(0, CRATE_REEL_REDUCED_TRAVEL_SLOTS)
-    : [40, 220, 445, 670, 895, 1120, 1340, 1565];
+  ROULETTE_BEAT_TICKS_MS.length >= 8
+    ? [
+        ROULETTE_BEAT_TICKS_MS[0],
+        Math.round((ROULETTE_BEAT_TICKS_MS[0] + ROULETTE_BEAT_TICKS_MS[1]) * 0.5),
+        ROULETTE_BEAT_TICKS_MS[1],
+        ROULETTE_BEAT_TICKS_MS[2],
+        ROULETTE_BEAT_TICKS_MS[3],
+        ROULETTE_BEAT_TICKS_MS[4],
+        ROULETTE_BEAT_TICKS_MS[5],
+        ROULETTE_BEAT_TICKS_MS[6],
+      ]
+    : [40, 130, 220, 445, 670, 895, 1120, 1340];
 
 export interface CrateReelSlot {
   index: number;

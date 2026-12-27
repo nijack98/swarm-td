@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.9-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.9-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.10-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.10-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 80);
+  assert.equal(CHANGELOG.length, 81);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.10-alpha',
       'v0.16.9-alpha',
       'v0.16.8-alpha',
       'v0.16.7-alpha',
@@ -9624,13 +9625,9 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
   assert.equal(crossedIndices[0], dirStrip.startIndex);
   assert.equal(crossedIndices[crossedIndices.length - 1], dirStrip.winningIndex);
 
-  assert.equal(reelMod.computeReelPlaybackRate(0), 1.06);
-  assert.equal(reelMod.computeReelPlaybackRate(1), 0.86);
-  assert.ok(
-    reelMod.computeReelPlaybackRate(1) >= 0.8,
-    'Minimum playbackRate must stay subtle (>= 0.80x) so slowing down never muddies audio'
-  );
-  assert.ok(reelMod.computeReelDecelProgress(0.5) >= 0.75);
+  assert.equal(reelMod.computeReelPlaybackRate(0), 1.0);
+  assert.equal(reelMod.computeReelPlaybackRate(1), 1.0);
+  assert.ok(reelMod.computeReelDecelProgress(0.5) >= 0.72);
 
   // 5. Real Drop Odds / 20-Roll Pity Isolation & Admin Mode Force / Custom Overrides
   const baseSave = progMod.bankBiomassInSave(progMod.createDefaultSave(), 5000);
@@ -9711,11 +9708,10 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
     assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
   }
 
-  // 7. Version bump & blue changelog highlights (Supply Crates, Audio, UI, Mobile)
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.9-alpha');
+  // 7. Historical v0.16.9-alpha blue changelog highlights (Supply Crates, Audio, UI, Mobile)
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
-  const v169 = changelogMod.CHANGELOG[0];
-  assert.equal(v169.version, 'v0.16.9-alpha');
+  const v169 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.9-alpha')!;
+  assert.ok(v169, 'Missing v0.16.9-alpha changelog entry');
   const segs = v169.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   assert.equal(
     segs.some((s) => s.tone === 'combat'),
@@ -9728,14 +9724,103 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
   }
 });
 
+test('v0.16.10-alpha Black Market: Instant Zero-Boom Reel Start, Single-Source 1.0x Roulette Audio, Constant Roll Duration & MediaSession Cleanup', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const envMod = await import('../config/crateAudioEnvelopes');
+  const cuesMod = await import('../config/crateAudio');
+  const reelMod = await import('../config/crateReel');
+  const cratesMod = await import('../config/supplyCrates');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
 
+  const revealSrc = fs.readFileSync(
+    path.join(root, 'src/components/SupplyCrateRevealModal.tsx'),
+    'utf8'
+  );
+  const audioSrc = fs.readFileSync(path.join(root, 'src/engine/audio.ts'), 'utf8');
 
+  // 1. Opening Boom (`crate_arm.mp3`) & Frozen `ARMING` Wait Completely Bypassed
+  assert.equal(
+    revealSrc.includes('CRATE_AUDIO_CUES.arm.src'),
+    false,
+    'SupplyCrateRevealModal must not play or preload crate_arm.mp3'
+  );
+  assert.equal(
+    revealSrc.includes("useState<CrateRevealPhase>('roulette')"),
+    true,
+    'SupplyCrateRevealModal must initialize directly in horizontal roulette phase (0ms dead wait)'
+  );
+  assert.equal(
+    revealSrc.includes("preloadCrateClip(CRATE_AUDIO_CUES.roulette.src)"),
+    false,
+    'SupplyCrateRevealModal must not create a duplicate preloaded <audio> tag for crate_roulette.mp3'
+  );
 
+  // 2. Zero Layered / Synthetic Crossing Ticks or Lock Clunks (Single 1.0x Audio Source Only)
+  for (const removedSymbol of [
+    'playCrateReelCrossingTick',
+    'playCrateReelLockClunk',
+    'extractRouletteTickTransient',
+    'rouletteTickSliceBuffer',
+  ]) {
+    assert.equal(
+      audioSrc.includes(removedSymbol),
+      false,
+      `audio.ts must not contain layered/synthetic reel sound ${removedSymbol}`
+    );
+    assert.equal(
+      revealSrc.includes(removedSymbol),
+      false,
+      `SupplyCrateRevealModal.tsx must not call layered/synthetic reel sound ${removedSymbol}`
+    );
+  }
+  assert.equal(audioSrc.includes('source.loop = false;'), true);
+  assert.equal(reelMod.CRATE_REEL_PLAYBACK_RATE_MAX, 1.0);
+  assert.equal(reelMod.CRATE_REEL_PLAYBACK_RATE_MIN, 1.0);
+  assert.equal(reelMod.computeReelPlaybackRate(0), 1.0);
+  assert.equal(reelMod.computeReelPlaybackRate(0.5), 1.0);
+  assert.equal(reelMod.computeReelPlaybackRate(1), 1.0);
 
+  // 3. Re-extracted `crate_roulette.mp3` (14,322ms, 65 ticks) & Constant 4,915ms Roll Across T1–T5
+  assert.equal(envMod.CRATE_AUDIO_ENVELOPES.roulette.durationMs, 14322);
+  assert.equal(envMod.ROULETTE_BEAT_TICKS_MS.length, 65);
+  assert.equal(cuesMod.CRATE_ROULETTE_CONSTANT_CUTOFF_MS, 4915);
+  assert.equal(reelMod.CRATE_REEL_FIXED_DURATION_MS, 4915);
+  assert.equal(reelMod.CRATE_REEL_FIXED_AUDIO_STOP_MS, 4915);
+  assert.equal(reelMod.CRATE_REEL_FIXED_TRAVEL_SLOTS, 25);
+  assert.equal(envMod.ROULETTE_BEAT_TICKS_MS.includes(4915), true);
 
+  for (const tierId of cratesMod.SUPPLY_CRATE_TIER_ORDER) {
+    assert.equal(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier[tierId], 4915);
+    const strip = reelMod.generateCrateRouletteStrip({ winningTierId: tierId });
+    assert.equal(strip.durationMs, 4915);
+    assert.equal(strip.audioStopMs, 4915);
+    assert.equal(strip.travelSlots, 25);
+  }
 
+  // Snappy T1 reveal trims leading silence (`startOffsetMs: 220`) to pop crisp like T2
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.reveals.t1.startOffsetMs, 220);
 
+  // 4. Mobile MediaSession Teardown (`playbackState = 'none'`, `metadata = null`)
+  assert.equal(audioSrc.includes('clearMediaSessionState(): void'), true);
+  assert.equal(audioSrc.includes('ms.metadata = null;'), true);
+  assert.equal(audioSrc.includes("ms.playbackState = 'none';"), true);
+  assert.equal(revealSrc.includes('audio.clearMediaSessionState()'), true);
 
-
-
-
+  // 5. Version bump & blue changelog highlights (`Supply Crates`, `Audio`, `Mobile`, `UI`)
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.10-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v1610 = changelogMod.CHANGELOG[0];
+  assert.equal(v1610.version, 'v0.16.10-alpha');
+  const segs = v1610.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  assert.equal(
+    segs.some((s) => s.tone === 'combat'),
+    false,
+    'v0.16.10-alpha changelog must not highlight stray combat keywords in red'
+  );
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'Audio', 'Mobile', 'UI']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});

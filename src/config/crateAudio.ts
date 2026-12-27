@@ -36,6 +36,8 @@ export interface CrateRevealCueDef {
   handoffHitMs: number;
   riserStartMs: number;
   dropRevealMs: number;
+  /** Optional seek offset (ms) to trim leading digital silence on snappy low-tier chimes. */
+  startOffsetMs?: number;
   fakeoutPeakMs?: number;
   fakeoutDipStartMs?: number;
   fakeoutDipEndMs?: number;
@@ -51,7 +53,7 @@ export type CrateRevealPhase =
   | 'detonating'
   | 'revealed';
 
-export const CRATE_ROULETTE_CONSTANT_CUTOFF_MS = 4700;
+export const CRATE_ROULETTE_CONSTANT_CUTOFF_MS = 4915;
 
 export const CRATE_AUDIO_CUES = {
   arm: {
@@ -68,7 +70,7 @@ export const CRATE_AUDIO_CUES = {
     durationMs: 14322,
     bpm: 134,
     beatStepMs: 223,
-    fadeOutMs: 90,
+    fadeOutMs: 85,
     fixedCutoffMs: CRATE_ROULETTE_CONSTANT_CUTOFF_MS,
     cutoffMsByTier: {
       t1: CRATE_ROULETTE_CONSTANT_CUTOFF_MS,
@@ -89,6 +91,7 @@ export const CRATE_AUDIO_CUES = {
       handoffHitMs: 310,
       riserStartMs: 0,
       dropRevealMs: 320,
+      startOffsetMs: 220,
     },
     t2: {
       src: '/audio/crate_t2.mp3',

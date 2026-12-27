@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.9-alpha';
+export const CURRENT_VERSION = 'v0.16.10-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -449,6 +449,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.10-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — Instant Single-Source Crate Reel Audio & Mobile Cleanup',
+    type: 'Fix',
+    changes: [
+      'Started Supply Crates scrolling immediately on tap, removing the opening bass boom and frozen arming wait.',
+      'Removed all layered synthetic clicks so the reel plays a single clean Audio track with constant roll timing across every tier.',
+      'Cleared Mobile media session cards automatically when crate Audio finishes, skips, closes, or leaves the active UI tab.',
+    ],
+  },
   {
     version: 'v0.16.9-alpha',
     stage: 'Alpha',
