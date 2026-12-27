@@ -474,7 +474,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`${tierDef.name} Supply Crate Reveal`}
-      className="fixed inset-0 z-50 overflow-hidden flex flex-col justify-between p-3 sm:p-5 bg-[var(--sf-backdrop)] backdrop-blur-md"
+      className="fixed inset-0 z-50 overflow-hidden flex flex-col justify-between p-3 sm:p-5 bg-[var(--sf-backdrop)]"
     >
       {/* Shared Curved Bezier Biomass Salvage Orbs */}
       <BiomassOrbBurst
@@ -538,7 +538,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       >
         <div
           ref={stageCenterRef}
-          className="relative flex items-center justify-center w-[250px] h-[250px] sm:w-[300px] sm:h-[300px]"
+          className="relative flex items-center justify-center w-[260px] h-[260px] sm:w-[304px] sm:h-[304px]"
         >
           <IndustrialCrate3D
             size="lg"
@@ -557,7 +557,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
               data-dismantle-stage={dismantleStage}
               className="absolute inset-0 flex items-center justify-center pointer-events-none"
             >
-              <div className="sf-reward-stage-rise -translate-y-4">
+              <div className="sf-reward-stage-rise -translate-y-6">
                 <div className="relative sf-reward-hover-3d flex items-center justify-center">
                   {/* Targeting Reticle Corners during Duplicate Dismantle */}
                   {(dismantleStage === 'showcase' || dismantleStage === 'scanning') && (

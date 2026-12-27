@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.3-alpha';
+export const CURRENT_VERSION = 'v0.16.4-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -447,6 +447,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.4-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — Isometric 3D Crate & Steel Rubble Overhaul',
+    type: 'Update',
+    changes: [
+      'Rebuilt 3D Supply Crates at a true isometric angle with an inner light core bleeding strictly through widening steel seams.',
+      'Removed the flat pinwheel burst and grounded solid brushed-steel rubble onto a 3D floor UI with an elliptical Spotlight.',
+      'Angled the Armoury crate preview with a slate floor shadow and cleared full-screen blur for smooth 60 FPS mobile UI.',
+    ],
+  },
   {
     version: 'v0.16.3-alpha',
     stage: 'Alpha',

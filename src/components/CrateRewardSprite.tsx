@@ -11,7 +11,9 @@ type BiomassTierNum = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 /**
  * 10 distinct, cleanly layered SVG sprites escalating from a tiny micro-vial (T1)
- * to a massive glowing Bio-Reactor Core (T10). Strictly uses --sf-* theme variables.
+ * to a massive glowing Bio-Reactor Core (T10).
+ * No harsh circular background halo (lit instead by the stage's elliptical floor spotlight).
+ * Strictly uses --sf-* theme variables.
  */
 export const BiomassTierSprite: React.FC<{ tier: BiomassTierNum; size?: number }> = ({
   tier,
@@ -31,17 +33,7 @@ export const BiomassTierSprite: React.FC<{ tier: BiomassTierNum; size?: number }
       viewBox="0 0 100 100"
       role="img"
       aria-label={`Biomass Tier ${tier} Container`}
-      className="drop-shadow-lg"
     >
-      {/* Ambient base halo grows with tier */}
-      <circle
-        cx="50"
-        cy="52"
-        r={20 + tier * 2.2}
-        fill={glow}
-        opacity={0.08 + tier * 0.025}
-      />
-
       {tier === 1 && (
         /* T1: Tiny micro-vial sample */
         <g>
@@ -152,19 +144,19 @@ export const BiomassTierSprite: React.FC<{ tier: BiomassTierNum; size?: number }
       {tier === 10 && (
         /* T10: Massive glowing Bio-Reactor Core */
         <g>
-          <circle cx="50" cy="50" r="42" fill="none" stroke={glow} strokeWidth="2" strokeDasharray="6 6" opacity="0.75" />
-          <circle cx="50" cy="50" r="34" fill={shell} stroke={glow} strokeWidth="3.5" />
-          <circle cx="50" cy="50" r="26" fill={fillSoft} stroke={border} strokeWidth="2" />
+          <circle cx="50" cy="50" r="41" fill="none" stroke={glow} strokeWidth="2" strokeDasharray="6 6" opacity="0.75" />
+          <circle cx="50" cy="50" r="33" fill={shell} stroke={glow} strokeWidth="3.5" />
+          <circle cx="50" cy="50" r="25" fill={fillSoft} stroke={border} strokeWidth="2" />
           <path d="M50 14 L56 30 L44 30 Z M50 86 L56 70 L44 70 Z M14 50 L30 44 L30 56 Z M86 50 L70 44 L70 56 Z" fill={glow} />
-          <circle cx="50" cy="50" r="18" fill={glow} opacity="0.96" />
-          <circle cx="50" cy="50" r="9" fill="var(--sf-text)" />
+          <circle cx="50" cy="50" r="17" fill={glow} opacity="0.96" />
+          <circle cx="50" cy="50" r="8" fill="var(--sf-text)" />
         </g>
       )}
     </svg>
   );
 };
 
-/** Distinct tactical XP badge sprite representing Account Level XP Drops. */
+/** Distinct tactical XP crest sprite (zero harsh round halo behind badge). */
 export const XpDropSprite: React.FC<{ tierCssVar: string; size?: number }> = ({
   tierCssVar,
   size = 112,
@@ -176,19 +168,17 @@ export const XpDropSprite: React.FC<{ tierCssVar: string; size?: number }> = ({
     viewBox="0 0 100 100"
     role="img"
     aria-label="Account XP Drop Badge"
-    className="drop-shadow-lg"
   >
-    <circle cx="50" cy="50" r="40" fill={tierCssVar} opacity="0.16" />
     <polygon
-      points="50,10 86,28 80,72 50,92 20,72 14,28"
+      points="50,8 86,27 80,73 50,93 20,73 14,27"
       fill="var(--sf-surface-2)"
       stroke={tierCssVar}
       strokeWidth="3.5"
     />
     <polygon
-      points="50,19 76,33 72,66 50,82 28,66 24,33"
-      fill="var(--sf-accent-soft)"
-      stroke="var(--sf-accent-border)"
+      points="50,17 77,32 72,67 50,83 28,67 23,32"
+      fill="var(--sf-surface-3)"
+      stroke="var(--sf-border-strong)"
       strokeWidth="2"
     />
     <path
@@ -236,14 +226,9 @@ export const CrateRewardSprite: React.FC<CrateRewardSpriteProps> = ({
     return (
       <div
         data-testid="blueprint-turret-sprite"
-        style={{
-          borderColor: tierDef.cssBorderVar,
-          backgroundColor: tierDef.cssSoftVar,
-          boxShadow: `0 0 28px color-mix(in srgb, ${tierDef.cssVar} 55%, transparent)`,
-        }}
-        className="w-[126px] h-[126px] rounded-full border-2 flex items-center justify-center backdrop-blur-[2px]"
+        className="w-[120px] h-[120px] flex items-center justify-center"
       >
-        <TowerSpriteCanvas towerId={towerId} tier={1} size={94} />
+        <TowerSpriteCanvas towerId={towerId} tier={1} size={106} />
       </div>
     );
   }
@@ -258,13 +243,11 @@ export const CrateRewardSprite: React.FC<CrateRewardSpriteProps> = ({
         data-testid="relic-medallion-sprite"
         style={{
           borderColor: tierDef.cssBorderVar,
-          backgroundColor: tierDef.cssSoftVar,
           color: tierDef.cssVar,
-          boxShadow: `0 0 28px color-mix(in srgb, ${tierDef.cssVar} 55%, transparent)`,
         }}
-        className="w-[116px] h-[116px] rounded-3xl border-2 rotate-3 flex items-center justify-center"
+        className="w-[104px] h-[104px] rounded-2xl border-2 bg-[var(--sf-surface-2)] rotate-3 flex items-center justify-center shadow-md"
       >
-        <ShieldCheck className="w-16 h-16 drop-shadow-md" />
+        <ShieldCheck className="w-14 h-14" />
       </div>
     );
   }
@@ -274,13 +257,11 @@ export const CrateRewardSprite: React.FC<CrateRewardSpriteProps> = ({
       <div
         style={{
           borderColor: tierDef.cssBorderVar,
-          backgroundColor: tierDef.cssSoftVar,
           color: tierDef.cssVar,
-          boxShadow: `0 0 28px color-mix(in srgb, ${tierDef.cssVar} 55%, transparent)`,
         }}
-        className="w-[112px] h-[112px] rounded-2xl border-2 flex items-center justify-center"
+        className="w-[102px] h-[102px] rounded-2xl border-2 bg-[var(--sf-surface-2)] flex items-center justify-center shadow-md"
       >
-        <Wrench className="w-14 h-14 drop-shadow-md" />
+        <Wrench className="w-13 h-13" />
       </div>
     );
   }
@@ -289,16 +270,14 @@ export const CrateRewardSprite: React.FC<CrateRewardSpriteProps> = ({
     <div
       style={{
         borderColor: tierDef.cssBorderVar,
-        backgroundColor: tierDef.cssSoftVar,
         color: tierDef.cssVar,
-        boxShadow: `0 0 28px color-mix(in srgb, ${tierDef.cssVar} 55%, transparent)`,
       }}
-      className="w-[112px] h-[112px] rounded-full border-2 flex items-center justify-center"
+      className="w-[102px] h-[102px] rounded-2xl border-2 bg-[var(--sf-surface-2)] flex items-center justify-center shadow-md"
     >
       {result.tierId === 't5' ? (
-        <Star className="w-14 h-14 drop-shadow-md" />
+        <Star className="w-13 h-13" />
       ) : (
-        <Sparkles className="w-14 h-14 drop-shadow-md" />
+        <Sparkles className="w-13 h-13" />
       )}
     </div>
   );

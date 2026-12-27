@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.3-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.3-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.4-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.4-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 74);
+  assert.equal(CHANGELOG.length, 75);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.4-alpha',
       'v0.16.3-alpha',
       'v0.16.2-alpha',
       'v0.16.1-alpha',
@@ -8965,9 +8966,9 @@ test('v0.16.3-alpha Black Market: 20-Roll Pity 85/15 Split, XP Drops, 10 Biomass
     assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
   }
   assert.equal(bmSrc.includes('data-testid="crate-pity-indicator"'), true);
-  assert.equal(crateSrc.includes('sf-crate3d-rays'), true);
-  assert.equal(crateSrc.includes('sf-crate3d-core-orb'), true);
-  assert.equal(crateSrc.includes('sf-crate3d-rubble-pool'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-core-face'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-floor-plane'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-floor-spotlight'), true);
   assert.equal(crateSrc.includes('<svg'), false, 'Flat SVG crack lines must be replaced by volumetric core glow');
   assert.equal(spriteSrc.includes('TowerSpriteCanvas'), true);
   assert.equal(spriteSrc.includes('XpDropSprite'), true);
@@ -8978,15 +8979,12 @@ test('v0.16.3-alpha Black Market: 20-Roll Pity 85/15 Split, XP Drops, 10 Biomass
   assert.equal(revealSrc.includes('sf-dismantle-laser'), true);
   assert.equal(revealSrc.includes('sf-dismantle-shard'), true);
   assert.equal(revealSrc.includes('min-h-[48px]'), true);
-  assert.equal(cssSrc.includes('mix-blend-mode: screen'), true);
-  assert.equal(cssSrc.includes('conic-gradient'), true);
   const rmSlice = cssSrc.slice(cssSrc.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
-  for (const cls of ['.sf-crate3d-rays', '.sf-crate3d-ember', '.sf-reward-hover-3d', '.sf-dismantle-laser', '.sf-dismantle-glitch']) {
+  for (const cls of ['.sf-crate3d-ember', '.sf-reward-hover-3d', '.sf-dismantle-laser', '.sf-dismantle-glitch']) {
     assert.equal(rmSlice.includes(cls), true, `Reduced motion missing ${cls}`);
   }
 
-  // 6. Version, Series Badge & blue changelog highlights
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.3-alpha');
+  // 6. Series Badge & blue changelog highlights
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
   const v163 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.3-alpha')!;
   assert.ok(v163, 'Missing v0.16.3-alpha changelog entry');
@@ -8996,6 +8994,87 @@ test('v0.16.3-alpha Black Market: 20-Roll Pity 85/15 Split, XP Drops, 10 Biomass
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.16.4-alpha Black Market: Isometric 3D Geometry, 6-Face Inner Core Leak, Opaque Steel Floor Rubble & Elliptical Spotlight', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const changelogMod = await import('../config/changelog');
+  const cuesMod = await import('../config/crateAudio');
+  const cratesMod = await import('../config/supplyCrates');
+  const root = path.resolve(process.cwd());
+
+  const bmSrc = fs.readFileSync(path.join(root, 'src/components/BlackMarketPanel.tsx'), 'utf8');
+  const crateSrc = fs.readFileSync(path.join(root, 'src/components/IndustrialCrate3D.tsx'), 'utf8');
+  const spriteSrc = fs.readFileSync(path.join(root, 'src/components/CrateRewardSprite.tsx'), 'utf8');
+  const revealSrc = fs.readFileSync(path.join(root, 'src/components/SupplyCrateRevealModal.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  const crateCssSlice = cssSrc.slice(cssSrc.indexOf('.sf-crate3d-scene'));
+
+  // 1. Flat spinning conic-gradient pinwheel & preserve-3d flatteners removed completely
+  assert.equal(crateSrc.includes('sf-crate3d-rays'), false, 'Spinning pinwheel rays element must be removed');
+  assert.equal(crateSrc.includes('sf-crate3d-core-orb'), false, 'Flat core orb must be replaced by 6-face inner core');
+  assert.equal(crateCssSlice.includes('conic-gradient'), false, 'Spinning conic-gradient sunburst must be removed');
+  assert.equal(crateCssSlice.includes('sfCrateRaysSpin'), false, 'Pinwheel spin keyframes must be removed');
+  assert.equal(crateCssSlice.includes('mix-blend-mode'), false, 'mix-blend-mode flattens preserve-3d');
+  assert.equal(crateSrc.includes('mixBlendMode'), false, 'Inline mixBlendMode flattens preserve-3d');
+  assert.equal(crateSrc.includes('backdrop-blur'), false, 'backdrop-blur flattens preserve-3d');
+  assert.equal(revealSrc.includes('backdrop-blur'), false, 'Full-screen backdrop-blur removed for 60fps mobile');
+
+  // 2. Proper isometric 3/4 3D angle (-22deg X, +32deg Y) maintained across idle, Arm, Roulette, Lock-In & Build-Up
+  assert.equal(crateCssSlice.includes('transform: rotateX(-22deg) rotateY(32deg)'), true);
+  assert.equal(crateSrc.includes('rotateX(${(-22 +'), true);
+  assert.equal(crateSrc.includes('rotateY(${(32 +'), true);
+
+  // 3. Real 6-face inner core box (inset: 6px) + 6 opaque outer steel faces drifting outward along 3D normals
+  assert.equal(crateCssSlice.includes('.sf-crate3d-core-face'), true);
+  assert.equal(crateCssSlice.includes('inset: 6px'), true);
+  assert.equal(crateSrc.includes('calc(${halfVar} - 6px)'), true);
+  assert.equal(crateSrc.includes('translateZ(calc(${halfVar} + ${normalGap.toFixed(1)}px))'), true);
+  assert.equal(crateSrc.includes('opacity: 0.78'), false, 'Translucent overlapping rubble squares must be removed');
+
+  // 4. Opaque brushed-steel rubble slabs on rotateX(72deg) perspective floor plane + elliptical spotlight + thumb shadow
+  assert.equal(crateSrc.includes('data-testid="crate-rubble-floor"'), true);
+  assert.equal(crateCssSlice.includes('.sf-crate3d-rubble-plate'), true);
+  assert.equal(crateCssSlice.includes('.sf-crate3d-floor-plane'), true);
+  assert.equal(crateCssSlice.includes('rotateX(72deg)'), true);
+  assert.equal(crateCssSlice.includes('.sf-crate3d-floor-spotlight'), true);
+  assert.equal(crateCssSlice.includes('.sf-crate3d-thumb-shadow'), true);
+
+  // 5. Harsh circular background halos removed from reward sprites & zero hardcoded hexes
+  assert.equal(spriteSrc.includes('r="40"'), false, 'Harsh circular halo behind XP badge must be removed');
+  assert.equal(spriteSrc.includes('rounded-full'), false, 'Circular glass bubble around blueprint/plaques must be removed');
+  for (const [label, src] of [
+    ['BlackMarketPanel.tsx', bmSrc],
+    ['IndustrialCrate3D.tsx', crateSrc],
+    ['CrateRewardSprite.tsx', spriteSrc],
+    ['SupplyCrateRevealModal.tsx', revealSrc],
+  ] as const) {
+    assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
+  }
+
+  // 6. All working Black Market logic & audio cues untouched + v0.16.4-alpha changelog verified
+  assert.equal(cratesMod.SINGLE_SUPPLY_CRATE_COST, 750);
+  assert.equal(cratesMod.CRATE_PITY_THRESHOLD, 20);
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.arm.peak2LockInMs, 1570);
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs, 11520);
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs, 17450);
+
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.4-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v164 = changelogMod.CHANGELOG[0];
+  assert.equal(v164.version, 'v0.16.4-alpha');
+  const segs = v164.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  assert.equal(
+    segs.some((s) => s.tone === 'combat'),
+    false,
+    'v0.16.4-alpha visual-only changelog entry must not highlight stray combat keywords in red'
+  );
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'UI']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 
 
