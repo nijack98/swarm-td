@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.4-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.4-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.5-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.5-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 75);
+  assert.equal(CHANGELOG.length, 76);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.5-alpha',
       'v0.16.4-alpha',
       'v0.16.3-alpha',
       'v0.16.2-alpha',
@@ -8966,7 +8967,7 @@ test('v0.16.3-alpha Black Market: 20-Roll Pity 85/15 Split, XP Drops, 10 Biomass
     assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
   }
   assert.equal(bmSrc.includes('data-testid="crate-pity-indicator"'), true);
-  assert.equal(crateSrc.includes('sf-crate3d-core-face'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-core-bloom'), true);
   assert.equal(crateSrc.includes('sf-crate3d-floor-plane'), true);
   assert.equal(crateSrc.includes('sf-crate3d-floor-spotlight'), true);
   assert.equal(crateSrc.includes('<svg'), false, 'Flat SVG crack lines must be replaced by volumetric core glow');
@@ -8995,7 +8996,7 @@ test('v0.16.3-alpha Black Market: 20-Roll Pity 85/15 Split, XP Drops, 10 Biomass
   }
 });
 
-test('v0.16.4-alpha Black Market: Isometric 3D Geometry, 6-Face Inner Core Leak, Opaque Steel Floor Rubble & Elliptical Spotlight', async () => {
+test('v0.16.4-alpha Black Market: Isometric 3D Geometry, Normal-Drifting Steel Plates, Opaque Floor Rubble & Elliptical Spotlight', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const changelogMod = await import('../config/changelog');
@@ -9009,14 +9010,20 @@ test('v0.16.4-alpha Black Market: Isometric 3D Geometry, 6-Face Inner Core Leak,
   const revealSrc = fs.readFileSync(path.join(root, 'src/components/SupplyCrateRevealModal.tsx'), 'utf8');
   const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
   const crateCssSlice = cssSrc.slice(cssSrc.indexOf('.sf-crate3d-scene'));
+  const cubeRuleBlock = crateCssSlice.slice(
+    crateCssSlice.indexOf('.sf-crate3d-cube {'),
+    crateCssSlice.indexOf('}', crateCssSlice.indexOf('.sf-crate3d-cube {')) + 1
+  );
 
-  // 1. Flat spinning conic-gradient pinwheel & preserve-3d flatteners removed completely
+  // 1. Flat spinning conic-gradient pinwheel removed & .sf-crate3d-cube preserve-3d kept unflattened
   assert.equal(crateSrc.includes('sf-crate3d-rays'), false, 'Spinning pinwheel rays element must be removed');
-  assert.equal(crateSrc.includes('sf-crate3d-core-orb'), false, 'Flat core orb must be replaced by 6-face inner core');
+  assert.equal(crateSrc.includes('sf-crate3d-core-orb'), false, 'Flat core orb must be removed');
   assert.equal(crateCssSlice.includes('conic-gradient'), false, 'Spinning conic-gradient sunburst must be removed');
   assert.equal(crateCssSlice.includes('sfCrateRaysSpin'), false, 'Pinwheel spin keyframes must be removed');
-  assert.equal(crateCssSlice.includes('mix-blend-mode'), false, 'mix-blend-mode flattens preserve-3d');
-  assert.equal(crateSrc.includes('mixBlendMode'), false, 'Inline mixBlendMode flattens preserve-3d');
+  assert.equal(cubeRuleBlock.includes('transform-style: preserve-3d'), true);
+  assert.equal(cubeRuleBlock.includes('mix-blend-mode'), false, '.sf-crate3d-cube parent must not flatten preserve-3d');
+  assert.equal(cubeRuleBlock.includes('filter:'), false, '.sf-crate3d-cube parent must not flatten preserve-3d');
+  assert.equal(cubeRuleBlock.includes('overflow:'), false, '.sf-crate3d-cube parent must not flatten preserve-3d');
   assert.equal(crateSrc.includes('backdrop-blur'), false, 'backdrop-blur flattens preserve-3d');
   assert.equal(revealSrc.includes('backdrop-blur'), false, 'Full-screen backdrop-blur removed for 60fps mobile');
 
@@ -9025,10 +9032,7 @@ test('v0.16.4-alpha Black Market: Isometric 3D Geometry, 6-Face Inner Core Leak,
   assert.equal(crateSrc.includes('rotateX(${(-22 +'), true);
   assert.equal(crateSrc.includes('rotateY(${(32 +'), true);
 
-  // 3. Real 6-face inner core box (inset: 6px) + 6 opaque outer steel faces drifting outward along 3D normals
-  assert.equal(crateCssSlice.includes('.sf-crate3d-core-face'), true);
-  assert.equal(crateCssSlice.includes('inset: 6px'), true);
-  assert.equal(crateSrc.includes('calc(${halfVar} - 6px)'), true);
+  // 3. Solid opaque outer steel faces drifting outward along 3D normals
   assert.equal(crateSrc.includes('translateZ(calc(${halfVar} + ${normalGap.toFixed(1)}px))'), true);
   assert.equal(crateSrc.includes('opacity: 0.78'), false, 'Translucent overlapping rubble squares must be removed');
 
@@ -9059,10 +9063,8 @@ test('v0.16.4-alpha Black Market: Isometric 3D Geometry, 6-Face Inner Core Leak,
   assert.equal(cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs, 11520);
   assert.equal(cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs, 17450);
 
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.4-alpha');
-  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
-  const v164 = changelogMod.CHANGELOG[0];
-  assert.equal(v164.version, 'v0.16.4-alpha');
+  const v164 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.4-alpha')!;
+  assert.ok(v164, 'Missing v0.16.4-alpha changelog entry');
   const segs = v164.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   assert.equal(
     segs.some((s) => s.tone === 'combat'),
@@ -9074,6 +9076,79 @@ test('v0.16.4-alpha Black Market: Isometric 3D Geometry, 6-Face Inner Core Leak,
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.16.5-alpha Black Market: Soft Radial Plasma Core Bloom & 3D Directional Seam Light Beams', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  const crateSrc = fs.readFileSync(path.join(root, 'src/components/IndustrialCrate3D.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  const crateCssSlice = cssSrc.slice(cssSrc.indexOf('.sf-crate3d-scene'));
+
+  // 1. Hard-edged 6-sided inner core cube (.sf-crate3d-core-face) removed completely
+  assert.equal(crateSrc.includes('sf-crate3d-core-face'), false, '6-sided solid inner core cube must be removed');
+  assert.equal(crateCssSlice.includes('.sf-crate3d-core-face'), false, 'Solid inner cube CSS rule must be removed');
+
+  // 2. Soft, borderless radial plasma bloom inside crate center
+  const bloomBlock = crateCssSlice.slice(
+    crateCssSlice.indexOf('.sf-crate3d-core-bloom {'),
+    crateCssSlice.indexOf('}', crateCssSlice.indexOf('.sf-crate3d-core-bloom {')) + 1
+  );
+  assert.equal(crateSrc.includes('data-testid="crate-core-bloom"'), true);
+  assert.equal(bloomBlock.includes('border: 0'), true);
+  assert.equal(bloomBlock.includes('radial-gradient'), true);
+  assert.equal(bloomBlock.includes('transparent'), true);
+  assert.equal(bloomBlock.includes('mix-blend-mode: screen'), true);
+  assert.equal(bloomBlock.includes('filter: blur(18px)'), true);
+
+  // 3. Directional feathered 3D seam light-shaft planes anchored to top, side & front lid seams
+  const beamBlock = crateCssSlice.slice(
+    crateCssSlice.indexOf('.sf-crate3d-seam-beam {'),
+    crateCssSlice.indexOf('}', crateCssSlice.indexOf('.sf-crate3d-seam-beam {')) + 1
+  );
+  assert.equal(beamBlock.includes('clip-path: polygon(35% 0%, 65% 0%, 100% 100%, 0% 100%)'), true);
+  assert.equal(beamBlock.includes('linear-gradient'), true);
+  assert.equal(beamBlock.includes('mix-blend-mode: screen'), true);
+  assert.equal(beamBlock.includes('pointer-events: none'), true);
+
+  for (const seamId of [
+    'front-top-lid',
+    'top-left-lid',
+    'top-apex-lid',
+    'side-front-left',
+    'side-front-right',
+    'front-lower-lid',
+  ]) {
+    assert.equal(crateSrc.includes(`id: '${seamId}'`), true, `Missing 3D seam shaft "${seamId}"`);
+  }
+  assert.equal(crateSrc.includes('scale3d(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)}, 1)'), true);
+  assert.equal(crateSrc.includes("phase === 'idle' || phase === 'arming' || phase === 'roulette'"), true);
+
+  // 4. Toned down under prefers-reduced-motion & zero hardcoded hex colors
+  const rmSlice = cssSrc.slice(cssSrc.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+  assert.equal(rmSlice.includes('.sf-crate3d-seam-beam'), true);
+  assert.equal(rmSlice.includes('.sf-crate3d-core-bloom'), true);
+  assert.equal(/#[0-9a-fA-F]{3,8}/.test(crateSrc), false, 'IndustrialCrate3D.tsx must not hardcode hex colors');
+
+  // 5. Version bump & blue changelog highlights
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.5-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v165 = changelogMod.CHANGELOG[0];
+  assert.equal(v165.version, 'v0.16.5-alpha');
+  const segs = v165.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  assert.equal(
+    segs.some((s) => s.tone === 'combat'),
+    false,
+    'v0.16.5-alpha lighting fix changelog must not highlight stray combat keywords in red'
+  );
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'UI']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 
 

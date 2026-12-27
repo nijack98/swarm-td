@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.4-alpha';
+export const CURRENT_VERSION = 'v0.16.5-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -447,6 +447,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.5-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — Plasma Core Bloom & 3D Seam Light Beams',
+    type: 'Update',
+    changes: [
+      'Replaced the solid inner Supply Crates cube with a soft, borderless plasma bloom that leaves zero sharp corners on breach.',
+      'Attached feathered directional 3D light beams directly to the top, side, and front lid seams as panels widen.',
+      'Synced seam beam flares to the Audio drop with a smooth fade-out into the rubble UI and gentle reduced-motion dimming.',
+    ],
+  },
   {
     version: 'v0.16.4-alpha',
     stage: 'Alpha',

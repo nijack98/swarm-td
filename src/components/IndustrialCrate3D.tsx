@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { CrateBreakApartState, CrateRevealPhase } from '../config/crateAudio';
 import { SUPPLY_CRATE_TIER_BY_ID } from '../config/supplyCrates';
 import { SupplyCrateTierId } from '../config/types';
@@ -94,6 +94,82 @@ const EMBER_SPECS = [
   { left: '74%', dx: '10px', delay: '0.25s' },
 ] as const;
 
+/**
+ * Directional 3D light-shaft planes anchored directly to the crate's top, side, and front lid seams
+ * inside `.sf-crate3d-cube` (`preserve-3d` space).
+ */
+const SEAM_BEAM_SPECS: readonly {
+  id: string;
+  xMul: number;
+  yMul: number;
+  zMul: number;
+  angleDeg: number;
+  lenMul: number;
+  widMul: number;
+  igniteAt: number;
+}[] = [
+  {
+    id: 'front-top-lid',
+    xMul: 0.16,
+    yMul: -0.94,
+    zMul: 0.94,
+    angleDeg: -146,
+    lenMul: 1.12,
+    widMul: 1.12,
+    igniteAt: 0.0,
+  },
+  {
+    id: 'top-left-lid',
+    xMul: -0.94,
+    yMul: -0.94,
+    zMul: 0.08,
+    angleDeg: 138,
+    lenMul: 1.1,
+    widMul: 1.05,
+    igniteAt: 0.0,
+  },
+  {
+    id: 'top-apex-lid',
+    xMul: 0.14,
+    yMul: -0.96,
+    zMul: -0.3,
+    angleDeg: -176,
+    lenMul: 1.06,
+    widMul: 0.98,
+    igniteAt: 0.06,
+  },
+  {
+    id: 'side-front-left',
+    xMul: -0.95,
+    yMul: -0.04,
+    zMul: 0.58,
+    angleDeg: 84,
+    lenMul: 0.98,
+    widMul: 0.95,
+    igniteAt: 0.14,
+  },
+  {
+    id: 'side-front-right',
+    xMul: 0.94,
+    yMul: -0.06,
+    zMul: 0.86,
+    angleDeg: -86,
+    lenMul: 1.02,
+    widMul: 0.96,
+    igniteAt: 0.18,
+  },
+  {
+    id: 'front-lower-lid',
+    xMul: -0.1,
+    yMul: 0.88,
+    zMul: 0.95,
+    angleDeg: 20,
+    lenMul: 0.86,
+    widMul: 0.9,
+    igniteAt: 0.24,
+  },
+] as const;
+
 function faceOrientationRotation(face: FaceId): string {
   switch (face) {
     case 'front':
@@ -119,13 +195,13 @@ function faceShadeClass(face: FaceId): string {
 }
 
 /**
- * Pure CSS 3D Industrial Steel Supply Crate (`v0.16.4-alpha`).
+ * Pure CSS 3D Industrial Steel Supply Crate (`v0.16.5-alpha`).
  * - Proper isometric 3/4 3D angle (`rotateX(-22deg) rotateY(32deg)`) across idle, Arm, Roulette, Lock-In & Build-Up.
- * - Real 6-face bright inner core box (`inset: 6px`) occluded behind 6 solid opaque brushed-steel outer plates.
- * - Outer steel plates + corner straps drift outward along their own 3D face normals (`translateZ`) so light
- *   bleeds strictly through the physical seams and lid gap (zero spinning conic-gradient pinwheels).
- * - Post-detonation scatters solid opaque steel rubble slabs onto a `rotateX(72deg)` perspective floor plane
- *   with a soft wide elliptical spotlight and rising embers.
+ * - Soft, borderless radial plasma bloom inside the crate center (`mix-blend-mode: screen`, `filter: blur(18px)`)
+ *   so detonation never renders hard-edged white cube corners.
+ * - Directional feathered light-shaft planes attached directly to top, side, and front lid seams in `preserve-3d`
+ *   space, ramping from `0` during Arm/Roulette -> jetting shafts in Breaching Containment -> wide drop flare ->
+ *   smooth fade-out into the solid steel rubble reveal.
  */
 export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
   size = 'lg',
@@ -144,6 +220,12 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
   const isDetonating = phase === 'detonating';
   const isRevealed = phase === 'revealed';
   const isIdle = phase === 'idle';
+  const hadActiveBeamsRef = useRef(false);
+  if (phase === 'idle' || phase === 'arming') {
+    hadActiveBeamsRef.current = false;
+  } else if (phase === 'locked' || phase === 'building' || phase === 'detonating') {
+    hadActiveBeamsRef.current = true;
+  }
 
   const seamGapPx = isIdle
     ? 0.8
@@ -161,12 +243,94 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
 
   const latchesDetached = isDetonating || isRevealed || Boolean(breakStage?.latchesDetached);
   const detachedPanels = isDetonating || isRevealed ? 6 : breakStage?.detachedPanels ?? 0;
+  const buildProgress = breakStage?.progress ?? 0;
 
-  const coreDist = `calc(${halfVar} - 6px)`;
-  const getCoreFaceStyle = (face: FaceId): React.CSSProperties => ({
-    transform: `${faceOrientationRotation(face)}translateZ(${coreDist})`,
-    opacity: isIdle ? 0.55 : Math.min(1, 0.45 + crackGlow * 0.6),
-  });
+  // Soft borderless radial plasma bloom at crate center (0, 0, 0)
+  const coreBloomOpacity = isIdle
+    ? 0.24
+    : phase === 'arming'
+      ? 0.2
+      : phase === 'roulette'
+        ? 0.34
+        : phase === 'locked'
+          ? 0.54
+          : phase === 'building'
+            ? 0.54 + buildProgress * 0.38
+            : isDetonating
+              ? 0.96
+              : 0;
+  const coreBloomScale = isIdle
+    ? 0.68
+    : phase === 'arming'
+      ? 0.66
+      : phase === 'roulette'
+        ? 0.76
+        : phase === 'locked'
+          ? 0.88
+          : phase === 'building'
+            ? 0.88 + buildProgress * 0.4
+            : isDetonating
+              ? 1.56
+              : 1.24;
+  const coreBloomTransition = isRevealed
+    ? 'transform 520ms cubic-bezier(0.16, 1, 0.3, 1), opacity 480ms ease-out'
+    : isDetonating
+      ? 'transform 180ms cubic-bezier(0.12, 0.9, 0.25, 1), opacity 140ms ease-out'
+      : 'transform 95ms linear, opacity 95ms linear';
+
+  const getSeamBeamStyle = (beam: (typeof SEAM_BEAM_SPECS)[number]): React.CSSProperties => {
+    const seamOut = (Math.min(seamGapPx, 28) * 0.48).toFixed(1);
+    const sxExpr = `calc(${halfVar} * ${beam.xMul} + ${(Math.sign(beam.xMul) * Number(seamOut)).toFixed(1)}px)`;
+    const syExpr = `calc(${halfVar} * ${beam.yMul} + ${(Math.sign(beam.yMul) * Number(seamOut)).toFixed(1)}px)`;
+    const szExpr = `calc(${halfVar} * ${beam.zMul} + ${(Math.sign(beam.zMul) * Number(seamOut)).toFixed(1)}px)`;
+
+    let beamOpacity = 0;
+    let scaleX = 0.34 * beam.widMul;
+    let scaleY = 0;
+    let transition = 'transform 90ms linear, opacity 90ms linear';
+
+    if (phase === 'idle' || phase === 'arming' || phase === 'roulette') {
+      beamOpacity = 0;
+      scaleX = 0.34 * beam.widMul;
+      scaleY = 0;
+    } else if (phase === 'locked') {
+      beamOpacity = beam.igniteAt === 0 ? 0.15 : 0.05;
+      scaleX = 0.42 * beam.widMul;
+      scaleY = 0.18 * beam.lenMul;
+      transition = 'transform 220ms ease-out, opacity 220ms ease-out';
+    } else if (phase === 'building') {
+      const localP = Math.max(
+        0,
+        Math.min(1, (buildProgress - beam.igniteAt) / Math.max(0.01, 1 - beam.igniteAt))
+      );
+      beamOpacity = 0.15 + localP * 0.77;
+      scaleX = (0.44 + localP * 0.84) * beam.widMul;
+      scaleY = (0.2 + Math.pow(localP, 1.08) * 1.02) * beam.lenMul;
+      transition = 'transform 85ms linear, opacity 85ms linear';
+    } else if (isDetonating) {
+      beamOpacity = 1;
+      scaleX = 1.92 * beam.widMul;
+      scaleY = 1.48 * beam.lenMul;
+      transition = 'transform 190ms cubic-bezier(0.12, 0.9, 0.25, 1), opacity 140ms ease-out';
+    } else if (isRevealed) {
+      beamOpacity = 0;
+      if (hadActiveBeamsRef.current) {
+        scaleX = 2.12 * beam.widMul;
+        scaleY = 1.62 * beam.lenMul;
+        transition = 'transform 560ms cubic-bezier(0.16, 1, 0.3, 1), opacity 540ms ease-out';
+      } else {
+        scaleX = 0.34 * beam.widMul;
+        scaleY = 0;
+        transition = 'none';
+      }
+    }
+
+    return {
+      '--beam-opacity': beamOpacity.toFixed(3),
+      transform: `translate3d(${sxExpr}, ${syExpr}, ${szExpr}) rotateY(-32deg) rotateX(22deg) rotateZ(${beam.angleDeg}deg) rotateX(8deg) scale3d(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)}, 1)`,
+      transition,
+    } as React.CSSProperties;
+  };
 
   const getOuterFaceStyle = (face: FaceId): React.CSSProperties => {
     let normalGap = seamGapPx;
@@ -363,24 +527,38 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
         </>
       )}
 
-      {/* Intact / Breaching 3D Isometric Steel Crate (6 inner core faces + 6 opaque outer steel faces) */}
-      {!isRevealed && (
+      {/* 3D Isometric Steel Crate + Center Plasma Bloom + Directional Seam Light Beams */}
+      <div
+        className={`sf-crate3d-cube ${dimClass} ${isIdle ? 'sf-crate3d-idle -translate-y-1.5' : ''}`}
+        style={cubeTransform ? { transform: cubeTransform } : undefined}
+      >
+        {/* Soft, borderless radial plasma bloom inside the crate center (zero sharp cube corners) */}
         <div
-          className={`sf-crate3d-cube ${dimClass} ${isIdle ? 'sf-crate3d-idle -translate-y-1.5' : ''}`}
-          style={cubeTransform ? { transform: cubeTransform } : undefined}
-        >
-          {/* Bright inner core box (inset: 6px) */}
-          {ALL_FACES.map((face) => (
+          aria-hidden="true"
+          data-testid="crate-core-bloom"
+          className="sf-crate3d-core-bloom"
+          style={{
+            opacity: coreBloomOpacity,
+            transform: `rotateY(-32deg) rotateX(22deg) scale(${coreBloomScale.toFixed(3)})`,
+            transition: coreBloomTransition,
+          }}
+        />
+
+        {/* Directional feathered light-shaft planes anchored directly to top, side & front lid seams */}
+        {!isSm &&
+          SEAM_BEAM_SPECS.map((beam) => (
             <div
-              key={`core-${face}`}
+              key={beam.id}
               aria-hidden="true"
-              className="sf-crate3d-core-face"
-              style={getCoreFaceStyle(face)}
+              data-seam-id={beam.id}
+              className="sf-crate3d-seam-beam"
+              style={getSeamBeamStyle(beam)}
             />
           ))}
 
-          {/* Solid opaque brushed-steel outer faces drifting outward along 3D normals */}
-          {ALL_FACES.map((face) => {
+        {/* Solid opaque brushed-steel outer faces drifting outward along 3D normals */}
+        {!isRevealed &&
+          ALL_FACES.map((face) => {
             const hasHazard =
               face === 'front' || face === 'back' || face === 'left' || face === 'right';
             const showStencil = face === 'front';
@@ -395,8 +573,7 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
               </div>
             );
           })}
-        </div>
-      )}
+      </div>
 
       {/* Post-Detonation Scattered Opaque Brushed-Steel Rubble Resting on 3D Perspective Floor */}
       {isRevealed && (

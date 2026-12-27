@@ -1106,7 +1106,7 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   animation: sfBiomassPillPop 190ms ease-out;
 }
 
-/* 3D Industrial Steel Supply Crate (v0.16.4-alpha, --sf-* tokens only, zero preserve-3d flatteners) */
+/* 3D Industrial Steel Supply Crate (v0.16.5-alpha, --sf-* tokens only, preserve-3d intact on cube) */
 .sf-crate3d-scene {
   perspective: 840px;
   display: flex;
@@ -1118,27 +1118,59 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   position: relative;
   transform-style: preserve-3d;
   transform: rotateX(-22deg) rotateY(32deg);
+  pointer-events: none;
   will-change: transform;
 }
 
-/* Inner 6-sided emissive core box (inset: 6px so light bleeds strictly through physical seam gaps) */
-.sf-crate3d-core-face {
+/* Soft, borderless radial plasma bloom inside the 3D crate center (never renders sharp cube corners) */
+.sf-crate3d-core-bloom {
   position: absolute;
-  inset: 6px;
-  box-sizing: border-box;
-  border-radius: 3px;
-  backface-visibility: hidden;
+  inset: 4%;
+  border: 0;
+  border-radius: 9999px;
   pointer-events: none;
+  mix-blend-mode: screen;
+  filter: blur(18px);
   background: radial-gradient(
     circle at 50% 50%,
-    var(--sf-text) 0%,
-    color-mix(in srgb, var(--crate-glow) 76%, var(--sf-text)) 34%,
-    var(--crate-glow) 78%,
-    color-mix(in srgb, var(--crate-glow) 72%, var(--sf-bg)) 100%
+    color-mix(in srgb, var(--sf-text) 92%, var(--crate-glow)) 0%,
+    color-mix(in srgb, var(--crate-glow) 84%, var(--sf-text)) 24%,
+    color-mix(in srgb, var(--crate-glow) 46%, transparent) 52%,
+    transparent 74%
   );
-  border: 1px solid color-mix(in srgb, var(--crate-glow) 85%, var(--sf-text));
-  box-shadow: 0 0 calc(8px + var(--crack-glow, 0.35) * 24px) var(--crate-glow);
+  will-change: transform, opacity;
 }
+
+/* Directional feathered 3D light-shaft planes attached directly to top, side, and front lid seams */
+.sf-crate3d-seam-beam {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 76px;
+  height: 156px;
+  margin-left: -38px;
+  transform-origin: 50% 0%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  clip-path: polygon(35% 0%, 65% 0%, 100% 100%, 0% 100%);
+  background:
+    radial-gradient(
+      48% 94% at 50% 0%,
+      color-mix(in srgb, var(--sf-text) 92%, var(--crate-glow)) 0%,
+      color-mix(in srgb, var(--crate-glow) 76%, transparent) 46%,
+      transparent 100%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--sf-text) 82%, var(--crate-glow)) 0%,
+      color-mix(in srgb, var(--crate-glow) 64%, transparent) 38%,
+      color-mix(in srgb, var(--crate-glow) 20%, transparent) 74%,
+      transparent 100%
+    );
+  opacity: var(--beam-opacity, 0);
+  will-change: transform, opacity;
+}
+
 
 /* Opaque brushed-steel outer armor plates (never translucent, directional 3/4 shading) */
 .sf-crate3d-face {
@@ -1427,6 +1459,7 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
 }
 
 .sf-crate3d-flash {
+  mix-blend-mode: screen;
   animation: sfCrateDetonateFlash 320ms ease-out forwards;
 }
 
@@ -1515,6 +1548,15 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   .sf-dismantle-laser,
   .sf-dismantle-glitch {
     animation: none !important;
+  }
+
+  .sf-crate3d-seam-beam {
+    opacity: calc(var(--beam-opacity, 0) * 0.42) !important;
+    transition: opacity 180ms ease-out !important;
+  }
+
+  .sf-crate3d-core-bloom {
+    transition: opacity 180ms ease-out !important;
   }
 }
 
