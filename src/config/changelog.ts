@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.8-alpha';
+export const CURRENT_VERSION = 'v0.16.9-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -449,6 +449,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.9-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — Horizontal 3D Crate Reel & Decelerating Audio Ticks',
+    type: 'Update',
+    changes: [
+      'Replaced the single-box roulette spin with a horizontal 3D Supply Crates reel scrolling left to right with static rarity colours.',
+      'Synced Web Audio pitch deceleration and frame-exact crossing ticks to every crate passing the center UI selector reticle.',
+      'Added edge-stop lock-in suspense and seamless promotion from the Mobile and desktop reel into the 3D slab explosion.',
+    ],
+  },
   {
     version: 'v0.16.8-alpha',
     stage: 'Alpha',

@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Anchor,
   Check,
@@ -42,6 +42,7 @@ import {
   AdminCrateTestConfig,
   getAdminCrateOverrideStatus,
 } from '../engine/adminMode';
+import { getSharedAudio } from '../engine/audio';
 import { getAvailableBiomass } from '../engine/progression';
 import { BiomassOrbBurst, BiomassOrbBurstRequest } from './BiomassOrbBurst';
 import { IndustrialCrate3D } from './IndustrialCrate3D';
@@ -100,6 +101,10 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
   const pillRef = useRef<HTMLDivElement | null>(null);
   const burstBaseRef = useRef(0);
   const burstTargetRef = useRef(0);
+
+  useEffect(() => {
+    getSharedAudio().preloadRouletteReelBuffer();
+  }, []);
 
   const bm = sanitizeBlackMarketState(save.blackMarket);
   const availableBiomass = getAvailableBiomass(save);

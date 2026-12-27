@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.8-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.8-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.9-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.9-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 79);
+  assert.equal(CHANGELOG.length, 80);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.9-alpha',
       'v0.16.8-alpha',
       'v0.16.7-alpha',
       'v0.16.6-alpha',
@@ -9462,11 +9463,10 @@ test('v0.16.8-alpha Black Market: 25 Hz Audio Envelopes, Full-Viewport Off-Scree
     assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
   }
 
-  // 4. Version bump & blue changelog highlights (Supply Crates, Audio, Spotlight, UI, Mobile)
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.8-alpha');
+  // 4. Historical v0.16.8-alpha blue changelog highlights (Supply Crates, Audio, Spotlight, UI, Mobile)
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
-  const v168 = changelogMod.CHANGELOG[0];
-  assert.equal(v168.version, 'v0.16.8-alpha');
+  const v168 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.8-alpha')!;
+  assert.ok(v168, 'Missing v0.16.8-alpha changelog entry');
   const segs = v168.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   assert.equal(
     segs.some((s) => s.tone === 'combat'),
@@ -9478,6 +9478,209 @@ test('v0.16.8-alpha Black Market: 25 Hz Audio Envelopes, Full-Viewport Off-Scree
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winning-Index Landing Math, Decelerating Audio Ticks & Admin Force Override', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const reelMod = await import('../config/crateReel');
+  const cratesMod = await import('../config/supplyCrates');
+  const adminMod = await import('./adminMode');
+  const progMod = await import('./progression');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  // Deterministic PRNG for reproducible fuzzing across 60 strips
+  let seed = 0x9e3779b9;
+  const nextRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+
+  // 1. Winning-Index Landing Math & Edge-Stop Sub-Offset Bounds across all 5 tiers
+  for (let trial = 0; trial < 60; trial++) {
+    const tierId = cratesMod.SUPPLY_CRATE_TIER_ORDER[trial % 5];
+    const strip = reelMod.generateCrateRouletteStrip({
+      winningTierId: tierId,
+      rng: nextRng,
+    });
+    assert.equal(strip.winningTierId, tierId);
+    assert.equal(strip.slots[strip.winningIndex].tierId, tierId);
+    assert.equal(strip.slots[strip.winningIndex].isWinner, true);
+    assert.ok(strip.travelSlots >= 24 && strip.travelSlots <= 36);
+    assert.ok(strip.durationMs >= 4000 && strip.durationMs <= 5500);
+    assert.ok(
+      Math.abs(strip.subOffsetRatio) >= 0.2 && Math.abs(strip.subOffsetRatio) <= 0.38,
+      `Sub-offset ${strip.subOffsetRatio} must stay inside ±20–38% edge-stop window`
+    );
+
+    // Final stop MUST always land strictly inside winningIndex across mobile & desktop aspect ratios
+    for (const widthRatio of [0.72, 0.82, 0.9]) {
+      const stopUnits = reelMod.computeReelSlotUnitsAtTime(strip, strip.durationMs, widthRatio);
+      assert.equal(
+        reelMod.computeReelCrossingIndex(stopUnits),
+        strip.winningIndex,
+        `Final stop crossed wrong slot at ratio ${widthRatio}`
+      );
+    }
+  }
+
+  // Reduced-motion mode uses brief low-motion strip slide with 0 sub-offset
+  const rmStrip = reelMod.generateCrateRouletteStrip({
+    winningTierId: 't4',
+    reducedMotion: true,
+    rng: nextRng,
+  });
+  assert.equal(rmStrip.subOffsetRatio, 0);
+  assert.equal(rmStrip.travelSlots, 8);
+  assert.equal(rmStrip.slots[rmStrip.winningIndex].tierId, 't4');
+
+  // 2. Strictly Left-to-Right Scrolling Direction & Monotonic Boundary Crossings
+  const dirStrip = reelMod.generateCrateRouletteStrip({
+    winningTierId: 't5',
+    rng: nextRng,
+  });
+  const stridePx = 140;
+  let prevTrackX = reelMod.computeReelTrackTranslateXPx(
+    reelMod.computeReelSlotUnitsAtTime(dirStrip, 0),
+    stridePx
+  );
+  let prevScreenX = reelMod.computeReelCrateScreenXPx(
+    dirStrip.winningIndex,
+    reelMod.computeReelSlotUnitsAtTime(dirStrip, 0),
+    stridePx
+  );
+  assert.ok(prevScreenX < 0, 'Winning crate must start off-screen to the LEFT (screenX < 0)');
+
+  const crossedIndices: number[] = [dirStrip.startIndex];
+  for (let ms = 40; ms <= dirStrip.durationMs; ms += 40) {
+    const units = reelMod.computeReelSlotUnitsAtTime(dirStrip, ms);
+    const trackX = reelMod.computeReelTrackTranslateXPx(units, stridePx);
+    const screenX = reelMod.computeReelCrateScreenXPx(dirStrip.winningIndex, units, stridePx);
+    assert.ok(trackX >= prevTrackX, 'Track must translate rightward (+X) monotonically');
+    assert.ok(screenX >= prevScreenX, 'Every crate screenX must move strictly LEFT -> RIGHT');
+    prevTrackX = trackX;
+    prevScreenX = screenX;
+
+    const cIdx = reelMod.computeReelCrossingIndex(units);
+    if (cIdx !== crossedIndices[crossedIndices.length - 1]) {
+      assert.ok(cIdx > crossedIndices[crossedIndices.length - 1]);
+      crossedIndices.push(cIdx);
+    }
+  }
+  assert.equal(crossedIndices[0], dirStrip.startIndex);
+  assert.equal(crossedIndices[crossedIndices.length - 1], dirStrip.winningIndex);
+
+  // 3. Shared Deceleration Curve & Audio playbackRate Ramp (1.15x -> 0.54x)
+  assert.equal(reelMod.computeReelPlaybackRate(0), 1.15);
+  assert.equal(reelMod.computeReelPlaybackRate(1), 0.54);
+  assert.ok(reelMod.computeReelPlaybackRate(0.25) > reelMod.computeReelPlaybackRate(0.6));
+  assert.ok(reelMod.computeReelPlaybackRate(0.6) > reelMod.computeReelPlaybackRate(0.95));
+  assert.ok(
+    reelMod.computeReelDecelProgress(0.5) >= 0.88,
+    'Shared ease-out tail must reserve the second half for the final 3–4 crate crawl'
+  );
+
+  // 4. Real Drop Odds / 20-Roll Pity Isolation & Admin Mode Force / Custom Overrides
+  const baseSave = progMod.bankBiomassInSave(progMod.createDefaultSave(), 5000);
+  const rolledOutcome = progMod.openStandardSupplyCrateInSave(baseSave, () => 0.1)!;
+  const savedPityBefore = rolledOutcome.nextSave.blackMarket?.crateRollsSinceHighTier;
+  const oddsSnapshotBefore = JSON.stringify(cratesMod.SINGLE_CRATE_TIER_ODDS);
+  for (let i = 0; i < 40; i++) {
+    const cosmeticStrip = reelMod.generateCrateRouletteStrip({
+      winningTierId: rolledOutcome.result.tierId,
+      rng: nextRng,
+    });
+    assert.equal(cosmeticStrip.winningTierId, rolledOutcome.result.tierId);
+    assert.equal(
+      cosmeticStrip.slots[cosmeticStrip.winningIndex].tierId,
+      rolledOutcome.result.tierId
+    );
+  }
+  assert.equal(rolledOutcome.nextSave.blackMarket?.crateRollsSinceHighTier, savedPityBefore);
+  assert.equal(JSON.stringify(cratesMod.SINGLE_CRATE_TIER_ODDS), oddsSnapshotBefore);
+
+  // Admin Force Tier strictly locks winningIndex on the strip
+  let adminSb = adminMod.createEmptyAdminSandbox();
+  for (const forcedTier of cratesMod.SUPPLY_CRATE_TIER_ORDER) {
+    adminSb = adminMod.setAdminForcedCrateTier(adminSb, forcedTier);
+    const forcedStrip = reelMod.generateCrateRouletteStrip({
+      winningTierId: 't1',
+      adminMode: true,
+      adminCrateTestConfig: adminSb.crateTestConfig,
+      rng: nextRng,
+    });
+    assert.equal(forcedStrip.winningTierId, forcedTier);
+    assert.equal(forcedStrip.slots[forcedStrip.winningIndex].tierId, forcedTier);
+  }
+
+  // Admin Custom Weights (100% T4, 0% others) respected by filler generator
+  let customSb = adminMod.createEmptyAdminSandbox();
+  for (const tid of cratesMod.SUPPLY_CRATE_TIER_ORDER) {
+    customSb = adminMod.setAdminCustomCrateWeight(customSb, tid, tid === 't4' ? 100 : 0);
+  }
+  const customStrip = reelMod.generateCrateRouletteStrip({
+    winningTierId: 't4',
+    adminMode: true,
+    adminCrateTestConfig: customSb.crateTestConfig,
+    rng: nextRng,
+  });
+  assert.equal(customStrip.slots.every((s) => s.tierId === 't4'), true);
+
+  // 5. Virtualized Pure-3D Reel DOM, Web Audio Buffer/Ticks & Theme Hygiene
+  const reelSrc = fs.readFileSync(path.join(root, 'src/components/CrateReelStrip.tsx'), 'utf8');
+  const revealSrc = fs.readFileSync(path.join(root, 'src/components/SupplyCrateRevealModal.tsx'), 'utf8');
+  const audioSrc = fs.readFileSync(path.join(root, 'src/engine/audio.ts'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+
+  assert.equal(reelSrc.includes('data-testid="crate-roulette-reel"'), true);
+  assert.equal(reelSrc.includes('data-testid="crate-reel-track"'), true);
+  assert.equal(reelSrc.includes('data-testid="crate-reel-reticle"'), true);
+  assert.equal(reelSrc.includes('VIRTUAL_WINDOW_RADIUS'), true);
+  assert.equal(revealSrc.includes('CrateReelStrip'), true);
+  assert.equal(revealSrc.includes('startDeceleratingRouletteBed'), true);
+  assert.equal(revealSrc.includes('playCrateReelCrossingTick'), true);
+  assert.equal(revealSrc.includes('playCrateReelLockClunk'), true);
+  assert.equal(audioSrc.includes('decodeAudioData'), true);
+  assert.equal(audioSrc.includes('extractRouletteTickTransient'), true);
+  assert.equal(audioSrc.includes('startDeceleratingRouletteBed'), true);
+  assert.equal(audioSrc.includes('playCrateReelCrossingTick'), true);
+  assert.equal(cssSrc.includes('--reel-crate-size'), true);
+  assert.equal(cssSrc.includes('--reel-gap'), true);
+
+  // Pure 3D reel viewport subtree must contain zero preserve-3d flatteners
+  const reelVpStart = reelSrc.indexOf('className="sf-reel-viewport"');
+  const reelEdgeStart = reelSrc.indexOf('className="sf-reel-edge-vignette"');
+  assert.ok(reelVpStart > 0 && reelEdgeStart > reelVpStart);
+  const pureReel3d = reelSrc.slice(reelVpStart, reelEdgeStart);
+  for (const forbidden of ['filter', 'mix-blend-mode', 'clip-path', 'overflow-hidden']) {
+    assert.equal(pureReel3d.includes(forbidden), false, `Reel 3D subtree must not contain ${forbidden}`);
+  }
+
+  for (const [label, src] of [
+    ['CrateReelStrip.tsx', reelSrc],
+    ['crateReel.ts', fs.readFileSync(path.join(root, 'src/config/crateReel.ts'), 'utf8')],
+    ['SupplyCrateRevealModal.tsx', revealSrc],
+  ] as const) {
+    assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
+  }
+
+  // 6. Version bump & blue changelog highlights (Supply Crates, Audio, UI, Mobile)
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.9-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v169 = changelogMod.CHANGELOG[0];
+  assert.equal(v169.version, 'v0.16.9-alpha');
+  const segs = v169.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  assert.equal(
+    segs.some((s) => s.tone === 'combat'),
+    false,
+    'v0.16.9-alpha changelog must not highlight stray combat keywords in red'
+  );
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'Audio', 'UI', 'Mobile']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 
 

@@ -2538,6 +2538,8 @@ export default function App() {
       {activeCrateReveal && (
         <SupplyCrateRevealModal
           result={activeCrateReveal.result}
+          adminMode={adminMode}
+          adminCrateTestConfig={adminMode ? adminSandbox.crateTestConfig : undefined}
           biomassBeforeRoll={activeCrateReveal.biomassBeforeRoll}
           biomassAfterRoll={activeCrateReveal.biomassAfterRoll}
           openedFromStash={activeCrateReveal.openedFromStash}

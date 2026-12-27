@@ -2100,6 +2100,283 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   }
 }
 
+/* ============================================================================
+   CS:GO-Style Horizontal Supply Crate Reel (v0.16.9-alpha, pure preserve-3d)
+   ============================================================================ */
+.sf-reel-stage {
+  --crate-size: clamp(132px, 34vw, 196px);
+  --reel-crate-size: calc(var(--crate-size) * 0.68);
+  --reel-crate-half: calc(var(--reel-crate-size) / 2);
+  --reel-gap: clamp(18px, 4.2vw, 30px);
+  --crate-perspective: clamp(680px, 140vw, 1100px);
+  --reticle-color: var(--sf-accent-text);
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  pointer-events: none;
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .sf-reel-stage {
+    --crate-size: clamp(112px, 28vh, 148px);
+    --reel-gap: clamp(14px, 3.2vw, 22px);
+  }
+}
+
+.sf-reel-rail-frame {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100vw;
+  height: calc(var(--crate-size) * 1.08);
+  -webkit-transform: translate3d(-50%, -50%, 0);
+  transform: translate3d(-50%, -50%, 0);
+  border-top: 1px solid color-mix(in srgb, var(--sf-border-strong) 72%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--sf-border-strong) 72%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sf-bg) 56%, transparent) 0%,
+    color-mix(in srgb, var(--sf-surface-2) 26%, transparent) 50%,
+    color-mix(in srgb, var(--sf-bg) 56%, transparent) 100%
+  );
+  pointer-events: none;
+  will-change: opacity;
+}
+
+/* Sibling 2D floor reflection strip (outside preserve-3d so mobile depth stays unflattened) */
+.sf-reel-floor-track {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.sf-reel-slot-glow {
+  position: absolute;
+  width: calc(var(--reel-crate-size) * 1.24);
+  height: calc(var(--reel-crate-size) * 0.36);
+  margin-left: calc(var(--reel-crate-size) * -0.62);
+  margin-top: calc(var(--reel-crate-size) * 0.38);
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    color-mix(in srgb, var(--reel-tier-color) 54%, transparent) 0%,
+    color-mix(in srgb, var(--reel-tier-color) 20%, transparent) 52%,
+    transparent 80%
+  );
+  will-change: transform, opacity;
+}
+
+/* Pure unclipped 3D camera & track (zero overflow: hidden / filter / blend-mode / clip-path) */
+.sf-reel-viewport {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  pointer-events: none;
+  -webkit-perspective: var(--crate-perspective, 840px);
+  perspective: var(--crate-perspective, 840px);
+  -webkit-perspective-origin: 50% 50%;
+  perspective-origin: 50% 50%;
+}
+
+.sf-reel-track {
+  position: relative;
+  width: 0;
+  height: 0;
+  -webkit-transform-style: preserve-3d;
+  transform-style: preserve-3d;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.sf-reel-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--reel-crate-size);
+  height: var(--reel-crate-size);
+  margin-left: calc(var(--reel-crate-half) * -1);
+  margin-top: calc(var(--reel-crate-half) * -1);
+  -webkit-transform-style: preserve-3d;
+  transform-style: preserve-3d;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.sf-reel-crate-cube {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  -webkit-transform-style: preserve-3d;
+  transform-style: preserve-3d;
+  -webkit-transform: rotateX(-22deg) rotateY(32deg);
+  transform: rotateX(-22deg) rotateY(32deg);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.sf-reel-face {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: 4px;
+  border: 2px solid color-mix(in srgb, var(--reel-tier-color) 72%, var(--sf-border-strong));
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--sf-surface-3) 88%, var(--reel-tier-color) 18%) 0%,
+    var(--sf-surface-2) 50%,
+    color-mix(in srgb, var(--sf-surface) 84%, var(--sf-bg)) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--reel-tier-color) 42%, var(--sf-text) 20%),
+    inset 0 0 0 3px color-mix(in srgb, var(--sf-bg) 68%, var(--sf-surface)),
+    inset 0 0 10px color-mix(in srgb, var(--reel-tier-color) 24%, transparent);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.sf-reel-face--front {
+  -webkit-transform: translateZ(var(--reel-crate-half));
+  transform: translateZ(var(--reel-crate-half));
+}
+
+.sf-reel-face--top {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--sf-surface-3) 72%, var(--reel-tier-color) 28%) 0%,
+    var(--sf-surface-3) 56%,
+    var(--sf-surface-2) 100%
+  );
+  -webkit-transform: rotateX(90deg) translateZ(var(--reel-crate-half));
+  transform: rotateX(90deg) translateZ(var(--reel-crate-half));
+}
+
+.sf-reel-face--left {
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--sf-surface-2) 82%, var(--reel-tier-color) 18%) 0%,
+    var(--sf-surface) 54%,
+    color-mix(in srgb, var(--sf-bg) 82%, var(--sf-surface)) 100%
+  );
+  -webkit-transform: rotateY(-90deg) translateZ(var(--reel-crate-half));
+  transform: rotateY(-90deg) translateZ(var(--reel-crate-half));
+}
+
+.sf-reel-hazard {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  height: 7px;
+  border-radius: 2px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--reel-tier-color) 0px,
+    var(--reel-tier-color) 5px,
+    color-mix(in srgb, var(--sf-bg) 88%, var(--sf-surface)) 5px,
+    color-mix(in srgb, var(--sf-bg) 88%, var(--sf-surface)) 10px
+  );
+  border: 1px solid color-mix(in srgb, var(--sf-bg) 76%, var(--sf-border-strong));
+  pointer-events: none;
+}
+
+/* Sibling 2D tunnel edge fade so crates enter smoothly on left & exit on right without clipping 3D */
+.sf-reel-edge-vignette {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100vw;
+  height: calc(var(--crate-size) * 1.5);
+  -webkit-transform: translate3d(-50%, -50%, 0);
+  transform: translate3d(-50%, -50%, 0);
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sf-bg) 97%, var(--sf-backdrop)) 0%,
+    color-mix(in srgb, var(--sf-bg) 62%, transparent) 9%,
+    transparent 21%,
+    transparent 79%,
+    color-mix(in srgb, var(--sf-bg) 62%, transparent) 91%,
+    color-mix(in srgb, var(--sf-bg) 97%, var(--sf-backdrop)) 100%
+  );
+  will-change: opacity;
+}
+
+/* Crisp Center Vertical Laser & Tactical Bracket Selector Reticle */
+.sf-reel-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: calc(var(--crate-size) * 1.16);
+  -webkit-transform: translate3d(-50%, -50%, 0);
+  transform: translate3d(-50%, -50%, 0);
+  pointer-events: none;
+  z-index: 16;
+  will-change: transform, opacity;
+}
+
+.sf-reel-reticle-line {
+  position: absolute;
+  left: 50%;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    180deg,
+    var(--reticle-color) 0%,
+    color-mix(in srgb, var(--reticle-color) 76%, var(--sf-text)) 50%,
+    var(--reticle-color) 100%
+  );
+  box-shadow:
+    0 0 10px var(--reticle-color),
+    0 0 20px color-mix(in srgb, var(--reticle-color) 55%, transparent);
+  will-change: transform, opacity;
+}
+
+.sf-reel-reticle-bracket {
+  position: absolute;
+  left: 50%;
+  width: 18px;
+  height: 9px;
+  margin-left: -9px;
+  border-color: color-mix(in srgb, var(--reticle-color) 88%, var(--sf-text));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--reticle-color) 62%, transparent);
+  pointer-events: none;
+}
+
+.sf-reel-reticle-bracket--top {
+  top: 0;
+  border-top: 2.5px solid;
+  border-left: 2px solid;
+  border-right: 2px solid;
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+}
+
+.sf-reel-reticle-bracket--bottom {
+  bottom: 0;
+  border-bottom: 2.5px solid;
+  border-left: 2px solid;
+  border-right: 2px solid;
+  border-bottom-left-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .manual-aim-sweep,
   .manual-water-ripple,
