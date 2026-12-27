@@ -75,7 +75,7 @@ export const NextWavePreview: React.FC<NextWavePreviewProps> = ({
           {preview.enemies.slice(0, 5).map((enemy) => (
             <span
               key={enemy.enemyType}
-              className="w-2 h-2 rounded-full border border-black/35 shrink-0"
+              className="w-2 h-2 rounded-full border border-[var(--sf-border-strong)] shrink-0"
               style={{ backgroundColor: enemy.color }}
             />
           ))}

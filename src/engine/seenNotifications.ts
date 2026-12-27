@@ -4,6 +4,7 @@ import {
 } from '../config/account';
 import { CURRENT_VERSION } from '../config/changelog';
 import {
+  COLOUR_SETS,
   EFFECT_PACKS,
   ENEMY_SPRITE_PACKS,
   TURRET_SPRITE_PACKS,
@@ -205,6 +206,13 @@ export function collectActiveMenuNotifications(
     cosmetics.push({
       bucketId: 'cosmetics',
       itemId: `turret_pack:${pack.id}`,
+      subGroup: 'turrets',
+    });
+  }
+  for (const cs of COLOUR_SETS) {
+    cosmetics.push({
+      bucketId: 'cosmetics',
+      itemId: `colour_set:${cs.id}`,
       subGroup: 'turrets',
     });
   }

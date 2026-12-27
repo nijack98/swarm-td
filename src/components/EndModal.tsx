@@ -496,7 +496,7 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
               {getThemePalette(newlyUnlockedThemes[0]).swatches.map((hex, idx) => (
                 <span
                   key={idx}
-                  className="w-3 h-6 rounded-sm border border-black/25"
+                  className="w-3 h-6 rounded-sm border border-[var(--sf-border-strong)]"
                   style={{ backgroundColor: hex }}
                 />
               ))}

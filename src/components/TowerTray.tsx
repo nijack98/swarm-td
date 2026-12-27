@@ -262,12 +262,12 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
               }
               className={`relative flex flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 w-[68px] [@media(min-aspect-ratio:115/100)]:w-full min-h-[64px] transition-colors shrink-0 touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y ${
                 !unlocked
-                  ? 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] opacity-75 cursor-not-allowed'
+                  ? 'bg-[var(--sf-surface-3)]/80 border-[var(--sf-border)] opacity-65 cursor-not-allowed'
                   : isActive
                     ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-success-border)] ring-2 ring-[var(--sf-success-border)]'
                     : affordable
                       ? 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)] cursor-grab active:cursor-grabbing'
-                      : 'bg-[var(--sf-surface-2)] border-[var(--sf-border-strong)] opacity-85 cursor-grab'
+                      : 'bg-[var(--sf-surface-3)]/75 border-[var(--sf-border)] opacity-60 cursor-grab'
               }`}
             >
               {/* PC Hotkey 1-8 indicator (desktop only so mobile cards stay uncluttered) */}

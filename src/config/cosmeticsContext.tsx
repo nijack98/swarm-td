@@ -1,18 +1,25 @@
 import React, { createContext, useContext } from 'react';
 import { DEFAULT_EQUIPPED_COSMETICS } from './cosmetics';
-import { EquippedCosmetics } from './types';
+import { DEFAULT_THEME_ID } from './themes';
+import { EquippedCosmetics, ThemeId } from './types';
 
-export const CosmeticsContext = createContext<EquippedCosmetics>(
-  DEFAULT_EQUIPPED_COSMETICS
-);
+export interface CosmeticsContextValue extends EquippedCosmetics {
+  activeTheme?: ThemeId;
+  turretUpgradeRanks?: Record<string, number>;
+}
+
+export const CosmeticsContext = createContext<CosmeticsContextValue>({
+  ...DEFAULT_EQUIPPED_COSMETICS,
+  activeTheme: DEFAULT_THEME_ID,
+});
 
 export const CosmeticsProvider: React.FC<{
-  value: EquippedCosmetics;
+  value: CosmeticsContextValue;
   children: React.ReactNode;
 }> = ({ value, children }) => (
   <CosmeticsContext.Provider value={value}>{children}</CosmeticsContext.Provider>
 );
 
-export function useEquippedCosmetics(): EquippedCosmetics {
+export function useEquippedCosmetics(): CosmeticsContextValue {
   return useContext(CosmeticsContext);
 }

@@ -167,11 +167,11 @@ export const HighScoreModal: React.FC<HighScoreModalProps> = ({
                   <div
                     className={`w-8 h-8 rounded-lg flex items-center justify-center font-mono-num text-xs font-extrabold shrink-0 ${
                       idx === 0
-                        ? 'bg-emerald-500 text-slate-950'
+                        ? 'bg-[var(--sf-bio)] text-white'
                         : idx === 1
-                          ? 'bg-slate-300 text-slate-950'
+                          ? 'bg-[var(--sf-surface-3)] border border-[var(--sf-border-strong)] text-[var(--sf-text)]'
                           : idx === 2
-                            ? 'bg-amber-600 text-white'
+                            ? 'bg-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
                             : 'bg-[var(--sf-surface-3)] text-[var(--sf-text-muted)]'
                     }`}
                   >

@@ -33,6 +33,17 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
   const def = TOWER_BY_ID[towerId];
   const equipped = useEquippedCosmetics();
   const effectivePack: TurretSpritePackId = spritePackId ?? equipped.turretPack;
+  const effectiveTheme = themeId ?? equipped.activeTheme;
+  const ranksMap = equipped.turretUpgradeRanks;
+  const masteryLevel = ranksMap
+    ? (ranksMap[`${towerId}:damage`] ?? 0) +
+      (ranksMap[`${towerId}:fireRate`] ?? 0) +
+      (ranksMap[`${towerId}:secondary`] ?? 0)
+    : 0;
+  const dmgRank = trackRanks.damage;
+  const rofRank = trackRanks.fireRate;
+  const coreRank = trackRanks.coreStat;
+  const perkRank = trackRanks.uniquePerk;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -42,6 +53,12 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
 
     let rafId = 0;
     const startTs = performance.now();
+    const stableRanks: TowerTrackRanks = {
+      damage: dmgRank,
+      fireRate: rofRank,
+      coreStat: coreRank,
+      uniquePerk: perkRank,
+    };
 
     const draw = (now: number) => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -56,12 +73,11 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
       }
 
       const activeThemeAttr =
-        themeId ??
+        effectiveTheme ??
         (typeof document !== 'undefined'
           ? (document.documentElement.dataset.theme as ThemeId | undefined)
           : undefined);
       const palette = getThemePalette(activeThemeAttr);
-      const isLight = palette.isLight;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
@@ -84,10 +100,8 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
         ctx.stroke();
       }
 
-      // Crosshair axis lines
-      ctx.strokeStyle = isLight
-        ? 'rgba(15, 23, 42, 0.16)'
-        : 'rgba(148, 163, 184, 0.14)';
+      // Crosshair axis lines from theme palette
+      ctx.strokeStyle = palette.canvas.provingTick;
       ctx.beginPath();
       ctx.moveTo(cssW / 2, 6);
       ctx.lineTo(cssW / 2, cssH - 6);
@@ -112,22 +126,28 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
         x: 0,
         y: 0,
         towerId,
-        trackRanks,
+        trackRanks: stableRanks,
         angle: displayAngle,
         recoil: 0,
         visualTime: elapsed,
+        masteryLevel,
+        lod: 'high',
+        dprBucket: dpr,
         isSelected: false,
         isHovered: false,
         alpha: 1,
         previewHighlightTrack: previewTrack,
         showHitboxRing: true,
         spritePackId: effectivePack,
+        colourSetId: equipped.colourSet,
+        effectPackId: equipped.effectPack,
+        themeId: palette.id,
       });
       ctx.restore();
 
       // Subtle corner frame border matching active theme
       ctx.strokeStyle = previewTrack
-        ? 'rgba(245, 158, 11, 0.78)'
+        ? palette.canvas.rangeStroke
         : palette.canvas.perimeterStroke;
       ctx.lineWidth = previewTrack ? 2 : 1.25;
       ctx.strokeRect(0.75, 0.75, cssW - 1.5, cssH - 1.5);
@@ -137,7 +157,22 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
 
     rafId = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(rafId);
-  }, [towerId, def, trackRanks, previewTrack, angle, size, themeId, effectivePack]);
+  }, [
+    towerId,
+    def,
+    dmgRank,
+    rofRank,
+    coreRank,
+    perkRank,
+    previewTrack,
+    angle,
+    size,
+    effectiveTheme,
+    effectivePack,
+    equipped.colourSet,
+    equipped.effectPack,
+    masteryLevel,
+  ]);
 
   if (!def) return null;
 
@@ -147,7 +182,7 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
       style={{ width: size, height: size }}
       className={`relative rounded-lg overflow-hidden shrink-0 border transition-colors ${
         previewTrack
-          ? 'border-[var(--sf-accent)] shadow-[0_0_16px_rgba(245,158,11,0.22)]'
+          ? 'border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent-border)]'
           : 'border-[var(--sf-border-strong)]'
       }`}
     >

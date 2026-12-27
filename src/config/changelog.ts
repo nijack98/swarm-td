@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.17.0-alpha';
+export const CURRENT_VERSION = 'v0.17.1-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -308,6 +308,7 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Mobile',
   'UI',
   'Layout',
+  'Graphics',
   'Performance',
   'Viewport',
   'Field Manual',
@@ -451,6 +452,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.17.1-alpha',
+    stage: 'Alpha',
+    title: 'Visual & Effects Overhaul Pass 1 — 60 FPS Backdrop Cache, 12-Theme Match & 2.5D Turrets',
+    type: 'Update',
+    changes: [
+      'Performance: Cached full-viewport map backdrops and drift-free FPS pacing lock Light Mode at 60 FPS.',
+      'Graphics: Rebuilt all 16 live Turrets in 2.5D with cached bases, moving parts, and thermal heat glow.',
+      'Themes: Replaced flat dark lane traps and UI scrims with 2.5D housings matched across all 12 Themes.',
+      'Cosmetics: Added pluggable SpritePack, ColourSet, and EffectSet registries with 4 starter Colour Sets.',
+    ],
+  },
   {
     version: 'v0.17.0-alpha',
     stage: 'Alpha',

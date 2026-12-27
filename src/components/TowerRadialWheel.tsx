@@ -128,7 +128,7 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
                 onConfirmSpotlightReaim?.();
               }}
               aria-label="Lock spotlight direction"
-              className="flex items-center gap-1 min-h-[48px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold whitespace-nowrap"
+              className="flex items-center gap-1 min-h-[48px] px-3 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] text-xs font-extrabold whitespace-nowrap"
             >
               <Check className="w-4 h-4 stroke-[2.5] shrink-0" />
               <span>Lock</span>

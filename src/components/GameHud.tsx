@@ -416,7 +416,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
           <span
             aria-hidden="true"
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              hud.autoWave ? 'bg-emerald-400' : 'bg-slate-500'
+              hud.autoWave ? 'bg-emerald-400' : 'bg-[var(--sf-text-dim)]'
             }`}
           />
           <span>{hud.autoWave ? 'AUTO: ON' : 'AUTO: OFF'}</span>
@@ -485,8 +485,8 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
                   data-zero={hasBonus ? 'false' : 'true'}
                   className={`font-mono-num text-[10px] sm:text-xs px-1 py-0.5 rounded leading-none transition-colors ${
                     hasBonus
-                      ? 'bg-black/15 font-extrabold'
-                      : 'bg-black/20 opacity-75 font-semibold'
+                      ? 'bg-[var(--sf-surface)]/25 font-extrabold'
+                      : 'bg-[var(--sf-surface)]/20 opacity-80 font-semibold'
                   }`}
                 >
                   (+${hud.earlyCallBonus})

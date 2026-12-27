@@ -182,14 +182,14 @@ export const StarGlyph: React.FC<{
       : hardcore
         ? '#ef4444'
         : '#f59e0b'
-    : 'rgba(148, 163, 184, 0.14)';
+    : 'var(--sf-surface-3)';
   const strokeColor = filled
     ? endless
       ? '#e9d5ff'
       : hardcore
         ? '#fca5a5'
         : '#fde68a'
-    : '#475569';
+    : 'var(--sf-border-strong)';
   return (
     <svg viewBox="0 0 20 20" className={className} aria-hidden="true">
       <polygon
@@ -215,12 +215,12 @@ export const SwarmfrontEmblem: React.FC<{ className?: string }> = ({
     {/* Tactical hexagonal crest */}
     <polygon
       points="24,6 44,17 44,41 24,52 4,41 4,17"
-      fill="#151d26"
+      fill="var(--sf-surface-2)"
       stroke="var(--sf-accent)"
       strokeWidth="2.4"
     />
-    <polygon points="24,14 36,21 36,37 24,44 12,37 12,21" fill="#1e293b" />
-    <polygon points="29,29 18,22 21,29 18,36" fill="#ef4444" />
+    <polygon points="24,14 36,21 36,37 24,44 12,37 12,21" fill="var(--sf-surface-3)" />
+    <polygon points="29,29 18,22 21,29 18,36" fill="var(--sf-danger-text)" />
     <line x1="24" y1="6" x2="24" y2="14" stroke="var(--sf-accent)" strokeWidth="2" />
     <line x1="24" y1="44" x2="24" y2="52" stroke="var(--sf-accent)" strokeWidth="2" />
     {/* Wordmark */}

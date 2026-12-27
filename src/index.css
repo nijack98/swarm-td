@@ -658,40 +658,30 @@
     radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--sf-bg) 42%, transparent), transparent 72%);
 }
 
-/* Theme-aware subtle glass translucency for Main Menu surfaces */
+/* Theme-aware high-contrast translucent surfaces (NO backdrop-filter blur over live 60 FPS canvas) */
 .sf-glass-bar {
-  background-color: color-mix(in srgb, var(--sf-surface) 82%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: color-mix(in srgb, var(--sf-surface) 93%, transparent);
 }
 
 .sf-glass-subtle {
-  background-color: color-mix(in srgb, var(--sf-surface-2) 70%, transparent);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background-color: color-mix(in srgb, var(--sf-surface-2) 86%, transparent);
 }
 
-/* Gently lift opaque card, row, and control fills inside the Main Menu body so the live battle reads through */
+/* Gently lift card, row, and control fills inside the Main Menu body without expensive per-frame blur compositing */
 .sf-menu-backdrop [data-testid="menu-center-stage"] [class*="bg-[var(--sf-surface)]"] {
-  background-color: color-mix(in srgb, var(--sf-surface) 74%, transparent);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background-color: color-mix(in srgb, var(--sf-surface) 90%, transparent);
 }
 
 .sf-menu-backdrop [data-testid="menu-center-stage"] [class*="bg-[var(--sf-surface-2)]"] {
-  background-color: color-mix(in srgb, var(--sf-surface-2) 66%, transparent);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background-color: color-mix(in srgb, var(--sf-surface-2) 84%, transparent);
 }
 
 .sf-menu-backdrop [data-testid="menu-center-stage"] [class*="bg-[var(--sf-surface-3)]"] {
-  background-color: color-mix(in srgb, var(--sf-surface-3) 76%, transparent);
+  background-color: color-mix(in srgb, var(--sf-surface-3) 88%, transparent);
 }
 
 .sf-menu-backdrop [data-testid="menu-center-stage"] [class*="bg-[var(--sf-accent)]"] {
-  background-color: color-mix(in srgb, var(--sf-accent) 90%, transparent);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background-color: color-mix(in srgb, var(--sf-accent) 95%, transparent);
 }
 
 .font-display {
@@ -705,7 +695,7 @@
 
 .text-stroke-dark {
   paint-order: stroke fill;
-  -webkit-text-stroke: 3px rgba(9, 13, 18, 0.92);
+  -webkit-text-stroke: 3px var(--sf-bg);
 }
 
 @keyframes toastSlideIn {

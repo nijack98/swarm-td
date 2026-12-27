@@ -18,7 +18,7 @@ export function BarricadeSetupBar({
   return (
     <div
       data-testid="barricade-setup-bar"
-      className="shrink-0 z-30 w-full border-t border-[var(--sf-border-strong)] bg-[var(--sf-surface)]/98 backdrop-blur-md px-3 py-2.5 sm:px-5 sm:py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.28)]"
+      className="shrink-0 z-30 w-full border-t border-[var(--sf-border-strong)] bg-[var(--sf-surface)]/98 px-3 py-2.5 sm:px-5 sm:py-3 shadow-xl"
       style={{ paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))' }}
     >
       <div className="max-w-4xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">

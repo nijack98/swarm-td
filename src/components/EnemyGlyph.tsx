@@ -28,15 +28,15 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
   const effectivePack = getEnemySpritePack(enemyPackId ?? equipped.enemyPack);
   const usePack = Boolean(enemyId || enemyPackId);
   const fill = locked
-    ? '#1e293b'
+    ? 'var(--sf-surface-3)'
     : enemyId && usePack
       ? effectivePack.colorsById[enemyId] ?? color
       : color;
   const stroke = locked
-    ? '#475569'
+    ? 'var(--sf-border-strong)'
     : usePack && effectivePack.outlineStroke
       ? effectivePack.outlineStroke
-      : '#0b0f14';
+      : 'var(--sf-border-strong)';
   const shieldArcColor = usePack ? effectivePack.shieldArcColor : '#93c5fd';
   const medicCrossColor = usePack ? effectivePack.medicCrossColor : '#f8fafc';
   const hazmatCoreFill = usePack ? effectivePack.hazmatCoreFill : '#18181b';
@@ -126,7 +126,7 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
           <path
             d="M 27 8 A 14 14 0 0 1 27 32"
             fill="none"
-            stroke={locked ? '#475569' : shieldArcColor}
+            stroke={locked ? 'var(--sf-border-strong)' : shieldArcColor}
             strokeWidth="3.6"
             strokeLinecap="round"
           />

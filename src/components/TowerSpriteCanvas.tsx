@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useEquippedCosmetics } from '../config/cosmeticsContext';
 import { TOWER_BY_ID } from '../config/towers';
-import { TowerTrackRanks, TurretSpritePackId } from '../config/types';
+import { ColourSetId, ThemeId, TowerTrackRanks, TurretSpritePackId } from '../config/types';
 import { renderTowerSilhouette } from '../engine/towerRenderer';
 
 interface TowerSpriteCanvasProps {
@@ -16,11 +16,15 @@ interface TowerSpriteCanvasProps {
   locked?: boolean;
   /** Optional explicit Turret Sprite Pack override for preview cards. */
   spritePackId?: TurretSpritePackId;
+  /** Optional explicit Colour Set override for Cosmetics preview cards. */
+  colourSetId?: ColourSetId;
+  /** Optional explicit Theme override for preview cards. */
+  themeId?: ThemeId;
   className?: string;
 }
 
 /**
- * Single Source of Truth turret sprite component (`v0.9.5-alpha` / `v0.10.0-alpha`).
+ * Single Source of Truth turret sprite component (`v0.9.5-alpha` / `v0.17.1-alpha`).
  * Renders any tower at DPR sharpness by invoking the exact `renderTowerSilhouette`
  * Canvas 2D renderer used by SwarmEngine on the live battlefield — zero RAF loop.
  */
@@ -31,11 +35,21 @@ export const TowerSpriteCanvas: React.FC<TowerSpriteCanvasProps> = ({
   angle,
   locked = false,
   spritePackId,
+  colourSetId,
+  themeId,
   className = '',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const equipped = useEquippedCosmetics();
   const effectivePack: TurretSpritePackId = spritePackId ?? equipped.turretPack;
+  const effectiveColourSet: ColourSetId = colourSetId ?? equipped.colourSet;
+  const effectiveTheme = themeId ?? equipped.activeTheme;
+  const ranksMap = equipped.turretUpgradeRanks;
+  const masteryLevel = ranksMap
+    ? (ranksMap[`${towerId}:damage`] ?? 0) +
+      (ranksMap[`${towerId}:fireRate`] ?? 0) +
+      (ranksMap[`${towerId}:secondary`] ?? 0)
+    : 0;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -67,7 +81,7 @@ export const TowerSpriteCanvas: React.FC<TowerSpriteCanvasProps> = ({
     };
 
     const maxR = def.footprintRadius;
-    const scale = (px * 0.43) / Math.max(12, maxR);
+    const scale = (px * 0.415) / Math.max(12, maxR);
     const defaultAngle =
       def.archetype === 'barricade' ||
       def.archetype === 'cryo' ||
@@ -94,15 +108,32 @@ export const TowerSpriteCanvas: React.FC<TowerSpriteCanvasProps> = ({
       angle: angle ?? defaultAngle,
       recoil: 0,
       visualTime: 0,
+      masteryLevel,
+      lod: px >= 40 ? 'high' : 'low',
+      dprBucket: dpr,
       isSelected: false,
       isHovered: false,
       alpha: locked ? 0.65 : 1,
       showHitboxRing: false,
       spritePackId: effectivePack,
+      colourSetId: effectiveColourSet,
+      effectPackId: equipped.effectPack,
+      themeId: effectiveTheme,
     });
 
     ctx.restore();
-  }, [towerId, tier, size, angle, locked, effectivePack]);
+  }, [
+    towerId,
+    tier,
+    size,
+    angle,
+    locked,
+    effectivePack,
+    effectiveColourSet,
+    equipped.effectPack,
+    effectiveTheme,
+    masteryLevel,
+  ]);
 
   return (
     <canvas

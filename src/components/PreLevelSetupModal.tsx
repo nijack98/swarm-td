@@ -202,7 +202,7 @@ export const PreLevelSetupModal: React.FC<PreLevelSetupModalProps> = ({
       aria-modal="true"
       aria-label="Pre-Level Setup"
       data-testid="pre-level-setup-modal"
-      className="fixed inset-0 z-50 flex flex-col justify-between bg-[var(--sf-bg)]/84 backdrop-blur-sm p-2 sm:p-4 overflow-hidden select-none"
+      className="fixed inset-0 z-50 flex flex-col justify-between bg-[var(--sf-backdrop)] p-2 sm:p-4 overflow-hidden select-none"
     >
       {/* Top Header */}
       <div className="shrink-0 w-full max-w-4xl mx-auto rounded-2xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 py-2 sm:px-4 sm:py-2.5 shadow-xl flex items-center justify-between gap-2">

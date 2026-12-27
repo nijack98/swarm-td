@@ -23,8 +23,8 @@ export const AvatarBadge: React.FC<AvatarBadgeProps> = ({
   const def = getAvatarDef(avatarId);
 
   const renderGlyph = () => {
-    const a = locked ? '#64748b' : def.accent;
-    const s = locked ? '#475569' : def.secondary;
+    const a = locked ? 'var(--sf-text-muted)' : def.accent;
+    const s = locked ? 'var(--sf-text-dim)' : def.secondary;
     switch (avatarId) {
       case 'avatar_vanguard':
         return (
@@ -144,20 +144,20 @@ export const AvatarBadge: React.FC<AvatarBadgeProps> = ({
       style={{
         width: size,
         height: size,
-        backgroundColor: locked ? '#1e293b' : def.bg,
+        backgroundColor: locked ? 'var(--sf-surface-3)' : def.bg,
         borderColor: locked ? 'var(--sf-border)' : def.accent,
       }}
       className={`relative rounded-xl border-2 flex items-center justify-center overflow-hidden shrink-0 ${className}`}
     >
       <svg
         viewBox="0 0 64 64"
-        className={`w-full h-full ${locked ? 'opacity-30 grayscale' : ''}`}
+        className={`w-full h-full ${locked ? 'opacity-35 grayscale' : ''}`}
         aria-hidden="true"
       >
         {renderGlyph()}
       </svg>
       {locked && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/35">
+        <div className="absolute inset-0 flex items-center justify-center bg-[var(--sf-surface-2)]/70">
           <Lock className="w-4 h-4 text-[var(--sf-text-muted)]" />
         </div>
       )}

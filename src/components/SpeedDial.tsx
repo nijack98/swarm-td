@@ -267,7 +267,7 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
           onPointerCancel={handleDialPointerUp}
           className="absolute bottom-[calc(100%+10px)] left-0 z-40 w-[212px] h-[212px] rounded-full bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] shadow-2xl select-none touch-none"
           style={{
-            boxShadow: `0 16px 34px rgba(15, 23, 42, 0.28), 0 0 0 1px ${theme.glow}`,
+            boxShadow: `0 12px 28px ${theme.glow}, 0 0 0 1px ${theme.glow}`,
           }}
         >
           {/* SVG 270° Arc, Ticks, Needle & Active Knob */}

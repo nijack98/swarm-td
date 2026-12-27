@@ -610,6 +610,11 @@ export type ThemeId =
 export type ThemeUnlockType = 'default' | 'sector' | 'biomass';
 
 export type TurretSpritePackId = 'default' | 'carbon-ops';
+export type ColourSetId =
+  | 'theme-adaptive'
+  | 'hazard-amber'
+  | 'arctic-spec'
+  | 'crimson-siege';
 export type EffectPackId = 'default' | 'plasma-cyan' | 'crimson-overload';
 export type EnemySpritePackId = 'default' | 'cyber-swarm';
 
@@ -635,6 +640,7 @@ export type CloudAuthProviderId = 'local' | 'google' | 'apple';
 
 export interface EquippedCosmetics {
   turretPack: TurretSpritePackId;
+  colourSet: ColourSetId;
   effectPack: EffectPackId;
   enemyPack: EnemySpritePackId;
 }

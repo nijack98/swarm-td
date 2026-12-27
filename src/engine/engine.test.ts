@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.17.0-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.17.0-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.17.1-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.17.1-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 83);
+  assert.equal(CHANGELOG.length, 84);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.17.1-alpha',
       'v0.17.0-alpha',
       'v0.16.11-alpha',
       'v0.16.10-alpha',
@@ -4542,7 +4543,12 @@ test('v0.10.0-alpha 12 Colour Themes (Sectors 1-10), Light Themes & Cosmetic Pac
   }
   assert.deepEqual(
     sanitizeEquippedCosmetics({ turretPack: 'bad', effectPack: 'bad', enemyPack: 'bad' }),
-    { turretPack: 'default', effectPack: 'default', enemyPack: 'default' }
+    {
+      turretPack: 'default',
+      colourSet: 'theme-adaptive',
+      effectPack: 'default',
+      enemyPack: 'default',
+    }
   );
 
   // Cosmetic pack updates preserve save cleanly & never alter turret bounds
@@ -10059,10 +10065,9 @@ test('v0.17.0-alpha UI Shell Overhaul Phase 1: Slim Header, Desktop Rail, High-D
     assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
   }
 
-  // 6. Version Bump & Blue Changelog Highlights (`UI`, `Layout`, `Performance`)
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.17.0-alpha');
-  const v170 = changelogMod.CHANGELOG[0];
-  assert.equal(v170.version, 'v0.17.0-alpha');
+  // 6. Version History Entry & Blue Changelog Highlights (`UI`, `Layout`, `Performance`)
+  const v170 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.17.0-alpha');
+  assert.ok(v170, 'Expected v0.17.0-alpha entry in CHANGELOG');
   const segs170 = v170.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
@@ -10078,5 +10083,486 @@ test('v0.17.0-alpha UI Shell Overhaul Phase 1: Slim Header, Desktop Rail, High-D
     assert.equal(blueWords170.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.17.1-alpha Visual & Effects Overhaul Pass 1: Theme-Match Audit, Pluggable Packs, 2.5D Stamp Cache, Barrel Heat & Pooled VFX', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const themesMod = await import('../config/themes');
+  const cosmeticsMod = await import('../config/cosmetics');
+  const towersMod = await import('../config/towers');
+  const rendererMod = await import('./towerRenderer');
+  const poolsMod = await import('./pools');
+  const progMod = await import('./progression');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  // 1. Full-Game Theme-Match & Zero-shadowBlur Audit across DOM/CSS Shell + Canvas Renderers
+  const engineSrc = fs.readFileSync(path.join(root, 'src/engine/SwarmEngine.ts'), 'utf8');
+  const towerRendSrc = fs.readFileSync(path.join(root, 'src/engine/towerRenderer.ts'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+
+  // Verify zero executable ctx.shadowBlur assignments in entity/turret/canvas renderers
+  assert.equal(/\.\s*shadowBlur\s*=/.test(engineSrc), false, 'SwarmEngine.ts must not use ctx.shadowBlur');
+  assert.equal(/\.\s*shadowBlur\s*=/.test(towerRendSrc), false, 'towerRenderer.ts must not use ctx.shadowBlur');
+
+  // Verify 1:1 viewport backdrop cache & drift-compensated frame pacing exist in SwarmEngine
+  assert.equal(engineSrc.includes('ensureViewportBackdropCache'), true);
+  assert.equal(engineSrc.includes('lastPacedFrameTime'), true);
+  assert.equal(engineSrc.includes('resolveLiveCanvasThemePalette'), true);
+
+  // Verify zero forbidden hardcoded dark fills / legacy dark trap bars in SwarmEngine.ts
+  for (const forbidden of [
+    'rgba(24, 24, 27',
+    '#291a11',
+    '#1a2e05',
+    '#1e1b11',
+    '#292211',
+    '#151d26',
+    '#0b1018',
+  ]) {
+    assert.equal(
+      engineSrc.includes(forbidden),
+      false,
+      `SwarmEngine.ts must not contain hardcoded dark fill ${forbidden}`
+    );
+  }
+
+  // Verify UI & Shell surfaces have zero hardcoded dark bg-black/border-black/undefined tokens or canvas backdrop-blur
+  assert.equal(appSrc.includes('--sf-danger-bg'), false, 'App.tsx must not reference undefined --sf-danger-bg');
+  assert.equal(appSrc.includes('bg-amber-950'), false, 'App.tsx must use theme tokens instead of bg-amber-950');
+  const glassBarBlock = cssSrc.slice(
+    cssSrc.indexOf('.sf-glass-bar {'),
+    cssSrc.indexOf('}', cssSrc.indexOf('.sf-glass-bar {')) + 1
+  );
+  assert.equal(glassBarBlock.includes('backdrop-filter'), false, '.sf-glass-bar must not blur live canvas');
+
+  const auditedUiFiles = [
+    'src/App.tsx',
+    'src/components/CosmeticsPanel.tsx',
+    'src/components/TowerPreviewCanvas.tsx',
+    'src/components/TowerGlyph.tsx',
+    'src/components/TowerTray.tsx',
+    'src/components/BarricadeSetupBar.tsx',
+    'src/components/PreLevelSetupModal.tsx',
+    'src/components/GameHud.tsx',
+    'src/components/ResetProgressModal.tsx',
+    'src/components/HighScoreModal.tsx',
+    'src/components/EndModal.tsx',
+    'src/components/NextWavePreview.tsx',
+    'src/components/AvatarBadge.tsx',
+    'src/components/EnemyGlyph.tsx',
+    'src/components/SpeedDial.tsx',
+    'src/components/TowerRadialWheel.tsx',
+    'src/components/SupplyCrateRevealModal.tsx',
+  ];
+  for (const rel of auditedUiFiles) {
+    const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.equal(/\bbg-black\//.test(src), false, `${rel} must not use raw bg-black/* scrims`);
+    assert.equal(/\bborder-black\//.test(src), false, `${rel} must not use raw border-black/* borders`);
+    assert.equal(/#0b1018/i.test(src), false, `${rel} must not hardcode #0b1018 dark canvas fill`);
+  }
+
+  // Verify all 12 themes resolve complete 2.5D canvas tokens without missing fields
+  assert.equal(themesMod.THEME_LIST.length, 12);
+  for (const theme of themesMod.THEME_LIST) {
+    const resolved = themesMod.resolveLiveCanvasThemePalette(theme.id);
+    for (const key of [
+      'background',
+      'roadOuter',
+      'roadInner',
+      'padHousing',
+      'padRecess',
+      'padStroke',
+      'trapHousing',
+      'trapRecess',
+      'trapBlade',
+      'contactShadow',
+      'losShadow',
+      'uiSurface',
+      'uiText',
+      'turretBase',
+      'turretPlate',
+    ] as const) {
+      assert.ok(
+        typeof resolved[key] === 'string' && resolved[key].length > 0,
+        `Theme ${theme.id} missing resolved 2.5D canvas token ${key}`
+      );
+    }
+  }
+
+  // 2. Pluggable Customization Contracts: 4 Starter ColourSets, EffectSets & TurretSpritePack (Procedural + Atlas)
+  const starterColourIds = cosmeticsMod.COLOUR_SETS.map((c) => c.id);
+  assert.deepEqual(starterColourIds, [
+    'theme-adaptive',
+    'hazard-amber',
+    'arctic-spec',
+    'crimson-siege',
+  ]);
+  // Theme Adaptive automatically shifts turret base lightness between Light Mode ('daylight') and Dark Mode ('tactical-dark')
+  const daylightAdaptive = cosmeticsMod.resolveColourSetPalette(
+    'theme-adaptive',
+    'daylight',
+    '#f59e0b',
+    '#fbbf24'
+  );
+  const darkAdaptive = cosmeticsMod.resolveColourSetPalette(
+    'theme-adaptive',
+    'tactical-dark',
+    '#f59e0b',
+    '#fbbf24'
+  );
+  assert.notEqual(daylightAdaptive.base, darkAdaptive.base);
+  // Unknown ColourSet ID falls back safely to Theme Adaptive
+  assert.equal(cosmeticsMod.getColourSetDef('non-existent-colour-set').id, 'theme-adaptive');
+
+  // EffectSet registry & safe fallback
+  for (const fxId of ['default', 'plasma-cyan', 'crimson-overload'] as const) {
+    const fx = cosmeticsMod.getEffectSet(fxId);
+    assert.equal(fx.id, fxId);
+    assert.ok(fx.muzzleFlash.coreColor.length > 0);
+    assert.ok(fx.casings.brassColor.length > 0);
+    assert.ok(fx.steam.ventColor.length > 0);
+  }
+  assert.equal(cosmeticsMod.getEffectSet('unknown-fx-id').id, 'default');
+
+  // TurretSpritePack registry + Atlas SpritePack helper contract
+  assert.equal(rendererMod.getRegisteredTurretSpritePack('default').renderType, 'procedural');
+  assert.equal(rendererMod.getRegisteredTurretSpritePack('carbon-ops').id, 'carbon-ops');
+  assert.equal(rendererMod.getRegisteredTurretSpritePack('missing-pack-id').id, 'default');
+
+  let atlasDrawCalls = 0;
+  const fakeAtlasImg = { width: 256, height: 256 } as unknown as CanvasImageSource;
+  const atlasPack = rendererMod.createAtlasTurretSpritePack({
+    id: 'unit-test-atlas-v1',
+    label: 'Unit Test Atlas Pack',
+    version: '1.0.0',
+    atlasMeta: {
+      image: fakeAtlasImg,
+      frames: {
+        'vulcan:base': { x: 0, y: 0, w: 64, h: 64 },
+        'vulcan:head:2': { x: 64, y: 0, w: 64, h: 64 },
+      },
+    },
+  });
+  assert.equal(atlasPack.renderType, 'atlas');
+  rendererMod.registerTurretSpritePack(atlasPack);
+  assert.equal(rendererMod.getRegisteredTurretSpritePack('unit-test-atlas-v1').id, 'unit-test-atlas-v1');
+  assert.equal(cosmeticsMod.isTurretSpritePackId('unit-test-atlas-v1'), true);
+
+  // 3. Offscreen Static 2.5D Base-Stamp Cache Keys, Theme Invalidation, Bounded Memory & All 16 Live Turrets Rigged
+  const makeMock2dCtx = () =>
+    ({
+      save() {},
+      restore() {},
+      translate() {},
+      rotate() {},
+      scale() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      arc() {},
+      rect() {},
+      roundRect() {},
+      fill() {},
+      stroke() {},
+      fillRect() {},
+      strokeRect() {},
+      fillText() {},
+      clip() {},
+      setLineDash() {},
+      drawImage(img: unknown) {
+        if (img === fakeAtlasImg) atlasDrawCalls += 1;
+      },
+      createRadialGradient() {
+        return { addColorStop() {} };
+      },
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineDashOffset: 0,
+      globalAlpha: 1,
+      font: '',
+      textAlign: 'center',
+      textBaseline: 'middle',
+    }) as unknown as CanvasRenderingContext2D;
+
+  const keyDaylight = rendererMod.buildTowerBaseStampCacheKey({
+    spritePackId: 'default',
+    turretId: 'vulcan',
+    inRunTier: 2,
+    masteryTier: 1,
+    colourSetId: 'theme-adaptive',
+    themeId: 'daylight',
+    dprBucket: 2,
+  });
+  const keyDark = rendererMod.buildTowerBaseStampCacheKey({
+    spritePackId: 'default',
+    turretId: 'vulcan',
+    inRunTier: 2,
+    masteryTier: 1,
+    colourSetId: 'theme-adaptive',
+    themeId: 'tactical-dark',
+    dprBucket: 2,
+  });
+  const keyAmber = rendererMod.buildTowerBaseStampCacheKey({
+    spritePackId: 'default',
+    turretId: 'vulcan',
+    inRunTier: 2,
+    masteryTier: 1,
+    colourSetId: 'hazard-amber',
+    themeId: 'daylight',
+    dprBucket: 2,
+  });
+  assert.notEqual(keyDaylight, keyDark, 'Base-stamp cache key must vary by themeId');
+  assert.notEqual(keyDaylight, keyAmber, 'Base-stamp cache key must vary by colourSetId');
+
+  // Verify offscreen stamp baking, atlas blitting, all 16 live turrets (tiers 0..3, low/high LOD), traps/pads, & 192-entry LRU cap
+  const liveCombatTurrets = towersMod.TOWER_DEFS.filter((t) => t.placementType !== 'barricade');
+  assert.equal(liveCombatTurrets.length, 16, 'Expected all 16 live combat turrets to be present');
+
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  try {
+    (globalThis as { document?: unknown }).document = {
+      documentElement: { dataset: { theme: 'daylight' } },
+      createElement(tag: string) {
+        if (tag === 'canvas') {
+          return {
+            width: 64,
+            height: 64,
+            getContext: () => makeMock2dCtx(),
+          };
+        }
+        return {};
+      },
+    };
+
+    rendererMod.clearTowerStampCache();
+    assert.equal(rendererMod.getTowerStampCacheStats().size, 0);
+
+    const ctx = makeMock2dCtx();
+
+    // Test Atlas SpritePack blitting both base stamp and tier-2 head frame
+    rendererMod.renderTowerSilhouette(ctx, {
+      x: 50,
+      y: 50,
+      towerId: 'vulcan',
+      perkRank: 2,
+      angle: 0.5,
+      recoil: 0.4,
+      visualTime: 1.2,
+      spritePackId: 'unit-test-atlas-v1',
+      colourSetId: 'hazard-amber',
+      themeId: 'daylight',
+    });
+    assert.equal(atlasDrawCalls, 2, 'Atlas TurretSpritePack must blit base frame + tier head frame');
+
+    // Render every live turret across tiers 0..3 and both LODs ('low' & 'high') with barrelHeat & masteryLevel
+    for (const t of towersMod.TOWER_DEFS) {
+      for (const tier of [0, 1, 2, 3] as const) {
+        for (const lod of ['low', 'high'] as const) {
+          rendererMod.renderTowerSilhouette(ctx, {
+            x: 100,
+            y: 100,
+            towerId: t.id,
+            perkRank: tier,
+            trackRanks: { damage: 1 + tier, fireRate: 1 + tier, coreStat: 1 + tier, uniquePerk: tier },
+            angle: 0.75,
+            recoil: 0.5,
+            spinPhase: 1.8,
+            chargeLevel: 0.85,
+            barrelHeat: 0.9,
+            muzzleFlash: 0.6,
+            firing: true,
+            masteryLevel: tier * 6,
+            lod,
+            visualTime: 2.5,
+            colourSetId: 'theme-adaptive',
+            effectPackId: 'plasma-cyan',
+            themeId: 'daylight',
+          });
+        }
+      }
+    }
+
+    // Render 2.5D empty trap pads, spike strips (retracted + deployed), and slime strips across themes
+    const mockEdge = {
+      ax: 100,
+      ay: 100,
+      bx: 160,
+      by: 100,
+      length: 60,
+      ux: 1,
+      uy: 0,
+      nx: 0,
+      ny: 1,
+    };
+    for (const thId of ['daylight', 'tactical-dark', 'solar-paper', 'amber-crt'] as const) {
+      const pal = themesMod.resolveLiveCanvasThemePalette(thId);
+      const cs = cosmeticsMod.resolveColourSetPalette('theme-adaptive', thId, '#f59e0b', '#fbbf24');
+      rendererMod.renderEmptyTrapPad25D(ctx, {
+        isSnapped: false,
+        isRejected: false,
+        pulse: 0.5,
+        colourSet: cs,
+        canvasTheme: pal,
+      });
+      rendererMod.renderLaneSpikeStrip25D(ctx, mockEdge, 2, 0.85, cs, pal);
+      rendererMod.renderLaneSlimeStrip25D(ctx, mockEdge, 2, 3.1, cs, pal);
+    }
+
+    // Push > 220 distinct combinations into baseStampCache and confirm strict MAX_BASE_STAMP_CACHE_ENTRIES (192) bound
+    for (const th of themesMod.THEME_LIST) {
+      for (const cs of cosmeticsMod.COLOUR_SETS) {
+        for (const t of liveCombatTurrets.slice(0, 6)) {
+          rendererMod.renderTowerSilhouette(ctx, {
+            x: 0,
+            y: 0,
+            towerId: t.id,
+            perkRank: 1,
+            angle: 0,
+            visualTime: 0,
+            colourSetId: cs.id,
+            themeId: th.id,
+          });
+        }
+      }
+    }
+    const statsAfterFlood = rendererMod.getTowerStampCacheStats();
+    assert.ok(
+      statsAfterFlood.size <= rendererMod.MAX_BASE_STAMP_CACHE_ENTRIES,
+      `Stamp cache size ${statsAfterFlood.size} exceeded cap ${rendererMod.MAX_BASE_STAMP_CACHE_ENTRIES}`
+    );
+    assert.equal(statsAfterFlood.size, rendererMod.MAX_BASE_STAMP_CACHE_ENTRIES);
+
+    rendererMod.clearTowerStampCache();
+    assert.equal(rendererMod.getTowerStampCacheStats().size, 0);
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+    rendererMod.clearTowerStampCache();
+  }
+
+  // 4. Dynamic Barrel Heat Climb, Exponential Cooldown Clamping & Cryo Sub-Zero Frost Shift
+  const vulcanVis = rendererMod.createDefaultTurretVisualRuntime();
+  for (let i = 0; i < 30; i++) {
+    const res = rendererMod.stepTurretVisualState(vulcanVis, {
+      archetype: 'kinetic',
+      dt: 0.05,
+      firedThisStep: true,
+      firingContinuous: false,
+      cooldown: 0.05,
+      fireInterval: 0.1,
+    });
+    assert.equal(res.isColdFrost, false);
+  }
+  assert.equal(vulcanVis.barrelHeat, 1, 'Sustained firing must clamp barrelHeat cleanly at 1.0');
+  assert.ok(vulcanVis.spinSpeed > 10, 'Rotary vulcan barrel must spin up during sustained fire');
+
+  let emittedCooldownWisp = false;
+  let prevHeat = vulcanVis.barrelHeat;
+  for (let i = 0; i < 40; i++) {
+    const res = rendererMod.stepTurretVisualState(vulcanVis, {
+      archetype: 'kinetic',
+      dt: 0.1,
+      firedThisStep: false,
+      firingContinuous: false,
+      cooldown: 0,
+      fireInterval: 0.1,
+    });
+    if (res.emitVentWisp) emittedCooldownWisp = true;
+    assert.ok(vulcanVis.barrelHeat <= prevHeat, 'Cooldown barrelHeat must decay monotonically');
+    assert.ok(vulcanVis.barrelHeat >= 0 && vulcanVis.barrelHeat <= 1);
+    prevHeat = vulcanVis.barrelHeat;
+  }
+  assert.equal(emittedCooldownWisp, true, 'High-heat turret cooldown must emit heat-vent steam wisps');
+  assert.ok(vulcanVis.barrelHeat < 0.05, 'Exponential decay must cool turret back toward 0');
+
+  const cryoVis = rendererMod.createDefaultTurretVisualRuntime();
+  const cryoStep = rendererMod.stepTurretVisualState(cryoVis, {
+    archetype: 'cryo',
+    dt: 0.05,
+    firedThisStep: true,
+    firingContinuous: false,
+    cooldown: 0.5,
+    fireInterval: 0.8,
+  });
+  assert.equal(cryoStep.isColdFrost, true);
+  const cryoFrostGlow = rendererMod.resolveBarrelHeatColor('cryo', 0.95, daylightAdaptive);
+  const vulcanFireGlow = rendererMod.resolveBarrelHeatColor('kinetic', 0.95, daylightAdaptive);
+  assert.notEqual(cryoFrostGlow, vulcanFireGlow, 'Cryo must use sub-zero frost glow instead of fire-red heat');
+
+  // 5. SF1: Save Code & Migration Backwards Compatibility for New colourSet Field
+  const customSave = progMod.updateCosmeticsInSave(progMod.createDefaultSave(), {
+    turretPack: 'carbon-ops',
+    colourSet: 'crimson-siege',
+    effectPack: 'plasma-cyan',
+    enemyPack: 'cyber-swarm',
+  });
+  const exportedSf1 = progMod.exportSaveCode(customSave);
+  assert.equal(exportedSf1.startsWith('SF1:'), true);
+  const importedSf1 = progMod.importSaveCode(exportedSf1);
+  assert.equal(importedSf1.ok, true);
+  if (importedSf1.ok) {
+    assert.equal(importedSf1.save.cosmetics?.colourSet, 'crimson-siege');
+    assert.equal(importedSf1.save.cosmetics?.turretPack, 'carbon-ops');
+    assert.equal(importedSf1.save.cosmetics?.effectPack, 'plasma-cyan');
+  }
+
+  // Legacy save object missing colourSet migrates cleanly to 'theme-adaptive'
+  const legacyRawSave = {
+    ...progMod.createDefaultSave(),
+    cosmetics: {
+      turretPack: 'carbon-ops',
+      effectPack: 'crimson-overload',
+      enemyPack: 'default',
+    },
+  };
+  const migratedLegacy = progMod.migrateSaveData(legacyRawSave);
+  assert.equal(migratedLegacy.cosmetics?.colourSet, 'theme-adaptive');
+  assert.equal(migratedLegacy.cosmetics?.turretPack, 'carbon-ops');
+  assert.equal(migratedLegacy.cosmetics?.effectPack, 'crimson-overload');
+
+  // 6. Pooled VFX Particle Caps (Casings, Heat-Vent Steam Wisps & Impact Chips)
+  const pPool = new poolsMod.ParticlePool();
+  for (let i = 0; i < 260; i++) {
+    pPool.spawn(poolsMod.PARTICLE_CASING, 0, 0, 10, -10, 0.4, 2, 0);
+    pPool.spawn(poolsMod.PARTICLE_STEAM, 0, 0, 0, -12, 0.5, 3, 2);
+    pPool.spawn(poolsMod.PARTICLE_CHIP, 0, 0, 15, 15, 0.3, 2, 1);
+  }
+  assert.equal(pPool.countActiveByKind(poolsMod.PARTICLE_CASING), poolsMod.PARTICLE_CASING_CAP);
+  assert.equal(pPool.countActiveByKind(poolsMod.PARTICLE_STEAM), poolsMod.PARTICLE_STEAM_CAP);
+  assert.equal(pPool.countActiveByKind(poolsMod.PARTICLE_CHIP), poolsMod.PARTICLE_CHIP_CAP);
+
+  pPool.step(1.0);
+  assert.equal(pPool.countActiveByKind(poolsMod.PARTICLE_CASING), 0);
+  assert.equal(pPool.countActiveByKind(poolsMod.PARTICLE_STEAM), 0);
+  assert.equal(pPool.countActiveByKind(poolsMod.PARTICLE_CHIP), 0);
+  assert.equal(pPool.activeCount, 0);
+
+  // 7. v0.17.1-alpha Version Bump & Blue Changelog Highlights (`Graphics`, `Themes`, `Performance`, `Cosmetics`)
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.17.1-alpha');
+  const v171 = changelogMod.CHANGELOG[0];
+  assert.equal(v171.version, 'v0.17.1-alpha');
+  const segs171 = v171.changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  assert.equal(
+    segs171.some((s) => s.tone === 'combat'),
+    false,
+    'v0.17.1-alpha visual overhaul changelog must not highlight stray combat keywords in red'
+  );
+  const blueWords171 = new Set(
+    segs171.filter((s) => s.tone === 'system').map((s) => s.text)
+  );
+  for (const kw of ['Graphics', 'Themes', 'Performance', 'Cosmetics']) {
+    assert.equal(blueWords171.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 

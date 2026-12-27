@@ -48,13 +48,13 @@ function getButtonBorderClass(stage: HoldDangerStage, popTriggered: boolean): st
   }
   switch (stage) {
     case 'critical':
-      return 'border-red-400 bg-red-950 text-white';
+      return 'border-red-300 bg-red-700 text-white';
     case 'crimson':
-      return 'border-red-500 bg-red-950/90 text-red-50';
+      return 'border-red-400 bg-red-600 text-white';
     case 'orange':
-      return 'border-orange-500 bg-orange-950/85 text-orange-50';
+      return 'border-orange-400 bg-orange-600 text-white';
     case 'amber':
-      return 'border-amber-500 bg-amber-950/80 text-amber-100';
+      return 'border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] text-[var(--sf-warning-text)]';
     default:
       return 'border-[var(--sf-danger-border)] hover:border-red-500 bg-[var(--sf-danger-soft)] hover:bg-red-500/20 text-[var(--sf-danger-text)]';
   }

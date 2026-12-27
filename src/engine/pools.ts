@@ -371,6 +371,24 @@ export const PARTICLE_SPARK = 0;
 export const PARTICLE_FLAME = 1;
 export const PARTICLE_RING = 2;
 export const PARTICLE_ICE = 3;
+export const PARTICLE_CASING = 4;
+export const PARTICLE_STEAM = 5;
+export const PARTICLE_CHIP = 6;
+
+export const PARTICLE_CASING_CAP = 96;
+export const PARTICLE_STEAM_CAP = 80;
+export const PARTICLE_CHIP_CAP = 160;
+
+/** Strict per-kind active caps so late-game 2,000-swarm firefights never drop frames. */
+export const PARTICLE_KIND_CAPS: Readonly<Record<number, number>> = {
+  [PARTICLE_SPARK]: 640,
+  [PARTICLE_FLAME]: 420,
+  [PARTICLE_RING]: 220,
+  [PARTICLE_ICE]: 220,
+  [PARTICLE_CASING]: PARTICLE_CASING_CAP,
+  [PARTICLE_STEAM]: PARTICLE_STEAM_CAP,
+  [PARTICLE_CHIP]: PARTICLE_CHIP_CAP,
+};
 
 export const PARTICLE_PALETTE = [
   '#fbbf24', // 0: vulcan amber spark
@@ -397,7 +415,7 @@ export const PARTICLE_PALETTE = [
 ];
 
 /**
- * Zero-GC fixed ring-buffer particle pool.
+ * Zero-GC fixed ring-buffer particle pool with O(1) activeCount & strict per-kind caps.
  */
 export class ParticlePool {
   readonly capacity: number;
@@ -411,6 +429,10 @@ export class ParticlePool {
   readonly maxLife: Float32Array;
   readonly size: Float32Array;
   readonly colorIdx: Uint8Array;
+  readonly rot: Float32Array;
+  readonly vRot: Float32Array;
+  readonly activeByKind: Int32Array;
+  activeCount = 0;
   private cursor = 0;
 
   constructor(capacity = PARTICLE_POOL_CAPACITY) {
@@ -425,11 +447,22 @@ export class ParticlePool {
     this.maxLife = new Float32Array(capacity);
     this.size = new Float32Array(capacity);
     this.colorIdx = new Uint8Array(capacity);
+    this.rot = new Float32Array(capacity);
+    this.vRot = new Float32Array(capacity);
+    this.activeByKind = new Int32Array(16);
   }
 
   reset(): void {
     this.active.fill(0);
+    this.activeByKind.fill(0);
+    this.activeCount = 0;
     this.cursor = 0;
+  }
+
+  countActiveByKind(kind: number): number {
+    return kind >= 0 && kind < this.activeByKind.length
+      ? this.activeByKind[kind]
+      : 0;
   }
 
   spawn(
@@ -440,10 +473,30 @@ export class ParticlePool {
     vy: number,
     maxLife: number,
     size: number,
-    colorIdx: number
-  ): void {
+    colorIdx: number,
+    rot = 0,
+    vRot = 0
+  ): boolean {
+    const kindCap = PARTICLE_KIND_CAPS[kind] ?? this.capacity;
+    if (
+      kind >= 0 &&
+      kind < this.activeByKind.length &&
+      this.activeByKind[kind] >= kindCap
+    ) {
+      return false;
+    }
+
     const idx = this.cursor;
     this.cursor = (this.cursor + 1) % this.capacity;
+
+    if (this.active[idx] === 1) {
+      const prevKind = this.kind[idx];
+      if (prevKind >= 0 && prevKind < this.activeByKind.length) {
+        this.activeByKind[prevKind] = Math.max(0, this.activeByKind[prevKind] - 1);
+      }
+      this.activeCount = Math.max(0, this.activeCount - 1);
+    }
+
     this.active[idx] = 1;
     this.kind[idx] = kind;
     this.x[idx] = x;
@@ -454,6 +507,49 @@ export class ParticlePool {
     this.maxLife[idx] = maxLife;
     this.size[idx] = size;
     this.colorIdx[idx] = colorIdx;
+    this.rot[idx] = rot;
+    this.vRot[idx] = vRot;
+    if (kind >= 0 && kind < this.activeByKind.length) {
+      this.activeByKind[kind]++;
+    }
+    this.activeCount++;
+    return true;
+  }
+
+  step(dt: number): void {
+    if (this.activeCount <= 0) return;
+    const cap = this.capacity;
+    for (let i = 0; i < cap; i++) {
+      if (this.active[i] === 0) continue;
+      this.life[i] -= dt;
+      if (this.life[i] <= 0) {
+        this.active[i] = 0;
+        const k = this.kind[i];
+        if (k >= 0 && k < this.activeByKind.length) {
+          this.activeByKind[k] = Math.max(0, this.activeByKind[k] - 1);
+        }
+        this.activeCount = Math.max(0, this.activeCount - 1);
+        continue;
+      }
+      this.x[i] += this.vx[i] * dt;
+      this.y[i] += this.vy[i] * dt;
+      this.rot[i] += this.vRot[i] * dt;
+      const k = this.kind[i];
+      if (k === PARTICLE_CASING) {
+        // Slight ballistic drop + ground bounce drag on ejected brass casings
+        this.vy[i] += 65 * dt;
+        this.vx[i] *= 0.91;
+        this.vy[i] *= 0.91;
+        this.vRot[i] *= 0.94;
+      } else if (k === PARTICLE_STEAM) {
+        // Gentle buoyant thermal rise + drift expansion
+        this.vy[i] -= 18 * dt;
+        this.vx[i] *= 0.96;
+      } else if (k !== PARTICLE_FLAME) {
+        this.vx[i] *= 0.94;
+        this.vy[i] *= 0.94;
+      }
+    }
   }
 }
 

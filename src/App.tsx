@@ -1924,8 +1924,17 @@ export default function App() {
     return buildNextWavePreview(lvl, hud.wave, hud.mode);
   }, [activeCustomLevel, hud.levelId, hud.wave, hud.mode]);
 
+  const cosmeticsContextValue = useMemo(
+    () => ({
+      ...equippedCosmetics,
+      activeTheme: gameSettings.theme,
+      turretUpgradeRanks: effectiveSave.turretUpgradeRanks,
+    }),
+    [equippedCosmetics, gameSettings.theme, effectiveSave.turretUpgradeRanks]
+  );
+
   return (
-    <CosmeticsProvider value={equippedCosmetics}>
+    <CosmeticsProvider value={cosmeticsContextValue}>
       <main className="relative flex flex-col w-full h-full overflow-hidden bg-[var(--sf-canvas-bg)]">
       {/* Compact Top HUD Bar */}
       {showGameplayHud && (
@@ -1978,7 +1987,7 @@ export default function App() {
             !upgradeSheetOpen && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-10 ring-2 ring-inset ring-amber-400/55 bg-amber-950/[0.06]"
+                className="pointer-events-none absolute inset-0 z-10 ring-2 ring-inset ring-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)]/35"
               />
             )}
 
@@ -2055,7 +2064,7 @@ export default function App() {
             <div
               role="alert"
               data-testid="boss-spawn-warning"
-              className="pointer-events-none absolute top-14 sm:top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 rounded-lg border bg-[var(--sf-danger-bg)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shadow-xl font-mono-num text-[11px] sm:text-xs font-extrabold uppercase tracking-widest animate-pulse whitespace-nowrap"
+              className="pointer-events-none absolute top-14 sm:top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 rounded-lg border bg-[var(--sf-surface)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shadow-xl font-mono-num text-[11px] sm:text-xs font-extrabold uppercase tracking-widest animate-pulse whitespace-nowrap"
             >
               <span className="w-2 h-2 rounded-full bg-[var(--sf-danger-text)]" />
               <span>BOSS INCOMING · {hud.bossWarning.name}</span>
@@ -2377,7 +2386,7 @@ export default function App() {
           aria-label="Restart level confirmation"
           data-testid="quick-restart-confirm-modal"
           onClick={() => setConfirmingQuickRestart(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--sf-backdrop)] backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--sf-backdrop)]"
         >
           <div
             onClick={(e) => e.stopPropagation()}

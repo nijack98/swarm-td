@@ -55,6 +55,60 @@ export interface CanvasThemePalette {
   spawnHazardDark: string;
   corePadOuter: string;
   corePadRecess: string;
+  /** Unified theme-adaptive 2.5D turret, trap, pad, selection & callout tokens (v0.17.1-alpha). */
+  uiSurface?: string;
+  uiSurface2?: string;
+  uiText?: string;
+  uiTextMuted?: string;
+  uiBorder?: string;
+  accent?: string;
+  secondary?: string;
+  danger?: string;
+  success?: string;
+  warning?: string;
+  selectionRing?: string;
+  footprintRing?: string;
+  padHousing?: string;
+  padRecess?: string;
+  padStroke?: string;
+  trapHousing?: string;
+  trapRecess?: string;
+  trapBlade?: string;
+  turretBase?: string;
+  turretBaseDark?: string;
+  turretBaseLight?: string;
+  turretPlate?: string;
+  turretMetal?: string;
+  turretMetalEdge?: string;
+  contactShadow?: string;
+}
+
+export interface ResolvedCanvasThemeTokens {
+  uiSurface: string;
+  uiSurface2: string;
+  uiText: string;
+  uiTextMuted: string;
+  uiBorder: string;
+  accent: string;
+  secondary: string;
+  danger: string;
+  success: string;
+  warning: string;
+  selectionRing: string;
+  footprintRing: string;
+  padHousing: string;
+  padRecess: string;
+  padStroke: string;
+  trapHousing: string;
+  trapRecess: string;
+  trapBlade: string;
+  turretBase: string;
+  turretBaseDark: string;
+  turretBaseLight: string;
+  turretPlate: string;
+  turretMetal: string;
+  turretMetalEdge: string;
+  contactShadow: string;
 }
 
 export interface ThemePalette {
@@ -903,4 +957,413 @@ export function applyThemeToDocument(themeId: ThemeId): void {
   const palette = getThemePalette(themeId);
   document.documentElement.dataset.theme = palette.id;
   document.documentElement.style.colorScheme = palette.isLight ? 'light' : 'dark';
+  liveCanvasThemeCache.clear();
+}
+
+const THEME_25D_PRESETS: Record<ThemeId, ResolvedCanvasThemeTokens> = {
+  'tactical-dark': {
+    uiSurface: '#101822',
+    uiSurface2: '#131d29',
+    uiText: '#e8eef5',
+    uiTextMuted: '#94a3b8',
+    uiBorder: 'rgba(71, 85, 105, 0.9)',
+    accent: '#f97316',
+    secondary: '#38bdf8',
+    danger: '#f87171',
+    success: '#34d399',
+    warning: '#fbbf24',
+    selectionRing: '#f8fafc',
+    footprintRing: 'rgba(148, 163, 184, 0.46)',
+    padHousing: '#1e2c3b',
+    padRecess: '#131d28',
+    padStroke: '#38bdf8',
+    trapHousing: '#273647',
+    trapRecess: '#121a24',
+    trapBlade: '#e2e8f0',
+    turretBase: '#1e2b3a',
+    turretBaseDark: '#101822',
+    turretBaseLight: '#475c73',
+    turretPlate: '#2a3b4f',
+    turretMetal: '#94a3b8',
+    turretMetalEdge: '#0b1016',
+    contactShadow: 'rgba(2, 6, 12, 0.46)',
+  },
+  daylight: {
+    uiSurface: '#ffffff',
+    uiSurface2: '#f4f7fb',
+    uiText: '#0f172a',
+    uiTextMuted: '#475569',
+    uiBorder: 'rgba(100, 116, 139, 0.78)',
+    accent: '#ea580c',
+    secondary: '#0284c7',
+    danger: '#dc2626',
+    success: '#059669',
+    warning: '#d97706',
+    selectionRing: '#0f172a',
+    footprintRing: 'rgba(15, 23, 42, 0.4)',
+    padHousing: '#b2c2d4',
+    padRecess: '#d7e2ee',
+    padStroke: '#0284c7',
+    trapHousing: '#8fa3b8',
+    trapRecess: '#475569',
+    trapBlade: '#f8fafc',
+    turretBase: '#b8c7d8',
+    turretBaseDark: '#7c90a6',
+    turretBaseLight: '#f8fafc',
+    turretPlate: '#d2deeb',
+    turretMetal: '#64748b',
+    turretMetalEdge: '#1e293b',
+    contactShadow: 'rgba(15, 23, 42, 0.24)',
+  },
+  'amber-crt': {
+    uiSurface: '#191208',
+    uiSurface2: '#21180b',
+    uiText: '#fef3c7',
+    uiTextMuted: '#d9a04b',
+    uiBorder: 'rgba(217, 119, 6, 0.72)',
+    accent: '#f59e0b',
+    secondary: '#a3e635',
+    danger: '#f87171',
+    success: '#a3e635',
+    warning: '#fbbf24',
+    selectionRing: '#fef3c7',
+    footprintRing: 'rgba(251, 191, 36, 0.44)',
+    padHousing: '#302210',
+    padRecess: '#1d1408',
+    padStroke: '#fbbf24',
+    trapHousing: '#3b2a14',
+    trapRecess: '#1a1207',
+    trapBlade: '#fde68a',
+    turretBase: '#2e2110',
+    turretBaseDark: '#171006',
+    turretBaseLight: '#6b4d23',
+    turretPlate: '#3d2c15',
+    turretMetal: '#d6b37c',
+    turretMetalEdge: '#120c04',
+    contactShadow: 'rgba(4, 2, 0, 0.5)',
+  },
+  'arctic-slate': {
+    uiSurface: '#132132',
+    uiSurface2: '#18293d',
+    uiText: '#f0f9ff',
+    uiTextMuted: '#8cb2d4',
+    uiBorder: 'rgba(125, 211, 252, 0.55)',
+    accent: '#06b6d4',
+    secondary: '#93c5fd',
+    danger: '#fb7185',
+    success: '#34d399',
+    warning: '#fbbf24',
+    selectionRing: '#f0f9ff',
+    footprintRing: 'rgba(125, 211, 252, 0.44)',
+    padHousing: '#21354b',
+    padRecess: '#142334',
+    padStroke: '#22d3ee',
+    trapHousing: '#294059',
+    trapRecess: '#132030',
+    trapBlade: '#e0f2fe',
+    turretBase: '#203449',
+    turretBaseDark: '#111d2b',
+    turretBaseLight: '#4e7194',
+    turretPlate: '#2b4560',
+    turretMetal: '#93c5fd',
+    turretMetalEdge: '#0b1420',
+    contactShadow: 'rgba(4, 10, 18, 0.48)',
+  },
+  'night-ops': {
+    uiSurface: '#09100c',
+    uiSurface2: '#0e1812',
+    uiText: '#e6f9ed',
+    uiTextMuted: '#76b88e',
+    uiBorder: 'rgba(74, 222, 128, 0.52)',
+    accent: '#22c55e',
+    secondary: '#34d399',
+    danger: '#f87171',
+    success: '#4ade80',
+    warning: '#fbbf24',
+    selectionRing: '#dcfce7',
+    footprintRing: 'rgba(74, 222, 128, 0.44)',
+    padHousing: '#132419',
+    padRecess: '#0a140e',
+    padStroke: '#4ade80',
+    trapHousing: '#182e20',
+    trapRecess: '#09120c',
+    trapBlade: '#bbf7d0',
+    turretBase: '#122218',
+    turretBaseDark: '#070f0a',
+    turretBaseLight: '#2d573d',
+    turretPlate: '#1a3022',
+    turretMetal: '#86efac',
+    turretMetalEdge: '#030704',
+    contactShadow: 'rgba(0, 0, 0, 0.58)',
+  },
+  'crimson-forge': {
+    uiSurface: '#1d1012',
+    uiSurface2: '#261518',
+    uiText: '#fef2f2',
+    uiTextMuted: '#e5989b',
+    uiBorder: 'rgba(248, 113, 113, 0.56)',
+    accent: '#ef4444',
+    secondary: '#f59e0b',
+    danger: '#fb7185',
+    success: '#34d399',
+    warning: '#fbbf24',
+    selectionRing: '#fef2f2',
+    footprintRing: 'rgba(248, 113, 113, 0.44)',
+    padHousing: '#331a1e',
+    padRecess: '#1f0f12',
+    padStroke: '#f87171',
+    trapHousing: '#3d1f24',
+    trapRecess: '#1c0c0f',
+    trapBlade: '#fecaca',
+    turretBase: '#30181c',
+    turretBaseDark: '#190b0d',
+    turretBaseLight: '#6e3840',
+    turretPlate: '#402026',
+    turretMetal: '#fda4af',
+    turretMetalEdge: '#110607',
+    contactShadow: 'rgba(8, 2, 3, 0.54)',
+  },
+  'cobalt-fleet': {
+    uiSurface: '#0f1a36',
+    uiSurface2: '#152347',
+    uiText: '#eff6ff',
+    uiTextMuted: '#93b7e8',
+    uiBorder: 'rgba(147, 197, 253, 0.56)',
+    accent: '#3b82f6',
+    secondary: '#14b8a6',
+    danger: '#fb7185',
+    success: '#2dd4bf',
+    warning: '#fbbf24',
+    selectionRing: '#eff6ff',
+    footprintRing: 'rgba(147, 197, 253, 0.44)',
+    padHousing: '#1c2f5c',
+    padRecess: '#111d3b',
+    padStroke: '#60a5fa',
+    trapHousing: '#233a70',
+    trapRecess: '#101b38',
+    trapBlade: '#dbeafe',
+    turretBase: '#1b2d57',
+    turretBaseDark: '#0d1730',
+    turretBaseLight: '#4366ad',
+    turretPlate: '#243c73',
+    turretMetal: '#93c5fd',
+    turretMetalEdge: '#070d1d',
+    contactShadow: 'rgba(2, 5, 14, 0.54)',
+  },
+  'sandstorm-tan': {
+    uiSurface: '#fbf6eb',
+    uiSurface2: '#f1e7d3',
+    uiText: '#271a0e',
+    uiTextMuted: '#694d31',
+    uiBorder: 'rgba(100, 68, 34, 0.68)',
+    accent: '#c2410c',
+    secondary: '#0f766e',
+    danger: '#b91c1c',
+    success: '#047857',
+    warning: '#b45309',
+    selectionRing: '#271a0e',
+    footprintRing: 'rgba(44, 30, 16, 0.4)',
+    padHousing: '#bfa884',
+    padRecess: '#ded0b6',
+    padStroke: '#0f766e',
+    trapHousing: '#a18963',
+    trapRecess: '#5c4529',
+    trapBlade: '#fbf6eb',
+    turretBase: '#c2ad8c',
+    turretBaseDark: '#8c7350',
+    turretBaseLight: '#fbf6eb',
+    turretPlate: '#d9c7a9',
+    turretMetal: '#6e563a',
+    turretMetalEdge: '#271a0e',
+    contactShadow: 'rgba(44, 30, 16, 0.26)',
+  },
+  ultraviolet: {
+    uiSurface: '#170f29',
+    uiSurface2: '#201538',
+    uiText: '#faf5ff',
+    uiTextMuted: '#c09de6',
+    uiBorder: 'rgba(192, 132, 252, 0.58)',
+    accent: '#a855f7',
+    secondary: '#ec4899',
+    danger: '#fb7185',
+    success: '#34d399',
+    warning: '#fbbf24',
+    selectionRing: '#faf5ff',
+    footprintRing: 'rgba(216, 180, 254, 0.44)',
+    padHousing: '#281a45',
+    padRecess: '#170e29',
+    padStroke: '#c084fc',
+    trapHousing: '#322057',
+    trapRecess: '#160d29',
+    trapBlade: '#f3e8ff',
+    turretBase: '#261842',
+    turretBaseDark: '#130b24',
+    turretBaseLight: '#5e3f99',
+    turretPlate: '#332159',
+    turretMetal: '#d8b4fe',
+    turretMetalEdge: '#0b0714',
+    contactShadow: 'rgba(4, 1, 9, 0.56)',
+  },
+  'biohazard-olive': {
+    uiSurface: '#181f10',
+    uiSurface2: '#212a16',
+    uiText: '#f7fee7',
+    uiTextMuted: '#a3c278',
+    uiBorder: 'rgba(163, 230, 53, 0.54)',
+    accent: '#84cc16',
+    secondary: '#eab308',
+    danger: '#f87171',
+    success: '#a3e635',
+    warning: '#facc15',
+    selectionRing: '#f7fee7',
+    footprintRing: 'rgba(190, 242, 100, 0.44)',
+    padHousing: '#28331a',
+    padRecess: '#181f0f',
+    padStroke: '#a3e635',
+    trapHousing: '#313f20',
+    trapRecess: '#161d0d',
+    trapBlade: '#ecfccb',
+    turretBase: '#263019',
+    turretBaseDark: '#13180c',
+    turretBaseLight: '#566b38',
+    turretPlate: '#334221',
+    turretMetal: '#bef264',
+    turretMetalEdge: '#0c1008',
+    contactShadow: 'rgba(4, 6, 2, 0.54)',
+  },
+  'solar-paper': {
+    uiSurface: '#ffffff',
+    uiSurface2: '#f1f6ff',
+    uiText: '#0f2348',
+    uiTextMuted: '#3b5b92',
+    uiBorder: 'rgba(37, 99, 235, 0.58)',
+    accent: '#2563eb',
+    secondary: '#0891b2',
+    danger: '#dc2626',
+    success: '#059669',
+    warning: '#d97706',
+    selectionRing: '#0f2348',
+    footprintRing: 'rgba(15, 35, 72, 0.4)',
+    padHousing: '#b0c7eb',
+    padRecess: '#dae7fc',
+    padStroke: '#2563eb',
+    trapHousing: '#89a8d9',
+    trapRecess: '#3b5b92',
+    trapBlade: '#ffffff',
+    turretBase: '#b4caec',
+    turretBaseDark: '#7999cc',
+    turretBaseLight: '#ffffff',
+    turretPlate: '#cfe0fa',
+    turretMetal: '#496da6',
+    turretMetalEdge: '#0f2348',
+    contactShadow: 'rgba(15, 35, 72, 0.24)',
+  },
+  'obsidian-gold': {
+    uiSurface: '#121215',
+    uiSurface2: '#19191e',
+    uiText: '#fefce8',
+    uiTextMuted: '#c9b97e',
+    uiBorder: 'rgba(250, 204, 21, 0.56)',
+    accent: '#eab308',
+    secondary: '#cbd5e1',
+    danger: '#f87171',
+    success: '#34d399',
+    warning: '#facc15',
+    selectionRing: '#fef08a',
+    footprintRing: 'rgba(250, 204, 21, 0.44)',
+    padHousing: '#222229',
+    padRecess: '#131317',
+    padStroke: '#eab308',
+    trapHousing: '#2a2a33',
+    trapRecess: '#111115',
+    trapBlade: '#fef9c3',
+    turretBase: '#202027',
+    turretBaseDark: '#0e0e12',
+    turretBaseLight: '#524e3a',
+    turretPlate: '#2b2b34',
+    turretMetal: '#e2e8f0',
+    turretMetalEdge: '#070708',
+    contactShadow: 'rgba(0, 0, 0, 0.6)',
+  },
+};
+
+const liveCanvasThemeCache = new Map<
+  ThemeId,
+  CanvasThemePalette & ResolvedCanvasThemeTokens
+>();
+
+export function clearLiveCanvasThemeCache(): void {
+  liveCanvasThemeCache.clear();
+}
+
+/**
+ * Resolves a unified Battlefield Canvas palette combining THEME_PALETTES[id].canvas,
+ * 2.5D turret/trap/pad tokens, and live `--sf-*` CSS custom properties when mounted
+ * in the DOM (cached per ThemeId so zero getComputedStyle calls run inside 60 FPS loops).
+ */
+export function resolveLiveCanvasThemePalette(
+  themeId?: unknown
+): CanvasThemePalette & ResolvedCanvasThemeTokens {
+  const palette = getThemePalette(themeId);
+  const id = palette.id;
+  const cached = liveCanvasThemeCache.get(id);
+  if (cached) return cached;
+
+  const preset = THEME_25D_PRESETS[id];
+  let uiSurface = preset.uiSurface;
+  let uiSurface2 = preset.uiSurface2;
+  let uiText = preset.uiText;
+  let uiTextMuted = preset.uiTextMuted;
+  let uiBorder = preset.uiBorder;
+  let accent = preset.accent;
+  let secondary = preset.secondary;
+  let danger = preset.danger;
+  let success = preset.success;
+  let warning = preset.warning;
+
+  if (
+    typeof window !== 'undefined' &&
+    typeof document !== 'undefined' &&
+    typeof window.getComputedStyle === 'function' &&
+    document.documentElement?.dataset?.theme === id
+  ) {
+    const cs = window.getComputedStyle(document.documentElement);
+    const readVar = (name: string, fallback: string): string => {
+      const v = cs.getPropertyValue(name)?.trim();
+      return v ? v : fallback;
+    };
+    uiSurface = readVar('--sf-surface', uiSurface);
+    uiSurface2 = readVar('--sf-surface-2', uiSurface2);
+    uiText = readVar('--sf-text', uiText);
+    uiTextMuted = readVar('--sf-text-muted', uiTextMuted);
+    uiBorder = readVar('--sf-border-strong', uiBorder);
+    accent = readVar('--sf-accent', accent);
+    secondary = readVar('--sf-secondary', secondary);
+    danger = readVar('--sf-danger-text', danger);
+    success = readVar('--sf-success-text', success);
+    warning = readVar('--sf-warning-text', warning);
+  }
+
+  const resolved: CanvasThemePalette & ResolvedCanvasThemeTokens = {
+    ...palette.canvas,
+    ...preset,
+    uiSurface,
+    uiSurface2,
+    uiText,
+    uiTextMuted,
+    uiBorder,
+    accent,
+    secondary,
+    danger,
+    success,
+    warning,
+  };
+
+  if (
+    typeof document === 'undefined' ||
+    document.documentElement?.dataset?.theme === id
+  ) {
+    liveCanvasThemeCache.set(id, resolved);
+  }
+  return resolved;
 }

@@ -18,6 +18,7 @@ import {
   sanitizeUsername,
 } from '../config/account';
 import {
+  COLOUR_SETS,
   ENEMY_SPRITE_PACKS,
   EFFECT_PACKS,
   TURRET_SPRITE_PACKS,
@@ -283,7 +284,7 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                       {theme.swatches.map((hex, i) => (
                         <span
                           key={i}
-                          className={`h-4 flex-1 rounded border border-black/25 ${
+                          className={`h-4 flex-1 rounded border border-[var(--sf-border-strong)] ${
                             unlocked ? '' : 'grayscale opacity-70'
                           }`}
                           style={{ backgroundColor: hex }}
@@ -325,92 +326,195 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
         </section>
       )}
 
-      {/* 2. TURRET SPRITE PACKS */}
+      {/* 2. TURRET SPRITE PACKS & COLOUR SETS */}
       {subTab === 'turrets' && (
-        <section data-testid="cosmetics-turrets-section" className="space-y-3">
-          <p className="text-xs text-[var(--sf-text-muted)] px-0.5">
-            Swap turret hull styling across the battlefield, build bar, Armory, and previews.
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {TURRET_SPRITE_PACKS.map((pack) => {
-              const active = equipped.turretPack === pack.id;
-              const unseen = isMenuNotificationItemUnseen(
-                notifSource,
-                'cosmetics',
-                `turret_pack:${pack.id}`
-              );
-              return (
-                <button
-                  key={pack.id}
-                  type="button"
-                  data-testid={`cosmetics-turret-pack-${pack.id}`}
-                  aria-pressed={active}
-                  onMouseEnter={() => {
-                    if (isPcHoverClear && unseen) {
+        <section data-testid="cosmetics-turrets-section" className="space-y-5">
+          <div className="space-y-2.5">
+            <div className="px-0.5">
+              <h3 className="font-display text-sm font-extrabold uppercase tracking-wider text-[var(--sf-text)]">
+                2.5D Turret Sprite Packs
+              </h3>
+              <p className="text-xs text-[var(--sf-text-muted)]">
+                Swap articulated turret hull geometry across the battlefield, build bar, Armory, and previews.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {TURRET_SPRITE_PACKS.map((pack) => {
+                const active = equipped.turretPack === pack.id;
+                const unseen = isMenuNotificationItemUnseen(
+                  notifSource,
+                  'cosmetics',
+                  `turret_pack:${pack.id}`
+                );
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    data-testid={`cosmetics-turret-pack-${pack.id}`}
+                    aria-pressed={active}
+                    onMouseEnter={() => {
+                      if (isPcHoverClear && unseen) {
+                        onMarkNotificationSeen?.('cosmetics', `turret_pack:${pack.id}`);
+                      }
+                    }}
+                    onClick={() => {
+                      playTap();
                       onMarkNotificationSeen?.('cosmetics', `turret_pack:${pack.id}`);
-                    }
-                  }}
-                  onClick={() => {
-                    playTap();
-                    onMarkNotificationSeen?.('cosmetics', `turret_pack:${pack.id}`);
-                    onUpdateCosmetics({ turretPack: pack.id });
-                  }}
-                  className={`flex flex-col gap-3 p-4 rounded-2xl border text-left transition-all min-h-[140px] ${
-                    active
-                      ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
-                      : unseen
-                        ? 'bg-[var(--sf-surface)] border-[var(--sf-accent)]'
-                        : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-display text-lg font-extrabold text-[var(--sf-text)]">
-                        {pack.name}
+                      onUpdateCosmetics({ turretPack: pack.id });
+                    }}
+                    className={`flex flex-col gap-3 p-4 rounded-2xl border text-left transition-all min-h-[140px] ${
+                      active
+                        ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
+                        : unseen
+                          ? 'bg-[var(--sf-surface)] border-[var(--sf-accent)]'
+                          : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-display text-lg font-extrabold text-[var(--sf-text)]">
+                          {pack.name}
+                        </div>
+                        <div className="text-xs text-[var(--sf-text-muted)]">
+                          {pack.shortDesc}
+                        </div>
                       </div>
-                      <div className="text-xs text-[var(--sf-text-muted)]">
-                        {pack.shortDesc}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {unseen && <NewItemPill />}
+                        {active ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[11px] font-extrabold uppercase shrink-0">
+                            <Check className="w-3.5 h-3.5 stroke-[2.8]" />
+                            Active
+                          </span>
+                        ) : (
+                          <span className="text-xs font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
+                            Equip
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {unseen && <NewItemPill />}
-                      {active ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[11px] font-extrabold uppercase shrink-0">
-                          <Check className="w-3.5 h-3.5 stroke-[2.8]" />
-                          Active
-                        </span>
-                      ) : (
-                        <span className="text-xs font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
-                          Equip
-                        </span>
-                      )}
-                    </div>
-                  </div>
 
-                  {/* Live Canvas preview row using the shared turret renderer */}
-                  <div className="flex items-center justify-around gap-2 p-2.5 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)]">
-                    {PREVIEW_TURRETS.map((tid) => (
-                      <TowerSpriteCanvas
-                        key={tid}
-                        towerId={tid}
-                        tier={2}
-                        size={44}
-                        spritePackId={pack.id}
-                      />
-                    ))}
-                  </div>
-                </button>
-              );
-            })}
+                    {/* Live Canvas preview row using the shared turret renderer */}
+                    <div className="flex items-center justify-around gap-2 p-2.5 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)]">
+                      {PREVIEW_TURRETS.map((tid) => (
+                        <TowerSpriteCanvas
+                          key={tid}
+                          towerId={tid}
+                          tier={2}
+                          size={44}
+                          spritePackId={pack.id}
+                          themeId={activeTheme}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Starter Pluggable Colour Sets */}
+          <div data-testid="cosmetics-colour-sets-section" className="space-y-2.5">
+            <div className="px-0.5">
+              <h3 className="font-display text-sm font-extrabold uppercase tracking-wider text-[var(--sf-text)]">
+                Turret &amp; Trap Colour Sets
+              </h3>
+              <p className="text-xs text-[var(--sf-text-muted)]">
+                Recolours baseplates, armor plating, emissive trim, and 2.5D trap housings independently of hull geometry.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {COLOUR_SETS.map((cSet) => {
+                const active = equipped.colourSet === cSet.id;
+                const unseen = isMenuNotificationItemUnseen(
+                  notifSource,
+                  'cosmetics',
+                  `colour_set:${cSet.id}`
+                );
+                return (
+                  <button
+                    key={cSet.id}
+                    type="button"
+                    data-testid={`cosmetics-colour-set-${cSet.id}`}
+                    aria-pressed={active}
+                    onMouseEnter={() => {
+                      if (isPcHoverClear && unseen) {
+                        onMarkNotificationSeen?.('cosmetics', `colour_set:${cSet.id}`);
+                      }
+                    }}
+                    onClick={() => {
+                      playTap();
+                      onMarkNotificationSeen?.('cosmetics', `colour_set:${cSet.id}`);
+                      onUpdateCosmetics({ colourSet: cSet.id });
+                    }}
+                    className={`flex flex-col gap-2.5 p-3.5 rounded-2xl border text-left transition-all min-h-[136px] ${
+                      active
+                        ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
+                        : unseen
+                          ? 'bg-[var(--sf-surface)] border-[var(--sf-accent)]'
+                          : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-display text-base font-extrabold text-[var(--sf-text)] leading-tight">
+                          {cSet.name}
+                        </div>
+                        <div className="text-xs text-[var(--sf-text-muted)] mt-0.5 leading-snug">
+                          {cSet.shortDesc}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {unseen && <NewItemPill />}
+                        {active ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-accent)] text-[var(--sf-accent-fg)] font-mono-num text-[10px] font-extrabold uppercase shrink-0">
+                            <Check className="w-3 h-3 stroke-[2.8]" />
+                            Active
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-mono-num font-bold text-[var(--sf-accent-text)] shrink-0">
+                            Equip
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {cSet.swatches.map((hex, idx) => (
+                        <span
+                          key={idx}
+                          className="h-2.5 flex-1 rounded-sm border border-[var(--sf-border-strong)]"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="flex items-center justify-around gap-2 p-2 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)]">
+                      {PREVIEW_TURRETS.map((tid) => (
+                        <TowerSpriteCanvas
+                          key={tid}
+                          towerId={tid}
+                          tier={2}
+                          size={38}
+                          colourSetId={cSet.id}
+                          themeId={activeTheme}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
       )}
 
-      {/* 3. EFFECT PACKS (Flames, Burn, Explosions, Beams, Projectiles) */}
+      {/* 3. EFFECT PACKS / EFFECT SETS (Flames, Burn, Explosions, Beams, Casings, Steam) */}
       {subTab === 'effects' && (
         <section data-testid="cosmetics-effects-section" className="space-y-3">
           <p className="text-xs text-[var(--sf-text-muted)] px-0.5">
-            Changes burning glow, Pyro fire cones, explosions, tracers, Railgun beams, lightning arcs &amp; muzzle flashes.
+            Changes muzzle flashes, tracers, Railgun beams, Pyro fire cones, blast rings, ejected shell casings &amp; heat-vent steam.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {EFFECT_PACKS.map((pack) => {
@@ -464,11 +568,8 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                       </div>
                     </div>
 
-                    {/* Visual FX Swatch Preview (Flame Cone + Tracer + Blast Ring) */}
-                    <div
-                      className="rounded-xl p-2.5 border border-[var(--sf-border)] flex items-center justify-between gap-2"
-                      style={{ backgroundColor: '#0b1018' }}
-                    >
+                    {/* Theme-aware Visual FX Swatch Preview (Flame Cone + Tracer + Blast Ring) */}
+                    <div className="rounded-xl p-2.5 border border-[var(--sf-border)] bg-[var(--sf-canvas-bg)] flex items-center justify-between gap-2">
                       <svg viewBox="0 0 120 36" className="w-full h-9" aria-hidden="true">
                         {/* Flame cone preview */}
                         <polygon
@@ -546,7 +647,7 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                     {pack.swatches.map((hex, i) => (
                       <span
                         key={i}
-                        className="h-3 flex-1 rounded-sm border border-black/25"
+                        className="h-3 flex-1 rounded-sm border border-[var(--sf-border-strong)]"
                         style={{ backgroundColor: hex }}
                       />
                     ))}
