@@ -31,10 +31,12 @@ import { TOWER_DEFS } from '../config/towers';
 import {
   AvatarId,
   BarricadeBranchId,
+  BlackMarketRelicId,
   EquippedCosmetics,
   GameMode,
   MenuNotificationBucketId,
   SaveData,
+  SupplyCrateTierId,
   ThemeId,
   resolveLevelMapSize,
 } from '../config/types';
@@ -113,6 +115,10 @@ interface TitleScreenProps {
   onNotify: (msg: string, tone: 'info' | 'success' | 'error') => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
+  onOpenSupplyCrate?: (tierId: SupplyCrateTierId) => void;
+  onToggleRelic?: (relicId: BlackMarketRelicId) => void;
+  onSetOverwatchTarget?: (towerId: string | null) => void;
+  onEquipCrateCosmetic?: (cosmeticId: string | null) => void;
   onOpenLeaderboards: () => void;
   onOpenSettings: () => void;
   onOpenChangelog: () => void;
@@ -151,6 +157,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onNotify,
   onBuyUpgrade,
   onRespec,
+  onOpenSupplyCrate,
+  onToggleRelic,
+  onSetOverwatchTarget,
+  onEquipCrateCosmetic,
   onOpenLeaderboards,
   onOpenSettings,
   onOpenChangelog,
@@ -1913,6 +1923,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onBuyTurretUpgrade={onBuyTurretUpgrade}
                 onBuyUpgrade={onBuyUpgrade}
                 onRespec={onRespec}
+                onOpenSupplyCrate={onOpenSupplyCrate}
+                onToggleRelic={onToggleRelic}
+                onSetOverwatchTarget={onSetOverwatchTarget}
+                onEquipCrateCosmetic={onEquipCrateCosmetic}
                 onOpenManualTarget={(target) => {
                   setManualJumpTarget(target);
                   handleSelectMainTab('manual');

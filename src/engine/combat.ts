@@ -55,11 +55,13 @@ export const EMP_BASE_BIOSHIELD_MULT = 3.5;
  */
 export function applySignalJammerToBuffBonus(
   bonusPct: number,
-  isJammed: boolean
+  isJammed: boolean,
+  penalty: number = SIGNAL_JAMMER_BONUS_PENALTY
 ): number {
   const safe = Math.max(0, bonusPct);
   if (!isJammed) return safe;
-  return safe * (1 - SIGNAL_JAMMER_BONUS_PENALTY);
+  const clampedPenalty = Math.max(0, Math.min(1, penalty));
+  return safe * (1 - clampedPenalty);
 }
 
 /**

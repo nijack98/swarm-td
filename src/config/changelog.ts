@@ -32,8 +32,8 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.15.0-alpha';
-export const CURRENT_SERIES_NAME = 'Escalation';
+export const CURRENT_VERSION = 'v0.16.0-alpha';
+export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
   'done',
@@ -152,7 +152,7 @@ export const ROADMAP: RoadmapMilestone[] = [
     title: 'Supply Crates & 5-Tier Relics',
     description:
       'Collectible crates unlocking five rarity tiers of tactical Relics.',
-    status: 'planned',
+    status: 'done',
   },
   {
     id: 'firebase-cloud-save',
@@ -299,6 +299,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  * Only matched keywords are coloured — never entire sentences.
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
+  'Supply Crates',
   'Turrets',
   'Economy',
   'Save Data',
@@ -445,6 +446,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.0-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — 5-Tier Supply Crates & Relics',
+    type: 'Major',
+    changes: [
+      'Added the Black Market tab inside the Armoury with 5-tier 100% Biomass Supply Crates and transparent odds.',
+      'Synced crate reveal Audio to waveform peaks, roulette beat cutoffs, and T4/T5 drops with an instant Skip UI.',
+      'Added duplicate Biomass salvage bursts with curved orbs and pitch-escalating Web Audio pops.',
+      'Stocked crates with Escalation Blueprints, Trap Vouchers, 10 bounded Relics, and 0%-bonus cosmetics.',
+    ],
+  },
   {
     version: 'v0.15.0-alpha',
     stage: 'Alpha',

@@ -26,6 +26,7 @@ import {
 import {
   AvatarId,
   BarricadeBranchId,
+  BlackMarketRelicId,
   EnemyArchetype,
   EquippedCosmetics,
   GameMode,
@@ -37,9 +38,15 @@ import {
   PendingPlacementInfo,
   RunOutcome,
   SaveData,
+  SupplyCrateTierId,
   ThemeId,
   TowerTrackId,
 } from './config/types';
+import {
+  SUPPLY_CRATE_TIER_BY_ID,
+  SupplyCrateRollResult,
+  rollSupplyCrate,
+} from './config/supplyCrates';
 import { SwarmEngine } from './engine/SwarmEngine';
 import { getSharedAudio, resolveMusicTrack } from './engine/audio';
 import { getSharedHaptics } from './engine/haptics';
@@ -72,6 +79,8 @@ import {
   buyUpgradeInSave,
   completeTutorialInSave,
   computePlayerModifiers,
+  equipCrateCosmeticInSave,
+  getAvailableBiomass,
   getEquippedLoadout,
   getUnlockedLoadoutSlots,
   getUnlockedThemes,
@@ -82,11 +91,14 @@ import {
   loadSaveData,
   markArmouryTourSeenInSave,
   markFirstDefeatArmouryGuideSeenInSave,
+  openSupplyCrateInSave,
   persistSaveData,
   resetArmouryTourInSave,
   resetProgressAndPersist,
   respecUpgradesInSave,
   sanitizeGameSettings,
+  setOverwatchTargetInSave,
+  toggleEquipRelicInSave,
   unlockLoadoutSlotInSave,
   unlockTowerInSave,
   unlockTrapBranchInSave,
@@ -118,6 +130,7 @@ import { NextWavePreview } from './components/NextWavePreview';
 import { PlacementControls } from './components/PlacementControls';
 import { PreLevelSetupModal } from './components/PreLevelSetupModal';
 import { ResetProgressModal } from './components/ResetProgressModal';
+import { SupplyCrateRevealModal } from './components/SupplyCrateRevealModal';
 import { SettingsModal } from './components/SettingsModal';
 import { MainMenuTab, TitleScreen } from './components/TitleScreen';
 import { TowerRadialWheel } from './components/TowerRadialWheel';
@@ -1171,6 +1184,88 @@ export default function App() {
     }
   }, [adminMode, save, commitSave, showToast]);
 
+  const [activeCrateReveal, setActiveCrateReveal] = useState<{
+    result: SupplyCrateRollResult;
+    biomassBeforeRoll: number;
+    biomassAfterRoll: number;
+  } | null>(null);
+
+  const handleOpenSupplyCrate = useCallback(
+    (tierId: SupplyCrateTierId) => {
+      const audio = getSharedAudio();
+      audio.unlockFromGesture();
+      if (adminMode) {
+        const previewResult = rollSupplyCrate(effectiveSave, tierId);
+        const curBio = getAvailableBiomass(save);
+        setActiveCrateReveal({
+          result: previewResult,
+          biomassBeforeRoll: curBio,
+          biomassAfterRoll: curBio + previewResult.totalBiomassAwarded,
+        });
+        return;
+      }
+      const beforeBio = getAvailableBiomass(save);
+      const outcome = openSupplyCrateInSave(save, tierId);
+      if (!outcome) {
+        audio.playError();
+        showToast(
+          `Need ${SUPPLY_CRATE_TIER_BY_ID[tierId].biomassCost.toLocaleString()} Biomass to open this crate.`,
+          'error'
+        );
+        return;
+      }
+      commitSave(outcome.nextSave);
+      setActiveCrateReveal({
+        result: outcome.result,
+        biomassBeforeRoll: beforeBio,
+        biomassAfterRoll: getAvailableBiomass(outcome.nextSave),
+      });
+    },
+    [adminMode, effectiveSave, save, commitSave, showToast]
+  );
+
+  const handleToggleRelic = useCallback(
+    (relicId: BlackMarketRelicId) => {
+      const audio = getSharedAudio();
+      audio.unlockFromGesture();
+      if (adminMode) {
+        showToast('Relic equipping modifies real save (turn off Admin Mode to equip).', 'info');
+        return;
+      }
+      const next = toggleEquipRelicInSave(save, relicId);
+      if (next !== save) {
+        audio.playMenuToggle(true);
+        getSharedHaptics().uiTap();
+        commitSave(next);
+      }
+    },
+    [adminMode, save, commitSave, showToast]
+  );
+
+  const handleSetOverwatchTarget = useCallback(
+    (towerId: string | null) => {
+      if (adminMode) return;
+      const next = setOverwatchTargetInSave(save, towerId);
+      if (next !== save) {
+        getSharedAudio().playMenuToggle(true);
+        commitSave(next);
+      }
+    },
+    [adminMode, save, commitSave]
+  );
+
+  const handleEquipCrateCosmetic = useCallback(
+    (cosmeticId: string | null) => {
+      if (adminMode) return;
+      const next = equipCrateCosmeticInSave(save, cosmeticId);
+      if (next !== save) {
+        getSharedAudio().playMenuToggle(true);
+        commitSave(next);
+      }
+    },
+    [adminMode, save, commitSave]
+  );
+
   const handleConfirmResetProgress = useCallback(() => {
     setActiveOverlay('none');
     const snapshot = buildResetDrainSnapshot(saveRef.current);
@@ -2076,6 +2171,10 @@ export default function App() {
           onNotify={showToast}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
+          onOpenSupplyCrate={handleOpenSupplyCrate}
+          onToggleRelic={handleToggleRelic}
+          onSetOverwatchTarget={handleSetOverwatchTarget}
+          onEquipCrateCosmetic={handleEquipCrateCosmetic}
           onOpenLeaderboards={() => {
             const audio = getSharedAudio();
             audio.unlockFromGesture();
@@ -2303,6 +2402,10 @@ export default function App() {
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
+          onOpenSupplyCrate={handleOpenSupplyCrate}
+          onToggleRelic={handleToggleRelic}
+          onSetOverwatchTarget={handleSetOverwatchTarget}
+          onEquipCrateCosmetic={handleEquipCrateCosmetic}
           notificationSave={save}
           onMarkNotificationSeen={handleMarkNotificationSeen}
           onReadAll={() => handleReadAllNotifications('armory')}
@@ -2314,6 +2417,29 @@ export default function App() {
             }
             setActiveOverlay('none');
           }}
+        />
+      )}
+
+      {/* Tactile Black Market Supply Crate Reveal Modal */}
+      {activeCrateReveal && (
+        <SupplyCrateRevealModal
+          result={activeCrateReveal.result}
+          biomassBeforeRoll={activeCrateReveal.biomassBeforeRoll}
+          biomassAfterRoll={activeCrateReveal.biomassAfterRoll}
+          canOpenAnother={
+            adminMode ||
+            getAvailableBiomass(save) >=
+              SUPPLY_CRATE_TIER_BY_ID[activeCrateReveal.result.tierId].biomassCost
+          }
+          isRelicEquipped={Boolean(
+            activeCrateReveal.result.unlockedRelicId &&
+              save.blackMarket?.equippedRelics.includes(
+                activeCrateReveal.result.unlockedRelicId
+              )
+          )}
+          onEquipRelic={handleToggleRelic}
+          onOpenAnother={handleOpenSupplyCrate}
+          onClose={() => setActiveCrateReveal(null)}
         />
       )}
 

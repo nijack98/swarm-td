@@ -303,6 +303,16 @@ export class TacticalAudio {
   private lastFadeTickMs = 0;
   private visibilityListenerBound = false;
 
+  // Black Market Supply Crate managed audio clips (v0.16.0-alpha)
+  private activeCrateClips: Array<{
+    el: HTMLAudioElement;
+    volumeScale: number;
+    gainFactor: number;
+    fadeTimerId: ReturnType<typeof setTimeout> | null;
+    fadeIntervalId: ReturnType<typeof setInterval> | null;
+  }> = [];
+  private crateMusicDuckFactor = 1.0;
+
   constructor(
     initialMuted?: boolean,
     initialGameplayVolume = DEFAULT_GAMEPLAY_VOLUME,
@@ -338,7 +348,10 @@ export class TacticalAudio {
   private getDeckOutputVolume(trackId: MusicTrackId, normalizedGain: number): number {
     if (this.muted || this.musicVolume <= 0) return 0;
     const def = MUSIC_TRACKS[trackId];
-    return Math.max(0, Math.min(1, normalizedGain * this.musicVolume * def.gainScale));
+    return Math.max(
+      0,
+      Math.min(1, normalizedGain * this.musicVolume * def.gainScale * this.crateMusicDuckFactor)
+    );
   }
 
   private applyDeckVolume(deck: MusicDeck): void {
@@ -736,6 +749,7 @@ export class TacticalAudio {
     if (this.musicGain) {
       this.musicGain.gain.setValueAtTime(this.getEffectiveMusicGain(), now);
     }
+    this.syncActiveCrateClipVolumes();
   }
 
   isMuted(): boolean {
@@ -754,6 +768,7 @@ export class TacticalAudio {
         this.ctx.currentTime
       );
     }
+    this.syncActiveCrateClipVolumes();
   }
 
   getUiVolume(): number {
@@ -768,6 +783,7 @@ export class TacticalAudio {
         this.ctx.currentTime
       );
     }
+    this.syncActiveCrateClipVolumes();
   }
 
   getMusicVolume(): number {
@@ -1538,6 +1554,177 @@ export class TacticalAudio {
     } catch {
       return false;
     }
+  }
+
+  // =========================================================================
+  // BLACK MARKET SUPPLY CRATE AUDIO PIPELINE (v0.16.0-alpha)
+  // =========================================================================
+
+  private getEffectiveCrateSfxVolume(scale: number, gainFactor = 1): number {
+    if (this.muted) return 0;
+    const base = Math.max(this.uiVolume, this.gameplayVolume);
+    if (base <= 0) return 0;
+    return Math.max(0, Math.min(1, base * scale * gainFactor));
+  }
+
+  private syncActiveCrateClipVolumes(): void {
+    for (const clip of this.activeCrateClips) {
+      try {
+        clip.el.volume = this.getEffectiveCrateSfxVolume(clip.volumeScale, clip.gainFactor);
+      } catch {
+        // Ignore read-only volume environments
+      }
+    }
+  }
+
+  setCrateAudioDucking(ducked: boolean): void {
+    this.crateMusicDuckFactor = ducked ? 0.25 : 1.0;
+    this.syncAllMusicDeckVolumes();
+  }
+
+  playCrateClip(
+    src: string,
+    opts?: {
+      loop?: boolean;
+      volumeScale?: number;
+      fadeOutAfterMs?: number;
+      fadeOutMs?: number;
+    }
+  ): boolean {
+    if (!src) return false;
+    const scale = Math.max(0, Math.min(1, opts?.volumeScale ?? 0.92));
+    if (this.muted || Math.max(this.uiVolume, this.gameplayVolume) <= 0) {
+      return false;
+    }
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      return false;
+    }
+    try {
+      const el = new Audio(src);
+      el.loop = Boolean(opts?.loop);
+      el.volume = this.getEffectiveCrateSfxVolume(scale, 1);
+
+      const clip = {
+        el,
+        volumeScale: scale,
+        gainFactor: 1,
+        fadeTimerId: null as ReturnType<typeof setTimeout> | null,
+        fadeIntervalId: null as ReturnType<typeof setInterval> | null,
+      };
+      const cleanup = () => {
+        if (clip.fadeTimerId !== null) {
+          clearTimeout(clip.fadeTimerId);
+          clip.fadeTimerId = null;
+        }
+        if (clip.fadeIntervalId !== null) {
+          clearInterval(clip.fadeIntervalId);
+          clip.fadeIntervalId = null;
+        }
+        const idx = this.activeCrateClips.indexOf(clip);
+        if (idx !== -1) this.activeCrateClips.splice(idx, 1);
+      };
+
+      el.addEventListener('ended', cleanup, { once: true });
+      el.addEventListener('error', cleanup, { once: true });
+      this.activeCrateClips.push(clip);
+
+      const fadeOutAfterMs = opts?.fadeOutAfterMs;
+      const fadeOutMs = Math.max(40, opts?.fadeOutMs ?? 120);
+      if (typeof fadeOutAfterMs === 'number' && fadeOutAfterMs >= 0) {
+        const startFadeDelay = Math.max(0, fadeOutAfterMs - fadeOutMs);
+        clip.fadeTimerId = setTimeout(() => {
+          const steps = 6;
+          const stepMs = Math.max(12, Math.floor(fadeOutMs / steps));
+          let currentStep = 0;
+          clip.fadeIntervalId = setInterval(() => {
+            currentStep++;
+            clip.gainFactor = Math.max(0, 1 - currentStep / steps);
+            try {
+              clip.el.volume = this.getEffectiveCrateSfxVolume(clip.volumeScale, clip.gainFactor);
+            } catch {
+              // ignore
+            }
+            if (currentStep >= steps) {
+              try {
+                clip.el.pause();
+              } catch {
+                // ignore
+              }
+              cleanup();
+            }
+          }, stepMs);
+        }, startFadeDelay);
+      }
+
+      const playRes = el.play();
+      if (playRes && typeof playRes.catch === 'function') {
+        playRes.catch(() => {
+          cleanup();
+        });
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  stopAllCrateAudio(fadeMs = 80): void {
+    const clips = [...this.activeCrateClips];
+    this.activeCrateClips = [];
+    for (const clip of clips) {
+      if (clip.fadeTimerId !== null) {
+        clearTimeout(clip.fadeTimerId);
+        clip.fadeTimerId = null;
+      }
+      if (clip.fadeIntervalId !== null) {
+        clearInterval(clip.fadeIntervalId);
+        clip.fadeIntervalId = null;
+      }
+      if (fadeMs <= 0 || clip.el.paused) {
+        try {
+          clip.el.pause();
+          clip.el.currentTime = 0;
+        } catch {
+          // ignore
+        }
+        continue;
+      }
+      const startFactor = clip.gainFactor;
+      const steps = 4;
+      const stepMs = Math.max(12, Math.floor(fadeMs / steps));
+      let s = 0;
+      const iv = setInterval(() => {
+        s++;
+        const nextFactor = Math.max(0, startFactor * (1 - s / steps));
+        try {
+          clip.el.volume = this.getEffectiveCrateSfxVolume(clip.volumeScale, nextFactor);
+        } catch {
+          // ignore
+        }
+        if (s >= steps) {
+          clearInterval(iv);
+          try {
+            clip.el.pause();
+            clip.el.currentTime = 0;
+          } catch {
+            // ignore
+          }
+        }
+      }, stepMs);
+    }
+  }
+
+  /**
+   * Pitch-escalating procedural Web Audio pop for Biomass salvage orbs landing in the balance counter.
+   * Clamped strictly (<= 0.05 gain, 28ms min spacing, <= 1480Hz) so overlapping hits never clip.
+   */
+  playSalvageOrbPop(orbIndex: number, _totalOrbs?: number): void {
+    if (!this.canPlayChannel('ui', 'salvage_orb_pop', 28, true)) return;
+    const baseHz = 440;
+    const clampedIdx = Math.max(0, Math.min(16, Math.floor(orbIndex)));
+    const freq = Math.min(1480, baseHz * Math.pow(1.068, clampedIdx));
+    this.playTone(freq, freq * 1.24, 0.052, 0.044, 'triangle', 0, 'ui');
+    this.playTone(freq * 1.5, freq * 1.85, 0.028, 0.02, 'sine', 0.008, 'ui');
   }
 }
 

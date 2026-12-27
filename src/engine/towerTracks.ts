@@ -475,11 +475,21 @@ export function resolveTowerCombatStats(
   const tbPierce = tb?.bonusPierce ?? 0;
 
   const isRadar = def.archetype === 'radar';
+  const relicWaterDmg = def.placementType === 'water' ? (mods.relicWaterDmgMult ?? 1) : 1;
+  const relicWaterRange = def.placementType === 'water' ? (mods.relicWaterRangeMult ?? 1) : 1;
+  const relicLongRange =
+    def.archetype === 'marksman' || def.archetype === 'railgun'
+      ? (mods.relicLongRangeMult ?? 1)
+      : 1;
+  const relicDotMult = mods.relicBurnAcidDotMult ?? 1;
 
   return {
-    damage: isRadar ? 0 : baseDamage * mods.damageMult * tbDmg,
+    damage: isRadar ? 0 : baseDamage * mods.damageMult * tbDmg * relicWaterDmg,
     fireRate: isRadar ? 0 : baseFireRate * mods.fireRateMult * tbRate,
-    range: def.archetype === 'mortar' ? range : range * mods.rangeMult * tbRange,
+    range:
+      def.archetype === 'mortar'
+        ? range
+        : range * mods.rangeMult * tbRange * relicWaterRange * relicLongRange,
     splashRadius: splashRadius * mods.aoeRadiusMult * tbSplash,
     scatterRadius,
     coneAngleRad: coneAngleRad * Math.min(1.3, mods.aoeRadiusMult),
@@ -490,7 +500,7 @@ export function resolveTowerCombatStats(
         (1 + (tbCryo - 1) * 0.35)
     ),
     slowDuration: slowDuration * mods.slowDurationMult * tbCryo,
-    burnDps: burnDps * mods.damageMult * mods.statusMasteryMult * tbDmg,
+    burnDps: burnDps * mods.damageMult * mods.statusMasteryMult * tbDmg * relicDotMult,
     burnDuration: burnDuration * mods.statusMasteryMult * tbBurnDur,
     pierceCount: pierceCount + tbPierce,
     shredDuration: shredDuration * mods.statusMasteryMult * tbShredDur,
@@ -506,7 +516,7 @@ export function resolveTowerCombatStats(
     chainJumpRadius,
     chainFalloff,
     chainForkCount,
-    acidDps: acidDps * mods.damageMult * mods.statusMasteryMult * tbDmg,
+    acidDps: acidDps * mods.damageMult * mods.statusMasteryMult * tbDmg * relicDotMult,
     acidDuration: acidDuration * mods.statusMasteryMult * tbShredDur,
     acidVulnBonus,
     acidDeathBurst,

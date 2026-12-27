@@ -7,6 +7,7 @@ import {
   Dna,
   Flame,
   Lock,
+  Package,
   Radio,
   RotateCcw,
   Sliders,
@@ -18,9 +19,12 @@ import { ManualJumpTarget } from '../config/manualData';
 import { TOWER_DEFS } from '../config/towers';
 import {
   BarricadeBranchId,
+  BlackMarketRelicId,
   MenuNotificationBucketId,
   SaveData,
+  SupplyCrateTierId,
 } from '../config/types';
+import { BlackMarketPanel } from './BlackMarketPanel';
 import {
   SOFT_CAP_LEVEL,
   TURRET_UPGRADES_BY_TOWER,
@@ -66,6 +70,7 @@ import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 export type ArmorySubTab =
   | 'towers'
   | 'skills'
+  | 'crates'
   | 'commander'
   | 'field-ops'
   | 'medals';
@@ -84,6 +89,10 @@ interface ArmoryModalProps {
   onBuyTurretUpgrade: (upgradeKey: string) => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
+  onOpenSupplyCrate?: (tierId: SupplyCrateTierId) => void;
+  onToggleRelic?: (relicId: BlackMarketRelicId) => void;
+  onSetOverwatchTarget?: (towerId: string | null) => void;
+  onEquipCrateCosmetic?: (cosmeticId: string | null) => void;
   onMarkNotificationSeen?: (
     bucketId: MenuNotificationBucketId,
     itemId: string | readonly string[]
@@ -186,6 +195,10 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onBuyTurretUpgrade,
   onBuyUpgrade,
   onRespec,
+  onOpenSupplyCrate,
+  onToggleRelic,
+  onSetOverwatchTarget,
+  onEquipCrateCosmetic,
   onMarkNotificationSeen,
   onReadAll,
   onOpenManualTarget,
@@ -226,6 +239,12 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
       icon: <Sliders className="w-4 h-4 shrink-0" />,
     },
     {
+      id: 'crates',
+      label: 'Black Market',
+      badge: save.blackMarket?.totalOpened ? `${save.blackMarket.totalOpened}` : undefined,
+      icon: <Package className="w-4 h-4 shrink-0" />,
+    },
+    {
       id: 'commander',
       label: 'Commander',
       icon: <Radio className="w-4 h-4 shrink-0" />,
@@ -249,6 +268,9 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
     skills: adminMode
       ? 'Admin Mode active: global non-turret Biomass skills are free to test past Lv 10 soft-cap (real save protected).'
       : 'Global non-turret Biomass upgrades. Full gains Lv 1–10, smooth diminishing returns Lv 11+, 100% Free Respec.',
+    crates: adminMode
+      ? 'Admin Mode active: preview Black Market Supply Crates without spending real Biomass or mutating your save.'
+      : '100% Biomass Supply Crates — zero real money. Roll early Blueprints, Trap Vouchers, bounded Relics, and cosmetics.',
     commander:
       'Active tactical call-ins deployed mid-battle to turn heavy swarm waves. Arriving in an upcoming update.',
     'field-ops':
@@ -1002,6 +1024,18 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
         )}
 
         {/* 3. COMMANDER (Coming Soon) */}
+        {/* 2b. BLACK MARKET: 100% Biomass 5-Tier Supply Crates, Relics & Cosmetics */}
+        {subTab === 'crates' && (
+          <BlackMarketPanel
+            save={save}
+            adminMode={adminMode}
+            onOpenSupplyCrate={(tierId) => onOpenSupplyCrate?.(tierId)}
+            onToggleRelic={(relicId) => onToggleRelic?.(relicId)}
+            onSetOverwatchTarget={(towerId) => onSetOverwatchTarget?.(towerId)}
+            onEquipCrateCosmetic={(cosId) => onEquipCrateCosmetic?.(cosId)}
+          />
+        )}
+
         {subTab === 'commander' && (
           <div data-testid="armory-commander-panel" className="space-y-4">
             <div className="rounded-xl border border-dashed border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] p-4 sm:p-5 space-y-4">

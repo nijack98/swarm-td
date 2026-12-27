@@ -62,6 +62,8 @@ import { getSharedAudio } from './audio';
 import { getSharedHaptics } from './haptics';
 import { Camera2D } from './camera';
 import {
+  GLOBAL_BUFF_STACK_CAP,
+  SIGNAL_JAMMER_BONUS_PENALTY,
   applySignalJammerToBuffBonus,
   clampExternalBuffMultipliers,
   computeBroodCarrierMiteCount,
@@ -4062,7 +4064,8 @@ export class SwarmEngine {
     x: number,
     y: number,
     mountedOnBarricadeId: number | null,
-    excludeInstanceId = -1
+    excludeInstanceId = -1,
+    towerId?: string
   ): {
     rangeMult: number;
     fireRateMult: number;
@@ -4119,12 +4122,17 @@ export class SwarmEngine {
     const signalJammed = (rangePct > 0 || fireRatePct > 0 || damagePct > 0 || armorPierceBonus > 0)
       ? this.isPositionSignalJammed(x, y)
       : false;
-    const rawRangeMult = 1 + applySignalJammerToBuffBonus(rangePct, signalJammed) / 100;
-    const rawDmgMult = 1 + applySignalJammerToBuffBonus(damagePct, signalJammed) / 100;
-    const rawRofMult = 1 + applySignalJammerToBuffBonus(fireRatePct, signalJammed) / 100;
-    const effArmorPierce = signalJammed ? armorPierceBonus * 0.5 : armorPierceBonus;
+    const jamPenalty = this.modifiers.relicJammerPenalty ?? SIGNAL_JAMMER_BONUS_PENALTY;
+    const rawRangeMult = 1 + applySignalJammerToBuffBonus(rangePct, signalJammed, jamPenalty) / 100;
+    const rawDmgMult = 1 + applySignalJammerToBuffBonus(damagePct, signalJammed, jamPenalty) / 100;
+    const rawRofMult = 1 + applySignalJammerToBuffBonus(fireRatePct, signalJammed, jamPenalty) / 100;
+    const effArmorPierce = signalJammed ? armorPierceBonus * (1 - jamPenalty) : armorPierceBonus;
 
-    const clamped = clampExternalBuffMultipliers(rawDmgMult, rawRofMult);
+    const buffCap =
+      towerId && this.modifiers.relicOverwatchTowerId === towerId
+        ? GLOBAL_BUFF_STACK_CAP + (this.modifiers.relicOverwatchCapBonus ?? 0)
+        : GLOBAL_BUFF_STACK_CAP;
+    const clamped = clampExternalBuffMultipliers(rawDmgMult, rawRofMult, buffCap);
 
     return {
       rangeMult: rawRangeMult,
@@ -4149,7 +4157,8 @@ export class SwarmEngine {
       st.x,
       st.y,
       st.mountedOnBarricadeId,
-      st.instanceId
+      st.instanceId,
+      st.towerId
     );
   }
 
@@ -5647,8 +5656,9 @@ export class SwarmEngine {
                 continue;
               }
               const spotlightJammed = this.isPositionSignalJammed(st.x, st.y);
+              const jamPenalty = this.modifiers.relicJammerPenalty ?? SIGNAL_JAMMER_BONUS_PENALTY;
               const effMarkBonus =
-                applySignalJammerToBuffBonus(bs.spotlightMarkBonus * 100, spotlightJammed) / 100;
+                applySignalJammerToBuffBonus(bs.spotlightMarkBonus * 100, spotlightJammed, jamPenalty) / 100;
               this.enemies.markTimer[eIdx] = Math.max(this.enemies.markTimer[eIdx], 0.35);
               this.enemies.markBonus[eIdx] = Math.max(
                 this.enemies.markBonus[eIdx],
@@ -5784,7 +5794,7 @@ export class SwarmEngine {
             }
             if (stats.stunDuration > 0 && (this.enemies.isBoss[eIdx] === 0 || wasBurrowed)) {
               const stunDur = wasBurrowed
-                ? stats.stunDuration + 0.35
+                ? stats.stunDuration + 0.35 + (this.modifiers.relicThumperUnburrowStunBonus ?? 0)
                 : this.enemies.isBoss[eIdx] === 1
                   ? stats.stunDuration * 0.45
                   : stats.stunDuration;
@@ -7501,7 +7511,9 @@ export class SwarmEngine {
     const shredActive = pool.shredTimer[eIdx] > 0;
     const acidActive = pool.acidTimer[eIdx] > 0;
     const damageTakenBonus =
-      (pool.markTimer[eIdx] > 0 ? pool.markBonus[eIdx] : 0) +
+      (pool.markTimer[eIdx] > 0
+        ? pool.markBonus[eIdx] + (this.modifiers.relicMarkBonus ?? 0)
+        : 0) +
       (pool.vulnTimer[eIdx] > 0 ? pool.vulnBonus[eIdx] : 0);
     const res = resolveEnemyDamage({
       rawDamage,
@@ -7511,7 +7523,10 @@ export class SwarmEngine {
       shredAmount: shredActive ? pool.shredAmount[eIdx] : 0,
       shredActive,
       acidActive,
-      reactiveHitCap: pool.reactiveHitCap[eIdx],
+      reactiveHitCap:
+        pool.reactiveHitCap[eIdx] > 0
+          ? pool.reactiveHitCap[eIdx] + (this.modifiers.relicEraCapBonus ?? 0)
+          : 0,
       bypassesEraCap: Boolean(opts?.bypassesEraCap),
       bioShieldDamageMult: opts?.bioShieldDamageMult,
       isFireDamage: Boolean(opts?.isFireDamage),

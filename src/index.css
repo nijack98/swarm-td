@@ -1029,6 +1029,83 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   animation: sfSeriesBadgeBreath 3.6s ease-in-out infinite;
 }
 
+/* Black Market 5-tier Supply Crate rarity tokens (derived purely from --sf-* theme vars) */
+:root {
+  --sf-rarity-t1: var(--sf-text-secondary);
+  --sf-rarity-t1-soft: var(--sf-surface-3);
+  --sf-rarity-t1-border: var(--sf-border-strong);
+
+  --sf-rarity-t2: var(--sf-success-text);
+  --sf-rarity-t2-soft: var(--sf-success-soft);
+  --sf-rarity-t2-border: var(--sf-success-border);
+
+  --sf-rarity-t3: var(--sf-secondary-text);
+  --sf-rarity-t3-soft: var(--sf-secondary-soft);
+  --sf-rarity-t3-border: var(--sf-secondary-border);
+
+  --sf-rarity-t4: var(--sf-admin-text);
+  --sf-rarity-t4-soft: color-mix(in srgb, var(--sf-admin-text) 16%, transparent);
+  --sf-rarity-t4-border: color-mix(in srgb, var(--sf-admin-text) 55%, transparent);
+
+  --sf-rarity-t5: var(--sf-star-text);
+  --sf-rarity-t5-soft: var(--sf-warning-soft);
+  --sf-rarity-t5-border: var(--sf-warning-border);
+}
+
+@keyframes sfCrateLockSnap {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.72;
+  }
+  55% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes sfCrateCardFlip {
+  0% {
+    transform: perspective(900px) rotateY(90deg) scale(0.9);
+    opacity: 0.25;
+  }
+  65% {
+    transform: perspective(900px) rotateY(-8deg) scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(900px) rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes sfBiomassPillPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.sf-crate-lock-snap {
+  animation: sfCrateLockSnap 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.sf-crate-card-flip {
+  animation: sfCrateCardFlip 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sf-biomass-pill-pop {
+  animation: sfBiomassPillPop 190ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .manual-aim-sweep,
   .manual-water-ripple,
@@ -1037,7 +1114,11 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   .manual-lure-pulse,
   .manual-dot-fast,
   .manual-dot-slow,
-  .sf-series-badge {
+  .sf-series-badge,
+  .sf-crate-lock-snap,
+  .sf-crate-card-flip,
+  .sf-biomass-pill-pop {
     animation: none !important;
   }
 }
+

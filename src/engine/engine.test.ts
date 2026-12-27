@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.15.0-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.15.0-alpha');
-  assert.equal(CURRENT_SERIES_NAME, 'Escalation');
-  assert.equal(CHANGELOG.length, 70);
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.0-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.0-alpha');
+  assert.equal(CURRENT_SERIES_NAME, 'Black Market');
+  assert.equal(CHANGELOG.length, 71);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.0-alpha',
       'v0.15.0-alpha',
       'v0.13.2-alpha',
       'v0.13.1-alpha',
@@ -3033,15 +3034,15 @@ test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.1
     false
   );
 
-  // Dynamic Roadmap groups: Done (13), Up Next (0), Planned (4), Parked (1)
+  // Dynamic Roadmap groups: Done (14), Up Next (0), Planned (3), Parked (1)
   assert.equal(new Set(ROADMAP.map((m) => m.id)).size, ROADMAP.length);
   const groups = getRoadmapStatusGroups(ROADMAP);
   assert.deepEqual(
     groups.map((g) => [g.status, g.items.length]),
     [
-      ['done', 13],
+      ['done', 14],
       ['next', 0],
-      ['planned', 4],
+      ['planned', 3],
       ['parked', 1],
     ]
   );
@@ -8439,11 +8440,9 @@ test('v0.15.0-alpha Escalation Phase 1: TP Budget, 5 New Enemies, 6 New Turrets 
   assert.equal(engineSrc.includes('def.siphonInterval && def.siphonHealAmount'), true);
   assert.equal(engineSrc.includes('thumperR,\n          this.enemies,\n          this.queryBuf,\n          true'), true);
 
-  // 8. Version, Series Badge & colour-coded changelog highlights
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.15.0-alpha');
-  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Escalation');
-  const top = changelogMod.CHANGELOG[0];
-  assert.equal(top.version, 'v0.15.0-alpha');
+  // 8. Version & colour-coded changelog highlights for v0.15.0-alpha
+  const top = changelogMod.CHANGELOG.find((e) => e.version === 'v0.15.0-alpha');
+  assert.ok(top, 'Missing v0.15.0-alpha changelog entry');
   const segs = top.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   const redWords = new Set(segs.filter((s) => s.tone === 'combat').map((s) => s.text));
   const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
@@ -8454,6 +8453,113 @@ test('v0.15.0-alpha Escalation Phase 1: TP Budget, 5 New Enemies, 6 New Turrets 
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.16.0-alpha Black Market: Waveform-Synced Crates, 5-Tier Pools, Bounded Relics, Salvage Burst & SF1 Compatibility', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const cratesMod = await import('../config/supplyCrates');
+  const cuesMod = await import('../config/crateAudio');
+  const combatMod = await import('./combat');
+  const progMod = await import('./progression');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  // 1. All 7 crate MP3s exist cleanly in public/audio/ with zero hidden Unicode spaces
+  const audioDir = path.join(root, 'public/audio');
+  const dirEntries = fs.readdirSync(audioDir);
+  for (const entry of dirEntries) {
+    assert.equal(entry.includes('\u200b'), false, `Hidden zero-width space found in ${entry}`);
+  }
+  for (const fn of [
+    'crate_arm.mp3',
+    'crate_roulette.mp3',
+    'crate_t1.mp3',
+    'crate_t2.mp3',
+    'crate_t3.mp3',
+    'crate_t4.mp3',
+    'crate_t5.mp3',
+  ]) {
+    assert.equal(fs.existsSync(path.join(audioDir, fn)), true, `Missing ${fn}`);
+    assert.ok(fs.statSync(path.join(audioDir, fn)).size > 10_000, `${fn} unexpectedly small`);
+  }
+
+  // 2. Waveform cue timestamps locked inside expected ranges
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.arm.peak2LockInMs > 1400 && cuesMod.CRATE_AUDIO_CUES.arm.peak2LockInMs < 1800);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t1 >= 1200 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t1 <= 2000);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t2 >= 1200 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t2 <= 2000);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t3 >= 2500 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t3 <= 3500);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t4 >= 4000 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t4 <= 6000);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t5 >= 4000 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t5 <= 6000);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs >= 10800 && cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs <= 11600);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs >= 16500 && cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs <= 17300);
+
+  // 3. 5-tier 100% Biomass pricing, 10 Relics, 10 zero-bonus cosmetics
+  assert.equal(cratesMod.SUPPLY_CRATE_TIERS.length, 5);
+  assert.equal(cratesMod.BLACK_MARKET_RELICS.length, 10);
+  assert.equal(cratesMod.BLACK_MARKET_COSMETICS.length, 10);
+  for (const c of cratesMod.BLACK_MARKET_COSMETICS) {
+    assert.equal(c.combatBonusPct, 0);
+  }
+
+  // 4. T5 Prototype guarantees unowned Blueprint + 1,500 Biomass jackpot & costs 0 Stars
+  let save = progMod.bankBiomassInSave(progMod.createDefaultSave(), 20_000);
+  const starsBefore = progMod.getAvailableStars(save);
+  const t5 = progMod.openSupplyCrateInSave(save, 't5', () => 0.1);
+  assert.ok(t5, 'T5 crate should open when affordable');
+  assert.ok(t5!.result.unlockedTowerId, 'T5 must unlock an unowned Blueprint');
+  assert.equal(t5!.result.bonusBiomass, 1500);
+  assert.equal(progMod.getStarsSpentOnTowers(t5!.nextSave), 0, 'Blueprint unlock must spend 0 Stars');
+  assert.equal(progMod.getAvailableStars(t5!.nextSave), starsBefore);
+  save = t5!.nextSave;
+
+  // 5. Faraday Cage halves Signal Jammer cut (50% -> 25%), Overwatch Core raises cap on 1 chosen turret only
+  assert.equal(combatMod.applySignalJammerToBuffBonus(40, true, 0.25), 30);
+  assert.equal(combatMod.applySignalJammerToBuffBonus(0, true, 0.25), 0);
+  const relicSave: typeof save = {
+    ...save,
+    blackMarket: {
+      ...cratesMod.sanitizeBlackMarketState(save.blackMarket),
+      ownedRelics: ['faraday_cage', 'era_breaker', 'overwatch_core'],
+      equippedRelics: ['faraday_cage', 'era_breaker', 'overwatch_core'],
+      overwatchTargetTowerId: 'vulcan',
+    },
+  };
+  const rMods = progMod.computePlayerModifiers(relicSave);
+  assert.equal(rMods.relicJammerPenalty, 0.25);
+  assert.equal(rMods.relicEraCapBonus, 25);
+  assert.equal(rMods.relicOverwatchTowerId, 'vulcan');
+  assert.equal(rMods.relicOverwatchCapBonus, 0.15);
+
+  // 6. SF1 export / import round-trip preserves Black Market state cleanly
+  const code = progMod.exportSaveCode(relicSave);
+  const imported = progMod.importSaveCode(code);
+  assert.equal(imported.ok, true);
+  if (imported.ok) {
+    assert.deepEqual(imported.save.blackMarket?.equippedRelics, ['faraday_cage', 'era_breaker', 'overwatch_core']);
+    assert.equal(imported.save.blackMarket?.overwatchTargetTowerId, 'vulcan');
+    assert.equal(imported.save.blackMarket?.totalOpened, 1);
+  }
+
+  // 7. UI uses --sf-* tokens only (zero hardcoded hexes) & 48px+ touch targets
+  for (const rel of ['src/components/BlackMarketPanel.tsx', 'src/components/SupplyCrateRevealModal.tsx']) {
+    const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${rel} must not hardcode hex colors`);
+    assert.equal(src.includes('min-h-[48px]'), true, `${rel} must keep 48px+ touch targets`);
+  }
+
+  // 8. Version, Series Badge, Roadmap & colour-coded changelog highlights
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.0-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  assert.equal(changelogMod.ROADMAP.find((m) => m.id === 'supply-crates-relics')?.status, 'done');
+  const top = changelogMod.CHANGELOG[0];
+  assert.equal(top.version, 'v0.16.0-alpha');
+  const segs = top.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'Audio', 'Armoury', 'UI', 'Biomass']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 
 

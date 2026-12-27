@@ -364,6 +364,17 @@ export interface PlayerModifiers {
   earlyWaveBonusMult: number;
   /** Permanent per-turret Biomass upgrades keyed by towerId. */
   turretBonuses: Record<string, TurretPermanentBonus>;
+  /** Optional bounded Black Market Relic modifiers (v0.16.0-alpha). */
+  relicWaterDmgMult?: number;
+  relicWaterRangeMult?: number;
+  relicLongRangeMult?: number;
+  relicBurnAcidDotMult?: number;
+  relicMarkBonus?: number;
+  relicJammerPenalty?: number;
+  relicEraCapBonus?: number;
+  relicThumperUnburrowStunBonus?: number;
+  relicOverwatchTowerId?: string | null;
+  relicOverwatchCapBonus?: number;
 }
 
 export interface LaneNode {
@@ -710,6 +721,43 @@ export interface SaveData {
   hasSeenArmouryTour?: boolean;
   /** Trap specialization branches unlocked via Stars in the Armoury (Spike Strip unlocked by default). */
   unlockedTrapBranches?: BarricadeBranchId[];
+  /** Black Market 5-tier Supply Crates, Blueprints, Relics, and cosmetic finishes (v0.16.0-alpha). */
+  blackMarket?: BlackMarketSaveState;
+}
+
+export type SupplyCrateTierId = 't1' | 't2' | 't3' | 't4' | 't5';
+
+export type BlackMarketRelicId =
+  | 'field_calipers'
+  | 'insulated_coils'
+  | 'seismic_sensor'
+  | 'drydock_charter'
+  | 'spotter_optics'
+  | 'thermite_primer'
+  | 'faraday_cage'
+  | 'era_breaker'
+  | 'overwatch_core'
+  | 'black_market_charter';
+
+export interface BlackMarketSaveState {
+  /** Turret IDs unlocked early via Supply Crate Blueprints (cost 0 Stars). */
+  blueprintUnlockedTowers: string[];
+  /** Trap branches unlocked early via Supply Crate Vouchers (cost 0 Stars). */
+  voucherUnlockedTrapBranches: BarricadeBranchId[];
+  /** Owned Black Market Relics. */
+  ownedRelics: BlackMarketRelicId[];
+  /** Equipped Black Market Relics (max 3). */
+  equippedRelics: BlackMarketRelicId[];
+  /** Single chosen turret ID receiving Overwatch Core's +0.15x cap headroom. */
+  overwatchTargetTowerId: string | null;
+  /** Owned Black Market cosmetic finishes (0% combat bonus). */
+  ownedCosmetics: string[];
+  /** Equipped Black Market cosmetic finish ID (0% combat bonus). */
+  equippedCrateCosmeticId: string | null;
+  /** Lifetime crates opened across all tiers. */
+  totalOpened: number;
+  /** Per-tier crate open counters. */
+  openedByTier: Record<SupplyCrateTierId, number>;
 }
 
 export interface TutorialRuntimeSummary {

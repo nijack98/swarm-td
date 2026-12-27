@@ -109,7 +109,7 @@ export function buildDynamicManualGuideSections(
       badge: '02 · Progression',
       tag: 'Stars & Biomass',
       title: 'Two Currencies, Zero Paywalls',
-      body: 'Stars unlock new gear; Biomass upgrades it permanently—even on defeats.',
+      body: 'Stars unlock gear; Biomass funds Skills, turret upgrades, and 5-tier Black Market Supply Crates.',
       quickLinks: [
         { label: 'View Synergies', target: { tab: 'synergies' } },
         ...linkIfUnlocked('radar'),
