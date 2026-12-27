@@ -739,13 +739,20 @@ export type BlackMarketRelicId =
   | 'overwatch_core'
   | 'black_market_charter';
 
+export interface EarnedCrateDrop {
+  tierId: SupplyCrateTierId;
+  reason: string;
+}
+
 export interface BlackMarketSaveState {
   /** Turret IDs unlocked early via Supply Crate Blueprints (cost 0 Stars). */
   blueprintUnlockedTowers: string[];
   /** Trap branches unlocked early via Supply Crate Vouchers (cost 0 Stars). */
   voucherUnlockedTrapBranches: BarricadeBranchId[];
-  /** Owned Black Market Relics. */
+  /** Owned Black Market Relics (kept in sync with keys of relicsOwned for compatibility). */
   ownedRelics: BlackMarketRelicId[];
+  /** Compact Relic Inventory counts (ID -> total copies owned, >= 1). */
+  relicsOwned: Record<string, number>;
   /** Equipped Black Market Relics (max 3). */
   equippedRelics: BlackMarketRelicId[];
   /** Single chosen turret ID receiving Overwatch Core's +0.15x cap headroom. */
@@ -754,6 +761,12 @@ export interface BlackMarketSaveState {
   ownedCosmetics: string[];
   /** Equipped Black Market cosmetic finish ID (0% combat bonus). */
   equippedCrateCosmeticId: string | null;
+  /** Unopened Supply Crates earned from gameplay (tier -> count). */
+  crateStash: Record<SupplyCrateTierId, number>;
+  /** Sector IDs that already granted their first-time clear crate. */
+  claimedSectorCrateIds: string[];
+  /** Sector IDs that already granted their first-time Heavy Metal boss kill crate. */
+  claimedBossCrateIds: string[];
   /** Lifetime crates opened across all tiers. */
   totalOpened: number;
   /** Per-tier crate open counters. */
@@ -960,6 +973,8 @@ export interface RunOutcome {
   accountLevelAfter?: number;
   leveledUp?: boolean;
   newlyUnlockedAvatars?: AvatarId[];
+  /** Free Supply Crates earned during this run (deposited into crateStash). */
+  earnedCrates?: EarnedCrateDrop[];
 }
 
 export const WORLD_WIDTH = 1000;

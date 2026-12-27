@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.0-alpha';
+export const CURRENT_VERSION = 'v0.16.1-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -300,6 +300,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Supply Crates',
+  'Relics',
   'Turrets',
   'Economy',
   'Save Data',
@@ -446,6 +447,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.1-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — Crate Stash & Relic Vault',
+    type: 'Update',
+    changes: [
+      'First-time sector clears and final-wave victories now drop free Supply Crates into your Armoury stash.',
+      'Added an unopened Supply Crates stash strip with one-tap opening straight inside the Armoury bay.',
+      'Built the Relics Inventory Vault with a 3-slot active bar, tier sorting, and spare Biomass salvage bursts.',
+      'Expanded Save Data storage and SF1 codes to persist stashed crates, Relics counts, and active slots safely.',
+    ],
+  },
   {
     version: 'v0.16.0-alpha',
     stage: 'Alpha',

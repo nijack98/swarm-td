@@ -116,7 +116,9 @@ interface TitleScreenProps {
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
   onOpenSupplyCrate?: (tierId: SupplyCrateTierId) => void;
+  onOpenStashedCrate?: (tierId: SupplyCrateTierId) => void;
   onToggleRelic?: (relicId: BlackMarketRelicId) => void;
+  onSalvageDuplicateRelic?: (relicId: BlackMarketRelicId) => number;
   onSetOverwatchTarget?: (towerId: string | null) => void;
   onEquipCrateCosmetic?: (cosmeticId: string | null) => void;
   onOpenLeaderboards: () => void;
@@ -158,7 +160,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onBuyUpgrade,
   onRespec,
   onOpenSupplyCrate,
+  onOpenStashedCrate,
   onToggleRelic,
+  onSalvageDuplicateRelic,
   onSetOverwatchTarget,
   onEquipCrateCosmetic,
   onOpenLeaderboards,
@@ -1924,7 +1928,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onBuyUpgrade={onBuyUpgrade}
                 onRespec={onRespec}
                 onOpenSupplyCrate={onOpenSupplyCrate}
+                onOpenStashedCrate={onOpenStashedCrate}
                 onToggleRelic={onToggleRelic}
+                onSalvageDuplicateRelic={onSalvageDuplicateRelic}
                 onSetOverwatchTarget={onSetOverwatchTarget}
                 onEquipCrateCosmetic={onEquipCrateCosmetic}
                 onOpenManualTarget={(target) => {

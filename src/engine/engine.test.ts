@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.0-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.0-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.1-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.1-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 71);
+  assert.equal(CHANGELOG.length, 72);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.1-alpha',
       'v0.16.0-alpha',
       'v0.15.0-alpha',
       'v0.13.2-alpha',
@@ -8548,17 +8549,210 @@ test('v0.16.0-alpha Black Market: Waveform-Synced Crates, 5-Tier Pools, Bounded 
   }
 
   // 8. Version, Series Badge, Roadmap & colour-coded changelog highlights
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.0-alpha');
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
   assert.equal(changelogMod.ROADMAP.find((m) => m.id === 'supply-crates-relics')?.status, 'done');
-  const top = changelogMod.CHANGELOG[0];
-  assert.equal(top.version, 'v0.16.0-alpha');
+  const top = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.0-alpha')!;
+  assert.ok(top, 'Missing v0.16.0-alpha changelog entry');
   const segs = top.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
   for (const kw of ['Supply Crates', 'Audio', 'Armoury', 'UI', 'Biomass']) {
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.16.1-alpha Black Market: Earned Crate Drops, Stash, Relic Vault, 3-Slot Loadout & Salvage Burst', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const cratesMod = await import('../config/supplyCrates');
+  const levelsMod = await import('../config/levels');
+  const tutorialMod = await import('../config/tutorial');
+  const progMod = await import('./progression');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  // 1. Sector-to-tier scaling across Sectors 1–10
+  assert.equal(cratesMod.getSectorCrateTier(0), 't1');
+  assert.equal(cratesMod.getSectorCrateTier(1), 't1');
+  assert.equal(cratesMod.getSectorCrateTier(2), 't2');
+  assert.equal(cratesMod.getSectorCrateTier(3), 't2');
+  assert.equal(cratesMod.getSectorCrateTier(4), 't3');
+  assert.equal(cratesMod.getSectorCrateTier(6), 't3');
+  assert.equal(cratesMod.getSectorCrateTier(7), 't4');
+  assert.equal(cratesMod.getSectorCrateTier(9), 't4');
+
+  // 2. Defeat, Tutorial & Generated runs award ZERO crates (2-run Heavy_Metal wall intact)
+  const fresh = progMod.createDefaultSave();
+  const s1 = levelsMod.LEVEL_DEFS[0];
+  const defeatRes = progMod.recordRunCompletion(fresh, {
+    level: s1,
+    mode: 'normal',
+    victory: false,
+    baseHp: 0,
+    maxBaseHp: s1.baseHp,
+    elapsedSeconds: 90,
+    waveReached: 8,
+    kills: 40,
+    biomassEarned: 80,
+    peakSwarm: 15,
+    bossKills: 0,
+  });
+  assert.equal(defeatRes.earnedCrates.length, 0);
+  assert.equal(cratesMod.getTotalStashedCrates(defeatRes.nextSave.blackMarket?.crateStash), 0);
+
+  const tutRes = progMod.recordRunCompletion(fresh, {
+    level: tutorialMod.BOOTCAMP_LEVEL_DEF,
+    mode: 'normal',
+    victory: true,
+    baseHp: 20,
+    maxBaseHp: 20,
+    elapsedSeconds: 60,
+    waveReached: 5,
+    kills: 30,
+    biomassEarned: 50,
+    peakSwarm: 10,
+  });
+  assert.equal(tutRes.earnedCrates.length, 0);
+
+  // 3. First-time Sector clear + First-time Heavy Metal Boss kill drop tier-scaled crates
+  const s10 = levelsMod.LEVEL_DEFS[9];
+  const firstWinS10 = progMod.recordRunCompletion(fresh, {
+    level: s10,
+    mode: 'normal',
+    victory: true,
+    baseHp: s10.baseHp,
+    maxBaseHp: s10.baseHp,
+    elapsedSeconds: 200,
+    waveReached: s10.waves.length,
+    kills: 150,
+    biomassEarned: 600,
+    peakSwarm: 40,
+    bossKills: 1,
+    rng: () => 0.0,
+  });
+  assert.equal(firstWinS10.earnedCrates.length, 2);
+  assert.equal(firstWinS10.earnedCrates[0].tierId, 't4');
+  assert.equal(firstWinS10.earnedCrates[1].tierId, 't4');
+  assert.equal(firstWinS10.nextSave.blackMarket?.crateStash.t4, 2);
+
+  // 4. Repeat clear anti-exploit gate: NEVER drops t3/t4/t5 even with rng() === 0
+  const repeatWinS10 = progMod.recordRunCompletion(firstWinS10.nextSave, {
+    level: s10,
+    mode: 'normal',
+    victory: true,
+    baseHp: s10.baseHp,
+    maxBaseHp: s10.baseHp,
+    elapsedSeconds: 200,
+    waveReached: s10.waves.length,
+    kills: 150,
+    biomassEarned: 600,
+    peakSwarm: 40,
+    bossKills: 1,
+    rng: () => 0.0,
+  });
+  assert.equal(repeatWinS10.earnedCrates.length, 1);
+  assert.equal(repeatWinS10.earnedCrates[0].tierId, 't2', 'Repeat clears must never drop T3+');
+  assert.equal(repeatWinS10.nextSave.blackMarket?.crateStash.t4, 2);
+  assert.equal(repeatWinS10.nextSave.blackMarket?.crateStash.t2, 1);
+
+  // 5. Opening a stashed crate consumes stash count and spends 0 Biomass
+  const bioBeforeStash = progMod.getAvailableBiomass(repeatWinS10.nextSave);
+  const stashOpen = progMod.openStashedCrateInSave(repeatWinS10.nextSave, 't2', () => 0.99);
+  assert.ok(stashOpen, 'Stashed T2 crate should open even with low Biomass');
+  assert.equal(stashOpen!.nextSave.blackMarket?.crateStash.t2, 0);
+  assert.ok(
+    progMod.getAvailableBiomass(stashOpen!.nextSave) >= bioBeforeStash,
+    'Opening stashed crate must cost 0 Biomass'
+  );
+
+  // 6. Duplicate Relic rolls store spare copy in Vault; Salvage protects last copy
+  const withRelicSave: typeof fresh = {
+    ...fresh,
+    biomassBank: 500,
+    blackMarket: cratesMod.sanitizeBlackMarketState({
+      ownedRelics: ['field_calipers'], // legacy v0.16.0-alpha shape
+      equippedRelics: [],
+    }),
+  };
+  assert.equal(withRelicSave.blackMarket?.relicsOwned.field_calipers, 1);
+  // Unequipped relic must have ZERO combat effect
+  assert.equal(progMod.computePlayerModifiers(withRelicSave).rangeMult, 1);
+  // Equipped relic applies bounded effect
+  const equippedSave = progMod.toggleEquipRelicInSave(withRelicSave, 'field_calipers');
+  assert.ok(Math.abs(progMod.computePlayerModifiers(equippedSave).rangeMult - 1.05) < 0.001);
+  // Cannot salvage last remaining copy
+  assert.equal(progMod.salvageDuplicateRelicInSave(equippedSave, 'field_calipers'), null);
+
+  // Roll a duplicate T1 relic (0.8 lands in relic band, 0.0 picks field_calipers)
+  const rngSeq = [0.8, 0.0];
+  let rngIdx = 0;
+  const dupRoll = progMod.openSupplyCrateInSave(equippedSave, 't1', () => rngSeq[rngIdx++] ?? 0);
+  assert.ok(dupRoll);
+  assert.equal(dupRoll!.result.isDuplicate, true);
+  assert.equal(dupRoll!.result.salvageBiomass, 0);
+  assert.equal(dupRoll!.nextSave.blackMarket?.relicsOwned.field_calipers, 2);
+
+  // Manual salvage converts 1 spare copy to Biomass and keeps 1 copy intact
+  const bioPreSalvage = progMod.getAvailableBiomass(dupRoll!.nextSave);
+  const salvaged = progMod.salvageDuplicateRelicInSave(dupRoll!.nextSave, 'field_calipers');
+  assert.ok(salvaged);
+  assert.equal(salvaged!.biomassAwarded, cratesMod.getRelicSalvageValue('field_calipers'));
+  assert.equal(salvaged!.nextSave.blackMarket?.relicsOwned.field_calipers, 1);
+  assert.equal(
+    progMod.getAvailableBiomass(salvaged!.nextSave),
+    bioPreSalvage + salvaged!.biomassAwarded
+  );
+  assert.equal(progMod.salvageDuplicateRelicInSave(salvaged!.nextSave, 'field_calipers'), null);
+
+  // 7. SF1 round-trip preserves crateStash, relicsOwned, equippedRelics & claimed milestones
+  const sfCode = progMod.exportSaveCode(repeatWinS10.nextSave);
+  const sfImported = progMod.importSaveCode(sfCode);
+  assert.equal(sfImported.ok, true);
+  if (sfImported.ok) {
+    assert.equal(sfImported.save.blackMarket?.crateStash.t4, 2);
+    assert.equal(sfImported.save.blackMarket?.crateStash.t2, 1);
+    assert.deepEqual(sfImported.save.blackMarket?.claimedSectorCrateIds, [s10.id]);
+    assert.deepEqual(sfImported.save.blackMarket?.claimedBossCrateIds, [s10.id]);
+  }
+
+  // 8. UI token hygiene (zero hardcoded hexes), 48px+ targets & required vault/stash testids
+  const bmSrc = fs.readFileSync(path.join(root, 'src/components/BlackMarketPanel.tsx'), 'utf8');
+  const orbSrc = fs.readFileSync(path.join(root, 'src/components/BiomassOrbBurst.tsx'), 'utf8');
+  const revealSrc = fs.readFileSync(path.join(root, 'src/components/SupplyCrateRevealModal.tsx'), 'utf8');
+  const endSrc = fs.readFileSync(path.join(root, 'src/components/EndModal.tsx'), 'utf8');
+  for (const [label, src] of [
+    ['BlackMarketPanel.tsx', bmSrc],
+    ['BiomassOrbBurst.tsx', orbSrc],
+    ['SupplyCrateRevealModal.tsx', revealSrc],
+  ] as const) {
+    assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
+  }
+  for (const marker of [
+    'data-testid="crate-stash-strip"',
+    'data-testid="relic-active-loadout-bar"',
+    'data-testid="relic-buff-cap-indicator"',
+    'data-testid="relic-vault-owned-list"',
+    'min-h-[48px]',
+  ]) {
+    assert.equal(bmSrc.includes(marker), true, `BlackMarketPanel missing ${marker}`);
+  }
+  const earnedStart = endSrc.indexOf('data-testid="victory-earned-crates"');
+  assert.ok(earnedStart > 0, 'EndModal missing victory-earned-crates block');
+  const earnedSlice = endSrc.slice(earnedStart, endSrc.indexOf('/* Primary Actions */', earnedStart));
+  assert.equal(/#[0-9a-fA-F]{3,8}/.test(earnedSlice), false, 'EndModal earned crates must not hardcode hex colors');
+  assert.equal(earnedSlice.includes('min-h-[48px]'), true);
+
+  // 9. Version, Series Badge & colour-coded changelog highlights
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.1-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v161 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.1-alpha')!;
+  assert.ok(v161, 'Missing v0.16.1-alpha changelog entry');
+  const segs = v161.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'Relics', 'Armoury', 'Save Data', 'Biomass']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 
 

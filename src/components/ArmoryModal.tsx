@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { BARRICADE_BRANCHES, isTrapBranchUnlocked } from '../config/barricades';
 import { ManualJumpTarget } from '../config/manualData';
+import { getTotalStashedCrates } from '../config/supplyCrates';
 import { TOWER_DEFS } from '../config/towers';
 import {
   BarricadeBranchId,
@@ -90,7 +91,9 @@ interface ArmoryModalProps {
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
   onOpenSupplyCrate?: (tierId: SupplyCrateTierId) => void;
+  onOpenStashedCrate?: (tierId: SupplyCrateTierId) => void;
   onToggleRelic?: (relicId: BlackMarketRelicId) => void;
+  onSalvageDuplicateRelic?: (relicId: BlackMarketRelicId) => number;
   onSetOverwatchTarget?: (towerId: string | null) => void;
   onEquipCrateCosmetic?: (cosmeticId: string | null) => void;
   onMarkNotificationSeen?: (
@@ -196,7 +199,9 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onBuyUpgrade,
   onRespec,
   onOpenSupplyCrate,
+  onOpenStashedCrate,
   onToggleRelic,
+  onSalvageDuplicateRelic,
   onSetOverwatchTarget,
   onEquipCrateCosmetic,
   onMarkNotificationSeen,
@@ -217,6 +222,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   const totalSkillRanks = getTotalUpgradeRanks(save);
   const totalTurretRanks = getTotalTurretUpgradeRanks(save);
   const totalSpentBiomass = getTotalBiomassSpent(save);
+  const totalStashedCrates = getTotalStashedCrates(save.blackMarket?.crateStash);
   const canRespec =
     totalSpentBiomass > 0 || totalSkillRanks > 0 || totalTurretRanks > 0;
 
@@ -241,7 +247,12 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
     {
       id: 'crates',
       label: 'Black Market',
-      badge: save.blackMarket?.totalOpened ? `${save.blackMarket.totalOpened}` : undefined,
+      badge:
+        totalStashedCrates > 0
+          ? `${totalStashedCrates} Ready`
+          : save.blackMarket?.totalOpened
+            ? `${save.blackMarket.totalOpened}`
+            : undefined,
       icon: <Package className="w-4 h-4 shrink-0" />,
     },
     {
@@ -1030,7 +1041,9 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
             save={save}
             adminMode={adminMode}
             onOpenSupplyCrate={(tierId) => onOpenSupplyCrate?.(tierId)}
+            onOpenStashedCrate={(tierId) => onOpenStashedCrate?.(tierId)}
             onToggleRelic={(relicId) => onToggleRelic?.(relicId)}
+            onSalvageDuplicateRelic={(relicId) => onSalvageDuplicateRelic?.(relicId) ?? 0}
             onSetOverwatchTarget={(towerId) => onSetOverwatchTarget?.(towerId)}
             onEquipCrateCosmetic={(cosId) => onEquipCrateCosmetic?.(cosId)}
           />

@@ -7,6 +7,7 @@ import {
   Flag,
   GraduationCap,
   Home,
+  Package,
   Palette,
   Play,
   RotateCcw,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { CURRENT_VERSION } from '../config/changelog';
 import { LEVEL_BY_ID, LEVEL_DEFS } from '../config/levels';
+import { SUPPLY_CRATE_TIER_BY_ID } from '../config/supplyCrates';
 import { getThemePalette } from '../config/themes';
 import { HudSnapshot, LevelDef, RunOutcome } from '../config/types';
 import { StarGlyph } from './TowerGlyph';
@@ -220,6 +222,7 @@ interface OutcomeModalProps {
   onReplay: () => void;
   onNextLevel: (nextLevelId: string) => void;
   onOpenSkillTree: () => void;
+  onOpenBlackMarket?: () => void;
   onOpenMapGenerator?: () => void;
   onQuitToTitle: () => void;
 }
@@ -230,6 +233,7 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
   onReplay,
   onNextLevel,
   onOpenSkillTree,
+  onOpenBlackMarket,
   onOpenMapGenerator,
   onQuitToTitle,
 }) => {
@@ -633,6 +637,64 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
               </span>
               <StarGlyph filled={outcome.starsEarnedThisRun.endlessStar} endless />
             </div>
+          </div>
+        )}
+
+        {/* Earned Black Market Supply Crates */}
+        {outcome.earnedCrates && outcome.earnedCrates.length > 0 && (
+          <div
+            data-testid="victory-earned-crates"
+            className="rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] p-3 mb-4 space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
+                <Package className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />
+                <span>
+                  {outcome.earnedCrates.length === 1
+                    ? 'Supply Crate Earned'
+                    : `${outcome.earnedCrates.length} Supply Crates Earned`}
+                </span>
+              </div>
+              <span className="text-[10px] font-bold text-[var(--sf-text-muted)] uppercase">
+                Sent to Stash
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {outcome.earnedCrates.map((drop, idx) => {
+                const tierDef = SUPPLY_CRATE_TIER_BY_ID[drop.tierId];
+                return (
+                  <div
+                    key={`${drop.tierId}-${idx}`}
+                    style={{
+                      borderColor: tierDef.cssBorderVar,
+                      backgroundColor: tierDef.cssSoftVar,
+                    }}
+                    className="rounded-lg border px-2.5 py-2 flex items-center justify-between gap-2"
+                  >
+                    <span
+                      style={{ color: tierDef.cssVar }}
+                      className="text-xs font-extrabold uppercase tracking-wide"
+                    >
+                      {tierDef.code} · {tierDef.name} Crate
+                    </span>
+                    <span className="text-[11px] font-semibold text-[var(--sf-text-secondary)] text-right">
+                      {drop.reason}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            {onOpenBlackMarket && (
+              <button
+                type="button"
+                data-testid="victory-open-black-market-btn"
+                onClick={onOpenBlackMarket}
+                className="w-full min-h-[48px] px-3 rounded-lg border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-accent-text)] text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Package className="w-4 h-4 shrink-0" />
+                <span>Open Stash in Black Market</span>
+              </button>
+            )}
           </div>
         )}
 

@@ -1,51 +1,149 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
+  Anchor,
   Check,
   ChevronDown,
   ChevronUp,
+  Coins,
+  Cpu,
+  Crosshair,
   Dna,
+  Eye,
+  Flame,
+  Hammer,
   Lock,
   Package,
+  Radar,
+  Recycle,
+  Shield,
   ShieldCheck,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import {
   BLACK_MARKET_COSMETICS,
   BLACK_MARKET_RELICS,
+  BLACK_MARKET_RELIC_BY_ID,
   MAX_EQUIPPED_RELICS,
   SUPPLY_CRATE_TIERS,
+  SUPPLY_CRATE_TIER_BY_ID,
+  SUPPLY_CRATE_TIER_ORDER,
+  getRelicSalvageValue,
+  getTotalStashedCrates,
   sanitizeBlackMarketState,
 } from '../config/supplyCrates';
-import { TOWER_DEFS } from '../config/towers';
+import { TOWER_BY_ID, TOWER_DEFS } from '../config/towers';
 import { BlackMarketRelicId, SaveData, SupplyCrateTierId } from '../config/types';
 import { formatCompactBiomass } from '../config/upgrades';
 import { getAvailableBiomass } from '../engine/progression';
+import { BiomassOrbBurst, BiomassOrbBurstRequest } from './BiomassOrbBurst';
 
 interface BlackMarketPanelProps {
   save: SaveData;
   adminMode?: boolean;
   onOpenSupplyCrate: (tierId: SupplyCrateTierId) => void;
+  onOpenStashedCrate: (tierId: SupplyCrateTierId) => void;
   onToggleRelic: (relicId: BlackMarketRelicId) => void;
+  onSalvageDuplicateRelic: (relicId: BlackMarketRelicId) => number;
   onSetOverwatchTarget: (towerId: string | null) => void;
   onEquipCrateCosmetic: (cosmeticId: string | null) => void;
 }
+
+const RELIC_ICON_MAP: Record<BlackMarketRelicId, React.ReactNode> = {
+  field_calipers: <Crosshair className="w-4 h-4 shrink-0" />,
+  insulated_coils: <Zap className="w-4 h-4 shrink-0" />,
+  seismic_sensor: <Radar className="w-4 h-4 shrink-0" />,
+  drydock_charter: <Anchor className="w-4 h-4 shrink-0" />,
+  spotter_optics: <Eye className="w-4 h-4 shrink-0" />,
+  thermite_primer: <Flame className="w-4 h-4 shrink-0" />,
+  faraday_cage: <Shield className="w-4 h-4 shrink-0" />,
+  era_breaker: <Hammer className="w-4 h-4 shrink-0" />,
+  overwatch_core: <Cpu className="w-4 h-4 shrink-0" />,
+  black_market_charter: <Coins className="w-4 h-4 shrink-0" />,
+};
 
 export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
   save,
   adminMode = false,
   onOpenSupplyCrate,
+  onOpenStashedCrate,
   onToggleRelic,
+  onSalvageDuplicateRelic,
   onSetOverwatchTarget,
   onEquipCrateCosmetic,
 }) => {
   const [expandedOdds, setExpandedOdds] = useState<SupplyCrateTierId | null>(null);
+  const [pillPop, setPillPop] = useState(false);
+  const [burst, setBurst] = useState<BiomassOrbBurstRequest | null>(null);
+  const [displayedBiomassOverride, setDisplayedBiomassOverride] = useState<number | null>(null);
+  const burstIdRef = useRef(0);
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const burstBaseRef = useRef(0);
+  const burstTargetRef = useRef(0);
+
   const bm = sanitizeBlackMarketState(save.blackMarket);
   const availableBiomass = getAvailableBiomass(save);
-  const ownsOverwatch = bm.ownedRelics.includes('overwatch_core');
+  const displayedBiomass = displayedBiomassOverride ?? availableBiomass;
+  const totalStashed = getTotalStashedCrates(bm.crateStash);
+  const ownsOverwatch = (bm.relicsOwned.overwatch_core ?? 0) > 0;
+  const overwatchEquipped = bm.equippedRelics.includes('overwatch_core');
+  const overwatchTargetName = bm.overwatchTargetTowerId
+    ? TOWER_BY_ID[bm.overwatchTargetTowerId]?.name ?? null
+    : null;
   const combatTowers = TOWER_DEFS.filter((t) => t.placementType !== 'barricade');
+
+  const tierRank = (tier: SupplyCrateTierId) => SUPPLY_CRATE_TIER_ORDER.indexOf(tier);
+  const ownedRelicsSorted = BLACK_MARKET_RELICS.filter(
+    (r) => (bm.relicsOwned[r.id] ?? 0) > 0
+  ).sort((a, b) => tierRank(a.tier) - tierRank(b.tier));
+  const lockedRelicsSorted = BLACK_MARKET_RELICS.filter(
+    (r) => (bm.relicsOwned[r.id] ?? 0) <= 0
+  ).sort((a, b) => tierRank(a.tier) - tierRank(b.tier));
+
+  const handleOrbLand = useCallback((landed: number, total: number) => {
+    const base = burstBaseRef.current;
+    const target = burstTargetRef.current;
+    setDisplayedBiomassOverride(
+      landed >= total ? target : Math.round(base + ((target - base) * landed) / total)
+    );
+    setPillPop(false);
+    requestAnimationFrame(() => setPillPop(true));
+  }, []);
+
+  const handleBurstComplete = useCallback(() => {
+    setDisplayedBiomassOverride(null);
+    setBurst(null);
+  }, []);
+
+  const handleSalvageClick = useCallback(
+    (relicId: BlackMarketRelicId, ev: React.MouseEvent<HTMLButtonElement>) => {
+      const before = getAvailableBiomass(save);
+      const rect = ev.currentTarget.getBoundingClientRect();
+      const awarded = onSalvageDuplicateRelic(relicId);
+      if (awarded <= 0) return;
+      burstBaseRef.current = before;
+      burstTargetRef.current = before + awarded;
+      setDisplayedBiomassOverride(before);
+      burstIdRef.current += 1;
+      setBurst({
+        id: burstIdRef.current,
+        startX: rect.left + rect.width * 0.5,
+        startY: rect.top + rect.height * 0.5,
+        awardBiomass: awarded,
+      });
+    },
+    [save, onSalvageDuplicateRelic]
+  );
 
   return (
     <div data-testid="black-market-panel" className="space-y-4">
+      <BiomassOrbBurst
+        burst={burst}
+        targetRef={pillRef}
+        onOrbLand={handleOrbLand}
+        onComplete={handleBurstComplete}
+      />
+
       {/* 100% Biomass / Zero Real Money Banner */}
       <div className="rounded-2xl border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
@@ -56,14 +154,82 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
             100% Biomass · Zero Real Money · Every turret also unlocks with Armoury Stars.
           </p>
         </div>
-        <div className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] text-[var(--sf-bio-text)] font-mono-num text-sm font-extrabold self-start sm:self-center">
+        <div
+          ref={pillRef}
+          data-testid="black-market-biomass-pill"
+          className={`inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] text-[var(--sf-bio-text)] font-mono-num text-sm font-extrabold self-start sm:self-center ${
+            pillPop ? 'sf-biomass-pill-pop' : ''
+          }`}
+        >
           <Dna className="w-4 h-4 shrink-0" />
-          <span>{adminMode ? '∞' : formatCompactBiomass(availableBiomass)}</span>
+          <span>{adminMode ? '∞' : formatCompactBiomass(displayedBiomass)}</span>
           <span className="text-[11px] font-bold text-[var(--sf-text-muted)]">
             ({bm.totalOpened} opened)
           </span>
         </div>
       </div>
+
+      {/* Unopened Crate Stash Strip (Earned from First Clears & Boss Kills) */}
+      <section
+        data-testid="crate-stash-strip"
+        className="rounded-2xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] p-3.5 space-y-2.5"
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Package className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />
+            <h4 className="font-display text-sm sm:text-base font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
+              Unopened Crate Stash
+            </h4>
+          </div>
+          <span className="px-2 py-0.5 rounded-full border border-[var(--sf-border)] bg-[var(--sf-surface)] font-mono-num text-[11px] font-bold text-[var(--sf-text-secondary)]">
+            {totalStashed} Ready
+          </span>
+        </div>
+
+        {totalStashed === 0 ? (
+          <p className="text-xs text-[var(--sf-text-muted)] leading-relaxed">
+            No stashed crates right now. Earn free Supply Crates from first-time Sector clears and Heavy Metal boss kills.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {SUPPLY_CRATE_TIER_ORDER.map((tierId) => {
+              const count = bm.crateStash[tierId] ?? 0;
+              if (count <= 0) return null;
+              const tier = SUPPLY_CRATE_TIER_BY_ID[tierId];
+              return (
+                <div
+                  key={tierId}
+                  style={{
+                    borderColor: tier.cssBorderVar,
+                    backgroundColor: tier.cssSoftVar,
+                  }}
+                  className="flex-1 min-w-[200px] sm:flex-initial rounded-xl border p-2.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div
+                      style={{ color: tier.cssVar }}
+                      className="text-[11px] font-extrabold uppercase tracking-wider"
+                    >
+                      {tier.code} · {tier.name}
+                    </div>
+                    <div className="font-mono-num text-xs font-extrabold text-[var(--sf-text)]">
+                      ×{count} Stashed (Free)
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`open-stashed-crate-btn-${tierId}`}
+                    onClick={() => onOpenStashedCrate(tierId)}
+                    className="min-h-[48px] px-4 rounded-xl border border-[var(--sf-accent)] bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] text-xs font-extrabold uppercase tracking-wide shrink-0 transition-colors"
+                  >
+                    Open
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* 5-Tier Supply Crate Store */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -163,64 +329,207 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
         })}
       </div>
 
-      {/* Relic Loadout (Max 3 Equipped, Bounded within 2.50x Cap) */}
+      {/* Relic Inventory Vault & 3-Slot Active Loadout */}
       <section
         data-testid="black-market-relics-section"
         className="rounded-2xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] p-3.5 sm:p-4 space-y-3"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" />
             <h4 className="font-display text-base font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
-              Relics ({bm.equippedRelics.length}/{MAX_EQUIPPED_RELICS} Equipped)
+              Relic Inventory Vault ({ownedRelicsSorted.length}/{BLACK_MARKET_RELICS.length})
             </h4>
           </div>
-          <span className="text-[11px] font-bold text-[var(--sf-text-muted)]">
-            Bounded inside global 2.50× buff cap (Overwatch Core: +0.15× on 1 turret)
-          </span>
+          <div
+            data-testid="relic-buff-cap-indicator"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] text-[var(--sf-warning-text)] font-mono-num text-[11px] font-extrabold self-start sm:self-center"
+          >
+            <span>
+              {overwatchEquipped && overwatchTargetName
+                ? `2.50× Cap (2.65× on ${overwatchTargetName})`
+                : '2.50× Global Buff Cap'}
+            </span>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          {BLACK_MARKET_RELICS.map((relic) => {
-            const owned = bm.ownedRelics.includes(relic.id);
-            const equipped = bm.equippedRelics.includes(relic.id);
-            return (
-              <button
-                key={relic.id}
-                type="button"
-                disabled={!owned}
-                data-testid={`relic-card-${relic.id}`}
-                onClick={() => onToggleRelic(relic.id)}
-                className={`min-h-[68px] p-2.5 rounded-xl border text-left transition-colors flex flex-col justify-between gap-1 ${
-                  equipped
-                    ? 'bg-[var(--sf-secondary-soft)] border-[var(--sf-secondary-border)]'
-                    : owned
-                      ? 'bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)]'
-                      : 'bg-[var(--sf-surface)]/60 border-[var(--sf-border)] opacity-75 cursor-not-allowed'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 w-full">
-                  <span className="text-xs font-extrabold text-[var(--sf-text)]">
-                    {relic.name}
-                  </span>
-                  {equipped ? (
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-[var(--sf-secondary-text)]">
-                      <Check className="w-3 h-3" /> ON
+        {/* 3-Slot Active Loadout Bar */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--sf-text-muted)] font-semibold">
+            <span>Active Loadout ({bm.equippedRelics.length}/{MAX_EQUIPPED_RELICS} Equipped)</span>
+            <span>Only equipped Relics apply in combat</span>
+          </div>
+          <div
+            data-testid="relic-active-loadout-bar"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+          >
+            {Array.from({ length: MAX_EQUIPPED_RELICS }, (_, slotIdx) => {
+              const relicId = bm.equippedRelics[slotIdx];
+              const relic = relicId ? BLACK_MARKET_RELIC_BY_ID[relicId] : null;
+              const tier = relic ? SUPPLY_CRATE_TIER_BY_ID[relic.tier] : null;
+              if (!relic || !tier) {
+                return (
+                  <div
+                    key={slotIdx}
+                    className="min-h-[60px] rounded-xl border border-dashed border-[var(--sf-border-strong)] bg-[var(--sf-surface)]/60 px-3 py-2 flex items-center justify-center text-xs font-bold text-[var(--sf-text-dim)]"
+                  >
+                    Slot {slotIdx + 1} · Empty
+                  </div>
+                );
+              }
+              return (
+                <div
+                  key={relic.id}
+                  style={{
+                    borderColor: tier.cssBorderVar,
+                    backgroundColor: tier.cssSoftVar,
+                  }}
+                  className="min-h-[60px] rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span style={{ color: tier.cssVar }} className="shrink-0">
+                      {RELIC_ICON_MAP[relic.id]}
                     </span>
-                  ) : !owned ? (
-                    <Lock className="w-3.5 h-3.5 text-[var(--sf-text-dim)]" />
-                  ) : (
-                    <span className="text-[10px] font-bold text-[var(--sf-text-muted)]">
-                      EQUIP
-                    </span>
-                  )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-[var(--sf-text)] truncate">
+                        {relic.name}
+                      </div>
+                      <div className="text-[10px] font-bold text-[var(--sf-text-secondary)] truncate">
+                        {relic.shortEffect}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`relic-slot-unequip-${slotIdx}`}
+                    onClick={() => onToggleRelic(relic.id)}
+                    className="min-h-[48px] px-2.5 rounded-lg border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-text)] text-[11px] font-bold shrink-0"
+                  >
+                    Unequip
+                  </button>
                 </div>
-                <span className="text-[11px] font-bold text-[var(--sf-accent-text)]">
-                  {relic.shortEffect}
-                </span>
-              </button>
-            );
-          })}
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Owned Relics List (Sorted T1 -> T5) */}
+        <div data-testid="relic-vault-owned-list" className="space-y-2">
+          {ownedRelicsSorted.length === 0 ? (
+            <div className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)] p-3 text-xs text-[var(--sf-text-muted)]">
+              No Relics owned yet. Open Supply Crates to collect bounded combat Relics and spare duplicates you can salvage for Biomass.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {ownedRelicsSorted.map((relic) => {
+                const count = bm.relicsOwned[relic.id] ?? 1;
+                const spares = Math.max(0, count - 1);
+                const equipped = bm.equippedRelics.includes(relic.id);
+                const tier = SUPPLY_CRATE_TIER_BY_ID[relic.tier];
+                const salvageVal = getRelicSalvageValue(relic.id);
+
+                return (
+                  <div
+                    key={relic.id}
+                    style={{
+                      borderColor: equipped ? tier.cssBorderVar : 'var(--sf-border-strong)',
+                    }}
+                    className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 ${
+                      equipped ? 'bg-[var(--sf-secondary-soft)]' : 'bg-[var(--sf-surface)]'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div
+                            style={{
+                              color: tier.cssVar,
+                              backgroundColor: tier.cssSoftVar,
+                              borderColor: tier.cssBorderVar,
+                            }}
+                            className="w-9 h-9 rounded-lg border flex items-center justify-center shrink-0"
+                          >
+                            {RELIC_ICON_MAP[relic.id]}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs sm:text-sm font-extrabold text-[var(--sf-text)] truncate">
+                                {relic.name}
+                              </span>
+                              <span
+                                style={{
+                                  color: tier.cssVar,
+                                  borderColor: tier.cssBorderVar,
+                                  backgroundColor: tier.cssSoftVar,
+                                }}
+                                className="px-1.5 py-0.5 rounded border text-[9px] font-extrabold uppercase tracking-wider"
+                              >
+                                {tier.code}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-bold text-[var(--sf-accent-text)]">
+                              {relic.shortEffect}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <span
+                            data-testid={`relic-count-${relic.id}`}
+                            className="px-2 py-0.5 rounded-full border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] font-mono-num text-[11px] font-extrabold text-[var(--sf-text)]"
+                          >
+                            ×{count}
+                          </span>
+                          {relic.hitsGlobalBuffCap && (
+                            <span
+                              data-testid={`relic-cap-badge-${relic.id}`}
+                              className="px-1.5 py-0.5 rounded border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] text-[var(--sf-warning-text)] font-mono-num text-[9px] font-extrabold uppercase"
+                            >
+                              {relic.id === 'overwatch_core' ? '2.65× Cap' : '2.50× Cap'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid={`relic-card-${relic.id}`}
+                        onClick={() => onToggleRelic(relic.id)}
+                        className={`flex-1 min-h-[48px] px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                          equipped
+                            ? 'bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]'
+                            : 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] border-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
+                        }`}
+                      >
+                        {equipped ? (
+                          <>
+                            <Check className="w-4 h-4 shrink-0" />
+                            <span>Equipped · Unequip</span>
+                          </>
+                        ) : (
+                          <span>Equip</span>
+                        )}
+                      </button>
+
+                      {spares > 0 && (
+                        <button
+                          type="button"
+                          data-testid={`relic-salvage-btn-${relic.id}`}
+                          onClick={(ev) => handleSalvageClick(relic.id, ev)}
+                          className="min-h-[48px] px-3 rounded-xl border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-bio-text)] font-mono-num text-[11px] font-extrabold inline-flex items-center justify-center gap-1 shrink-0 transition-colors"
+                        >
+                          <Recycle className="w-3.5 h-3.5 shrink-0" />
+                          <span>Salvage (+{formatCompactBiomass(salvageVal)})</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {ownsOverwatch && (
@@ -246,6 +555,45 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+        )}
+
+        {/* Unowned / Locked Relic Catalog */}
+        {lockedRelicsSorted.length > 0 && (
+          <div className="pt-2 border-t border-[var(--sf-border)] space-y-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--sf-text-muted)]">
+              Undiscovered Relics ({lockedRelicsSorted.length})
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {lockedRelicsSorted.map((relic) => {
+                const tier = SUPPLY_CRATE_TIER_BY_ID[relic.tier];
+                return (
+                  <div
+                    key={relic.id}
+                    data-testid={`relic-locked-${relic.id}`}
+                    className="min-h-[56px] p-2.5 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)]/55 opacity-75 flex flex-col justify-between gap-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--sf-text)] truncate">
+                        {relic.name}
+                      </span>
+                      <div className="inline-flex items-center gap-1 shrink-0">
+                        <span
+                          style={{ color: tier.cssVar }}
+                          className="text-[9px] font-extrabold uppercase"
+                        >
+                          {tier.code}
+                        </span>
+                        <Lock className="w-3 h-3 text-[var(--sf-text-dim)]" />
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-semibold text-[var(--sf-text-muted)] truncate">
+                      {relic.shortEffect}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>

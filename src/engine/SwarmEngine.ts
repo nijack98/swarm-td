@@ -461,6 +461,7 @@ export class SwarmEngine {
   private currentWaveProgressPeak = 0;
   private elapsedSeconds = 0;
   private totalKills = 0;
+  private bossKillsThisRun = 0;
   private biomassEarned = 0;
   private runBanked = false;
   private endlessStarEarnedThisRun = false;
@@ -735,6 +736,7 @@ export class SwarmEngine {
     this.currentWaveProgressPeak = 0;
     this.elapsedSeconds = 0;
     this.totalKills = 0;
+    this.bossKillsThisRun = 0;
     this.biomassEarned = 0;
     this.peakSwarm = 0;
     this.retargetingMortar = false;
@@ -4241,6 +4243,7 @@ export class SwarmEngine {
     this.currentWaveProgressPeak = 0;
     this.elapsedSeconds = 0;
     this.totalKills = 0;
+    this.bossKillsThisRun = 0;
     this.biomassEarned = 0;
     this.runBanked = false;
     this.endlessStarEarnedThisRun =
@@ -7587,6 +7590,7 @@ export class SwarmEngine {
 
       pool.markKo(eIdx, isHeavy ? 0.24 : 0.16);
       this.totalKills++;
+      if (isBoss) this.bossKillsThisRun++;
       if (sourceTower) sourceTower.kills++;
 
       // Brood Carrier death spawn (3x Brood Mites, or 2x if burning/acid-melted)
@@ -7841,6 +7845,7 @@ export class SwarmEngine {
       kills: this.totalKills,
       biomassEarned: finalBiomass,
       peakSwarm: this.peakSwarm,
+      bossKills: this.bossKillsThisRun,
     });
 
     this.saveSnapshot = res.nextSave;
@@ -7872,6 +7877,7 @@ export class SwarmEngine {
       accountLevelAfter: res.accountLevelAfter,
       leveledUp: res.leveledUp,
       newlyUnlockedAvatars: res.newlyUnlockedAvatars,
+      earnedCrates: res.earnedCrates,
     };
 
     this.emitHud(true);

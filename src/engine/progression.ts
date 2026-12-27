@@ -46,6 +46,8 @@ import {
   OVERWATCH_CORE_HEADROOM_BONUS,
   SupplyCrateRollResult,
   createDefaultBlackMarketState,
+  getRelicSalvageValue,
+  getSectorCrateTier,
   rollSupplyCrate,
   sanitizeBlackMarketState,
 } from '../config/supplyCrates';
@@ -54,6 +56,7 @@ import {
   AvatarId,
   BarricadeBranchId,
   BlackMarketRelicId,
+  EarnedCrateDrop,
   EnemyArchetype,
   EquippedCosmetics,
   FpsCap,
@@ -462,7 +465,32 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       firstDefeatArmouryGuideSeen: Boolean(parsed.firstDefeatArmouryGuideSeen),
       hasSeenArmouryTour: Boolean(parsed.hasSeenArmouryTour),
       unlockedTrapBranches: sanitizeUnlockedTrapBranches(parsed.unlockedTrapBranches),
-      blackMarket: sanitizeBlackMarketState(parsed.blackMarket),
+      blackMarket: sanitizeBlackMarketState(
+        isPlainObject(parsed.blackMarket)
+          ? {
+              ...(hasOwn(parsed, 'crateStash') && !hasOwn(parsed.blackMarket, 'crateStash')
+                ? { crateStash: (parsed as Record<string, unknown>).crateStash }
+                : {}),
+              ...(hasOwn(parsed, 'relicsOwned') && !hasOwn(parsed.blackMarket, 'relicsOwned')
+                ? { relicsOwned: (parsed as Record<string, unknown>).relicsOwned }
+                : {}),
+              ...(hasOwn(parsed, 'equippedRelics') && !hasOwn(parsed.blackMarket, 'equippedRelics')
+                ? { equippedRelics: (parsed as Record<string, unknown>).equippedRelics }
+                : {}),
+              ...parsed.blackMarket,
+            }
+          : {
+              ...(hasOwn(parsed, 'crateStash')
+                ? { crateStash: (parsed as Record<string, unknown>).crateStash }
+                : {}),
+              ...(hasOwn(parsed, 'relicsOwned')
+                ? { relicsOwned: (parsed as Record<string, unknown>).relicsOwned }
+                : {}),
+              ...(hasOwn(parsed, 'equippedRelics')
+                ? { equippedRelics: (parsed as Record<string, unknown>).equippedRelics }
+                : {}),
+            }
+      ),
     };
 
     if (!isAvatarUnlocked(draftSave, sanitizedAccount.avatarId)) {
@@ -1395,14 +1423,14 @@ export function computePlayerModifiers(save: SaveData): PlayerModifiers {
   for (const relicId of bm.equippedRelics) {
     switch (relicId) {
       case 'field_calipers':
-        rangePct += 5;
+        rangePct += 0.05;
         break;
       case 'insulated_coils':
-        statusMasteryPct += 6;
-        slowDurationPct += 6;
+        statusMasteryPct += 0.06;
+        slowDurationPct += 0.06;
         break;
       case 'seismic_sensor':
-        aoeRadiusPct += 12;
+        aoeRadiusPct += 0.12;
         relicThumperUnburrowStunBonus = 0.25;
         break;
       case 'drydock_charter':
@@ -1428,8 +1456,8 @@ export function computePlayerModifiers(save: SaveData): PlayerModifiers {
         relicOverwatchCapBonus = OVERWATCH_CORE_HEADROOM_BONUS;
         break;
       case 'black_market_charter':
-        biomassYieldPct += 12;
-        startingCashPct += 8;
+        biomassYieldPct += 0.12;
+        startingCashPct += 0.08;
         break;
     }
   }
@@ -1587,6 +1615,8 @@ export function recordRunCompletion(
     kills: number;
     biomassEarned: number;
     peakSwarm: number;
+    bossKills?: number;
+    rng?: () => number;
     dateIso?: string;
   }
 ): {
@@ -1607,6 +1637,7 @@ export function recordRunCompletion(
   newlyUnlockedAvatars: AvatarId[];
   isPersonalBest: boolean;
   highScoreRank: number | null;
+  earnedCrates: EarnedCrateDrop[];
 } {
   const safeBiomass = toSafeNonNegInt(params.biomassEarned);
   const safeKills = toSafeNonNegInt(params.kills);
@@ -1626,6 +1657,7 @@ export function recordRunCompletion(
   };
   let newStarsCount = 0;
   let newlyUnlockedThemes: ThemeId[] = [];
+  const earnedCrates: EarnedCrateDrop[] = [];
 
   if (params.level.isGenerated || params.level.isTutorial) {
     if (params.level.isTutorial && params.victory) {
@@ -1665,6 +1697,7 @@ export function recordRunCompletion(
       newlyUnlockedAvatars,
       isPersonalBest: false,
       highScoreRank: null,
+      earnedCrates,
     };
   }
 
@@ -1683,6 +1716,54 @@ export function recordRunCompletion(
     starsEarnedThisRun = res.starsEarnedThisRun;
     newStarsCount = res.newStarsCount;
     newlyUnlockedThemes = res.newlyUnlockedThemes;
+
+    // Earned Supply Crate Drops (Victory only — zero crates on Defeat to protect 2-run wall)
+    const bm = sanitizeBlackMarketState(workingSave.blackMarket);
+    const nextStash = { ...bm.crateStash };
+    const nextClaimedSectors = [...bm.claimedSectorCrateIds];
+    const nextClaimedBosses = [...bm.claimedBossCrateIds];
+    const sectorTier = getSectorCrateTier(params.level.index);
+
+    const hasBossInLevel = params.level.waves.some((w) =>
+      w.groups.some((g) => Boolean(ENEMY_BY_ID[g.enemyType]?.isBoss))
+    );
+    const bossDefeated =
+      params.bossKills !== undefined ? params.bossKills > 0 : hasBossInLevel;
+
+    if (!nextClaimedSectors.includes(params.level.id)) {
+      nextClaimedSectors.push(params.level.id);
+      nextStash[sectorTier] += 1;
+      earnedCrates.push({ tierId: sectorTier, reason: 'First Sector Clear' });
+    }
+    if (bossDefeated && !nextClaimedBosses.includes(params.level.id)) {
+      nextClaimedBosses.push(params.level.id);
+      nextStash[sectorTier] += 1;
+      earnedCrates.push({ tierId: sectorTier, reason: 'First Heavy Metal Boss Kill' });
+    }
+
+    // Anti-exploit repeat clear roll: capped strictly at T1 (S1-4) or T2 (S5-10), never T3+
+    if (earnedCrates.length === 0) {
+      const r = (params.rng ?? Math.random)();
+      if (params.level.index <= 3 && r < 0.18) {
+        nextStash.t1 += 1;
+        earnedCrates.push({ tierId: 't1', reason: 'Repeat Clear Bonus' });
+      } else if (params.level.index >= 4 && r < 0.12) {
+        nextStash.t2 += 1;
+        earnedCrates.push({ tierId: 't2', reason: 'Repeat Clear Bonus' });
+      }
+    }
+
+    if (earnedCrates.length > 0) {
+      workingSave = {
+        ...workingSave,
+        blackMarket: {
+          ...bm,
+          crateStash: nextStash,
+          claimedSectorCrateIds: nextClaimedSectors,
+          claimedBossCrateIds: nextClaimedBosses,
+        },
+      };
+    }
   } else {
     const prev = getLevelRecord(workingSave, params.level.id);
     const earnedEndless =
@@ -1754,6 +1835,7 @@ export function recordRunCompletion(
     newlyUnlockedAvatars,
     isPersonalBest: scoreRes.isPersonalBest,
     highScoreRank: scoreRes.rank,
+    earnedCrates,
   };
 }
 
@@ -1766,27 +1848,19 @@ export interface OpenSupplyCrateOutcome {
   result: SupplyCrateRollResult;
 }
 
-export function openSupplyCrateInSave(
+function applySupplyCrateRoll(
   save: SaveData,
   tierId: SupplyCrateTierId,
-  rng: () => number = Math.random
-): OpenSupplyCrateOutcome | null {
-  const tierCosts: Record<SupplyCrateTierId, number> = {
-    t1: 250,
-    t2: 650,
-    t3: 1500,
-    t4: 3200,
-    t5: 6500,
-  };
-  const cost = tierCosts[tierId];
+  costBiomass: number,
+  consumeStash: boolean,
+  rng: () => number
+): OpenSupplyCrateOutcome {
   const available = getAvailableBiomass(save);
-  if (available < cost) return null;
-
   const bm = sanitizeBlackMarketState(save.blackMarket);
   const result = rollSupplyCrate({ ...save, blackMarket: bm }, tierId, rng);
 
-  let nextUnlockedTowers = Array.isArray(save.unlockedTowers) ? [...save.unlockedTowers] : [];
-  let nextBlueprints = [...bm.blueprintUnlockedTowers];
+  const nextUnlockedTowers = Array.isArray(save.unlockedTowers) ? [...save.unlockedTowers] : [];
+  const nextBlueprints = [...bm.blueprintUnlockedTowers];
   if (result.unlockedTowerId && TOWER_BY_ID[result.unlockedTowerId]) {
     if (!nextUnlockedTowers.includes(result.unlockedTowerId)) {
       nextUnlockedTowers.push(result.unlockedTowerId);
@@ -1797,7 +1871,7 @@ export function openSupplyCrateInSave(
   }
 
   let nextUnlockedTraps = getUnlockedTrapBranches(save);
-  let nextVouchers = [...bm.voucherUnlockedTrapBranches];
+  const nextVouchers = [...bm.voucherUnlockedTrapBranches];
   if (result.unlockedTrapBranchId) {
     if (!nextUnlockedTraps.includes(result.unlockedTrapBranchId)) {
       nextUnlockedTraps = sanitizeUnlockedTrapBranches([
@@ -1810,18 +1884,16 @@ export function openSupplyCrateInSave(
     }
   }
 
-  const nextOwnedRelics = [...bm.ownedRelics];
+  const nextRelicsOwned: Record<string, number> = { ...bm.relicsOwned };
   const nextEquippedRelics = [...bm.equippedRelics];
-  if (
-    result.unlockedRelicId &&
-    BLACK_MARKET_RELIC_BY_ID[result.unlockedRelicId] &&
-    !nextOwnedRelics.includes(result.unlockedRelicId)
-  ) {
-    nextOwnedRelics.push(result.unlockedRelicId);
-    if (nextEquippedRelics.length < MAX_EQUIPPED_RELICS) {
+  if (result.unlockedRelicId && BLACK_MARKET_RELIC_BY_ID[result.unlockedRelicId]) {
+    const prevCount = nextRelicsOwned[result.unlockedRelicId] ?? 0;
+    nextRelicsOwned[result.unlockedRelicId] = prevCount + 1;
+    if (prevCount === 0 && nextEquippedRelics.length < MAX_EQUIPPED_RELICS) {
       nextEquippedRelics.push(result.unlockedRelicId);
     }
   }
+  const nextOwnedRelics = Object.keys(nextRelicsOwned) as BlackMarketRelicId[];
 
   const nextOwnedCosmetics = [...bm.ownedCosmetics];
   if (
@@ -1832,7 +1904,12 @@ export function openSupplyCrateInSave(
     nextOwnedCosmetics.push(result.unlockedCosmeticId);
   }
 
-  const nextBiomass = Math.max(0, available - cost + result.totalBiomassAwarded);
+  const nextStash = { ...bm.crateStash };
+  if (consumeStash) {
+    nextStash[tierId] = Math.max(0, nextStash[tierId] - 1);
+  }
+
+  const nextBiomass = Math.max(0, available - costBiomass + result.totalBiomassAwarded);
   const nextOpenedByTier = {
     ...bm.openedByTier,
     [tierId]: bm.openedByTier[tierId] + 1,
@@ -1848,14 +1925,70 @@ export function openSupplyCrateInSave(
       blueprintUnlockedTowers: nextBlueprints,
       voucherUnlockedTrapBranches: nextVouchers,
       ownedRelics: nextOwnedRelics,
+      relicsOwned: nextRelicsOwned,
       equippedRelics: nextEquippedRelics,
       ownedCosmetics: nextOwnedCosmetics,
+      crateStash: nextStash,
       totalOpened: bm.totalOpened + 1,
       openedByTier: nextOpenedByTier,
     },
   };
 
   return { nextSave, result };
+}
+
+export function openSupplyCrateInSave(
+  save: SaveData,
+  tierId: SupplyCrateTierId,
+  rng: () => number = Math.random
+): OpenSupplyCrateOutcome | null {
+  const tierCosts: Record<SupplyCrateTierId, number> = {
+    t1: 250,
+    t2: 650,
+    t3: 1500,
+    t4: 3200,
+    t5: 6500,
+  };
+  const cost = tierCosts[tierId];
+  if (getAvailableBiomass(save) < cost) return null;
+  return applySupplyCrateRoll(save, tierId, cost, false, rng);
+}
+
+export function openStashedCrateInSave(
+  save: SaveData,
+  tierId: SupplyCrateTierId,
+  rng: () => number = Math.random
+): OpenSupplyCrateOutcome | null {
+  const bm = sanitizeBlackMarketState(save.blackMarket);
+  if (bm.crateStash[tierId] <= 0) return null;
+  return applySupplyCrateRoll(save, tierId, 0, true, rng);
+}
+
+export function salvageDuplicateRelicInSave(
+  save: SaveData,
+  relicId: BlackMarketRelicId
+): { nextSave: SaveData; biomassAwarded: number } | null {
+  if (!BLACK_MARKET_RELIC_BY_ID[relicId]) return null;
+  const bm = sanitizeBlackMarketState(save.blackMarket);
+  const currentCount = bm.relicsOwned[relicId] ?? 0;
+  // Never salvage the player's last remaining copy
+  if (currentCount <= 1) return null;
+
+  const biomassAwarded = getRelicSalvageValue(relicId);
+  const nextRelicsOwned = {
+    ...bm.relicsOwned,
+    [relicId]: currentCount - 1,
+  };
+  const nextSave: SaveData = {
+    ...save,
+    biomassBank: getAvailableBiomass(save) + biomassAwarded,
+    blackMarket: {
+      ...bm,
+      relicsOwned: nextRelicsOwned,
+      ownedRelics: Object.keys(nextRelicsOwned) as BlackMarketRelicId[],
+    },
+  };
+  return { nextSave, biomassAwarded };
 }
 
 export function toggleEquipRelicInSave(

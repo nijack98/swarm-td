@@ -43,6 +43,7 @@ export interface BlackMarketRelicDef {
   rarity: SupplyCrateTierDef['rarity'];
   shortEffect: string;
   description: string;
+  hitsGlobalBuffCap?: boolean;
 }
 
 export interface BlackMarketCosmeticDef {
@@ -63,6 +64,7 @@ export const BLACK_MARKET_RELICS: readonly BlackMarketRelicDef[] = [
     rarity: 'Common',
     shortEffect: '+5% Global Range',
     description: 'Precision optical calipers extend firing range across all turrets by +5%.',
+    hitsGlobalBuffCap: true,
   },
   {
     id: 'insulated_coils',
@@ -87,6 +89,7 @@ export const BLACK_MARKET_RELICS: readonly BlackMarketRelicDef[] = [
     rarity: 'Uncommon',
     shortEffect: '+10% Water DMG & Range',
     description: 'Upgrades naval hulls with +10% damage and +10% range on Water turrets.',
+    hitsGlobalBuffCap: true,
   },
   {
     id: 'spotter_optics',
@@ -95,6 +98,7 @@ export const BLACK_MARKET_RELICS: readonly BlackMarketRelicDef[] = [
     rarity: 'Rare',
     shortEffect: '+8% Mark · +6% Sniper/Rail Range',
     description: 'Marked targets take +8% extra damage; Marksman & Railgun gain +6% range.',
+    hitsGlobalBuffCap: true,
   },
   {
     id: 'thermite_primer',
@@ -111,6 +115,7 @@ export const BLACK_MARKET_RELICS: readonly BlackMarketRelicDef[] = [
     rarity: 'Epic',
     shortEffect: 'Halves Signal Jammer Cut',
     description: 'Reduces Signal Jammer external buff-bonus penalty from 50% down to 25%.',
+    hitsGlobalBuffCap: true,
   },
   {
     id: 'era_breaker',
@@ -127,6 +132,7 @@ export const BLACK_MARKET_RELICS: readonly BlackMarketRelicDef[] = [
     rarity: 'Mythic',
     shortEffect: '+0.15x Cap on 1 Turret',
     description: 'Raises the global 2.50x buff cap to 2.65x on a single chosen turret type.',
+    hitsGlobalBuffCap: true,
   },
   {
     id: 'black_market_charter',
@@ -366,15 +372,46 @@ export const SUPPLY_CRATE_TIER_BY_ID: Record<SupplyCrateTierId, SupplyCrateTierD
     SupplyCrateTierDef
   >;
 
+export function createEmptyCrateStash(): Record<SupplyCrateTierId, number> {
+  return { t1: 0, t2: 0, t3: 0, t4: 0, t5: 0 };
+}
+
+export function getTotalStashedCrates(
+  stash?: Partial<Record<SupplyCrateTierId, number>> | null
+): number {
+  if (!stash) return 0;
+  return SUPPLY_CRATE_TIER_ORDER.reduce(
+    (sum, tier) => sum + Math.max(0, Math.floor(stash[tier] ?? 0)),
+    0
+  );
+}
+
+/** Tier-scaled earned crate mapping across Campaign Sectors 1–10 (index 0..9). */
+export function getSectorCrateTier(levelIndex: number): SupplyCrateTierId {
+  if (levelIndex <= 1) return 't1';
+  if (levelIndex <= 3) return 't2';
+  if (levelIndex <= 6) return 't3';
+  return 't4';
+}
+
+export function getRelicSalvageValue(relicId: BlackMarketRelicId): number {
+  const def = BLACK_MARKET_RELIC_BY_ID[relicId];
+  return SUPPLY_CRATE_TIER_BY_ID[def.tier].salvageBiomass;
+}
+
 export function createDefaultBlackMarketState(): BlackMarketSaveState {
   return {
     blueprintUnlockedTowers: [],
     voucherUnlockedTrapBranches: [],
     ownedRelics: [],
+    relicsOwned: {},
     equippedRelics: [],
     overwatchTargetTowerId: null,
     ownedCosmetics: [],
     equippedCrateCosmeticId: null,
+    crateStash: createEmptyCrateStash(),
+    claimedSectorCrateIds: [],
+    claimedBossCrateIds: [],
     totalOpened: 0,
     openedByTier: { t1: 0, t2: 0, t3: 0, t4: 0, t5: 0 },
   };
@@ -407,17 +444,32 @@ export function sanitizeBlackMarketState(raw: unknown): BlackMarketSaveState {
       )
     : [];
 
-  const ownedRelics = Array.isArray(r.ownedRelics)
-    ? Array.from(
-        new Set(
-          r.ownedRelics.filter(
-            (id): id is BlackMarketRelicId =>
-              typeof id === 'string' && Boolean(BLACK_MARKET_RELIC_BY_ID[id as BlackMarketRelicId])
-          )
-        )
-      )
-    : [];
+  const toCount = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+
+  // Compact Relic counts (`relicsOwned`), gracefully migrating legacy `ownedRelics` array
+  const relicsOwned: Record<string, number> = {};
+  if (r.relicsOwned && typeof r.relicsOwned === 'object' && !Array.isArray(r.relicsOwned)) {
+    for (const [id, rawCount] of Object.entries(r.relicsOwned as Record<string, unknown>)) {
+      if (!BLACK_MARKET_RELIC_BY_ID[id as BlackMarketRelicId]) continue;
+      const cnt = toCount(rawCount);
+      if (cnt > 0) relicsOwned[id] = cnt;
+    }
+  }
+  if (Array.isArray(r.ownedRelics)) {
+    for (const id of r.ownedRelics) {
+      if (
+        typeof id === 'string' &&
+        Boolean(BLACK_MARKET_RELIC_BY_ID[id as BlackMarketRelicId]) &&
+        !(relicsOwned[id] > 0)
+      ) {
+        relicsOwned[id] = 1;
+      }
+    }
+  }
+  const ownedRelics = Object.keys(relicsOwned) as BlackMarketRelicId[];
   const ownedRelicSet = new Set(ownedRelics);
+
   const equippedRelics = Array.isArray(r.equippedRelics)
     ? Array.from(
         new Set(
@@ -453,8 +505,29 @@ export function sanitizeBlackMarketState(raw: unknown): BlackMarketSaveState {
       ? r.equippedCrateCosmeticId
       : null;
 
-  const toCount = (v: unknown) =>
-    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+  const rawStash =
+    r.crateStash && typeof r.crateStash === 'object' && !Array.isArray(r.crateStash)
+      ? (r.crateStash as Record<string, unknown>)
+      : {};
+  const crateStash: Record<SupplyCrateTierId, number> = {
+    t1: toCount(rawStash.t1),
+    t2: toCount(rawStash.t2),
+    t3: toCount(rawStash.t3),
+    t4: toCount(rawStash.t4),
+    t5: toCount(rawStash.t5),
+  };
+
+  const claimedSectorCrateIds = Array.isArray(r.claimedSectorCrateIds)
+    ? Array.from(
+        new Set(r.claimedSectorCrateIds.filter((id): id is string => typeof id === 'string' && id.length > 0))
+      )
+    : [];
+  const claimedBossCrateIds = Array.isArray(r.claimedBossCrateIds)
+    ? Array.from(
+        new Set(r.claimedBossCrateIds.filter((id): id is string => typeof id === 'string' && id.length > 0))
+      )
+    : [];
+
   const rawOpened =
     r.openedByTier && typeof r.openedByTier === 'object' && !Array.isArray(r.openedByTier)
       ? (r.openedByTier as Record<string, unknown>)
@@ -474,10 +547,14 @@ export function sanitizeBlackMarketState(raw: unknown): BlackMarketSaveState {
     blueprintUnlockedTowers,
     voucherUnlockedTrapBranches,
     ownedRelics,
+    relicsOwned,
     equippedRelics,
     overwatchTargetTowerId,
     ownedCosmetics,
     equippedCrateCosmeticId,
+    crateStash,
+    claimedSectorCrateIds,
+    claimedBossCrateIds,
     totalOpened,
     openedByTier,
   };
@@ -571,18 +648,17 @@ export function rollSupplyCrate(
       const relicId = pickFrom(tier.relicPool, rng);
       const rDef = BLACK_MARKET_RELIC_BY_ID[relicId];
       const dup = ownedRelics.has(relicId);
-      if (dup) {
-        secSalvage = Math.round(tier.salvageBiomass * 0.65);
-      } else {
-        secRelicId = relicId;
-      }
+      const salvageVal = getRelicSalvageValue(relicId);
+      secRelicId = relicId;
       sec = {
         kind: 'relic',
         id: relicId,
         title: rDef.name,
-        subtitle: dup ? `Duplicate · Converted to +${secSalvage} Biomass` : rDef.shortEffect,
+        subtitle: dup
+          ? `Spare copy stored in Relic Vault · Salvageable for +${salvageVal.toLocaleString()} Biomass`
+          : rDef.shortEffect,
         isDuplicate: dup,
-        salvageBiomass: secSalvage,
+        salvageBiomass: 0,
       };
     } else {
       const cosId = pickFrom(tier.cosmeticPool, rng);
@@ -693,16 +769,18 @@ export function rollSupplyCrate(
       const relicId = pickFrom(tier.relicPool, rng);
       const rDef = BLACK_MARKET_RELIC_BY_ID[relicId];
       if (ownedRelics.has(relicId)) {
+        const salvageVal = getRelicSalvageValue(relicId);
         return {
           tierId,
           rewardKind: 'relic',
           rewardId: relicId,
           title: rDef.name,
-          subtitle: `Duplicate Relic · Salvaged for +${tier.salvageBiomass} Biomass`,
+          subtitle: `Spare copy stored in Relic Vault · Salvageable for +${salvageVal.toLocaleString()} Biomass`,
           isDuplicate: true,
-          salvageBiomass: tier.salvageBiomass,
+          salvageBiomass: 0,
           bonusBiomass: 0,
-          totalBiomassAwarded: tier.salvageBiomass,
+          totalBiomassAwarded: 0,
+          unlockedRelicId: relicId,
         };
       }
       return {
@@ -785,16 +863,18 @@ export function rollSupplyCrate(
     const relicId = pickFrom(tier.relicPool, rng);
     const rDef = BLACK_MARKET_RELIC_BY_ID[relicId];
     if (ownedRelics.has(relicId)) {
+      const salvageVal = getRelicSalvageValue(relicId);
       return {
         tierId,
         rewardKind: 'relic',
         rewardId: relicId,
         title: rDef.name,
-        subtitle: `Duplicate Relic · Salvaged for +${tier.salvageBiomass.toLocaleString()} Biomass`,
+        subtitle: `Spare copy stored in Relic Vault · Salvageable for +${salvageVal.toLocaleString()} Biomass`,
         isDuplicate: true,
-        salvageBiomass: tier.salvageBiomass,
+        salvageBiomass: 0,
         bonusBiomass: 0,
-        totalBiomassAwarded: tier.salvageBiomass,
+        totalBiomassAwarded: 0,
+        unlockedRelicId: relicId,
       };
     }
     return {

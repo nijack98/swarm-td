@@ -37,6 +37,7 @@ interface SupplyCrateRevealModalProps {
   biomassBeforeRoll: number;
   biomassAfterRoll: number;
   canOpenAnother: boolean;
+  stashedCount?: number;
   isRelicEquipped?: boolean;
   onEquipRelic?: (relicId: BlackMarketRelicId) => void;
   onOpenAnother?: (tierId: SupplyCrateTierId) => void;
@@ -48,6 +49,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   biomassBeforeRoll,
   biomassAfterRoll,
   canOpenAnother,
+  stashedCount = 0,
   isRelicEquipped = false,
   onEquipRelic,
   onOpenAnother,
@@ -502,6 +504,19 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
               </div>
             )}
 
+            {result.rewardKind === 'relic' &&
+              result.isDuplicate &&
+              result.salvageBiomass === 0 && (
+                <div className="rounded-2xl border border-[var(--sf-secondary-border)] bg-[var(--sf-secondary-soft)] px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[var(--sf-text)]">
+                    Spare Relic Stored in Vault
+                  </span>
+                  <span className="text-[11px] font-bold text-[var(--sf-secondary-text)]">
+                    Salvage anytime for Biomass
+                  </span>
+                </div>
+              )}
+
             {relicDef && onEquipRelic && (
               <button
                 type="button"
@@ -524,15 +539,17 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         {phase === 'revealed' && onOpenAnother && (
           <button
             type="button"
-            disabled={!canOpenAnother}
+            disabled={!canOpenAnother && stashedCount <= 0}
             onClick={() => onOpenAnother(result.tierId)}
             className={`px-4 min-h-[48px] rounded-xl border text-xs sm:text-sm font-extrabold transition-colors ${
-              canOpenAnother
+              canOpenAnother || stashedCount > 0
                 ? 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)] text-[var(--sf-text)]'
                 : 'bg-[var(--sf-surface-2)]/50 border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
             }`}
           >
-            Open Another ({formatCompactBiomass(tierDef.biomassCost)} Bio)
+            {stashedCount > 0
+              ? `Open Stashed (${stashedCount} left)`
+              : `Open Another (${formatCompactBiomass(tierDef.biomassCost)} Bio)`}
           </button>
         )}
 

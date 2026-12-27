@@ -91,11 +91,13 @@ import {
   loadSaveData,
   markArmouryTourSeenInSave,
   markFirstDefeatArmouryGuideSeenInSave,
+  openStashedCrateInSave,
   openSupplyCrateInSave,
   persistSaveData,
   resetArmouryTourInSave,
   resetProgressAndPersist,
   respecUpgradesInSave,
+  salvageDuplicateRelicInSave,
   sanitizeGameSettings,
   setOverwatchTargetInSave,
   toggleEquipRelicInSave,
@@ -148,6 +150,7 @@ type OverlayKind =
   | 'none'
   | 'armory'
   | 'skills'
+  | 'crates'
   | 'menu'
   | 'manual'
   | 'scores'
@@ -922,6 +925,10 @@ export default function App() {
     setActiveOverlay('skills');
   }, [outcome]);
 
+  const handleOpenBlackMarketFromOutcome = useCallback(() => {
+    setActiveOverlay('crates');
+  }, []);
+
   const handleQuitToTitle = useCallback(() => {
     const hasBankedBiomass =
       saveRef.current.biomassBank > 0 || (outcome?.biomassEarned ?? 0) > 0;
@@ -1222,6 +1229,59 @@ export default function App() {
       });
     },
     [adminMode, effectiveSave, save, commitSave, showToast]
+  );
+
+  const handleOpenStashedCrate = useCallback(
+    (tierId: SupplyCrateTierId) => {
+      const audio = getSharedAudio();
+      audio.unlockFromGesture();
+      if (adminMode) {
+        showToast('Stashed crates open from your real save (turn off Admin Mode).', 'info');
+        return;
+      }
+      const beforeBio = getAvailableBiomass(save);
+      const outcome = openStashedCrateInSave(save, tierId);
+      if (!outcome) {
+        audio.playError();
+        showToast('No stashed crates of this tier left.', 'error');
+        return;
+      }
+      commitSave(outcome.nextSave);
+      setActiveCrateReveal({
+        result: outcome.result,
+        biomassBeforeRoll: beforeBio,
+        biomassAfterRoll: getAvailableBiomass(outcome.nextSave),
+      });
+    },
+    [adminMode, save, commitSave, showToast]
+  );
+
+  const handleOpenAnotherCrate = useCallback(
+    (tierId: SupplyCrateTierId) => {
+      if (!adminMode && (save.blackMarket?.crateStash?.[tierId] ?? 0) > 0) {
+        handleOpenStashedCrate(tierId);
+        return;
+      }
+      handleOpenSupplyCrate(tierId);
+    },
+    [adminMode, save.blackMarket?.crateStash, handleOpenStashedCrate, handleOpenSupplyCrate]
+  );
+
+  const handleSalvageDuplicateRelic = useCallback(
+    (relicId: BlackMarketRelicId): number => {
+      const audio = getSharedAudio();
+      audio.unlockFromGesture();
+      if (adminMode) {
+        showToast('Relic salvaging modifies real save (turn off Admin Mode).', 'info');
+        return 0;
+      }
+      const res = salvageDuplicateRelicInSave(save, relicId);
+      if (!res) return 0;
+      getSharedHaptics().uiTap();
+      commitSave(res.nextSave);
+      return res.biomassAwarded;
+    },
+    [adminMode, save, commitSave, showToast]
   );
 
   const handleToggleRelic = useCallback(
@@ -2172,7 +2232,9 @@ export default function App() {
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
           onOpenSupplyCrate={handleOpenSupplyCrate}
+          onOpenStashedCrate={handleOpenStashedCrate}
           onToggleRelic={handleToggleRelic}
+          onSalvageDuplicateRelic={handleSalvageDuplicateRelic}
           onSetOverwatchTarget={handleSetOverwatchTarget}
           onEquipCrateCosmetic={handleEquipCrateCosmetic}
           onOpenLeaderboards={() => {
@@ -2368,6 +2430,7 @@ export default function App() {
             engineRef.current?.startLevel(nextLevelId, 'normal');
           }}
           onOpenSkillTree={handleOpenSkillTreeFromOutcome}
+          onOpenBlackMarket={handleOpenBlackMarketFromOutcome}
           onOpenMapGenerator={() => {
             setOutcome(null);
             setActiveOverlay('map_generator');
@@ -2386,13 +2449,19 @@ export default function App() {
         />
       )}
 
-      {/* Unified Armory Modal (Towers / Skills / Commander / Field Ops / Medals) */}
-      {(activeOverlay === 'armory' || activeOverlay === 'skills') && (
+      {/* Unified Armory Modal (Towers / Skills / Black Market / Commander / Field Ops / Medals) */}
+      {(activeOverlay === 'armory' || activeOverlay === 'skills' || activeOverlay === 'crates') && (
         <ArmoryModal
           save={effectiveSave}
           adminMode={adminMode}
           isPcHoverClear={isPcSingleClick}
-          initialSubTab={activeOverlay === 'skills' ? 'skills' : 'towers'}
+          initialSubTab={
+            activeOverlay === 'skills'
+              ? 'skills'
+              : activeOverlay === 'crates'
+                ? 'crates'
+                : 'towers'
+          }
           showFirstDefeatGuide={
             firstDefeatGuideActive && activeOverlay === 'skills'
           }
@@ -2403,7 +2472,9 @@ export default function App() {
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
           onOpenSupplyCrate={handleOpenSupplyCrate}
+          onOpenStashedCrate={handleOpenStashedCrate}
           onToggleRelic={handleToggleRelic}
+          onSalvageDuplicateRelic={handleSalvageDuplicateRelic}
           onSetOverwatchTarget={handleSetOverwatchTarget}
           onEquipCrateCosmetic={handleEquipCrateCosmetic}
           notificationSave={save}
@@ -2426,8 +2497,14 @@ export default function App() {
           result={activeCrateReveal.result}
           biomassBeforeRoll={activeCrateReveal.biomassBeforeRoll}
           biomassAfterRoll={activeCrateReveal.biomassAfterRoll}
+          stashedCount={
+            adminMode
+              ? 0
+              : (save.blackMarket?.crateStash?.[activeCrateReveal.result.tierId] ?? 0)
+          }
           canOpenAnother={
             adminMode ||
+            (save.blackMarket?.crateStash?.[activeCrateReveal.result.tierId] ?? 0) > 0 ||
             getAvailableBiomass(save) >=
               SUPPLY_CRATE_TIER_BY_ID[activeCrateReveal.result.tierId].biomassCost
           }
@@ -2438,7 +2515,7 @@ export default function App() {
               )
           )}
           onEquipRelic={handleToggleRelic}
-          onOpenAnother={handleOpenSupplyCrate}
+          onOpenAnother={handleOpenAnotherCrate}
           onClose={() => setActiveCrateReveal(null)}
         />
       )}
