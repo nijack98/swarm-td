@@ -4,9 +4,9 @@ import {
   Dna,
   FastForward,
   Package,
+  Recycle,
   ShieldCheck,
   Sparkles,
-  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -22,14 +22,17 @@ import {
   SUPPLY_CRATE_TIERS,
   SUPPLY_CRATE_TIER_BY_ID,
   SupplyCrateRollResult,
+  getRelicSalvageValue,
 } from '../config/supplyCrates';
 import { BlackMarketRelicId, SupplyCrateTierId } from '../config/types';
 import { formatCompactBiomass } from '../config/upgrades';
 import { CrateAudioHandle, getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
 import { BiomassOrbBurst, BiomassOrbBurstRequest } from './BiomassOrbBurst';
+import { CrateRewardSprite } from './CrateRewardSprite';
 import { IndustrialCrate3D } from './IndustrialCrate3D';
-import { TowerSpriteCanvas } from './TowerSpriteCanvas';
+
+type DismantleStage = 'none' | 'showcase' | 'scanning' | 'shattering' | 'salvaged';
 
 interface SupplyCrateRevealModalProps {
   result: SupplyCrateRollResult;
@@ -40,6 +43,7 @@ interface SupplyCrateRevealModalProps {
   stashedCount?: number;
   isRelicEquipped?: boolean;
   onEquipRelic?: (relicId: BlackMarketRelicId) => void;
+  onSalvageDuplicateRelic?: (relicId: BlackMarketRelicId) => number;
   onOpenAnother?: (tierId: SupplyCrateTierId) => void;
   onClose: () => void;
 }
@@ -51,6 +55,13 @@ function readReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+const SHARD_TRANSFORMS = [
+  'translate3d(-54px, -42px, 0) rotate3d(0, 0, 1, -48deg)',
+  'translate3d(56px, -38px, 0) rotate3d(0, 0, 1, 52deg)',
+  'translate3d(-48px, 44px, 0) rotate3d(0, 0, 1, -64deg)',
+  'translate3d(52px, 40px, 0) rotate3d(0, 0, 1, 58deg)',
+] as const;
+
 export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   result,
   biomassBeforeRoll,
@@ -60,6 +71,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   stashedCount = 0,
   isRelicEquipped = false,
   onEquipRelic,
+  onSalvageDuplicateRelic,
   onOpenAnother,
   onClose,
 }) => {
@@ -67,6 +79,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   const [phase, setPhase] = useState<CrateRevealPhase>('arming');
   const [armLocked, setArmLocked] = useState(false);
   const [glowTierId, setGlowTierId] = useState<SupplyCrateTierId>('t1');
+  const [cameraZoom, setCameraZoom] = useState(1);
   const [buildBanner, setBuildBanner] = useState<string>('Arming Supply Seal…');
   const [breakStage, setBreakStage] = useState<CrateBreakApartState>(() =>
     computeCrateBreakApartStage(result.tierId, 0, false)
@@ -76,17 +89,21 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     y: 0,
     rot: 0,
   });
+  const [dismantleStage, setDismantleStage] = useState<DismantleStage>('none');
+  const [manualRelicSalvagedBio, setManualRelicSalvagedBio] = useState(0);
   const [displayedBiomass, setDisplayedBiomass] = useState<number>(
     Math.max(0, biomassAfterRoll - result.totalBiomassAwarded)
   );
   const [pillPop, setPillPop] = useState(false);
   const [burst, setBurst] = useState<BiomassOrbBurstRequest | null>(null);
 
-  const cardRef = useRef<HTMLDivElement | null>(null);
+  const stageCenterRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const rafRef = useRef<number | null>(null);
   const burstIdRef = useRef(0);
+  const burstBaseRef = useRef(0);
+  const burstTargetRef = useRef(0);
   const burstStartedRef = useRef(false);
   const skippedRef = useRef(false);
 
@@ -102,6 +119,25 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     }
   }, []);
 
+  const fireBiomassBurst = useCallback((baseVal: number, award: number) => {
+    if (award <= 0) {
+      setDisplayedBiomass(baseVal);
+      return;
+    }
+    const rect = stageCenterRef.current?.getBoundingClientRect();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+    burstBaseRef.current = baseVal;
+    burstTargetRef.current = baseVal + award;
+    burstIdRef.current += 1;
+    setBurst({
+      id: burstIdRef.current,
+      startX: rect ? rect.left + rect.width * 0.5 : vw * 0.5,
+      startY: rect ? rect.top + rect.height * 0.45 : vh * 0.44,
+      awardBiomass: award,
+    });
+  }, []);
+
   const finishAndClose = useCallback(() => {
     clearTimers();
     cancelRaf();
@@ -113,25 +149,20 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     onClose();
   }, [clearTimers, cancelRaf, onClose]);
 
-  const handleOrbLand = useCallback(
-    (landedCount: number, orbCount: number) => {
-      const award = result.totalBiomassAwarded;
-      const baseBiomass = Math.max(0, biomassAfterRoll - award);
-      setDisplayedBiomass(
-        landedCount >= orbCount
-          ? biomassAfterRoll
-          : Math.round(baseBiomass + (award * landedCount) / orbCount)
-      );
-      setPillPop(false);
-      requestAnimationFrame(() => setPillPop(true));
-    },
-    [biomassAfterRoll, result.totalBiomassAwarded]
-  );
+  const handleOrbLand = useCallback((landedCount: number, orbCount: number) => {
+    const base = burstBaseRef.current;
+    const target = burstTargetRef.current;
+    setDisplayedBiomass(
+      landedCount >= orbCount ? target : Math.round(base + ((target - base) * landedCount) / orbCount)
+    );
+    setPillPop(false);
+    requestAnimationFrame(() => setPillPop(true));
+  }, []);
 
   const handleBurstComplete = useCallback(() => {
-    setDisplayedBiomass(biomassAfterRoll);
+    setDisplayedBiomass(burstTargetRef.current);
     setBurst(null);
-  }, [biomassAfterRoll]);
+  }, []);
 
   const handleSkip = useCallback(() => {
     if (phase === 'revealed') return;
@@ -144,37 +175,85 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     getSharedHaptics().uiTap();
     setArmLocked(true);
     setGlowTierId(result.tierId);
+    setCameraZoom(1);
     setShakeOffset({ x: 0, y: 0, rot: 0 });
     setPhase('revealed');
   }, [clearTimers, cancelRaf, phase, result.tierId]);
 
-  // Trigger curved Biomass salvage orb burst when reward card flips in
+  const handleDismantleSpareRelic = useCallback(() => {
+    if (!result.unlockedRelicId || !onSalvageDuplicateRelic || dismantleStage !== 'none') {
+      return;
+    }
+    const baseBio = biomassAfterRoll + manualRelicSalvagedBio;
+    const awarded = onSalvageDuplicateRelic(result.unlockedRelicId);
+    if (awarded <= 0) return;
+    getSharedAudio().playSelect();
+    getSharedHaptics().uiTap();
+    setDismantleStage('scanning');
+    const t1 = setTimeout(() => {
+      setDismantleStage('shattering');
+      getSharedHaptics().place();
+    }, 460);
+    const t2 = setTimeout(() => {
+      setManualRelicSalvagedBio((prev) => prev + awarded);
+      setDismantleStage('salvaged');
+      fireBiomassBurst(baseBio, awarded);
+    }, 760);
+    timersRef.current.push(t1, t2);
+  }, [
+    result.unlockedRelicId,
+    onSalvageDuplicateRelic,
+    dismantleStage,
+    biomassAfterRoll,
+    manualRelicSalvagedBio,
+    fireBiomassBurst,
+  ]);
+
+  // Trigger post-reveal Biomass burst OR unique duplicate dismantle sequence
   useEffect(() => {
     if (phase !== 'revealed' || burstStartedRef.current) return;
     burstStartedRef.current = true;
     const award = result.totalBiomassAwarded;
-    if (award <= 0) {
-      setDisplayedBiomass(biomassAfterRoll);
+    const baseBio = Math.max(0, biomassAfterRoll - award);
+
+    const shouldAutoDismantle =
+      result.isDuplicate &&
+      award > 0 &&
+      result.rewardKind !== 'biomass' &&
+      !skippedRef.current;
+
+    if (shouldAutoDismantle) {
+      setDismantleStage('showcase');
+      const tScan = setTimeout(() => {
+        setDismantleStage('scanning');
+        getSharedAudio().playSelect();
+      }, 520);
+      const tShatter = setTimeout(() => {
+        setDismantleStage('shattering');
+        getSharedHaptics().place();
+      }, 980);
+      const tBurst = setTimeout(() => {
+        setDismantleStage('salvaged');
+        fireBiomassBurst(baseBio, award);
+      }, 1280);
+      timersRef.current.push(tScan, tShatter, tBurst);
       return;
     }
-    const id = setTimeout(() => {
-      const rect = cardRef.current?.getBoundingClientRect();
-      const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-      const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-      burstIdRef.current += 1;
-      setBurst({
-        id: burstIdRef.current,
-        startX: rect ? rect.left + rect.width * 0.5 : vw * 0.5,
-        startY: rect ? rect.top + rect.height * 0.48 : vh * 0.52,
-        awardBiomass: award,
-      });
-    }, skippedRef.current ? 40 : 180);
-    timersRef.current.push(id);
-  }, [phase, biomassAfterRoll, result.totalBiomassAwarded]);
 
-  // Exact 5-stage audio-synced reveal state machine:
-  // 1. Arm -> 2. Roulette Tick & Decelerating Colour Cycle -> 3. Rarity Lock-In
-  // -> 4. Rarity Fade-In + Shake & Panel Break-Away -> 5. Exact Audio-Synced Drop Detonation -> Card Reveal
+    if (result.isDuplicate && award > 0 && result.rewardKind !== 'biomass') {
+      setDismantleStage('salvaged');
+    }
+    if (award > 0) {
+      const id = setTimeout(() => {
+        fireBiomassBurst(baseBio, award);
+      }, skippedRef.current ? 40 : 200);
+      timersRef.current.push(id);
+    } else {
+      setDisplayedBiomass(biomassAfterRoll);
+    }
+  }, [phase, biomassAfterRoll, result, fireBiomassBurst]);
+
+  // Extended 5-stage audio-synced reveal state machine
   useEffect(() => {
     const audio = getSharedAudio();
     audio.unlockFromGesture();
@@ -185,10 +264,13 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     skippedRef.current = false;
     burstStartedRef.current = false;
     setBurst(null);
+    setDismantleStage('none');
+    setManualRelicSalvagedBio(0);
     setDisplayedBiomass(Math.max(0, biomassAfterRoll - result.totalBiomassAwarded));
     setPhase('arming');
     setArmLocked(false);
     setGlowTierId('t1');
+    setCameraZoom(1);
     setBuildBanner('Arming Supply Seal…');
     setShakeOffset({ x: 0, y: 0, rot: 0 });
     setBreakStage(computeCrateBreakApartStage(result.tierId, 0, reducedMotion));
@@ -211,7 +293,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     const rouletteFadeOutStart = Math.max(0, rouletteDur - CRATE_AUDIO_CUES.roulette.fadeOutMs);
     const revealCue = CRATE_AUDIO_CUES.reveals[result.tierId];
 
-    // Stage 1: ARM immediately on tap (Peak 1 = 80ms, Peak 2 latch snap = 1570ms)
+    // Stage 1: Extended ARM sequence (Peak 1 on tap, Peak 2 latch clamp at 1570ms + 420ms breath)
     armHandle = audio.playCrateClip(CRATE_AUDIO_CUES.arm.src, { volumeScale: 0.92 });
     armStartMs = performance.now();
 
@@ -222,13 +304,24 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         const elapsed = armHandle?.isPlaying()
           ? armHandle.getCurrentTimeMs()
           : now - armStartMs;
+        const pArm = Math.min(1, elapsed / CRATE_AUDIO_CUES.arm.peak2LockInMs);
+        setCameraZoom(reducedMotion ? 1 : 1 + pArm * 0.03);
+        const microAmp = reducedMotion ? 0 : pArm * 1.1;
+        if (!armLockTriggered) {
+          setShakeOffset({
+            x: Math.sin(now * 0.04) * microAmp,
+            y: Math.cos(now * 0.05) * microAmp * 0.6,
+            rot: 0,
+          });
+        }
         if (!armLockTriggered && elapsed >= CRATE_AUDIO_CUES.arm.peak2LockInMs) {
           armLockTriggered = true;
           armLockAtMs = now;
           setArmLocked(true);
+          setBuildBanner('Hydraulic Latches Engaged…');
           getSharedHaptics().place();
         }
-        if (armLockTriggered && now - armLockAtMs >= 220) {
+        if (armLockTriggered && now - armLockAtMs >= CRATE_AUDIO_CUES.arm.armPostLockMs) {
           stage = 'roulette';
           rouletteStartMs = now;
           rouletteNextStepMs = now;
@@ -243,25 +336,44 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         }
       } else if (stage === 'roulette') {
         const elapsed = now - rouletteStartMs;
+        const p = Math.min(1, elapsed / Math.max(1, rouletteFadeOutStart));
+        setCameraZoom(reducedMotion ? 1 : 1.03 + p * 0.035);
+        const tremor = reducedMotion ? 0 : 0.7 + p * 1.9;
+        setShakeOffset({
+          x: Math.sin(now * 0.05) * tremor,
+          y: Math.cos(now * 0.065) * tremor * 0.65,
+          rot: Math.sin(now * 0.036) * tremor * 0.25,
+        });
+
         if (elapsed >= rouletteFadeOutStart) {
-          // Stage 3: Rarity Lock-In — settle seam glow strictly on rolled rarity as tick fades out
+          // Stage 3: Extended Rarity Lock-In (720ms) as roulette tick fades out
           stage = 'locked';
           lockedStartMs = now;
           setGlowTierId(result.tierId);
           setPhase('locked');
+          setCameraZoom(reducedMotion ? 1 : 1.075);
           setBuildBanner(`${tierDef.rarity} Signal Locked`);
           getSharedHaptics().uiTap();
         } else if (now >= rouletteNextStepMs) {
-          const p = Math.min(1, elapsed / Math.max(1, rouletteFadeOutStart));
           rouletteColorIdx = (rouletteColorIdx + 1) % SUPPLY_CRATE_TIERS.length;
           setGlowTierId(SUPPLY_CRATE_TIERS[rouletteColorIdx].id);
-          // Smooth deceleration: 70ms rapid cycle easing to 230ms right before lock-in
-          const stepMs = 70 + p * p * 160;
+          // Smooth cubic deceleration: 60ms rapid cycle easing to 320ms right before lock-in
+          const stepMs = 60 + Math.pow(p, 2.4) * 260;
           rouletteNextStepMs = now + stepMs;
+          if (p > 0.72) {
+            audio.playSelect();
+          }
         }
       } else if (stage === 'locked') {
+        const lp = Math.min(1, (now - lockedStartMs) / CRATE_AUDIO_CUES.lockInHoldMs);
+        const lockTremor = reducedMotion ? 0 : 1.2 + lp * 1.4;
+        setShakeOffset({
+          x: Math.sin(now * 0.06) * lockTremor,
+          y: Math.cos(now * 0.08) * lockTremor * 0.7,
+          rot: Math.sin(now * 0.045) * lockTremor * 0.3,
+        });
         if (now - lockedStartMs >= CRATE_AUDIO_CUES.lockInHoldMs) {
-          // Stage 4: Rarity Music Fade-In (160ms) + Progressive Shake & Break-Away
+          // Stage 4: Rarity Music Fade-In (160ms) + Volumetric Leak & Break-Away
           stage = 'building';
           buildStartMs = now;
           setPhase('building');
@@ -278,7 +390,6 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           });
         }
       } else if (stage === 'building') {
-        // Drive shake, crack glow, panel break-away, and drop directly from live audio.currentTime
         const elapsedMs = revealHandle?.isPlaying()
           ? revealHandle.getCurrentTimeMs()
           : now - buildStartMs;
@@ -291,11 +402,13 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
         const nextStage = computeCrateBreakApartStage(result.tierId, elapsedMs, reducedMotion);
         setBreakStage(nextStage);
+        setCameraZoom(reducedMotion ? 1 : 1.075 + nextStage.progress * 0.04);
 
         if (shouldTriggerCrateDrop(result.tierId, elapsedMs)) {
-          // Stage 5: Exact Drop Detonation — flash/shockwave + blow 3D panels outward
+          // Stage 5: Exact Audio-Synced Drop Detonation -> panels settle as floor rubble
           stage = 'detonating';
           setPhase('detonating');
+          setCameraZoom(1);
           setShakeOffset({ x: 0, y: 0, rot: 0 });
           setBuildBanner(`${tierDef.rarity} Breach!`);
           getSharedHaptics().synergyBurst();
@@ -303,7 +416,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             if (!disposed && !skippedRef.current) {
               setPhase('revealed');
             }
-          }, 240);
+          }, 260);
           timersRef.current.push(id);
           return;
         }
@@ -338,13 +451,26 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   const relicDef = result.unlockedRelicId
     ? BLACK_MARKET_RELIC_BY_ID[result.unlockedRelicId]
     : null;
-
+  const isDuplicateRelicWaiting =
+    result.rewardKind === 'relic' &&
+    result.isDuplicate &&
+    result.salvageBiomass === 0 &&
+    manualRelicSalvagedBio === 0;
+  const relicSalvageVal = relicDef ? getRelicSalvageValue(relicDef.id) : 0;
   const canUseStashNext = openedFromStash && stashedCount > 0;
+  const showAsSalvagedBiomass =
+    dismantleStage === 'salvaged' &&
+    (result.totalBiomassAwarded > 0 || manualRelicSalvagedBio > 0);
+  const effectiveBiomassSpriteResult: SupplyCrateRollResult =
+    manualRelicSalvagedBio > 0
+      ? { ...result, totalBiomassAwarded: manualRelicSalvagedBio }
+      : result;
 
   return (
     <div
       data-testid="crate-reveal-modal"
       data-phase={phase}
+      style={{ '--crate-glow': tierDef.cssVar } as React.CSSProperties}
       role="dialog"
       aria-modal="true"
       aria-label={`${tierDef.name} Supply Crate Reveal`}
@@ -359,7 +485,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       />
 
       {/* Top Bar: Tier Pill + Live Biomass Counter + SKIP >> */}
-      <div className="flex items-center justify-between gap-2 max-w-xl w-full mx-auto">
+      <div className="flex items-center justify-between gap-2 max-w-xl w-full mx-auto z-10">
         <div
           style={{
             borderColor: activeTierDisplay.cssBorderVar,
@@ -403,156 +529,179 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         </div>
       </div>
 
-      {/* Interactive Center Stage (tap anywhere before reveal to fast-forward) */}
+      {/* Persistent In-Scene 3D Stage (crate stays as scattered floor rubble on reveal!) */}
       <div
         onClick={phase !== 'revealed' ? handleSkip : undefined}
-        className={`flex-1 flex flex-col items-center justify-center w-full max-w-xl mx-auto py-4 ${
+        className={`flex-1 flex flex-col items-center justify-center w-full max-w-xl mx-auto py-2 relative ${
           phase !== 'revealed' ? 'cursor-pointer select-none' : ''
         }`}
       >
-        {phase !== 'revealed' ? (
-          <div className="flex flex-col items-center gap-4 text-center">
-            <IndustrialCrate3D
-              size="lg"
-              phase={phase}
-              glowTierId={glowTierId}
-              armLocked={armLocked}
-              breakStage={breakStage}
-              shakeOffset={shakeOffset}
-            />
+        <div
+          ref={stageCenterRef}
+          className="relative flex items-center justify-center w-[250px] h-[250px] sm:w-[300px] sm:h-[300px]"
+        >
+          <IndustrialCrate3D
+            size="lg"
+            phase={phase}
+            glowTierId={glowTierId}
+            armLocked={armLocked}
+            cameraZoom={cameraZoom}
+            breakStage={breakStage}
+            shakeOffset={shakeOffset}
+          />
 
-            <div className="space-y-1">
-              <p className="font-display text-xl sm:text-2xl font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
-                {buildBanner}
-              </p>
-              <p className="text-xs text-[var(--sf-text-muted)]">
-                Tap anywhere or press SKIP &gt;&gt; to reveal immediately
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div
-            ref={cardRef}
-            data-testid="crate-revealed-card"
-            style={{
-              borderColor: tierDef.cssBorderVar,
-            }}
-            className="sf-crate-card-flip w-full rounded-3xl border-2 bg-[var(--sf-surface)] p-5 sm:p-6 shadow-2xl space-y-4"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div
-                  style={{
-                    backgroundColor: tierDef.cssSoftVar,
-                    borderColor: tierDef.cssBorderVar,
-                    color: tierDef.cssVar,
-                  }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold uppercase tracking-wider"
-                >
-                  <Sparkles className="w-3 h-3" />
-                  <span>
-                    {tierDef.rarity} · {tierDef.name}
-                  </span>
-                </div>
-                <h2 className="mt-2 font-display text-2xl sm:text-3xl font-extrabold text-[var(--sf-text)] leading-tight">
-                  {result.title}
-                </h2>
-                <p className="mt-1 text-sm text-[var(--sf-text-secondary)]">
-                  {result.subtitle}
-                </p>
-              </div>
+          {/* In-Scene Rising 3D Reward Showcase (Zero Flat Pop-Up Card!) */}
+          {phase === 'revealed' && (
+            <div
+              data-testid="crate-revealed-stage"
+              data-dismantle-stage={dismantleStage}
+              className="absolute inset-0 flex items-center justify-center pointer-events-none"
+            >
+              <div className="sf-reward-stage-rise -translate-y-4">
+                <div className="relative sf-reward-hover-3d flex items-center justify-center">
+                  {/* Targeting Reticle Corners during Duplicate Dismantle */}
+                  {(dismantleStage === 'showcase' || dismantleStage === 'scanning') && (
+                    <>
+                      <div className="absolute -inset-3 pointer-events-none">
+                        <span className="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 border-[var(--sf-danger-text)]" />
+                        <span className="absolute top-0 right-0 w-4 h-4 border-t-2 border-r-2 border-[var(--sf-danger-text)]" />
+                        <span className="absolute bottom-0 left-0 w-4 h-4 border-b-2 border-l-2 border-[var(--sf-danger-text)]" />
+                        <span className="absolute bottom-0 right-0 w-4 h-4 border-b-2 border-r-2 border-[var(--sf-danger-text)]" />
+                      </div>
+                      <span className="absolute -top-9 whitespace-nowrap px-2 py-0.5 rounded-full border border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)] text-[var(--sf-danger-text)] text-[10px] font-extrabold uppercase tracking-wider">
+                        {dismantleStage === 'scanning' ? 'Dismantling…' : 'Duplicate Detected'}
+                      </span>
+                    </>
+                  )}
 
-              {result.unlockedTowerId ? (
-                <div className="w-16 h-16 shrink-0 rounded-2xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] flex items-center justify-center">
-                  <TowerSpriteCanvas towerId={result.unlockedTowerId} tier={1} size={50} />
-                </div>
-              ) : (
-                <div
-                  style={{
-                    backgroundColor: tierDef.cssSoftVar,
-                    borderColor: tierDef.cssBorderVar,
-                    color: tierDef.cssVar,
-                  }}
-                  className="w-14 h-14 shrink-0 rounded-2xl border flex items-center justify-center"
-                >
-                  {result.rewardKind === 'biomass' ? (
-                    <Dna className="w-7 h-7" />
-                  ) : result.rewardKind === 'relic' ? (
-                    <ShieldCheck className="w-7 h-7" />
-                  ) : result.rewardKind === 'blueprint' || result.rewardKind === 'trap_voucher' ? (
-                    <Wrench className="w-7 h-7" />
-                  ) : (
-                    <Sparkles className="w-7 h-7" />
+                  {/* Active Laser Sweep Bar */}
+                  {dismantleStage === 'scanning' && (
+                    <div aria-hidden="true" className="sf-dismantle-laser" />
+                  )}
+
+                  {/* Shattering Fragment Shards */}
+                  {dismantleStage === 'shattering' &&
+                    SHARD_TRANSFORMS.map((tx, idx) => (
+                      <div
+                        key={idx}
+                        aria-hidden="true"
+                        className="sf-dismantle-shard"
+                        style={{ transform: tx, opacity: 0.25 }}
+                      />
+                    ))}
+
+                  {dismantleStage !== 'shattering' && (
+                    <div className={dismantleStage === 'scanning' ? 'sf-dismantle-glitch' : ''}>
+                      <CrateRewardSprite
+                        result={effectiveBiomassSpriteResult}
+                        showAsBiomassSalvage={showAsSalvagedBiomass}
+                        size={118}
+                      />
+                    </div>
                   )}
                 </div>
-              )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Floating Minimal Readout Strip Directly Below Rubble */}
+        {phase !== 'revealed' ? (
+          <div className="mt-3 text-center space-y-1 z-10">
+            <p className="font-display text-xl sm:text-2xl font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
+              {buildBanner}
+            </p>
+            <p className="text-xs text-[var(--sf-text-muted)]">
+              Tap anywhere or press SKIP &gt;&gt; to reveal immediately
+            </p>
+          </div>
+        ) : (
+          <div className="mt-2 w-full text-center space-y-2 z-10 px-2">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold uppercase tracking-wider"
+              style={{
+                backgroundColor: tierDef.cssSoftVar,
+                borderColor: tierDef.cssBorderVar,
+                color: tierDef.cssVar,
+              }}
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>
+                {result.pityTriggered ? 'Pity Guarantee · ' : ''}
+                {tierDef.rarity} · {tierDef.name}
+              </span>
             </div>
 
-            {result.secondaryReward && (
-              <div className="rounded-2xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface-2)] p-3 flex items-center justify-between gap-2">
-                <div>
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--sf-star-text)]">
-                    Prototype Bonus Drop
-                  </span>
-                  <div className="text-sm font-bold text-[var(--sf-text)]">
-                    {result.secondaryReward.title}
-                  </div>
-                  <div className="text-xs text-[var(--sf-text-muted)]">
-                    {result.secondaryReward.subtitle}
-                  </div>
-                </div>
-                {result.secondaryReward.salvageBiomass > 0 && (
-                  <span className="font-mono-num text-xs font-extrabold text-[var(--sf-bio-text)] shrink-0">
-                    +{result.secondaryReward.salvageBiomass.toLocaleString()} Bio
-                  </span>
-                )}
-              </div>
-            )}
+            <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--sf-text)] leading-tight">
+              {manualRelicSalvagedBio > 0
+                ? `+${manualRelicSalvagedBio.toLocaleString()} Salvaged Biomass`
+                : result.title}
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--sf-text-secondary)] max-w-md mx-auto">
+              {manualRelicSalvagedBio > 0
+                ? `Spare ${result.title} dismantled · 1 copy kept safely in Relic Vault.`
+                : result.subtitle}
+            </p>
 
-            {result.totalBiomassAwarded > 0 && (
-              <div className="rounded-2xl border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] px-3.5 py-2.5 flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[var(--sf-text)]">
-                  {result.isDuplicate ? 'Salvaged to Biomass' : 'Biomass Deposited'}
+            {/* Compact Inline Reward Pills */}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+              {(result.xpAwarded ?? 0) > 0 && (
+                <span
+                  data-testid="crate-xp-reward-pill"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] text-[var(--sf-accent-text)] font-mono-num text-xs font-extrabold"
+                >
+                  +{result.xpAwarded!.toLocaleString()} XP
+                  {result.leveledUp
+                    ? ` · Lv ${result.accountLevelBefore} → ${result.accountLevelAfter} LEVEL UP!`
+                    : result.accountLevelAfter
+                      ? ` · Lv ${result.accountLevelAfter}`
+                      : ''}
                 </span>
-                <span className="font-mono-num text-sm font-extrabold text-[var(--sf-bio-text)] inline-flex items-center gap-1">
-                  <Dna className="w-4 h-4" />
-                  +{result.totalBiomassAwarded.toLocaleString()}
-                </span>
-              </div>
-            )}
-
-            {result.rewardKind === 'relic' &&
-              result.isDuplicate &&
-              result.salvageBiomass === 0 && (
-                <div className="rounded-2xl border border-[var(--sf-secondary-border)] bg-[var(--sf-secondary-soft)] px-3.5 py-2.5 flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[var(--sf-text)]">
-                    Spare Relic Stored in Vault
-                  </span>
-                  <span className="text-[11px] font-bold text-[var(--sf-secondary-text)]">
-                    Salvage anytime for Biomass
-                  </span>
-                </div>
               )}
 
-            {relicDef && onEquipRelic && (
-              <button
-                type="button"
-                data-testid="crate-equip-relic-btn"
-                onClick={() => onEquipRelic(relicDef.id)}
-                className="w-full min-h-[48px] rounded-xl border border-[var(--sf-secondary-border)] bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-secondary-text)] text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                {isRelicEquipped ? <Check className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
-                <span>
-                  {isRelicEquipped ? `${relicDef.name} Equipped` : `Equip ${relicDef.name}`}
+              {(result.totalBiomassAwarded > 0 || manualRelicSalvagedBio > 0) && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] text-[var(--sf-bio-text)] font-mono-num text-xs font-extrabold">
+                  <Dna className="w-3.5 h-3.5" />
+                  +{(result.totalBiomassAwarded + manualRelicSalvagedBio).toLocaleString()} Biomass
                 </span>
-              </button>
-            )}
+              )}
+
+              {result.secondaryReward && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] text-[var(--sf-warning-text)] text-xs font-bold">
+                  Bonus: {result.secondaryReward.title}
+                </span>
+              )}
+            </div>
           </div>
         )}
       </div>
 
-      {/* Bottom Action Bar */}
-      <div className="flex items-center justify-end gap-2 max-w-xl w-full mx-auto">
+      {/* Bottom Floating Action Strip (48px+ targets, zero heavy panel wrapper) */}
+      <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 max-w-xl w-full mx-auto z-10 pt-2">
+        {phase === 'revealed' && isDuplicateRelicWaiting && onSalvageDuplicateRelic && relicDef && (
+          <button
+            type="button"
+            data-testid="crate-dismantle-relic-btn"
+            disabled={dismantleStage !== 'none'}
+            onClick={handleDismantleSpareRelic}
+            className="px-4 min-h-[48px] rounded-xl border border-[var(--sf-success-border)] bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-bio-text)] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
+          >
+            <Recycle className="w-4 h-4 shrink-0" />
+            <span>Dismantle Spare (+{formatCompactBiomass(relicSalvageVal)})</span>
+          </button>
+        )}
+
+        {phase === 'revealed' && relicDef && onEquipRelic && (
+          <button
+            type="button"
+            data-testid="crate-equip-relic-btn"
+            onClick={() => onEquipRelic(relicDef.id)}
+            className="px-4 min-h-[48px] rounded-xl border border-[var(--sf-secondary-border)] bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-secondary-text)] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5"
+          >
+            {isRelicEquipped ? <Check className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
+            <span>{isRelicEquipped ? 'Equipped' : 'Equip Relic'}</span>
+          </button>
+        )}
+
         {phase === 'revealed' && onOpenAnother && (
           <button
             type="button"

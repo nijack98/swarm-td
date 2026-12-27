@@ -767,6 +767,8 @@ export interface BlackMarketSaveState {
   claimedSectorCrateIds: string[];
   /** Sector IDs that already granted their first-time Heavy Metal boss kill crate. */
   claimedBossCrateIds: string[];
+  /** Consecutive non-T4/T5 rolls toward the 20-roll pity guarantee (85% T4 / 15% T5). */
+  crateRollsSinceHighTier: number;
   /** Lifetime crates opened across all tiers. */
   totalOpened: number;
   /** Per-tier crate open counters. */

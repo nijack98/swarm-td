@@ -2529,6 +2529,7 @@ export default function App() {
               )
           )}
           onEquipRelic={handleToggleRelic}
+          onSalvageDuplicateRelic={handleSalvageDuplicateRelic}
           onOpenAnother={handleOpenAnotherCrate}
           onClose={() => setActiveCrateReveal(null)}
         />

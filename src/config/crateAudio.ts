@@ -40,6 +40,7 @@ export const CRATE_AUDIO_CUES = {
     preRollMs: 10,
     peak1Ms: 80,
     peak2LockInMs: 1570,
+    armPostLockMs: 420,
     durationMs: 5004,
   },
   roulette: {
@@ -49,14 +50,14 @@ export const CRATE_AUDIO_CUES = {
     beatStepMs: 250,
     fadeOutMs: 130,
     cutoffMsByTier: {
-      t1: 1390,
-      t2: 1890,
-      t3: 2900,
-      t4: 4400,
-      t5: 5400,
+      t1: 1950,
+      t2: 2000,
+      t3: 3450,
+      t4: 5600,
+      t5: 5950,
     } as Readonly<Record<SupplyCrateTierId, number>>,
   },
-  lockInHoldMs: 320,
+  lockInHoldMs: 720,
   rarityFadeInMs: 160,
   reveals: {
     t1: {
@@ -105,6 +106,7 @@ export interface CrateBreakApartState {
   latchesDetached: boolean;
   detachedPanels: number;
   crackGlow: number;
+  seamGapPx: number;
   shakeAmpPx: number;
   isDropFrame: boolean;
 }
@@ -118,8 +120,8 @@ export function shouldTriggerCrateDrop(
 }
 
 /**
- * Computes progressive shake intensity, crack glow, latch release, and panel
- * break-away stages synchronized to the active rarity audio playback clock.
+ * Computes progressive shake intensity, volumetric crack glow, physical seam gap,
+ * latch release, and panel break-away stages synced to the active rarity audio clock.
  */
 export function computeCrateBreakApartStage(
   tierId: SupplyCrateTierId,
@@ -147,12 +149,14 @@ export function computeCrateBreakApartStage(
   }
   const shakeAmpPx = reducedMotion ? Math.min(1.5, rawShake * 0.15) : rawShake;
   const crackGlow = Math.min(1, 0.35 + progress * 0.65);
+  const seamGapPx = isDropFrame ? 36 : Math.round(progress * 18 * 10) / 10;
 
   return {
     progress,
     latchesDetached,
     detachedPanels,
     crackGlow,
+    seamGapPx,
     shakeAmpPx,
     isDropFrame,
   };

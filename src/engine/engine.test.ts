@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.2-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.2-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.3-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.3-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 73);
+  assert.equal(CHANGELOG.length, 74);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.3-alpha',
       'v0.16.2-alpha',
       'v0.16.1-alpha',
       'v0.16.0-alpha',
@@ -8857,13 +8858,141 @@ test('v0.16.2-alpha Black Market: Single Crate Store, 3D Industrial Crate, Audio
   }
 
   // 5. Version, Series Badge & blue changelog highlights
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.2-alpha');
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
   const v162 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.2-alpha')!;
   assert.ok(v162, 'Missing v0.16.2-alpha changelog entry');
   const segs = v162.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
   for (const kw of ['Supply Crates', 'Audio', 'UI']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
+test('v0.16.3-alpha Black Market: 20-Roll Pity 85/15 Split, XP Drops, 10 Biomass Sprites, Volumetric Light Leak & Duplicate Dismantle', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const cratesMod = await import('../config/supplyCrates');
+  const cuesMod = await import('../config/crateAudio');
+  const progMod = await import('./progression');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  // 1. 20-Roll Pity Guarantee: 85% T4 / 15% T5 + reset on natural or pity T4/T5 + SF1 round-trip
+  assert.equal(cratesMod.CRATE_PITY_THRESHOLD, 20);
+  assert.equal(cratesMod.CRATE_PITY_T4_PROBABILITY, 0.85);
+  assert.deepEqual(cratesMod.rollSingleCrateTierWithPity(18, () => 0.1), {
+    tierId: 't1',
+    triggeredPity: false,
+  });
+  assert.deepEqual(cratesMod.rollSingleCrateTierWithPity(19, () => 0.84), {
+    tierId: 't4',
+    triggeredPity: true,
+  });
+  assert.deepEqual(cratesMod.rollSingleCrateTierWithPity(19, () => 0.85), {
+    tierId: 't5',
+    triggeredPity: true,
+  });
+
+  // Simulate 19 non-high-tier rolls -> 20th triggers pity and resets counter to 0
+  let pitySave = progMod.bankBiomassInSave(progMod.createDefaultSave(), 30_000);
+  for (let i = 0; i < 19; i++) {
+    const out = progMod.openStandardSupplyCrateInSave(pitySave, () => 0.1);
+    assert.ok(out);
+    assert.equal(out!.result.pityTriggered, false);
+    assert.equal(out!.nextSave.blackMarket?.crateRollsSinceHighTier, i + 1);
+    pitySave = out!.nextSave;
+  }
+  const sfPity = progMod.importSaveCode(progMod.exportSaveCode(pitySave));
+  assert.equal(sfPity.ok, true);
+  if (sfPity.ok) {
+    assert.equal(sfPity.save.blackMarket?.crateRollsSinceHighTier, 19);
+  }
+  // 20th roll guarantees T4/T5 and resets counter to 0
+  const roll20 = progMod.openStandardSupplyCrateInSave(pitySave, () => 0.84);
+  assert.ok(roll20);
+  assert.equal(roll20!.result.pityTriggered, true);
+  assert.equal(roll20!.result.tierId, 't4');
+  assert.equal(roll20!.nextSave.blackMarket?.crateRollsSinceHighTier, 0);
+
+  // Natural T4/T5 pull mid-streak resets counter immediately to 0
+  const midSave = {
+    ...roll20!.nextSave,
+    blackMarket: cratesMod.sanitizeBlackMarketState({
+      ...roll20!.nextSave.blackMarket,
+      crateRollsSinceHighTier: 7,
+    }),
+  };
+  const naturalT5 = progMod.openStandardSupplyCrateInSave(midSave, () => 0.99);
+  assert.ok(naturalT5);
+  assert.equal(naturalT5!.result.tierId, 't5');
+  assert.equal(naturalT5!.result.pityTriggered, false);
+  assert.equal(naturalT5!.nextSave.blackMarket?.crateRollsSinceHighTier, 0);
+
+  // 2. Account XP Drop awards XP directly to Account Level profile
+  const xpBase = progMod.bankBiomassInSave(progMod.createDefaultSave(), 5000);
+  const xpRoll = progMod.openSupplyCrateInSave(xpBase, 't1', () => 0.45);
+  assert.ok(xpRoll);
+  assert.equal(xpRoll!.result.rewardKind, 'xp');
+  assert.ok((xpRoll!.result.xpAwarded ?? 0) >= 120);
+  assert.equal(xpRoll!.nextSave.account?.xp, xpRoll!.result.xpAwarded);
+
+  // 3. 10 distinct Biomass sprite tiers monotonically mapped across payout brackets
+  const sampleAmounts = [150, 260, 400, 650, 950, 1300, 1800, 2500, 3500, 5000];
+  const mappedTiers = sampleAmounts.map((amt) => cratesMod.getBiomassSpriteTier(amt));
+  assert.deepEqual(mappedTiers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+  // 4. Audio sync exact timestamps preserved while opening build-up extended
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.arm.peak2LockInMs, 1570);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.arm.armPostLockMs >= 350);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.lockInHoldMs >= 650);
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs, 11520);
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs, 17450);
+  assert.ok(cuesMod.computeCrateBreakApartStage('t4', 5000, false).seamGapPx > 0);
+
+  // 5. UI hygiene: volumetric light leak, rubble reveal, 10 sprites, dismantle sequence, zero hexes, reduced motion
+  const bmSrc = fs.readFileSync(path.join(root, 'src/components/BlackMarketPanel.tsx'), 'utf8');
+  const crateSrc = fs.readFileSync(path.join(root, 'src/components/IndustrialCrate3D.tsx'), 'utf8');
+  const spriteSrc = fs.readFileSync(path.join(root, 'src/components/CrateRewardSprite.tsx'), 'utf8');
+  const revealSrc = fs.readFileSync(path.join(root, 'src/components/SupplyCrateRevealModal.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+
+  for (const [label, src] of [
+    ['BlackMarketPanel.tsx', bmSrc],
+    ['IndustrialCrate3D.tsx', crateSrc],
+    ['CrateRewardSprite.tsx', spriteSrc],
+    ['SupplyCrateRevealModal.tsx', revealSrc],
+  ] as const) {
+    assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
+  }
+  assert.equal(bmSrc.includes('data-testid="crate-pity-indicator"'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-rays'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-core-orb'), true);
+  assert.equal(crateSrc.includes('sf-crate3d-rubble-pool'), true);
+  assert.equal(crateSrc.includes('<svg'), false, 'Flat SVG crack lines must be replaced by volumetric core glow');
+  assert.equal(spriteSrc.includes('TowerSpriteCanvas'), true);
+  assert.equal(spriteSrc.includes('XpDropSprite'), true);
+  for (let t = 1; t <= 10; t++) {
+    assert.equal(spriteSrc.includes(`tier === ${t}`), true, `Missing Biomass sprite tier ${t}`);
+  }
+  assert.equal(revealSrc.includes('data-testid="crate-revealed-stage"'), true);
+  assert.equal(revealSrc.includes('sf-dismantle-laser'), true);
+  assert.equal(revealSrc.includes('sf-dismantle-shard'), true);
+  assert.equal(revealSrc.includes('min-h-[48px]'), true);
+  assert.equal(cssSrc.includes('mix-blend-mode: screen'), true);
+  assert.equal(cssSrc.includes('conic-gradient'), true);
+  const rmSlice = cssSrc.slice(cssSrc.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+  for (const cls of ['.sf-crate3d-rays', '.sf-crate3d-ember', '.sf-reward-hover-3d', '.sf-dismantle-laser', '.sf-dismantle-glitch']) {
+    assert.equal(rmSlice.includes(cls), true, `Reduced motion missing ${cls}`);
+  }
+
+  // 6. Version, Series Badge & blue changelog highlights
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.3-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v163 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.3-alpha')!;
+  assert.ok(v163, 'Missing v0.16.3-alpha changelog entry');
+  const segs = v163.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'XP', 'UI', 'Biomass']) {
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });

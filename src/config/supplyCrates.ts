@@ -27,6 +27,7 @@ export interface SupplyCrateTierDef {
   salvageBiomass: number;
   tagline: string;
   biomassRange: [number, number];
+  xpRange: [number, number];
   blueprintPool: string[];
   relicPool: BlackMarketRelicId[];
   cosmeticPool: string[];
@@ -276,6 +277,46 @@ export function rollSingleCrateTier(rng: () => number = Math.random): SupplyCrat
   return 't5';
 }
 
+export const CRATE_PITY_THRESHOLD = 20;
+export const CRATE_PITY_T4_PROBABILITY = 0.85;
+
+/**
+ * Rolls the single crate tier while honoring the persistent 20-roll pity guarantee:
+ * Every 20th roll guarantees a high-tier drop (85% T4 Black-Site / 15% T5 Prototype).
+ */
+export function rollSingleCrateTierWithPity(
+  rollsSinceHighTier: number,
+  rng: () => number = Math.random
+): { tierId: SupplyCrateTierId; triggeredPity: boolean } {
+  const safeCount = Number.isFinite(rollsSinceHighTier)
+    ? Math.max(0, Math.floor(rollsSinceHighTier))
+    : 0;
+  if (safeCount + 1 >= CRATE_PITY_THRESHOLD) {
+    return {
+      tierId: rng() < CRATE_PITY_T4_PROBABILITY ? 't4' : 't5',
+      triggeredPity: true,
+    };
+  }
+  return {
+    tierId: rollSingleCrateTier(rng),
+    triggeredPity: false,
+  };
+}
+
+/** Maps any Biomass reward payout into 10 escalating sprite tiers (1 = tiny vial, 10 = Bio-Reactor core). */
+export function getBiomassSpriteTier(amount: number): 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 {
+  if (amount < 220) return 1;
+  if (amount < 350) return 2;
+  if (amount < 550) return 3;
+  if (amount < 800) return 4;
+  if (amount < 1150) return 5;
+  if (amount < 1600) return 6;
+  if (amount < 2200) return 7;
+  if (amount < 3000) return 8;
+  if (amount < 4500) return 9;
+  return 10;
+}
+
 export const SUPPLY_CRATE_TIERS: readonly SupplyCrateTierDef[] = [
   {
     id: 't1',
@@ -284,14 +325,16 @@ export const SUPPLY_CRATE_TIERS: readonly SupplyCrateTierDef[] = [
     rarity: 'Common',
     biomassCost: 250,
     salvageBiomass: 180,
-    tagline: 'Biomass bundles, Trap Vouchers, starter Relics & matte finishes.',
+    tagline: 'Biomass bundles, Account XP, Trap Vouchers, starter Relics & matte finishes.',
     biomassRange: [160, 340],
+    xpRange: [120, 240],
     blueprintPool: [],
     relicPool: ['field_calipers', 'insulated_coils'],
     cosmeticPool: ['matte-olive', 'matte-slate'],
     odds: [
-      { label: 'Biomass Bundle', pct: 50, detail: '160–340 Biomass' },
-      { label: 'Trap Voucher', pct: 20, detail: 'Random locked Trap Branch' },
+      { label: 'Biomass Bundle', pct: 40, detail: '160–340 Biomass' },
+      { label: 'Account XP Drop', pct: 12, detail: '120–240 XP' },
+      { label: 'Trap Voucher', pct: 18, detail: 'Random locked Trap Branch' },
       { label: 'Starter Relic', pct: 20, detail: 'Field Calipers / Insulated Coils' },
       { label: 'Matte Finish', pct: 10, detail: '0% combat bonus cosmetic' },
     ],
@@ -306,16 +349,18 @@ export const SUPPLY_CRATE_TIERS: readonly SupplyCrateTierDef[] = [
     rarity: 'Uncommon',
     biomassCost: 650,
     salvageBiomass: 460,
-    tagline: 'Early Ripper & Thumper Blueprints, Seismic Sensor & Drydock Charter.',
+    tagline: 'Early Ripper & Thumper Blueprints, Relics, Account XP & field finishes.',
     biomassRange: [450, 800],
+    xpRange: [260, 480],
     blueprintPool: ['ripper', 'thumper'],
     relicPool: ['seismic_sensor', 'drydock_charter'],
     cosmeticPool: ['field-camo', 'desert-drab'],
     odds: [
       { label: 'Early Blueprint', pct: 25, detail: 'Ripper / Thumper' },
       { label: 'Uncommon Relic', pct: 30, detail: 'Seismic Sensor / Drydock Charter' },
-      { label: 'Uncommon Skin', pct: 25, detail: '0% combat bonus cosmetic' },
-      { label: 'Biomass Cache', pct: 20, detail: '450–800 Biomass' },
+      { label: 'Uncommon Skin', pct: 20, detail: '0% combat bonus cosmetic' },
+      { label: 'Account XP Drop', pct: 13, detail: '260–480 XP' },
+      { label: 'Biomass Cache', pct: 12, detail: '450–800 Biomass' },
     ],
     cssVar: 'var(--sf-rarity-t2)',
     cssSoftVar: 'var(--sf-rarity-t2-soft)',
@@ -328,16 +373,18 @@ export const SUPPLY_CRATE_TIERS: readonly SupplyCrateTierDef[] = [
     rarity: 'Rare',
     biomassCost: 1500,
     salvageBiomass: 1050,
-    tagline: 'Marksman & Torpedo Barge Blueprints, Spotter Optics & Thermite Primer.',
+    tagline: 'Marksman & Torpedo Barge Blueprints, Rare Relics, XP drops & spec-ops FX.',
     biomassRange: [1050, 1750],
+    xpRange: [520, 850],
     blueprintPool: ['marksman', 'torpedo_barge'],
     relicPool: ['spotter_optics', 'thermite_primer'],
     cosmeticPool: ['specops-tracer', 'night-stencil'],
     odds: [
       { label: 'Early Blueprint', pct: 25, detail: 'Marksman / Torpedo Barge' },
       { label: 'Rare Relic', pct: 35, detail: 'Spotter Optics / Thermite Primer' },
-      { label: 'Rare FX / Skin', pct: 20, detail: '0% combat bonus cosmetic' },
-      { label: 'Biomass Cache', pct: 20, detail: '1,050–1,750 Biomass' },
+      { label: 'Rare FX / Skin', pct: 16, detail: '0% combat bonus cosmetic' },
+      { label: 'Account XP Drop', pct: 12, detail: '520–850 XP' },
+      { label: 'Biomass Cache', pct: 12, detail: '1,050–1,750 Biomass' },
     ],
     cssVar: 'var(--sf-rarity-t3)',
     cssSoftVar: 'var(--sf-rarity-t3-soft)',
@@ -350,16 +397,18 @@ export const SUPPLY_CRATE_TIERS: readonly SupplyCrateTierDef[] = [
     rarity: 'Epic',
     biomassCost: 3200,
     salvageBiomass: 2250,
-    tagline: 'Helios Beam & EMP Disruptor Blueprints, Faraday Cage & ERA Breaker.',
+    tagline: 'Helios Beam & EMP Disruptor Blueprints, Epic Relics, XP caches & beam FX.',
     biomassRange: [2200, 3600],
+    xpRange: [950, 1500],
     blueprintPool: ['helios', 'emp'],
     relicPool: ['faraday_cage', 'era_breaker'],
     cosmeticPool: ['prism-amber', 'violet-arc'],
     odds: [
       { label: 'Early Blueprint', pct: 25, detail: 'Helios Beam / EMP Disruptor' },
       { label: 'Epic Relic', pct: 35, detail: 'Faraday Cage / ERA Breaker' },
-      { label: 'Epic Beam / Arc FX', pct: 20, detail: '0% combat bonus cosmetic' },
-      { label: 'Biomass Cache', pct: 20, detail: '2,200–3,600 Biomass' },
+      { label: 'Epic Beam / Arc FX', pct: 16, detail: '0% combat bonus cosmetic' },
+      { label: 'Account XP Drop', pct: 10, detail: '950–1,500 XP' },
+      { label: 'Biomass Cache', pct: 14, detail: '2,200–3,600 Biomass' },
     ],
     cssVar: 'var(--sf-rarity-t4)',
     cssSoftVar: 'var(--sf-rarity-t4-soft)',
@@ -374,6 +423,7 @@ export const SUPPLY_CRATE_TIERS: readonly SupplyCrateTierDef[] = [
     salvageBiomass: 4200,
     tagline: 'Guaranteed unowned Turret Blueprint + 1,500 Biomass jackpot & Mythic drop.',
     biomassRange: [1500, 1500],
+    xpRange: [0, 0],
     blueprintPool: ['marksman', 'helios', 'ripper', 'torpedo_barge', 'thumper', 'emp'],
     relicPool: ['overwatch_core', 'black_market_charter'],
     cosmeticPool: ['gold-obsidian-hull', 'gold-obsidian-fx'],
@@ -434,6 +484,7 @@ export function createDefaultBlackMarketState(): BlackMarketSaveState {
     crateStash: createEmptyCrateStash(),
     claimedSectorCrateIds: [],
     claimedBossCrateIds: [],
+    crateRollsSinceHighTier: 0,
     totalOpened: 0,
     openedByTier: { t1: 0, t2: 0, t3: 0, t4: 0, t5: 0 },
   };
@@ -564,6 +615,10 @@ export function sanitizeBlackMarketState(raw: unknown): BlackMarketSaveState {
   const sumOpened =
     openedByTier.t1 + openedByTier.t2 + openedByTier.t3 + openedByTier.t4 + openedByTier.t5;
   const totalOpened = Math.max(toCount(r.totalOpened), sumOpened);
+  const crateRollsSinceHighTier = Math.min(
+    CRATE_PITY_THRESHOLD - 1,
+    toCount(r.crateRollsSinceHighTier)
+  );
 
   return {
     blueprintUnlockedTowers,
@@ -577,6 +632,7 @@ export function sanitizeBlackMarketState(raw: unknown): BlackMarketSaveState {
     crateStash,
     claimedSectorCrateIds,
     claimedBossCrateIds,
+    crateRollsSinceHighTier,
     totalOpened,
     openedByTier,
   };
@@ -587,7 +643,8 @@ export type CrateRewardKind =
   | 'blueprint'
   | 'trap_voucher'
   | 'relic'
-  | 'cosmetic';
+  | 'cosmetic'
+  | 'xp';
 
 export interface SupplyCrateRollResult {
   tierId: SupplyCrateTierId;
@@ -599,6 +656,11 @@ export interface SupplyCrateRollResult {
   salvageBiomass: number;
   bonusBiomass: number;
   totalBiomassAwarded: number;
+  xpAwarded?: number;
+  accountLevelBefore?: number;
+  accountLevelAfter?: number;
+  leveledUp?: boolean;
+  pityTriggered?: boolean;
   unlockedTowerId?: string;
   unlockedTrapBranchId?: BarricadeBranchId;
   unlockedRelicId?: BlackMarketRelicId;
@@ -742,7 +804,7 @@ export function rollSupplyCrate(
 
   // T1 SURPLUS
   if (tierId === 't1') {
-    if (roll < 0.5) {
+    if (roll < 0.4) {
       const amt = randomInt(tier.biomassRange[0], tier.biomassRange[1], rng);
       return {
         tierId,
@@ -754,6 +816,21 @@ export function rollSupplyCrate(
         salvageBiomass: 0,
         bonusBiomass: amt,
         totalBiomassAwarded: amt,
+      };
+    }
+    if (roll < 0.52) {
+      const xpAmt = randomInt(tier.xpRange[0], tier.xpRange[1], rng);
+      return {
+        tierId,
+        rewardKind: 'xp',
+        rewardId: 't1_xp',
+        title: `+${xpAmt.toLocaleString()} Account XP`,
+        subtitle: 'Tactical combat telemetry applied directly to your Account Level.',
+        isDuplicate: false,
+        salvageBiomass: 0,
+        bonusBiomass: 0,
+        totalBiomassAwarded: 0,
+        xpAwarded: xpAmt,
       };
     }
     if (roll < 0.7) {
@@ -847,9 +924,10 @@ export function rollSupplyCrate(
     };
   }
 
-  // T2 / T3 / T4: 25% Blueprint, 30–35% Relic, 20–25% Cosmetic, 20% Biomass Cache
+  // T2 / T3 / T4: 25% Blueprint, 30–35% Relic, 16–20% Cosmetic, 10–13% Account XP, 12–14% Biomass
   const relicCutoff = tierId === 't2' ? 0.55 : 0.6;
-  const cosmeticCutoff = 0.8;
+  const cosmeticCutoff = tierId === 't2' ? 0.75 : 0.76;
+  const xpCutoff = tierId === 't4' ? 0.86 : 0.88;
 
   if (roll < 0.25) {
     const bpId = pickFrom(tier.blueprintPool, rng);
@@ -940,6 +1018,22 @@ export function rollSupplyCrate(
       bonusBiomass: 0,
       totalBiomassAwarded: 0,
       unlockedCosmeticId: cosId,
+    };
+  }
+
+  if (roll < xpCutoff) {
+    const xpAmt = randomInt(tier.xpRange[0], tier.xpRange[1], rng);
+    return {
+      tierId,
+      rewardKind: 'xp',
+      rewardId: `${tierId}_xp`,
+      title: `+${xpAmt.toLocaleString()} Account XP`,
+      subtitle: `${tier.name} command telemetry boosted your Account Level.`,
+      isDuplicate: false,
+      salvageBiomass: 0,
+      bonusBiomass: 0,
+      totalBiomassAwarded: 0,
+      xpAwarded: xpAmt,
     };
   }
 

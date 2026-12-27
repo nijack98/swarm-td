@@ -49,7 +49,7 @@ import {
   createDefaultBlackMarketState,
   getRelicSalvageValue,
   getSectorCrateTier,
-  rollSingleCrateTier,
+  rollSingleCrateTierWithPity,
   rollSupplyCrate,
   sanitizeBlackMarketState,
 } from '../config/supplyCrates';
@@ -479,6 +479,9 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
               ...(hasOwn(parsed, 'equippedRelics') && !hasOwn(parsed.blackMarket, 'equippedRelics')
                 ? { equippedRelics: (parsed as Record<string, unknown>).equippedRelics }
                 : {}),
+              ...(hasOwn(parsed, 'crateRollsSinceHighTier') && !hasOwn(parsed.blackMarket, 'crateRollsSinceHighTier')
+                ? { crateRollsSinceHighTier: (parsed as Record<string, unknown>).crateRollsSinceHighTier }
+                : {}),
               ...parsed.blackMarket,
             }
           : {
@@ -490,6 +493,9 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
                 : {}),
               ...(hasOwn(parsed, 'equippedRelics')
                 ? { equippedRelics: (parsed as Record<string, unknown>).equippedRelics }
+                : {}),
+              ...(hasOwn(parsed, 'crateRollsSinceHighTier')
+                ? { crateRollsSinceHighTier: (parsed as Record<string, unknown>).crateRollsSinceHighTier }
                 : {}),
             }
       ),
@@ -1855,7 +1861,8 @@ function applySupplyCrateRoll(
   tierId: SupplyCrateTierId,
   costBiomass: number,
   consumeStash: boolean,
-  rng: () => number
+  rng: () => number,
+  triggeredPity = false
 ): OpenSupplyCrateOutcome {
   const available = getAvailableBiomass(save);
   const bm = sanitizeBlackMarketState(save.blackMarket);
@@ -1911,14 +1918,48 @@ function applySupplyCrateRoll(
     nextStash[tierId] = Math.max(0, nextStash[tierId] - 1);
   }
 
+  // Persistent 20-roll pity counter: resets on ANY T4/T5 pull (natural or pity)
+  const isHighTier = tierId === 't4' || tierId === 't5';
+  const nextCrateRollsSinceHighTier = isHighTier
+    ? 0
+    : bm.crateRollsSinceHighTier + 1;
+
+  // Apply Account XP drop directly to profile if rolled
+  const prevAccount = sanitizeAccountProfile(save.account);
+  let nextAccount = prevAccount;
+  const accountLevelBefore = getAccountLevelInfo(prevAccount.xp).level;
+  let accountLevelAfter = accountLevelBefore;
+  if ((result.xpAwarded ?? 0) > 0) {
+    const nextXp = prevAccount.xp + (result.xpAwarded ?? 0);
+    accountLevelAfter = getAccountLevelInfo(nextXp).level;
+    nextAccount = {
+      ...prevAccount,
+      xp: nextXp,
+      lastLocalSaveIso: new Date().toISOString(),
+    };
+  }
+
   const nextBiomass = Math.max(0, available - costBiomass + result.totalBiomassAwarded);
   const nextOpenedByTier = {
     ...bm.openedByTier,
     [tierId]: bm.openedByTier[tierId] + 1,
   };
 
+  const finalResult: SupplyCrateRollResult = {
+    ...result,
+    pityTriggered: triggeredPity,
+    ...(result.xpAwarded
+      ? {
+          accountLevelBefore,
+          accountLevelAfter,
+          leveledUp: accountLevelAfter > accountLevelBefore,
+        }
+      : {}),
+  };
+
   const nextSave: SaveData = {
     ...save,
+    account: nextAccount,
     biomassBank: nextBiomass,
     unlockedTowers: nextUnlockedTowers,
     unlockedTrapBranches: nextUnlockedTraps,
@@ -1931,12 +1972,13 @@ function applySupplyCrateRoll(
       equippedRelics: nextEquippedRelics,
       ownedCosmetics: nextOwnedCosmetics,
       crateStash: nextStash,
+      crateRollsSinceHighTier: nextCrateRollsSinceHighTier,
       totalOpened: bm.totalOpened + 1,
       openedByTier: nextOpenedByTier,
     },
   };
 
-  return { nextSave, result };
+  return { nextSave, result: finalResult };
 }
 
 export function openSupplyCrateInSave(
@@ -1953,17 +1995,21 @@ export function openSupplyCrateInSave(
   };
   const cost = tierCosts[tierId];
   if (getAvailableBiomass(save) < cost) return null;
-  return applySupplyCrateRoll(save, tierId, cost, false, rng);
+  return applySupplyCrateRoll(save, tierId, cost, false, rng, false);
 }
 
-/** Buys and rolls the single unified Black Market Supply Crate (750 Biomass across T1–T5). */
+/** Buys and rolls the single unified Black Market Supply Crate (750 Biomass across T1–T5 + 20-roll pity). */
 export function openStandardSupplyCrateInSave(
   save: SaveData,
   rng: () => number = Math.random
 ): OpenSupplyCrateOutcome | null {
   if (getAvailableBiomass(save) < SINGLE_SUPPLY_CRATE_COST) return null;
-  const tierId = rollSingleCrateTier(rng);
-  return applySupplyCrateRoll(save, tierId, SINGLE_SUPPLY_CRATE_COST, false, rng);
+  const bm = sanitizeBlackMarketState(save.blackMarket);
+  const { tierId, triggeredPity } = rollSingleCrateTierWithPity(
+    bm.crateRollsSinceHighTier,
+    rng
+  );
+  return applySupplyCrateRoll(save, tierId, SINGLE_SUPPLY_CRATE_COST, false, rng, triggeredPity);
 }
 
 export function openStashedCrateInSave(

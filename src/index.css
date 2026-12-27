@@ -1250,6 +1250,200 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   animation: sfCrateDetonateFlash 340ms ease-out forwards;
 }
 
+/* Volumetric Inner Core Light Leak, Rubble Glow Pool, Reward Hover & Duplicate Dismantle (v0.16.3-alpha) */
+.sf-crate3d-core-orb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 68%;
+  height: 68%;
+  border-radius: 9999px;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: radial-gradient(
+    circle,
+    var(--sf-text) 0%,
+    var(--crate-glow) 34%,
+    color-mix(in srgb, var(--crate-glow) 40%, transparent) 66%,
+    transparent 100%
+  );
+  transform: translate3d(-50%, -50%, 0);
+}
+
+.sf-crate3d-rays {
+  position: absolute;
+  inset: -44%;
+  border-radius: 9999px;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    var(--crate-glow) 10deg,
+    transparent 28deg,
+    transparent 52deg,
+    var(--crate-glow) 64deg,
+    transparent 86deg,
+    transparent 118deg,
+    var(--crate-glow) 132deg,
+    transparent 154deg,
+    transparent 190deg,
+    var(--crate-glow) 204deg,
+    transparent 224deg,
+    transparent 258deg,
+    var(--crate-glow) 270deg,
+    transparent 292deg,
+    transparent 322deg,
+    var(--crate-glow) 338deg,
+    transparent 360deg
+  );
+  mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.6) 44%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.6) 44%, transparent 72%);
+  animation: sfCrateRaysSpin 11s linear infinite;
+}
+
+.sf-crate3d-rubble-pool {
+  position: absolute;
+  left: 50%;
+  bottom: 10%;
+  width: 92%;
+  height: 30%;
+  border-radius: 9999px;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  transform: translateX(-50%) scaleY(0.55);
+  background: radial-gradient(
+    ellipse at center,
+    var(--crate-glow) 0%,
+    color-mix(in srgb, var(--crate-glow) 42%, transparent) 46%,
+    transparent 78%
+  );
+}
+
+.sf-crate3d-ember {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: var(--crate-glow);
+  box-shadow: 0 0 8px var(--crate-glow);
+  animation: sfCrateEmberFloat 2.8s ease-out infinite;
+}
+
+.sf-reward-stage-rise {
+  animation: sfRewardStageRise 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sf-reward-hover-3d {
+  animation: sfRewardHover3d 3.8s ease-in-out infinite;
+}
+
+.sf-dismantle-laser {
+  position: absolute;
+  left: -12%;
+  right: -12%;
+  height: 3px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: var(--sf-danger-text);
+  box-shadow: 0 0 12px var(--sf-danger-text), 0 0 22px var(--sf-danger-border);
+  animation: sfDismantleLaserSweep 460ms ease-in-out forwards;
+}
+
+.sf-dismantle-glitch {
+  animation: sfDismantleGlitch 120ms steps(2, end) infinite;
+}
+
+.sf-dismantle-shard {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  border: 1.5px solid var(--crate-glow);
+  background: color-mix(in srgb, var(--crate-glow) 48%, var(--sf-surface-3));
+  box-shadow: 0 0 12px var(--crate-glow);
+  pointer-events: none;
+  transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1), opacity 300ms ease-out;
+}
+
+@keyframes sfCrateRaysSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sfCrateEmberFloat {
+  0% {
+    transform: translate3d(0, 0px, 0) scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(var(--ember-dx, 10px), -74px, 0) scale(0.25);
+    opacity: 0;
+  }
+}
+
+@keyframes sfRewardStageRise {
+  0% {
+    transform: translate3d(0, 56px, 0) scale(0.45);
+    opacity: 0;
+  }
+  65% {
+    transform: translate3d(0, -10px, 0) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0px, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes sfRewardHover3d {
+  0%,
+  100% {
+    transform: perspective(700px) translate3d(0, 0px, 0) rotateY(-9deg) rotateX(4deg);
+  }
+  50% {
+    transform: perspective(700px) translate3d(0, -10px, 0) rotateY(9deg) rotateX(-3deg);
+  }
+}
+
+@keyframes sfDismantleLaserSweep {
+  0% {
+    top: 2%;
+    opacity: 0.2;
+  }
+  18% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    top: 96%;
+    opacity: 0.1;
+  }
+}
+
+@keyframes sfDismantleGlitch {
+  0% {
+    transform: translate3d(-2px, 1px, 0) skewX(-4deg);
+    filter: brightness(1.3);
+  }
+  50% {
+    transform: translate3d(3px, -2px, 0) skewX(5deg);
+    filter: brightness(1.65);
+  }
+  100% {
+    transform: translate3d(-1px, 2px, 0) skewX(-2deg);
+    filter: brightness(1.1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .manual-aim-sweep,
   .manual-water-ripple,
@@ -1264,7 +1458,12 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   .sf-biomass-pill-pop,
   .sf-crate3d-idle,
   .sf-crate3d-shockwave,
-  .sf-crate3d-flash {
+  .sf-crate3d-flash,
+  .sf-crate3d-rays,
+  .sf-crate3d-ember,
+  .sf-reward-hover-3d,
+  .sf-dismantle-laser,
+  .sf-dismantle-glitch {
     animation: none !important;
   }
 }

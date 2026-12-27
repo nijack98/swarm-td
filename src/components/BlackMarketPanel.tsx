@@ -24,6 +24,7 @@ import {
   BLACK_MARKET_COSMETICS,
   BLACK_MARKET_RELICS,
   BLACK_MARKET_RELIC_BY_ID,
+  CRATE_PITY_THRESHOLD,
   MAX_EQUIPPED_RELICS,
   SINGLE_CRATE_TIER_ODDS,
   SINGLE_SUPPLY_CRATE_COST,
@@ -253,8 +254,37 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
                 Black Market Supply Crate
               </h4>
               <p className="text-xs sm:text-sm text-[var(--sf-text-secondary)]">
-                One crate rolls across all 5 rarity tiers — Blueprints, Trap Vouchers, bounded Relics, cosmetics, or Biomass.
+                One crate rolls across all 5 rarity tiers — Blueprints, Trap Vouchers, bounded Relics, Account XP, cosmetics, or Biomass.
               </p>
+            </div>
+
+            {/* 20-Roll High-Tier Pity Guarantee Indicator */}
+            <div
+              data-testid="crate-pity-indicator"
+              className="rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] px-3 py-2 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                <span className="text-[var(--sf-text-secondary)]">
+                  {bm.crateRollsSinceHighTier + 1 >= CRATE_PITY_THRESHOLD
+                    ? 'Next Roll: Guaranteed T4+ (85% T4 / 15% T5)'
+                    : `${bm.crateRollsSinceHighTier} / ${CRATE_PITY_THRESHOLD} to Guaranteed T4+`}
+                </span>
+                <span className="font-mono-num text-[10px] font-extrabold uppercase text-[var(--sf-rarity-t4)]">
+                  85% T4 · 15% T5
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-[var(--sf-surface-3)] overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${Math.min(100, Math.round((bm.crateRollsSinceHighTier / CRATE_PITY_THRESHOLD) * 100))}%`,
+                    background:
+                      bm.crateRollsSinceHighTier + 1 >= CRATE_PITY_THRESHOLD
+                        ? 'var(--sf-rarity-t5)'
+                        : 'var(--sf-rarity-t4)',
+                  }}
+                />
+              </div>
             </div>
 
             {/* Transparent T1–T5 Odds Strip */}

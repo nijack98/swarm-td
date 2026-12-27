@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.2-alpha';
+export const CURRENT_VERSION = 'v0.16.3-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -447,6 +447,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.3-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — Volumetric Reveal, Pity & XP Drops',
+    type: 'Update',
+    changes: [
+      'Extended Supply Crates opening build-up with volumetric core light rays, wider seam leaks, and camera push-in.',
+      'Added a persistent 20-roll pity guarantee (85% T4 / 15% T5) tracked on the bay UI and saved inside SF1 codes.',
+      'Replaced the flat reveal box with an in-scene 3D rubble showcase, 10 tiered Biomass sprites, and Account XP drops.',
+      'Added a laser-reticle dismantle shatter sequence that turns duplicate drops into curved Biomass orb bursts.',
+    ],
+  },
   {
     version: 'v0.16.2-alpha',
     stage: 'Alpha',
