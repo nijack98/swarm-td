@@ -254,6 +254,28 @@ export const SUPPLY_CRATE_TIER_ORDER: readonly SupplyCrateTierId[] = [
   't5',
 ] as const;
 
+/** Single purchasable Black Market Supply Crate price (100% Biomass, zero real money). */
+export const SINGLE_SUPPLY_CRATE_COST = 750;
+
+/** Transparent T1–T5 rarity roll odds for the single purchasable Supply Crate (sum = 100%). */
+export const SINGLE_CRATE_TIER_ODDS: readonly { tierId: SupplyCrateTierId; pct: number }[] = [
+  { tierId: 't1', pct: 52 },
+  { tierId: 't2', pct: 27 },
+  { tierId: 't3', pct: 13 },
+  { tierId: 't4', pct: 6 },
+  { tierId: 't5', pct: 2 },
+] as const;
+
+export function rollSingleCrateTier(rng: () => number = Math.random): SupplyCrateTierId {
+  const roll = Math.max(0, Math.min(99.9999, rng() * 100));
+  let acc = 0;
+  for (const row of SINGLE_CRATE_TIER_ODDS) {
+    acc += row.pct;
+    if (roll < acc) return row.tierId;
+  }
+  return 't5';
+}
+
 export const SUPPLY_CRATE_TIERS: readonly SupplyCrateTierDef[] = [
   {
     id: 't1',

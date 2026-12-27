@@ -115,7 +115,7 @@ interface TitleScreenProps {
   onNotify: (msg: string, tone: 'info' | 'success' | 'error') => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
-  onOpenSupplyCrate?: (tierId: SupplyCrateTierId) => void;
+  onOpenStandardCrate?: () => void;
   onOpenStashedCrate?: (tierId: SupplyCrateTierId) => void;
   onToggleRelic?: (relicId: BlackMarketRelicId) => void;
   onSalvageDuplicateRelic?: (relicId: BlackMarketRelicId) => number;
@@ -159,7 +159,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onNotify,
   onBuyUpgrade,
   onRespec,
-  onOpenSupplyCrate,
+  onOpenStandardCrate,
   onOpenStashedCrate,
   onToggleRelic,
   onSalvageDuplicateRelic,
@@ -1927,7 +1927,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onBuyTurretUpgrade={onBuyTurretUpgrade}
                 onBuyUpgrade={onBuyUpgrade}
                 onRespec={onRespec}
-                onOpenSupplyCrate={onOpenSupplyCrate}
+                onOpenStandardCrate={onOpenStandardCrate}
                 onOpenStashedCrate={onOpenStashedCrate}
                 onToggleRelic={onToggleRelic}
                 onSalvageDuplicateRelic={onSalvageDuplicateRelic}

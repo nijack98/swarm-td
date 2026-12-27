@@ -25,6 +25,8 @@ import {
   BLACK_MARKET_RELICS,
   BLACK_MARKET_RELIC_BY_ID,
   MAX_EQUIPPED_RELICS,
+  SINGLE_CRATE_TIER_ODDS,
+  SINGLE_SUPPLY_CRATE_COST,
   SUPPLY_CRATE_TIERS,
   SUPPLY_CRATE_TIER_BY_ID,
   SUPPLY_CRATE_TIER_ORDER,
@@ -37,11 +39,12 @@ import { BlackMarketRelicId, SaveData, SupplyCrateTierId } from '../config/types
 import { formatCompactBiomass } from '../config/upgrades';
 import { getAvailableBiomass } from '../engine/progression';
 import { BiomassOrbBurst, BiomassOrbBurstRequest } from './BiomassOrbBurst';
+import { IndustrialCrate3D } from './IndustrialCrate3D';
 
 interface BlackMarketPanelProps {
   save: SaveData;
   adminMode?: boolean;
-  onOpenSupplyCrate: (tierId: SupplyCrateTierId) => void;
+  onOpenStandardCrate: () => void;
   onOpenStashedCrate: (tierId: SupplyCrateTierId) => void;
   onToggleRelic: (relicId: BlackMarketRelicId) => void;
   onSalvageDuplicateRelic: (relicId: BlackMarketRelicId) => number;
@@ -65,14 +68,14 @@ const RELIC_ICON_MAP: Record<BlackMarketRelicId, React.ReactNode> = {
 export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
   save,
   adminMode = false,
-  onOpenSupplyCrate,
+  onOpenStandardCrate,
   onOpenStashedCrate,
   onToggleRelic,
   onSalvageDuplicateRelic,
   onSetOverwatchTarget,
   onEquipCrateCosmetic,
 }) => {
-  const [expandedOdds, setExpandedOdds] = useState<SupplyCrateTierId | null>(null);
+  const [showOddsDetails, setShowOddsDetails] = useState(false);
   const [pillPop, setPillPop] = useState(false);
   const [burst, setBurst] = useState<BiomassOrbBurstRequest | null>(null);
   const [displayedBiomassOverride, setDisplayedBiomassOverride] = useState<number | null>(null);
@@ -231,88 +234,64 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
         )}
       </section>
 
-      {/* 5-Tier Supply Crate Store */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-        {SUPPLY_CRATE_TIERS.map((tier) => {
-          const affordable = adminMode || availableBiomass >= tier.biomassCost;
-          const isOddsOpen = expandedOdds === tier.id;
-          return (
-            <div
-              key={tier.id}
-              data-testid={`crate-tier-card-${tier.id}`}
-              style={{ borderColor: tier.cssBorderVar }}
-              className="rounded-2xl border bg-[var(--sf-surface-2)] p-3.5 flex flex-col justify-between gap-3"
-            >
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span
-                      style={{
-                        color: tier.cssVar,
-                        backgroundColor: tier.cssSoftVar,
-                        borderColor: tier.cssBorderVar,
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-extrabold uppercase tracking-wider"
-                    >
-                      {tier.code} · {tier.rarity}
-                    </span>
-                    <h4 className="mt-1 font-display text-lg font-extrabold text-[var(--sf-text)]">
-                      {tier.name} Crate
-                    </h4>
-                  </div>
+      {/* Single Purchasable Supply Crate (100% Biomass, rolls T1–T5) */}
+      <section
+        data-testid="single-supply-crate-card"
+        className="rounded-2xl border-2 border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-4 sm:p-5 overflow-hidden"
+      >
+        <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
+          <div className="shrink-0 flex items-center justify-center">
+            <IndustrialCrate3D size="sm" phase="idle" glowTierId="t3" />
+          </div>
+
+          <div className="flex-1 min-w-0 w-full space-y-3">
+            <div>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--sf-accent-border)] bg-[var(--sf-accent-soft)] text-[var(--sf-accent-text)] text-[10px] font-extrabold uppercase tracking-wider">
+                Unified Supply Drop · T1–T5
+              </span>
+              <h4 className="mt-1 font-display text-xl sm:text-2xl font-extrabold text-[var(--sf-text)]">
+                Black Market Supply Crate
+              </h4>
+              <p className="text-xs sm:text-sm text-[var(--sf-text-secondary)]">
+                One crate rolls across all 5 rarity tiers — Blueprints, Trap Vouchers, bounded Relics, cosmetics, or Biomass.
+              </p>
+            </div>
+
+            {/* Transparent T1–T5 Odds Strip */}
+            <div className="grid grid-cols-5 gap-1.5">
+              {SINGLE_CRATE_TIER_ODDS.map((row) => {
+                const tier = SUPPLY_CRATE_TIER_BY_ID[row.tierId];
+                return (
                   <div
+                    key={row.tierId}
                     style={{
-                      color: tier.cssVar,
-                      backgroundColor: tier.cssSoftVar,
                       borderColor: tier.cssBorderVar,
+                      backgroundColor: tier.cssSoftVar,
                     }}
-                    className="w-11 h-11 rounded-xl border flex items-center justify-center shrink-0"
+                    className="rounded-lg border px-1 py-1.5 text-center"
                   >
-                    <Package className="w-5 h-5" />
+                    <div
+                      style={{ color: tier.cssVar }}
+                      className="text-[10px] font-extrabold uppercase leading-none"
+                    >
+                      {tier.code}
+                    </div>
+                    <div className="mt-1 font-mono-num text-[11px] font-extrabold text-[var(--sf-text)] leading-none">
+                      {row.pct}%
+                    </div>
                   </div>
-                </div>
+                );
+              })}
+            </div>
 
-                <p className="text-xs text-[var(--sf-text-secondary)] leading-relaxed">
-                  {tier.tagline}
-                </p>
-
-                <button
-                  type="button"
-                  data-testid={`crate-odds-toggle-${tier.id}`}
-                  onClick={() => setExpandedOdds(isOddsOpen ? null : tier.id)}
-                  className="w-full min-h-[40px] px-2.5 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-text-muted)] text-xs font-bold flex items-center justify-between"
-                >
-                  <span>Drop Odds</span>
-                  {isOddsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </button>
-
-                {isOddsOpen && (
-                  <div className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)] p-2.5 space-y-1.5">
-                    {tier.odds.map((row) => (
-                      <div key={row.label} className="flex items-start justify-between gap-2 text-[11px]">
-                        <div className="text-[var(--sf-text-secondary)]">
-                          <span className="font-bold text-[var(--sf-text)]">{row.label}</span>{' '}
-                          <span className="text-[var(--sf-text-muted)]">({row.detail})</span>
-                        </div>
-                        <span
-                          style={{ color: tier.cssVar }}
-                          className="font-mono-num font-extrabold shrink-0"
-                        >
-                          {row.pct}%
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
+            <div className="flex flex-col sm:flex-row gap-2">
               <button
                 type="button"
-                data-testid={`open-crate-btn-${tier.id}`}
-                disabled={!affordable}
-                onClick={() => onOpenSupplyCrate(tier.id)}
-                className={`w-full min-h-[48px] rounded-xl border text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors ${
-                  affordable
+                data-testid="buy-supply-crate-btn"
+                disabled={!adminMode && availableBiomass < SINGLE_SUPPLY_CRATE_COST}
+                onClick={onOpenStandardCrate}
+                className={`flex-1 min-h-[48px] px-4 rounded-xl border text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors ${
+                  adminMode || availableBiomass >= SINGLE_SUPPLY_CRATE_COST
                     ? 'bg-[var(--sf-accent)] border-[var(--sf-accent)] text-[var(--sf-accent-fg)] hover:bg-[var(--sf-accent-hover)]'
                     : 'bg-[var(--sf-surface)] border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
                 }`}
@@ -320,14 +299,54 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
                 <Dna className="w-4 h-4 shrink-0" />
                 <span>
                   {adminMode
-                    ? `Test Open ${tier.code}`
-                    : `Open · ${tier.biomassCost.toLocaleString()} Bio`}
+                    ? 'Test Open Supply Crate'
+                    : `Open Supply Crate · ${SINGLE_SUPPLY_CRATE_COST.toLocaleString()} Bio`}
                 </span>
               </button>
+
+              <button
+                type="button"
+                data-testid="crate-odds-toggle"
+                onClick={() => setShowOddsDetails((prev) => !prev)}
+                className="min-h-[48px] px-3.5 rounded-xl border border-[var(--sf-border-strong)] bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] text-[var(--sf-text-secondary)] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <span>Tier Rewards</span>
+                {showOddsDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
             </div>
-          );
-        })}
-      </div>
+          </div>
+        </div>
+
+        {showOddsDetails && (
+          <div className="mt-3 pt-3 border-t border-[var(--sf-border)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            {SUPPLY_CRATE_TIERS.map((tier) => {
+              const tierOdd = SINGLE_CRATE_TIER_ODDS.find((o) => o.tierId === tier.id)?.pct ?? 0;
+              return (
+                <div
+                  key={tier.id}
+                  style={{ borderColor: tier.cssBorderVar }}
+                  className="rounded-xl border bg-[var(--sf-surface)] p-2.5 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      style={{ color: tier.cssVar }}
+                      className="text-[11px] font-extrabold uppercase"
+                    >
+                      {tier.code} · {tier.rarity}
+                    </span>
+                    <span className="font-mono-num text-[11px] font-extrabold text-[var(--sf-text)]">
+                      {tierOdd}%
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[var(--sf-text-muted)] leading-snug">
+                    {tier.tagline}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Relic Inventory Vault & 3-Slot Active Loadout */}
       <section

@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.1-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.1-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.2-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.2-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 72);
+  assert.equal(CHANGELOG.length, 73);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.2-alpha',
       'v0.16.1-alpha',
       'v0.16.0-alpha',
       'v0.15.0-alpha',
@@ -8491,8 +8492,8 @@ test('v0.16.0-alpha Black Market: Waveform-Synced Crates, 5-Tier Pools, Bounded 
   assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t3 >= 2500 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t3 <= 3500);
   assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t4 >= 4000 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t4 <= 6000);
   assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t5 >= 4000 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t5 <= 6000);
-  assert.ok(cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs >= 10800 && cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs <= 11600);
-  assert.ok(cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs >= 16500 && cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs <= 17300);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs >= 11200 && cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs <= 11800);
+  assert.ok(cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs >= 17200 && cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs <= 17700);
 
   // 3. 5-tier 100% Biomass pricing, 10 Relics, 10 zero-bonus cosmetics
   assert.equal(cratesMod.SUPPLY_CRATE_TIERS.length, 5);
@@ -8742,13 +8743,127 @@ test('v0.16.1-alpha Black Market: Earned Crate Drops, Stash, Relic Vault, 3-Slot
   assert.equal(earnedSlice.includes('min-h-[48px]'), true);
 
   // 9. Version, Series Badge & colour-coded changelog highlights
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.1-alpha');
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
   const v161 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.1-alpha')!;
   assert.ok(v161, 'Missing v0.16.1-alpha changelog entry');
   const segs = v161.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
   for (const kw of ['Supply Crates', 'Relics', 'Armoury', 'Save Data', 'Biomass']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
+test('v0.16.2-alpha Black Market: Single Crate Store, 3D Industrial Crate, Audio-Synced Drops & RMS Verification', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const cratesMod = await import('../config/supplyCrates');
+  const cuesMod = await import('../config/crateAudio');
+  const progMod = await import('./progression');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  // 1. Single purchasable Supply Crate (750 Biomass, T1–T5 odds sum to 100%)
+  assert.equal(cratesMod.SINGLE_SUPPLY_CRATE_COST, 750);
+  const totalPct = cratesMod.SINGLE_CRATE_TIER_ODDS.reduce((s, r) => s + r.pct, 0);
+  assert.equal(totalPct, 100);
+  assert.equal(cratesMod.rollSingleCrateTier(() => 0.0), 't1');
+  assert.equal(cratesMod.rollSingleCrateTier(() => 0.55), 't2');
+  assert.equal(cratesMod.rollSingleCrateTier(() => 0.80), 't3');
+  assert.equal(cratesMod.rollSingleCrateTier(() => 0.94), 't4');
+  assert.equal(cratesMod.rollSingleCrateTier(() => 0.99), 't5');
+
+  const funded = progMod.bankBiomassInSave(progMod.createDefaultSave(), 2000);
+  const stdOpen = progMod.openStandardSupplyCrateInSave(funded, () => 0.55);
+  assert.ok(stdOpen);
+  assert.equal(stdOpen!.result.tierId, 't2');
+  assert.equal(
+    progMod.getAvailableBiomass(stdOpen!.nextSave),
+    2000 - 750 + stdOpen!.result.totalBiomassAwarded
+  );
+  // Cannot buy if below 750 Biomass
+  assert.equal(progMod.openStandardSupplyCrateInSave(progMod.createDefaultSave(), () => 0.5), null);
+
+  // 2. Verified windowed RMS / onset drop timestamps locked for T4 & T5
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs, 11520);
+  assert.deepEqual(cuesMod.CRATE_AUDIO_CUES.reveals.t4.topRmsSpikesMs, [11560, 11840, 12100]);
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.reveals.t5.fakeoutPeakMs, 15600);
+  assert.equal(cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs, 17450);
+  assert.deepEqual(cuesMod.CRATE_AUDIO_CUES.reveals.t5.topRmsSpikesMs, [17510, 15600, 17830]);
+  assert.ok(
+    cuesMod.CRATE_AUDIO_CUES.rarityFadeInMs >= 120 &&
+      cuesMod.CRATE_AUDIO_CUES.rarityFadeInMs <= 200
+  );
+
+  // 3. Exact audio frame trigger & progressive break-apart stages + reduced motion
+  assert.equal(cuesMod.shouldTriggerCrateDrop('t4', 11519), false);
+  assert.equal(cuesMod.shouldTriggerCrateDrop('t4', 11520), true);
+  assert.equal(cuesMod.shouldTriggerCrateDrop('t5', 17449), false);
+  assert.equal(cuesMod.shouldTriggerCrateDrop('t5', 17450), true);
+
+  const stageEarly = cuesMod.computeCrateBreakApartStage('t5', 1000, false);
+  const stageMid = cuesMod.computeCrateBreakApartStage('t5', 8000, false);
+  const stageLate = cuesMod.computeCrateBreakApartStage('t5', 15000, false);
+  const stageDrop = cuesMod.computeCrateBreakApartStage('t5', 17450, false);
+  const stageReduced = cuesMod.computeCrateBreakApartStage('t5', 15000, true);
+  assert.equal(stageEarly.latchesDetached, false);
+  assert.equal(stageMid.latchesDetached, true);
+  assert.ok(stageMid.detachedPanels >= 1);
+  assert.ok(stageLate.detachedPanels >= 3);
+  assert.equal(stageDrop.isDropFrame, true);
+  assert.equal(stageDrop.detachedPanels, 6);
+  assert.ok(stageLate.shakeAmpPx > stageMid.shakeAmpPx);
+  assert.ok(stageReduced.shakeAmpPx <= 1.5, 'Reduced motion must damp shake amplitude');
+
+  // 4. Single-crate store UI, no individual T1-T5 buy buttons, 3D CSS, audio currentTime sync & zero hexes
+  const bmSrc = fs.readFileSync(path.join(root, 'src/components/BlackMarketPanel.tsx'), 'utf8');
+  const crateSrc = fs.readFileSync(path.join(root, 'src/components/IndustrialCrate3D.tsx'), 'utf8');
+  const revealSrc = fs.readFileSync(path.join(root, 'src/components/SupplyCrateRevealModal.tsx'), 'utf8');
+  const audioSrc = fs.readFileSync(path.join(root, 'src/engine/audio.ts'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+
+  assert.equal(bmSrc.includes('data-testid="buy-supply-crate-btn"'), true);
+  assert.equal(bmSrc.includes('data-testid="single-supply-crate-card"'), true);
+  for (const tid of ['t1', 't2', 't3', 't4', 't5']) {
+    assert.equal(
+      bmSrc.includes(`open-crate-btn-${tid}`),
+      false,
+      `Individual buy button open-crate-btn-${tid} must be removed`
+    );
+  }
+  assert.equal(audioSrc.includes('fadeInMs'), true);
+  assert.equal(audioSrc.includes('getCurrentTimeMs'), true);
+  assert.equal(revealSrc.includes('getCurrentTimeMs'), true);
+  assert.equal(revealSrc.includes('IndustrialCrate3D'), true);
+  assert.equal(revealSrc.includes('data-testid="crate-skip-btn"'), true);
+  assert.equal(crateSrc.includes('translate3d'), true);
+  assert.equal(crateSrc.includes('rotate3d'), true);
+  assert.equal(cssSrc.includes('transform-style: preserve-3d'), true);
+  assert.equal(cssSrc.includes('perspective: 840px'), true);
+  assert.equal(cssSrc.includes('.sf-crate3d-shockwave'), true);
+  const rmSlice = cssSrc.slice(cssSrc.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+  assert.equal(rmSlice.includes('.sf-crate3d-idle'), true);
+
+  for (const [label, src] of [
+    ['BlackMarketPanel.tsx', bmSrc],
+    ['IndustrialCrate3D.tsx', crateSrc],
+    ['SupplyCrateRevealModal.tsx', revealSrc],
+  ] as const) {
+    assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
+    assert.equal(
+      label === 'IndustrialCrate3D.tsx' || src.includes('min-h-[48px]'),
+      true,
+      `${label} must keep 48px+ touch targets`
+    );
+  }
+
+  // 5. Version, Series Badge & blue changelog highlights
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.2-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v162 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.2-alpha')!;
+  assert.ok(v162, 'Missing v0.16.2-alpha changelog entry');
+  const segs = v162.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'Audio', 'UI']) {
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });

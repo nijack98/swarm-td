@@ -44,10 +44,12 @@ import {
   BLACK_MARKET_RELIC_BY_ID,
   MAX_EQUIPPED_RELICS,
   OVERWATCH_CORE_HEADROOM_BONUS,
+  SINGLE_SUPPLY_CRATE_COST,
   SupplyCrateRollResult,
   createDefaultBlackMarketState,
   getRelicSalvageValue,
   getSectorCrateTier,
+  rollSingleCrateTier,
   rollSupplyCrate,
   sanitizeBlackMarketState,
 } from '../config/supplyCrates';
@@ -1952,6 +1954,16 @@ export function openSupplyCrateInSave(
   const cost = tierCosts[tierId];
   if (getAvailableBiomass(save) < cost) return null;
   return applySupplyCrateRoll(save, tierId, cost, false, rng);
+}
+
+/** Buys and rolls the single unified Black Market Supply Crate (750 Biomass across T1–T5). */
+export function openStandardSupplyCrateInSave(
+  save: SaveData,
+  rng: () => number = Math.random
+): OpenSupplyCrateOutcome | null {
+  if (getAvailableBiomass(save) < SINGLE_SUPPLY_CRATE_COST) return null;
+  const tierId = rollSingleCrateTier(rng);
+  return applySupplyCrateRoll(save, tierId, SINGLE_SUPPLY_CRATE_COST, false, rng);
 }
 
 export function openStashedCrateInSave(

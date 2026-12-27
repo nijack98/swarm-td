@@ -174,6 +174,13 @@ export function computeEqualPowerGains(progress: number): {
   };
 }
 
+export interface CrateAudioHandle {
+  getCurrentTimeMs: () => number;
+  isPlaying: () => boolean;
+  isEnded: () => boolean;
+  stop: (fadeMs?: number) => void;
+}
+
 export interface MusicContextState {
   screen: 'title' | 'playing' | 'paused' | 'victory' | 'defeat';
   mode: 'normal' | 'hardcore' | 'endless';
@@ -303,11 +310,12 @@ export class TacticalAudio {
   private lastFadeTickMs = 0;
   private visibilityListenerBound = false;
 
-  // Black Market Supply Crate managed audio clips (v0.16.0-alpha)
+  // Black Market Supply Crate managed audio clips (v0.16.2-alpha)
   private activeCrateClips: Array<{
     el: HTMLAudioElement;
     volumeScale: number;
     gainFactor: number;
+    fadeInIntervalId: ReturnType<typeof setInterval> | null;
     fadeTimerId: ReturnType<typeof setTimeout> | null;
     fadeIntervalId: ReturnType<typeof setInterval> | null;
   }> = [];
@@ -1587,31 +1595,39 @@ export class TacticalAudio {
     opts?: {
       loop?: boolean;
       volumeScale?: number;
+      fadeInMs?: number;
       fadeOutAfterMs?: number;
       fadeOutMs?: number;
     }
-  ): boolean {
-    if (!src) return false;
+  ): CrateAudioHandle | null {
+    if (!src) return null;
     const scale = Math.max(0, Math.min(1, opts?.volumeScale ?? 0.92));
     if (this.muted || Math.max(this.uiVolume, this.gameplayVolume) <= 0) {
-      return false;
+      return null;
     }
     if (typeof window === 'undefined' || typeof Audio === 'undefined') {
-      return false;
+      return null;
     }
     try {
       const el = new Audio(src);
       el.loop = Boolean(opts?.loop);
-      el.volume = this.getEffectiveCrateSfxVolume(scale, 1);
+      const fadeInMs = Math.max(0, opts?.fadeInMs ?? 0);
+      const initialGain = fadeInMs > 0 ? 0.01 : 1;
+      el.volume = this.getEffectiveCrateSfxVolume(scale, initialGain);
 
       const clip = {
         el,
         volumeScale: scale,
-        gainFactor: 1,
+        gainFactor: initialGain,
+        fadeInIntervalId: null as ReturnType<typeof setInterval> | null,
         fadeTimerId: null as ReturnType<typeof setTimeout> | null,
         fadeIntervalId: null as ReturnType<typeof setInterval> | null,
       };
       const cleanup = () => {
+        if (clip.fadeInIntervalId !== null) {
+          clearInterval(clip.fadeInIntervalId);
+          clip.fadeInIntervalId = null;
+        }
         if (clip.fadeTimerId !== null) {
           clearTimeout(clip.fadeTimerId);
           clip.fadeTimerId = null;
@@ -1628,17 +1644,42 @@ export class TacticalAudio {
       el.addEventListener('error', cleanup, { once: true });
       this.activeCrateClips.push(clip);
 
+      // Smooth fade-in (120–200ms) for rarity reveal stingers
+      if (fadeInMs > 0) {
+        const steps = 8;
+        const stepMs = Math.max(12, Math.floor(fadeInMs / steps));
+        let cur = 0;
+        clip.fadeInIntervalId = setInterval(() => {
+          cur++;
+          clip.gainFactor = Math.min(1, cur / steps);
+          try {
+            clip.el.volume = this.getEffectiveCrateSfxVolume(clip.volumeScale, clip.gainFactor);
+          } catch {
+            // ignore
+          }
+          if (cur >= steps && clip.fadeInIntervalId !== null) {
+            clearInterval(clip.fadeInIntervalId);
+            clip.fadeInIntervalId = null;
+          }
+        }, stepMs);
+      }
+
       const fadeOutAfterMs = opts?.fadeOutAfterMs;
-      const fadeOutMs = Math.max(40, opts?.fadeOutMs ?? 120);
+      const fadeOutMs = Math.max(40, opts?.fadeOutMs ?? 130);
       if (typeof fadeOutAfterMs === 'number' && fadeOutAfterMs >= 0) {
         const startFadeDelay = Math.max(0, fadeOutAfterMs - fadeOutMs);
         clip.fadeTimerId = setTimeout(() => {
+          if (clip.fadeInIntervalId !== null) {
+            clearInterval(clip.fadeInIntervalId);
+            clip.fadeInIntervalId = null;
+          }
+          const startGain = clip.gainFactor;
           const steps = 6;
           const stepMs = Math.max(12, Math.floor(fadeOutMs / steps));
           let currentStep = 0;
           clip.fadeIntervalId = setInterval(() => {
             currentStep++;
-            clip.gainFactor = Math.max(0, 1 - currentStep / steps);
+            clip.gainFactor = Math.max(0, startGain * (1 - currentStep / steps));
             try {
               clip.el.volume = this.getEffectiveCrateSfxVolume(clip.volumeScale, clip.gainFactor);
             } catch {
@@ -1662,9 +1703,80 @@ export class TacticalAudio {
           cleanup();
         });
       }
-      return true;
+
+      const stopSingle = (stopFadeMs = 80) => {
+        if (clip.fadeInIntervalId !== null) {
+          clearInterval(clip.fadeInIntervalId);
+          clip.fadeInIntervalId = null;
+        }
+        if (clip.fadeTimerId !== null) {
+          clearTimeout(clip.fadeTimerId);
+          clip.fadeTimerId = null;
+        }
+        if (clip.fadeIntervalId !== null) {
+          clearInterval(clip.fadeIntervalId);
+          clip.fadeIntervalId = null;
+        }
+        if (stopFadeMs <= 0 || clip.el.paused) {
+          try {
+            clip.el.pause();
+            clip.el.currentTime = 0;
+          } catch {
+            // ignore
+          }
+          cleanup();
+          return;
+        }
+        const startFactor = clip.gainFactor;
+        const steps = 4;
+        const stepMs = Math.max(12, Math.floor(stopFadeMs / steps));
+        let s = 0;
+        clip.fadeIntervalId = setInterval(() => {
+          s++;
+          clip.gainFactor = Math.max(0, startFactor * (1 - s / steps));
+          try {
+            clip.el.volume = this.getEffectiveCrateSfxVolume(clip.volumeScale, clip.gainFactor);
+          } catch {
+            // ignore
+          }
+          if (s >= steps) {
+            try {
+              clip.el.pause();
+              clip.el.currentTime = 0;
+            } catch {
+              // ignore
+            }
+            cleanup();
+          }
+        }, stepMs);
+      };
+
+      return {
+        getCurrentTimeMs: () => {
+          try {
+            return Number.isFinite(el.currentTime) ? el.currentTime * 1000 : 0;
+          } catch {
+            return 0;
+          }
+        },
+        isPlaying: () => {
+          try {
+            return !el.paused && !el.ended && el.readyState >= 2;
+          } catch {
+            return false;
+          }
+        },
+        isEnded: () => {
+          try {
+            return el.ended;
+          } catch {
+            return true;
+          }
+        },
+        stop: stopSingle,
+      };
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -1672,6 +1784,10 @@ export class TacticalAudio {
     const clips = [...this.activeCrateClips];
     this.activeCrateClips = [];
     for (const clip of clips) {
+      if (clip.fadeInIntervalId !== null) {
+        clearInterval(clip.fadeInIntervalId);
+        clip.fadeInIntervalId = null;
+      }
       if (clip.fadeTimerId !== null) {
         clearTimeout(clip.fadeTimerId);
         clip.fadeTimerId = null;

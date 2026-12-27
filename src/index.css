@@ -1106,6 +1106,150 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   animation: sfBiomassPillPop 190ms ease-out;
 }
 
+/* 3D Industrial Steel Supply Crate (v0.16.2-alpha, --sf-* tokens only) */
+.sf-crate3d-scene {
+  perspective: 840px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sf-crate3d-cube {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.sf-crate3d-face {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: 6px;
+  border: 2px solid color-mix(in srgb, var(--sf-border-strong) 85%, var(--sf-text));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--sf-surface-3) 90%, var(--sf-text)) 0%,
+    var(--sf-surface-2) 52%,
+    color-mix(in srgb, var(--sf-surface) 92%, var(--sf-border-strong)) 100%
+  );
+  box-shadow:
+    inset 0 0 0 3px color-mix(in srgb, var(--sf-surface) 75%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--crate-glow) calc(var(--crack-glow, 0.35) * 42%), transparent),
+    0 0 calc(8px + var(--crack-glow, 0.35) * 14px) color-mix(in srgb, var(--crate-glow) calc(var(--crack-glow, 0.35) * 50%), transparent);
+  backface-visibility: visible;
+  overflow: hidden;
+  will-change: transform, opacity;
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease-out;
+}
+
+.sf-crate3d-hazard {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 11px;
+  opacity: 0.72;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--sf-warning-text) 0px,
+    var(--sf-warning-text) 6px,
+    var(--sf-surface) 6px,
+    var(--sf-surface) 12px
+  );
+  border-top: 1px solid var(--sf-border-strong);
+  border-bottom: 1px solid var(--sf-border-strong);
+}
+
+.sf-crate3d-rivet {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--sf-text-muted) 65%, var(--sf-surface-3));
+  border: 1px solid var(--sf-border-strong);
+  box-shadow: inset 0 1px 1px color-mix(in srgb, var(--sf-text) 35%, transparent);
+}
+
+.sf-crate3d-bracket {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: color-mix(in srgb, var(--sf-text-secondary) 70%, var(--sf-border-strong));
+  border-style: solid;
+  pointer-events: none;
+}
+
+.sf-crate3d-seam-glow {
+  position: absolute;
+  pointer-events: none;
+  background: var(--crate-glow);
+  opacity: calc(0.28 + var(--crack-glow, 0.35) * 0.72);
+  box-shadow:
+    0 0 calc(6px + var(--crack-glow, 0.35) * 14px) var(--crate-glow),
+    0 0 calc(12px + var(--crack-glow, 0.35) * 22px) color-mix(in srgb, var(--crate-glow) 65%, transparent);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.sf-crate3d-strap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  background: linear-gradient(
+    90deg,
+    var(--sf-surface) 0%,
+    var(--sf-surface-3) 50%,
+    var(--sf-surface) 100%
+  );
+  border-left: 1px solid var(--sf-border-strong);
+  border-right: 1px solid var(--sf-border-strong);
+  will-change: transform, opacity;
+  transition: transform 280ms cubic-bezier(0.2, 0.9, 0.3, 1.15), opacity 260ms ease-out;
+}
+
+@keyframes sfCrateIdleFloat {
+  0%,
+  100% {
+    transform: rotateX(-19deg) rotateY(-28deg) translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: rotateX(-15deg) rotateY(-12deg) translate3d(0, -5px, 0);
+  }
+}
+
+@keyframes sfCrateDetonateShockwave {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.85);
+    opacity: 0;
+  }
+}
+
+@keyframes sfCrateDetonateFlash {
+  0% {
+    transform: scale(0.4);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.sf-crate3d-idle {
+  animation: sfCrateIdleFloat 4.8s ease-in-out infinite;
+}
+
+.sf-crate3d-shockwave {
+  animation: sfCrateDetonateShockwave 420ms cubic-bezier(0.12, 0.88, 0.28, 1) forwards;
+}
+
+.sf-crate3d-flash {
+  animation: sfCrateDetonateFlash 340ms ease-out forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .manual-aim-sweep,
   .manual-water-ripple,
@@ -1117,7 +1261,10 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   .sf-series-badge,
   .sf-crate-lock-snap,
   .sf-crate-card-flip,
-  .sf-biomass-pill-pop {
+  .sf-biomass-pill-pop,
+  .sf-crate3d-idle,
+  .sf-crate3d-shockwave,
+  .sf-crate3d-flash {
     animation: none !important;
   }
 }

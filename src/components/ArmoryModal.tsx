@@ -90,7 +90,7 @@ interface ArmoryModalProps {
   onBuyTurretUpgrade: (upgradeKey: string) => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
-  onOpenSupplyCrate?: (tierId: SupplyCrateTierId) => void;
+  onOpenStandardCrate?: () => void;
   onOpenStashedCrate?: (tierId: SupplyCrateTierId) => void;
   onToggleRelic?: (relicId: BlackMarketRelicId) => void;
   onSalvageDuplicateRelic?: (relicId: BlackMarketRelicId) => number;
@@ -198,7 +198,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onBuyTurretUpgrade,
   onBuyUpgrade,
   onRespec,
-  onOpenSupplyCrate,
+  onOpenStandardCrate,
   onOpenStashedCrate,
   onToggleRelic,
   onSalvageDuplicateRelic,
@@ -1040,7 +1040,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
           <BlackMarketPanel
             save={save}
             adminMode={adminMode}
-            onOpenSupplyCrate={(tierId) => onOpenSupplyCrate?.(tierId)}
+            onOpenStandardCrate={() => onOpenStandardCrate?.()}
             onOpenStashedCrate={(tierId) => onOpenStashedCrate?.(tierId)}
             onToggleRelic={(relicId) => onToggleRelic?.(relicId)}
             onSalvageDuplicateRelic={(relicId) => onSalvageDuplicateRelic?.(relicId) ?? 0}

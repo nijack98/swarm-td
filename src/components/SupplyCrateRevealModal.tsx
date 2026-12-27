@@ -9,34 +9,34 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { CRATE_AUDIO_CUES } from '../config/crateAudio';
+import {
+  CRATE_AUDIO_CUES,
+  CrateBreakApartState,
+  CrateRevealPhase,
+  computeCrateBreakApartStage,
+  shouldTriggerCrateDrop,
+} from '../config/crateAudio';
 import {
   BLACK_MARKET_RELIC_BY_ID,
+  SINGLE_SUPPLY_CRATE_COST,
   SUPPLY_CRATE_TIERS,
   SUPPLY_CRATE_TIER_BY_ID,
   SupplyCrateRollResult,
 } from '../config/supplyCrates';
 import { BlackMarketRelicId, SupplyCrateTierId } from '../config/types';
 import { formatCompactBiomass } from '../config/upgrades';
-import { getSharedAudio } from '../engine/audio';
+import { CrateAudioHandle, getSharedAudio } from '../engine/audio';
 import { getSharedHaptics } from '../engine/haptics';
+import { BiomassOrbBurst, BiomassOrbBurstRequest } from './BiomassOrbBurst';
+import { IndustrialCrate3D } from './IndustrialCrate3D';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
-
-type RevealPhase = 'arming' | 'roulette' | 'stinger_build' | 'revealed';
-
-interface SalvageOrb {
-  id: number;
-  x: number;
-  y: number;
-  scale: number;
-  opacity: number;
-}
 
 interface SupplyCrateRevealModalProps {
   result: SupplyCrateRollResult;
   biomassBeforeRoll: number;
   biomassAfterRoll: number;
   canOpenAnother: boolean;
+  openedFromStash?: boolean;
   stashedCount?: number;
   isRelicEquipped?: boolean;
   onEquipRelic?: (relicId: BlackMarketRelicId) => void;
@@ -44,11 +44,19 @@ interface SupplyCrateRevealModalProps {
   onClose: () => void;
 }
 
+function readReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   result,
   biomassBeforeRoll,
   biomassAfterRoll,
   canOpenAnother,
+  openedFromStash = false,
   stashedCount = 0,
   isRelicEquipped = false,
   onEquipRelic,
@@ -56,250 +64,282 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   onClose,
 }) => {
   const tierDef = SUPPLY_CRATE_TIER_BY_ID[result.tierId];
-  const [phase, setPhase] = useState<RevealPhase>('arming');
+  const [phase, setPhase] = useState<CrateRevealPhase>('arming');
   const [armLocked, setArmLocked] = useState(false);
-  const [rouletteIdx, setRouletteIdx] = useState(0);
-  const [buildBanner, setBuildBanner] = useState<string>('');
+  const [glowTierId, setGlowTierId] = useState<SupplyCrateTierId>('t1');
+  const [buildBanner, setBuildBanner] = useState<string>('Arming Supply Seal…');
+  const [breakStage, setBreakStage] = useState<CrateBreakApartState>(() =>
+    computeCrateBreakApartStage(result.tierId, 0, false)
+  );
+  const [shakeOffset, setShakeOffset] = useState<{ x: number; y: number; rot: number }>({
+    x: 0,
+    y: 0,
+    rot: 0,
+  });
   const [displayedBiomass, setDisplayedBiomass] = useState<number>(
     Math.max(0, biomassAfterRoll - result.totalBiomassAwarded)
   );
   const [pillPop, setPillPop] = useState(false);
-  const [orbs, setOrbs] = useState<SalvageOrb[]>([]);
+  const [burst, setBurst] = useState<BiomassOrbBurstRequest | null>(null);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
-  const intervalsRef = useRef<Array<ReturnType<typeof setInterval>>>([]);
   const rafRef = useRef<number | null>(null);
+  const burstIdRef = useRef(0);
   const burstStartedRef = useRef(false);
   const skippedRef = useRef(false);
 
-  const clearScheduled = useCallback(() => {
+  const clearTimers = useCallback(() => {
     for (const id of timersRef.current) clearTimeout(id);
     timersRef.current = [];
-    for (const id of intervalsRef.current) clearInterval(id);
-    intervalsRef.current = [];
   }, []);
 
-  const stopBurst = useCallback(() => {
+  const cancelRaf = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    setOrbs([]);
   }, []);
 
   const finishAndClose = useCallback(() => {
-    clearScheduled();
-    stopBurst();
+    clearTimers();
+    cancelRaf();
+    setBurst(null);
     const audio = getSharedAudio();
     audio.stopAllCrateAudio(80);
     audio.setCrateAudioDucking(false);
     audio.playMenuModal(false);
     onClose();
-  }, [clearScheduled, stopBurst, onClose]);
+  }, [clearTimers, cancelRaf, onClose]);
 
-  const startSalvageBurst = useCallback(() => {
-    if (burstStartedRef.current) return;
+  const handleOrbLand = useCallback(
+    (landedCount: number, orbCount: number) => {
+      const award = result.totalBiomassAwarded;
+      const baseBiomass = Math.max(0, biomassAfterRoll - award);
+      setDisplayedBiomass(
+        landedCount >= orbCount
+          ? biomassAfterRoll
+          : Math.round(baseBiomass + (award * landedCount) / orbCount)
+      );
+      setPillPop(false);
+      requestAnimationFrame(() => setPillPop(true));
+    },
+    [biomassAfterRoll, result.totalBiomassAwarded]
+  );
+
+  const handleBurstComplete = useCallback(() => {
+    setDisplayedBiomass(biomassAfterRoll);
+    setBurst(null);
+  }, [biomassAfterRoll]);
+
+  const handleSkip = useCallback(() => {
+    if (phase === 'revealed') return;
+    skippedRef.current = true;
+    clearTimers();
+    cancelRaf();
+    const audio = getSharedAudio();
+    audio.stopAllCrateAudio(80);
+    audio.playSelect();
+    getSharedHaptics().uiTap();
+    setArmLocked(true);
+    setGlowTierId(result.tierId);
+    setShakeOffset({ x: 0, y: 0, rot: 0 });
+    setPhase('revealed');
+  }, [clearTimers, cancelRaf, phase, result.tierId]);
+
+  // Trigger curved Biomass salvage orb burst when reward card flips in
+  useEffect(() => {
+    if (phase !== 'revealed' || burstStartedRef.current) return;
     burstStartedRef.current = true;
     const award = result.totalBiomassAwarded;
     if (award <= 0) {
       setDisplayedBiomass(biomassAfterRoll);
       return;
     }
-    const baseBiomass = Math.max(0, biomassAfterRoll - award);
-    const orbCount = Math.min(12, Math.max(8, Math.round(award / 180) + 6));
-    const cardEl = cardRef.current;
-    const pillEl = pillRef.current;
-    const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-    const startRect = cardEl?.getBoundingClientRect();
-    const endRect = pillEl?.getBoundingClientRect();
-    const sx = startRect ? startRect.left + startRect.width * 0.5 : vw * 0.5;
-    const sy = startRect ? startRect.top + startRect.height * 0.48 : vh * 0.52;
-    const ex = endRect ? endRect.left + endRect.width * 0.5 : vw * 0.5;
-    const ey = endRect ? endRect.top + endRect.height * 0.5 : 44;
+    const id = setTimeout(() => {
+      const rect = cardRef.current?.getBoundingClientRect();
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+      burstIdRef.current += 1;
+      setBurst({
+        id: burstIdRef.current,
+        startX: rect ? rect.left + rect.width * 0.5 : vw * 0.5,
+        startY: rect ? rect.top + rect.height * 0.48 : vh * 0.52,
+        awardBiomass: award,
+      });
+    }, skippedRef.current ? 40 : 180);
+    timersRef.current.push(id);
+  }, [phase, biomassAfterRoll, result.totalBiomassAwarded]);
 
-    const specs = Array.from({ length: orbCount }, (_, i) => {
-      const spread = (i / Math.max(1, orbCount - 1) - 0.5) * 2;
-      const ctrlX = (sx + ex) * 0.5 + spread * 120 + (i % 2 === 0 ? -36 : 36);
-      const ctrlY = Math.min(sy, ey) - 65 - (i % 3) * 34;
-      const delayMs = i * 68;
-      const durMs = 520 + (i % 3) * 55;
-      return {
-        id: i,
-        ctrlX,
-        ctrlY,
-        delayMs,
-        durMs,
-        landed: false,
-      };
-    });
-
-    const tStart = performance.now();
-    let landedCount = 0;
-    const audio = getSharedAudio();
-
-    const tick = (now: number) => {
-      const elapsed = now - tStart;
-      const nextOrbs: SalvageOrb[] = [];
-      let allDone = true;
-      for (const s of specs) {
-        const local = elapsed - s.delayMs;
-        if (local < 0) {
-          allDone = false;
-          continue;
-        }
-        const rawT = local / s.durMs;
-        if (rawT >= 1) {
-          if (!s.landed) {
-            s.landed = true;
-            landedCount++;
-            const nextVal =
-              landedCount >= orbCount
-                ? biomassAfterRoll
-                : Math.round(baseBiomass + (award * landedCount) / orbCount);
-            setDisplayedBiomass(nextVal);
-            setPillPop(false);
-            requestAnimationFrame(() => setPillPop(true));
-            audio.playSalvageOrbPop(landedCount - 1, orbCount);
-          }
-          continue;
-        }
-        allDone = false;
-        const t = 1 - Math.pow(1 - rawT, 2.2);
-        const omt = 1 - t;
-        const x = omt * omt * sx + 2 * omt * t * s.ctrlX + t * t * ex;
-        const y = omt * omt * sy + 2 * omt * t * s.ctrlY + t * t * ey;
-        nextOrbs.push({
-          id: s.id,
-          x,
-          y,
-          scale: 0.72 + Math.sin(rawT * Math.PI) * 0.52,
-          opacity: rawT > 0.88 ? (1 - rawT) / 0.12 : 1,
-        });
-      }
-      setOrbs(nextOrbs);
-      if (!allDone) {
-        rafRef.current = requestAnimationFrame(tick);
-      } else {
-        setDisplayedBiomass(biomassAfterRoll);
-        rafRef.current = null;
-      }
-    };
-    rafRef.current = requestAnimationFrame(tick);
-  }, [biomassAfterRoll, result.totalBiomassAwarded]);
-
-  const handleSkip = useCallback(() => {
-    if (phase === 'revealed') return;
-    skippedRef.current = true;
-    clearScheduled();
-    const audio = getSharedAudio();
-    audio.stopAllCrateAudio(80);
-    audio.playSelect();
-    getSharedHaptics().uiTap();
-    setArmLocked(true);
-    setPhase('revealed');
-  }, [clearScheduled, phase]);
-
-  // Trigger salvage orb burst when card flips to revealed
-  useEffect(() => {
-    if (phase === 'revealed') {
-      const id = setTimeout(() => {
-        startSalvageBurst();
-      }, skippedRef.current ? 40 : 180);
-      timersRef.current.push(id);
-    }
-  }, [phase, startSalvageBurst]);
-
-  // Waveform-synced audio & animation sequencer: Arm -> Roulette -> Stinger -> Drop Reveal
+  // Exact 5-stage audio-synced reveal state machine:
+  // 1. Arm -> 2. Roulette Tick & Decelerating Colour Cycle -> 3. Rarity Lock-In
+  // -> 4. Rarity Fade-In + Shake & Panel Break-Away -> 5. Exact Audio-Synced Drop Detonation -> Card Reveal
   useEffect(() => {
     const audio = getSharedAudio();
     audio.unlockFromGesture();
     audio.stopAllCrateAudio(0);
     audio.setCrateAudioDucking(true);
+    const reducedMotion = readReducedMotion();
+
     skippedRef.current = false;
     burstStartedRef.current = false;
+    setBurst(null);
     setDisplayedBiomass(Math.max(0, biomassAfterRoll - result.totalBiomassAwarded));
     setPhase('arming');
     setArmLocked(false);
+    setGlowTierId('t1');
     setBuildBanner('Arming Supply Seal…');
+    setShakeOffset({ x: 0, y: 0, rot: 0 });
+    setBreakStage(computeCrateBreakApartStage(result.tierId, 0, reducedMotion));
 
-    const schedule = (fn: () => void, ms: number) => {
-      const id = setTimeout(fn, ms);
-      timersRef.current.push(id);
-    };
+    let disposed = false;
+    let stage: CrateRevealPhase = 'arming';
+    let armHandle: CrateAudioHandle | null = null;
+    let revealHandle: CrateAudioHandle | null = null;
+    let armStartMs = performance.now();
+    let armLockTriggered = false;
+    let armLockAtMs = 0;
+    let rouletteStartMs = 0;
+    let rouletteNextStepMs = 0;
+    let rouletteColorIdx = 0;
+    let lockedStartMs = 0;
+    let buildStartMs = 0;
+    let fakeoutShown = false;
 
-    // PHASE 1: ARM (Peak 1 starts immediately on tap, Peak 2 locks in at exact measured ms)
-    audio.playCrateClip(CRATE_AUDIO_CUES.arm.src, { volumeScale: 0.92 });
-    const armPeak2 = CRATE_AUDIO_CUES.arm.peak2LockInMs;
-
-    schedule(() => {
-      setArmLocked(true);
-      getSharedHaptics().place();
-    }, armPeak2);
-
-    // PHASE 2: ROULETTE (beat-aligned cutoff with 120ms fade-out)
-    const rouletteStart = armPeak2 + 240;
     const rouletteDur = CRATE_AUDIO_CUES.roulette.cutoffMsByTier[result.tierId];
-    schedule(() => {
-      setPhase('roulette');
-      setBuildBanner('Decrypting Manifest…');
-      audio.playCrateClip(CRATE_AUDIO_CUES.roulette.src, {
-        loop: true,
-        volumeScale: 0.86,
-        fadeOutAfterMs: rouletteDur,
-        fadeOutMs: CRATE_AUDIO_CUES.roulette.fadeOutMs,
-      });
-      const iv = setInterval(() => {
-        setRouletteIdx((prev) => (prev + 1) % SUPPLY_CRATE_TIERS.length);
-      }, CRATE_AUDIO_CUES.roulette.beatStepMs);
-      intervalsRef.current.push(iv);
+    const rouletteFadeOutStart = Math.max(0, rouletteDur - CRATE_AUDIO_CUES.roulette.fadeOutMs);
+    const revealCue = CRATE_AUDIO_CUES.reveals[result.tierId];
 
-      // Stop roulette colour cycling & launch tier reveal stinger
-      schedule(() => {
-        clearInterval(iv);
-        const revealCue = CRATE_AUDIO_CUES.reveals[result.tierId];
-        setPhase('stinger_build');
-        setBuildBanner(
-          result.tierId === 't5'
-            ? 'Mythic Signal Detected…'
-            : result.tierId === 't4'
-              ? 'Black-Site Override…'
-              : 'Unlocking Container…'
-        );
-        audio.playCrateClip(revealCue.src, { volumeScale: 0.95 });
+    // Stage 1: ARM immediately on tap (Peak 1 = 80ms, Peak 2 latch snap = 1570ms)
+    armHandle = audio.playCrateClip(CRATE_AUDIO_CUES.arm.src, { volumeScale: 0.92 });
+    armStartMs = performance.now();
 
-        if (revealCue.fakeoutPeakMs) {
-          schedule(() => {
-            setBuildBanner('Re-Calibrating… HOLD!');
-          }, revealCue.fakeoutPeakMs);
+    const tick = (now: number) => {
+      if (disposed || skippedRef.current) return;
+
+      if (stage === 'arming') {
+        const elapsed = armHandle?.isPlaying()
+          ? armHandle.getCurrentTimeMs()
+          : now - armStartMs;
+        if (!armLockTriggered && elapsed >= CRATE_AUDIO_CUES.arm.peak2LockInMs) {
+          armLockTriggered = true;
+          armLockAtMs = now;
+          setArmLocked(true);
+          getSharedHaptics().place();
+        }
+        if (armLockTriggered && now - armLockAtMs >= 220) {
+          stage = 'roulette';
+          rouletteStartMs = now;
+          rouletteNextStepMs = now;
+          setPhase('roulette');
+          setBuildBanner('Decrypting Manifest…');
+          audio.playCrateClip(CRATE_AUDIO_CUES.roulette.src, {
+            loop: true,
+            volumeScale: 0.86,
+            fadeOutAfterMs: rouletteDur,
+            fadeOutMs: CRATE_AUDIO_CUES.roulette.fadeOutMs,
+          });
+        }
+      } else if (stage === 'roulette') {
+        const elapsed = now - rouletteStartMs;
+        if (elapsed >= rouletteFadeOutStart) {
+          // Stage 3: Rarity Lock-In — settle seam glow strictly on rolled rarity as tick fades out
+          stage = 'locked';
+          lockedStartMs = now;
+          setGlowTierId(result.tierId);
+          setPhase('locked');
+          setBuildBanner(`${tierDef.rarity} Signal Locked`);
+          getSharedHaptics().uiTap();
+        } else if (now >= rouletteNextStepMs) {
+          const p = Math.min(1, elapsed / Math.max(1, rouletteFadeOutStart));
+          rouletteColorIdx = (rouletteColorIdx + 1) % SUPPLY_CRATE_TIERS.length;
+          setGlowTierId(SUPPLY_CRATE_TIERS[rouletteColorIdx].id);
+          // Smooth deceleration: 70ms rapid cycle easing to 230ms right before lock-in
+          const stepMs = 70 + p * p * 160;
+          rouletteNextStepMs = now + stepMs;
+        }
+      } else if (stage === 'locked') {
+        if (now - lockedStartMs >= CRATE_AUDIO_CUES.lockInHoldMs) {
+          // Stage 4: Rarity Music Fade-In (160ms) + Progressive Shake & Break-Away
+          stage = 'building';
+          buildStartMs = now;
+          setPhase('building');
+          setBuildBanner(
+            result.tierId === 't5'
+              ? 'Mythic Surge Building…'
+              : result.tierId === 't4'
+                ? 'Black-Site Override…'
+                : 'Breaching Containment…'
+          );
+          revealHandle = audio.playCrateClip(revealCue.src, {
+            volumeScale: 0.95,
+            fadeInMs: CRATE_AUDIO_CUES.rarityFadeInMs,
+          });
+        }
+      } else if (stage === 'building') {
+        // Drive shake, crack glow, panel break-away, and drop directly from live audio.currentTime
+        const elapsedMs = revealHandle?.isPlaying()
+          ? revealHandle.getCurrentTimeMs()
+          : now - buildStartMs;
+
+        if (revealCue.fakeoutPeakMs && !fakeoutShown && elapsedMs >= revealCue.fakeoutPeakMs) {
+          fakeoutShown = true;
+          setBuildBanner('Re-Calibrating… HOLD!');
+          getSharedHaptics().place();
         }
 
-        // Exact drop-locked card flip (tail continues playing underneath inspect screen!)
-        schedule(() => {
+        const nextStage = computeCrateBreakApartStage(result.tierId, elapsedMs, reducedMotion);
+        setBreakStage(nextStage);
+
+        if (shouldTriggerCrateDrop(result.tierId, elapsedMs)) {
+          // Stage 5: Exact Drop Detonation — flash/shockwave + blow 3D panels outward
+          stage = 'detonating';
+          setPhase('detonating');
+          setShakeOffset({ x: 0, y: 0, rot: 0 });
+          setBuildBanner(`${tierDef.rarity} Breach!`);
           getSharedHaptics().synergyBurst();
-          setPhase('revealed');
-        }, revealCue.dropRevealMs);
-      }, rouletteDur);
-    }, rouletteStart);
+          const id = setTimeout(() => {
+            if (!disposed && !skippedRef.current) {
+              setPhase('revealed');
+            }
+          }, 240);
+          timersRef.current.push(id);
+          return;
+        }
+
+        const amp = nextStage.shakeAmpPx;
+        setShakeOffset({
+          x: Math.sin(now * 0.055) * amp,
+          y: Math.cos(now * 0.071) * amp * 0.72,
+          rot: Math.sin(now * 0.043) * amp * 0.35,
+        });
+      }
+
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
 
     return () => {
-      clearScheduled();
-      stopBurst();
+      disposed = true;
+      clearTimers();
+      cancelRaf();
       audio.stopAllCrateAudio(60);
       audio.setCrateAudioDucking(false);
     };
-  }, [result, biomassAfterRoll, clearScheduled, stopBurst]);
+  }, [result, tierDef.rarity, biomassAfterRoll, clearTimers, cancelRaf]);
 
-  const activeTierDisplay = useMemo(() => {
-    if (phase === 'roulette') return SUPPLY_CRATE_TIERS[rouletteIdx];
-    return tierDef;
-  }, [phase, rouletteIdx, tierDef]);
+  const activeTierDisplay = useMemo(
+    () => SUPPLY_CRATE_TIER_BY_ID[glowTierId],
+    [glowTierId]
+  );
 
   const relicDef = result.unlockedRelicId
     ? BLACK_MARKET_RELIC_BY_ID[result.unlockedRelicId]
     : null;
+
+  const canUseStashNext = openedFromStash && stashedCount > 0;
 
   return (
     <div
@@ -308,28 +348,15 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`${tierDef.name} Supply Crate Reveal`}
-      className="fixed inset-0 z-50 flex flex-col justify-between p-3 sm:p-5 bg-[var(--sf-backdrop)] backdrop-blur-md"
+      className="fixed inset-0 z-50 overflow-hidden flex flex-col justify-between p-3 sm:p-5 bg-[var(--sf-backdrop)] backdrop-blur-md"
     >
-      {/* Curved Bézier Biomass Salvage Orbs */}
-      {orbs.length > 0 && (
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 pointer-events-none z-[60]"
-        >
-          {orbs.map((orb) => (
-            <div
-              key={orb.id}
-              style={{
-                transform: `translate(${orb.x - 11}px, ${orb.y - 11}px) scale(${orb.scale})`,
-                opacity: orb.opacity,
-              }}
-              className="absolute top-0 left-0 w-[22px] h-[22px] rounded-full flex items-center justify-center border border-[var(--sf-bio-text)] bg-[var(--sf-success-soft)] text-[var(--sf-bio-text)] shadow-md"
-            >
-              <Dna className="w-3.5 h-3.5" />
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Shared Curved Bezier Biomass Salvage Orbs */}
+      <BiomassOrbBurst
+        burst={burst}
+        targetRef={pillRef}
+        onOrbLand={handleOrbLand}
+        onComplete={handleBurstComplete}
+      />
 
       {/* Top Bar: Tier Pill + Live Biomass Counter + SKIP >> */}
       <div className="flex items-center justify-between gap-2 max-w-xl w-full mx-auto">
@@ -343,7 +370,9 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         >
           <Package className="w-4 h-4 shrink-0" />
           <span>
-            {tierDef.code} · {tierDef.name}
+            {phase === 'arming' || phase === 'roulette'
+              ? 'Supply Crate'
+              : `${tierDef.code} · ${tierDef.name}`}
           </span>
         </div>
 
@@ -383,26 +412,14 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       >
         {phase !== 'revealed' ? (
           <div className="flex flex-col items-center gap-4 text-center">
-            <div
-              style={{
-                borderColor: activeTierDisplay.cssBorderVar,
-                backgroundColor: activeTierDisplay.cssSoftVar,
-              }}
-              className={`w-44 h-44 sm:w-52 sm:h-52 rounded-3xl border-2 flex flex-col items-center justify-center gap-2 shadow-2xl transition-colors duration-150 ${
-                armLocked ? 'sf-crate-lock-snap' : ''
-              }`}
-            >
-              <Package
-                style={{ color: activeTierDisplay.cssVar }}
-                className="w-16 h-16 sm:w-20 sm:h-20"
-              />
-              <span
-                style={{ color: activeTierDisplay.cssVar }}
-                className="font-display text-lg font-extrabold uppercase tracking-widest"
-              >
-                {activeTierDisplay.rarity}
-              </span>
-            </div>
+            <IndustrialCrate3D
+              size="lg"
+              phase={phase}
+              glowTierId={glowTierId}
+              armLocked={armLocked}
+              breakStage={breakStage}
+              shakeOffset={shakeOffset}
+            />
 
             <div className="space-y-1">
               <p className="font-display text-xl sm:text-2xl font-extrabold uppercase tracking-wide text-[var(--sf-text)]">
@@ -539,17 +556,17 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         {phase === 'revealed' && onOpenAnother && (
           <button
             type="button"
-            disabled={!canOpenAnother && stashedCount <= 0}
+            disabled={!canOpenAnother && !canUseStashNext}
             onClick={() => onOpenAnother(result.tierId)}
             className={`px-4 min-h-[48px] rounded-xl border text-xs sm:text-sm font-extrabold transition-colors ${
-              canOpenAnother || stashedCount > 0
+              canOpenAnother || canUseStashNext
                 ? 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)] text-[var(--sf-text)]'
                 : 'bg-[var(--sf-surface-2)]/50 border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
             }`}
           >
-            {stashedCount > 0
+            {canUseStashNext
               ? `Open Stashed (${stashedCount} left)`
-              : `Open Another (${formatCompactBiomass(tierDef.biomassCost)} Bio)`}
+              : `Open Another (${formatCompactBiomass(SINGLE_SUPPLY_CRATE_COST)} Bio)`}
           </button>
         )}
 

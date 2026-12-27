@@ -43,8 +43,9 @@ import {
   TowerTrackId,
 } from './config/types';
 import {
-  SUPPLY_CRATE_TIER_BY_ID,
+  SINGLE_SUPPLY_CRATE_COST,
   SupplyCrateRollResult,
+  rollSingleCrateTier,
   rollSupplyCrate,
 } from './config/supplyCrates';
 import { SwarmEngine } from './engine/SwarmEngine';
@@ -91,8 +92,8 @@ import {
   loadSaveData,
   markArmouryTourSeenInSave,
   markFirstDefeatArmouryGuideSeenInSave,
+  openStandardSupplyCrateInSave,
   openStashedCrateInSave,
-  openSupplyCrateInSave,
   persistSaveData,
   resetArmouryTourInSave,
   resetProgressAndPersist,
@@ -1195,41 +1196,42 @@ export default function App() {
     result: SupplyCrateRollResult;
     biomassBeforeRoll: number;
     biomassAfterRoll: number;
+    openedFromStash: boolean;
   } | null>(null);
 
-  const handleOpenSupplyCrate = useCallback(
-    (tierId: SupplyCrateTierId) => {
-      const audio = getSharedAudio();
-      audio.unlockFromGesture();
-      if (adminMode) {
-        const previewResult = rollSupplyCrate(effectiveSave, tierId);
-        const curBio = getAvailableBiomass(save);
-        setActiveCrateReveal({
-          result: previewResult,
-          biomassBeforeRoll: curBio,
-          biomassAfterRoll: curBio + previewResult.totalBiomassAwarded,
-        });
-        return;
-      }
-      const beforeBio = getAvailableBiomass(save);
-      const outcome = openSupplyCrateInSave(save, tierId);
-      if (!outcome) {
-        audio.playError();
-        showToast(
-          `Need ${SUPPLY_CRATE_TIER_BY_ID[tierId].biomassCost.toLocaleString()} Biomass to open this crate.`,
-          'error'
-        );
-        return;
-      }
-      commitSave(outcome.nextSave);
+  const handleOpenStandardCrate = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    if (adminMode) {
+      const tierId = rollSingleCrateTier();
+      const previewResult = rollSupplyCrate(effectiveSave, tierId);
+      const curBio = getAvailableBiomass(save);
       setActiveCrateReveal({
-        result: outcome.result,
-        biomassBeforeRoll: beforeBio,
-        biomassAfterRoll: getAvailableBiomass(outcome.nextSave),
+        result: previewResult,
+        biomassBeforeRoll: curBio,
+        biomassAfterRoll: curBio + previewResult.totalBiomassAwarded,
+        openedFromStash: false,
       });
-    },
-    [adminMode, effectiveSave, save, commitSave, showToast]
-  );
+      return;
+    }
+    const beforeBio = getAvailableBiomass(save);
+    const outcome = openStandardSupplyCrateInSave(save);
+    if (!outcome) {
+      audio.playError();
+      showToast(
+        `Need ${SINGLE_SUPPLY_CRATE_COST.toLocaleString()} Biomass to open a Supply Crate.`,
+        'error'
+      );
+      return;
+    }
+    commitSave(outcome.nextSave);
+    setActiveCrateReveal({
+      result: outcome.result,
+      biomassBeforeRoll: beforeBio,
+      biomassAfterRoll: getAvailableBiomass(outcome.nextSave),
+      openedFromStash: false,
+    });
+  }, [adminMode, effectiveSave, save, commitSave, showToast]);
 
   const handleOpenStashedCrate = useCallback(
     (tierId: SupplyCrateTierId) => {
@@ -1251,6 +1253,7 @@ export default function App() {
         result: outcome.result,
         biomassBeforeRoll: beforeBio,
         biomassAfterRoll: getAvailableBiomass(outcome.nextSave),
+        openedFromStash: true,
       });
     },
     [adminMode, save, commitSave, showToast]
@@ -1258,13 +1261,23 @@ export default function App() {
 
   const handleOpenAnotherCrate = useCallback(
     (tierId: SupplyCrateTierId) => {
-      if (!adminMode && (save.blackMarket?.crateStash?.[tierId] ?? 0) > 0) {
+      if (
+        activeCrateReveal?.openedFromStash &&
+        !adminMode &&
+        (save.blackMarket?.crateStash?.[tierId] ?? 0) > 0
+      ) {
         handleOpenStashedCrate(tierId);
         return;
       }
-      handleOpenSupplyCrate(tierId);
+      handleOpenStandardCrate();
     },
-    [adminMode, save.blackMarket?.crateStash, handleOpenStashedCrate, handleOpenSupplyCrate]
+    [
+      activeCrateReveal?.openedFromStash,
+      adminMode,
+      save.blackMarket?.crateStash,
+      handleOpenStashedCrate,
+      handleOpenStandardCrate,
+    ]
   );
 
   const handleSalvageDuplicateRelic = useCallback(
@@ -2231,7 +2244,7 @@ export default function App() {
           onNotify={showToast}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
-          onOpenSupplyCrate={handleOpenSupplyCrate}
+          onOpenStandardCrate={handleOpenStandardCrate}
           onOpenStashedCrate={handleOpenStashedCrate}
           onToggleRelic={handleToggleRelic}
           onSalvageDuplicateRelic={handleSalvageDuplicateRelic}
@@ -2471,7 +2484,7 @@ export default function App() {
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
-          onOpenSupplyCrate={handleOpenSupplyCrate}
+          onOpenStandardCrate={handleOpenStandardCrate}
           onOpenStashedCrate={handleOpenStashedCrate}
           onToggleRelic={handleToggleRelic}
           onSalvageDuplicateRelic={handleSalvageDuplicateRelic}
@@ -2497,6 +2510,7 @@ export default function App() {
           result={activeCrateReveal.result}
           biomassBeforeRoll={activeCrateReveal.biomassBeforeRoll}
           biomassAfterRoll={activeCrateReveal.biomassAfterRoll}
+          openedFromStash={activeCrateReveal.openedFromStash}
           stashedCount={
             adminMode
               ? 0
@@ -2504,9 +2518,9 @@ export default function App() {
           }
           canOpenAnother={
             adminMode ||
-            (save.blackMarket?.crateStash?.[activeCrateReveal.result.tierId] ?? 0) > 0 ||
-            getAvailableBiomass(save) >=
-              SUPPLY_CRATE_TIER_BY_ID[activeCrateReveal.result.tierId].biomassCost
+            (activeCrateReveal.openedFromStash &&
+              (save.blackMarket?.crateStash?.[activeCrateReveal.result.tierId] ?? 0) > 0) ||
+            getAvailableBiomass(save) >= SINGLE_SUPPLY_CRATE_COST
           }
           isRelicEquipped={Boolean(
             activeCrateReveal.result.unlockedRelicId &&

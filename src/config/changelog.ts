@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.1-alpha';
+export const CURRENT_VERSION = 'v0.16.2-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -447,6 +447,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.2-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — 3D Crate & Synced Drops',
+    type: 'Update',
+    changes: [
+      'Unified the store into a single 750 Biomass Supply Crates purchase rolling transparently across T1–T5 rarities.',
+      'Replaced the flat reveal box with a 3D industrial steel crate UI featuring glowing seam leaks and panel break-aways.',
+      'Rescanned T4 and T5 Audio drops and locked detonation directly to live playback timing with smooth track fade-ins.',
+      'Preserved stashed Supply Crates, Save Data migration, and reduced-motion comfort across desktop and mobile.',
+    ],
+  },
   {
     version: 'v0.16.1-alpha',
     stage: 'Alpha',
