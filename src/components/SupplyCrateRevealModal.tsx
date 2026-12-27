@@ -12,6 +12,7 @@ import {
 import {
   CRATE_AUDIO_CUES,
   CrateRevealPhase,
+  ROULETTE_BEAT_TICKS_MS,
   TierSpotlightBeamSpec,
   computeCrateBreakApartStage,
   getTierSpotlightSpecs,
@@ -25,8 +26,9 @@ import {
   CRATE_REEL_PROMOTE_MS,
   CrateRouletteStrip,
   computeReelCrossingIndex,
+  computeReelIntegratedAudioTimeMs,
   computeReelPlaybackRate,
-  computeReelSlotUnitsAtTime,
+  computeReelSlotUnitsAtAudioTime,
   computeReelVelocityNorm,
   generateCrateRouletteStrip,
 } from '../config/crateReel';
@@ -486,7 +488,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     cancelRaf();
     setBurst(null);
     const audio = getSharedAudio();
-    audio.stopAllCrateAudio(80);
+    audio.stopAllCrateAudio(0);
     audio.setCrateAudioDucking(false);
     audio.playMenuModal(false);
     onClose();
@@ -510,12 +512,15 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   }, []);
 
   const handleSkip = useCallback(() => {
-    if (phase === 'revealed') return;
+    if (phase === 'revealed') {
+      getSharedAudio().stopAllCrateAudio(0);
+      return;
+    }
     skippedRef.current = true;
     clearTimers();
     cancelRaf();
     const audio = getSharedAudio();
-    audio.stopAllCrateAudio(80);
+    audio.stopAllCrateAudio(60);
     audio.playSelect();
     getSharedHaptics().uiTap();
     setReelVisible(false);
@@ -565,6 +570,31 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
     setPhase('revealed');
   }, [clearTimers, cancelRaf, phase, result.tierId]);
+
+  // Strict background / visibilitychange / pagehide crate audio teardown
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onHiddenOrUnload = () => {
+      if (typeof document !== 'undefined' && !document.hidden) return;
+      getSharedAudio().stopAllCrateAudio(0);
+      if (phase !== 'revealed') {
+        handleSkip();
+      }
+    };
+    const onPageHide = () => {
+      getSharedAudio().stopAllCrateAudio(0);
+    };
+    document.addEventListener('visibilitychange', onHiddenOrUnload);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', onPageHide);
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', onHiddenOrUnload);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', onPageHide);
+      }
+    };
+  }, [phase, handleSkip]);
 
   const handleDismantleSpareRelic = useCallback(() => {
     if (!result.unlockedRelicId || !onSalvageDuplicateRelic || dismantleStage !== 'none') {
@@ -700,6 +730,9 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     let lastLedCount = 0;
 
     let rouletteStartWallMs = 0;
+    let maxObservedAudioPosMs = 0;
+    let rouletteBeatTickCursor = 0;
+    let rouletteBeatFlash = 0;
     let lastCrossedSlotIdx = nextStrip.startIndex;
     let lastRenderedWindowIdx = nextStrip.startIndex;
     let reticlePulse = 0;
@@ -729,10 +762,10 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       lastFrameWallMs = now;
       const halfPx = crate3dRef.current?.getHalfSizePx() ?? 84;
       const reelMetrics = crateReelRef.current?.getMetrics() ?? {
-        crateWidthPx: 110,
-        gapPx: 22,
-        stridePx: 132,
-        widthToStrideRatio: 0.833,
+        crateWidthPx: 78,
+        gapPx: 49,
+        stridePx: 127,
+        widthToStrideRatio: 0.614,
       };
 
       if (stage === 'arming') {
@@ -776,7 +809,6 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         });
 
         const spotOp = armLockTriggered ? 0.56 + env.rms * 0.14 : 0.36 + env.rms * 0.16;
-        // Keep hero cube parked invisibly at scale(0.001) while overhead 0° theatre beam illuminates the reel
         crate3dRef.current?.updateFrame({
           cubeTransform:
             'translate3d(0px, 0px, 0) scale(0.001) rotateX(-22.00deg) rotateY(32.00deg) rotateZ(0.00deg)',
@@ -793,6 +825,9 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         if (armLockTriggered && now - armLockWallMs >= postArmHoldMs) {
           stage = 'roulette';
           rouletteStartWallMs = now;
+          maxObservedAudioPosMs = 0;
+          rouletteBeatTickCursor = 0;
+          rouletteBeatFlash = 0;
           lastCrossedSlotIdx = nextStrip.startIndex;
           setPhase('roulette');
           setBuildBanner('Decrypting Supply Reel…');
@@ -806,14 +841,39 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       } else if (stage === 'roulette') {
         const elapsed = now - rouletteStartWallMs;
         const tNorm = Math.min(1, elapsed / Math.max(1, nextStrip.durationMs));
-        const slotUnits = computeReelSlotUnitsAtTime(
-          nextStrip,
-          elapsed,
-          reelMetrics.widthToStrideRatio
-        );
         const velNorm = computeReelVelocityNorm(tNorm);
         const playbackRate = computeReelPlaybackRate(tNorm);
         rouletteBedHandle?.setPlaybackRate(playbackRate);
+
+        // Lock reel travel directly to the live audio clock (`getCurrentAudioTimeMs()`) so visual crossings and audio ticks never drift
+        const fallbackAudioMs = computeReelIntegratedAudioTimeMs(
+          elapsed,
+          nextStrip.durationMs,
+          nextStrip.audioStopMs
+        );
+        const liveAudioMs = rouletteBedHandle?.getCurrentAudioTimeMs() ?? 0;
+        const rawAudioMs = liveAudioMs > 5 ? liveAudioMs : fallbackAudioMs;
+        maxObservedAudioPosMs = Math.max(
+          maxObservedAudioPosMs,
+          Math.min(nextStrip.audioStopMs, rawAudioMs)
+        );
+        const audioPosMs = maxObservedAudioPosMs;
+
+        const env = sampleCrateAudioEnvelope('roulette', audioPosMs);
+        while (
+          rouletteBeatTickCursor < ROULETTE_BEAT_TICKS_MS.length &&
+          audioPosMs >= ROULETTE_BEAT_TICKS_MS[rouletteBeatTickCursor]
+        ) {
+          rouletteBeatTickCursor++;
+          rouletteBeatFlash = 1;
+        }
+        rouletteBeatFlash = Math.max(0, rouletteBeatFlash - dt * 6.5);
+
+        const slotUnits = computeReelSlotUnitsAtAudioTime(
+          nextStrip,
+          audioPosMs,
+          reelMetrics.widthToStrideRatio
+        );
 
         const crossingIdx = Math.min(
           nextStrip.slots.length - 1,
@@ -840,10 +900,13 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
         crateReelRef.current?.updateFrame({
           slotUnits,
-          reticlePulse,
+          reticlePulse: Math.max(reticlePulse, rouletteBeatFlash * 0.42),
         });
 
-        const spotOp = Math.min(0.92, 0.56 + (1 - velNorm) * 0.22 + reticlePulse * 0.14);
+        const spotOp = Math.min(
+          0.94,
+          0.52 + env.rms * 0.24 + (1 - velNorm) * 0.14 + rouletteBeatFlash * 0.1
+        );
         crate3dRef.current?.updateFrame({
           cubeTransform:
             'translate3d(0px, 0px, 0) scale(0.001) rotateX(-22.00deg) rotateY(32.00deg) rotateZ(0.00deg)',
@@ -852,13 +915,17 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           beamOpacities: { 'spot-0': spotOp },
           beamScaleY: { 'spot-0': 1 },
           floorPoolOpacity: spotOp * 0.9,
-          floorPoolScale: 0.98 + reticlePulse * 0.08,
+          floorPoolScale: 0.98 + Math.max(reticlePulse, rouletteBeatFlash) * 0.08 + env.low * 0.05,
         });
 
-        if (tNorm >= 1) {
-          // Stage 3A: Lock-In Beat (~300ms) — halt on winning crate, fade roulette bed, center sub-offset
-          landedSlotUnits = slotUnits;
-          rouletteBedHandle?.stop(95);
+        if (audioPosMs >= nextStrip.audioStopMs || tNorm >= 1) {
+          // Stage 3A: Lock-In Beat (~300ms) — halt on winning crate, fade & release roulette bed, center sub-offset
+          landedSlotUnits = computeReelSlotUnitsAtAudioTime(
+            nextStrip,
+            nextStrip.audioStopMs,
+            reelMetrics.widthToStrideRatio
+          );
+          rouletteBedHandle?.stop(90);
           rouletteBedHandle = null;
           audio.playCrateReelLockClunk(winningTierRank);
           getSharedHaptics().place();
@@ -876,7 +943,6 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       } else if (stage === 'reel-lock') {
         const lockElapsed = now - reelLockStartWallMs;
         const pLock = Math.min(1, lockElapsed / Math.max(1, lockHoldDurMs));
-        // Smooth cubic detent centering from edge-stop sub-offset -> dead-center winningIndex
         const easeLock = 1 - Math.pow(1 - pLock, 3);
         const centeredUnits =
           landedSlotUnits + (nextStrip.winningIndex - landedSlotUnits) * easeLock;
@@ -900,8 +966,6 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         });
 
         if (pLock >= 1) {
-          // Stage 3B: Reel Clear & Seamless Hero Promotion (~400ms)
-          // Winning reel slot hands off at identical 0.68x scale to hero IndustrialCrate3D with zero flicker!
           stage = 'reel-promote';
           reelPromoteStartWallMs = now;
           setReelHideWinnerSlot(true);
@@ -918,10 +982,14 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           reticlePulse: 0,
         });
 
+        // Dynamic live pixel ratio from responsive `--reel-crate-size` -> `--crate-size` (zero resize jump on 390x844 or 1280px+)
+        const liveStartScale = Math.max(
+          0.45,
+          Math.min(0.85, reelMetrics.crateWidthPx / Math.max(1, halfPx * 2))
+        );
         const targetEndScale = reducedMotion ? 1 : 1.035;
         const heroScale =
-          REEL_TO_HERO_START_SCALE +
-          (targetEndScale - REEL_TO_HERO_START_SCALE) * easeProm;
+          liveStartScale + (targetEndScale - liveStartScale) * easeProm;
         const gap = 0.8 + easeProm * 1.2;
         const specs = getTierSpotlightSpecs(result.tierId);
         const beamOps: Record<string, number> = {};
@@ -1296,8 +1364,8 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       disposed = true;
       clearTimers();
       cancelRaf();
-      rouletteBedHandle?.stop(50);
-      audio.stopAllCrateAudio(60);
+      rouletteBedHandle?.stop(0);
+      audio.stopAllCrateAudio(0);
       audio.setCrateAudioDucking(false);
     };
   }, [

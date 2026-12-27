@@ -184,6 +184,7 @@ export interface CrateAudioHandle {
 export interface RouletteReelAudioHandle {
   setPlaybackRate: (rate: number) => void;
   getPlaybackRate: () => number;
+  getCurrentAudioTimeMs: () => number;
   isUsingWebAudioBuffer: () => boolean;
   stop: (fadeMs?: number) => void;
 }
@@ -411,7 +412,15 @@ export class TacticalAudio {
     }
     this.visibilityListenerBound = true;
     document.addEventListener('visibilitychange', this.handleMusicVisibilityChange);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', this.handlePageHideCrateTeardown);
+    }
   }
+
+  private handlePageHideCrateTeardown = (): void => {
+    this.stopAllCrateAudio(0);
+    this.setCrateAudioDucking(false);
+  };
 
   private handleMusicVisibilityChange = (): void => {
     if (typeof document === 'undefined') return;
@@ -424,6 +433,9 @@ export class TacticalAudio {
 
   private pauseMusicForVisibility(): void {
     this.musicPausedByVisibility = true;
+    // Strict crate audio teardown when tab/app goes into background
+    this.stopAllCrateAudio(0);
+    this.setCrateAudioDucking(false);
     this.stopFadeLoop();
     this.musicDecks.forEach((deck) => {
       if (!deck.el.paused) {
@@ -1752,12 +1764,7 @@ export class TacticalAudio {
           clip.fadeIntervalId = null;
         }
         if (stopFadeMs <= 0 || clip.el.paused) {
-          try {
-            clip.el.pause();
-            clip.el.currentTime = 0;
-          } catch {
-            // ignore
-          }
+          this.releaseCrateAudioElement(clip.el);
           cleanup();
           return;
         }
@@ -1774,12 +1781,7 @@ export class TacticalAudio {
             // ignore
           }
           if (s >= steps) {
-            try {
-              clip.el.pause();
-              clip.el.currentTime = 0;
-            } catch {
-              // ignore
-            }
+            this.releaseCrateAudioElement(clip.el);
             cleanup();
           }
         }, stepMs);
@@ -1814,6 +1816,18 @@ export class TacticalAudio {
     }
   }
 
+  private releaseCrateAudioElement(el: HTMLAudioElement): void {
+    try {
+      el.pause();
+      el.currentTime = 0;
+      el.playbackRate = 1;
+      el.removeAttribute('src');
+      el.load();
+    } catch {
+      // ignore read-only / headless media errors
+    }
+  }
+
   stopAllCrateAudio(fadeMs = 80): void {
     if (this.activeRouletteBedStop) {
       const stopBed = this.activeRouletteBedStop;
@@ -1836,12 +1850,7 @@ export class TacticalAudio {
         clip.fadeIntervalId = null;
       }
       if (fadeMs <= 0 || clip.el.paused) {
-        try {
-          clip.el.pause();
-          clip.el.currentTime = 0;
-        } catch {
-          // ignore
-        }
+        this.releaseCrateAudioElement(clip.el);
         continue;
       }
       const startFactor = clip.gainFactor;
@@ -1858,12 +1867,7 @@ export class TacticalAudio {
         }
         if (s >= steps) {
           clearInterval(iv);
-          try {
-            clip.el.pause();
-            clip.el.currentTime = 0;
-          } catch {
-            // ignore
-          }
+          this.releaseCrateAudioElement(clip.el);
         }
       }, stepMs);
     }
@@ -1963,13 +1967,13 @@ export class TacticalAudio {
   }
 
   /**
-   * Starts the looping `crate_roulette.mp3` bed with live `AudioBufferSourceNode.playbackRate`
-   * deceleration (`~1.15x -> ~0.54x`), falling back cleanly to pitch-coupled `HTMLAudioElement`
-   * if `AudioBuffer` decoding is unavailable or still completing.
+   * Starts the replacement 13–14s `crate_roulette.mp3` track with subtle, mud-free
+   * `AudioBufferSourceNode.playbackRate` deceleration (`1.06x -> 0.86x`), exposing
+   * `getCurrentAudioTimeMs()` so visual reel crossings stay locked directly to the audio clock.
    */
   startDeceleratingRouletteBed(
     src = '/audio/crate_roulette.mp3',
-    initialRate = 1.15,
+    initialRate = 1.06,
     volumeScale = 0.66
   ): RouletteReelAudioHandle | null {
     if (this.activeRouletteBedStop) {
@@ -1981,7 +1985,7 @@ export class TacticalAudio {
       return null;
     }
     const clampRate = (r: number) =>
-      Number.isFinite(r) ? Math.max(0.45, Math.min(1.35, r)) : 1;
+      Number.isFinite(r) ? Math.max(0.75, Math.min(1.25, r)) : 1;
     let currentRate = clampRate(initialRate);
 
     const ctx = this.ensureContext();
@@ -1992,6 +1996,7 @@ export class TacticalAudio {
         if (ctx.state === 'suspended') {
           ctx.resume().catch(() => {});
         }
+        const bufferDurMs = Math.max(1000, this.rouletteDecodedBuffer.duration * 1000);
         const source = ctx.createBufferSource();
         source.buffer = this.rouletteDecodedBuffer;
         source.loop = true;
@@ -2000,18 +2005,55 @@ export class TacticalAudio {
         const bedGain = ctx.createGain();
         const peakGain = Math.max(0.001, Math.min(1, volumeScale * 0.62));
         bedGain.gain.setValueAtTime(0.001, ctx.currentTime);
-        bedGain.gain.linearRampToValueAtTime(peakGain, ctx.currentTime + 0.055);
+        bedGain.gain.linearRampToValueAtTime(peakGain, ctx.currentTime + 0.05);
 
         source.connect(bedGain);
         bedGain.connect(targetBus);
         source.start(0);
 
+        let audioCursorMs = 0;
+        let lastCtxSec = ctx.currentTime;
+        const advanceCursor = () => {
+          const nowSec = ctx.currentTime;
+          const dtSec = Math.max(0, nowSec - lastCtxSec);
+          lastCtxSec = nowSec;
+          audioCursorMs += dtSec * 1000 * currentRate;
+          return audioCursorMs % bufferDurMs;
+        };
+
         let stopped = false;
-        const stopWebAudioBed = (fadeMs = 95) => {
+        let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
+        const disconnectNodes = () => {
+          if (disconnectTimer !== null) {
+            clearTimeout(disconnectTimer);
+            disconnectTimer = null;
+          }
+          try {
+            source.disconnect();
+          } catch {
+            // ignore
+          }
+          try {
+            bedGain.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+
+        const stopWebAudioBed = (fadeMs = 90) => {
           if (stopped) return;
           stopped = true;
           if (this.activeRouletteBedStop === stopWebAudioBed) {
             this.activeRouletteBedStop = null;
+          }
+          if (fadeMs <= 0) {
+            try {
+              source.stop();
+            } catch {
+              // ignore
+            }
+            disconnectNodes();
+            return;
           }
           try {
             const now = ctx.currentTime;
@@ -2019,13 +2061,15 @@ export class TacticalAudio {
             bedGain.gain.cancelScheduledValues(now);
             bedGain.gain.setValueAtTime(Math.max(0.0001, bedGain.gain.value), now);
             bedGain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
-            source.stop(now + durSec + 0.012);
+            source.stop(now + durSec + 0.01);
+            disconnectTimer = setTimeout(disconnectNodes, fadeMs + 35);
           } catch {
             try {
               source.stop();
             } catch {
               // ignore
             }
+            disconnectNodes();
           }
         };
 
@@ -2034,6 +2078,7 @@ export class TacticalAudio {
         return {
           setPlaybackRate: (rate: number) => {
             if (stopped) return;
+            advanceCursor();
             currentRate = clampRate(rate);
             try {
               source.playbackRate.setTargetAtTime(currentRate, ctx.currentTime, 0.018);
@@ -2042,6 +2087,7 @@ export class TacticalAudio {
             }
           },
           getPlaybackRate: () => currentRate,
+          getCurrentAudioTimeMs: () => (stopped ? audioCursorMs : advanceCursor()),
           isUsingWebAudioBuffer: () => true,
           stop: stopWebAudioBed,
         };
@@ -2081,7 +2127,7 @@ export class TacticalAudio {
 
       let stopped = false;
       let fadeIv: ReturnType<typeof setInterval> | null = null;
-      const stopHtmlBed = (fadeMs = 95) => {
+      const stopHtmlBed = (fadeMs = 90) => {
         if (stopped) return;
         stopped = true;
         if (this.activeRouletteBedStop === stopHtmlBed) {
@@ -2092,13 +2138,7 @@ export class TacticalAudio {
           fadeIv = null;
         }
         if (fadeMs <= 0 || el.paused) {
-          try {
-            el.pause();
-            el.currentTime = 0;
-            el.playbackRate = 1;
-          } catch {
-            // ignore
-          }
+          this.releaseCrateAudioElement(el);
           return;
         }
         const steps = 4;
@@ -2117,13 +2157,7 @@ export class TacticalAudio {
           if (s >= steps) {
             if (fadeIv !== null) clearInterval(fadeIv);
             fadeIv = null;
-            try {
-              el.pause();
-              el.currentTime = 0;
-              el.playbackRate = 1;
-            } catch {
-              // ignore
-            }
+            this.releaseCrateAudioElement(el);
           }
         }, stepMs);
       };
@@ -2141,6 +2175,13 @@ export class TacticalAudio {
           }
         },
         getPlaybackRate: () => currentRate,
+        getCurrentAudioTimeMs: () => {
+          try {
+            return Number.isFinite(el.currentTime) ? el.currentTime * 1000 : 0;
+          } catch {
+            return 0;
+          }
+        },
         isUsingWebAudioBuffer: () => false,
         stop: stopHtmlBed,
       };

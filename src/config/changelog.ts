@@ -452,12 +452,12 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: 'v0.16.9-alpha',
     stage: 'Alpha',
-    title: 'Black Market — Horizontal 3D Crate Reel & Decelerating Audio Ticks',
+    title: 'Black Market — Tick-Synced Constant Crate Reel & Mobile Spacing',
     type: 'Update',
     changes: [
-      'Replaced the single-box roulette spin with a horizontal 3D Supply Crates reel scrolling left to right with static rarity colours.',
-      'Synced Web Audio pitch deceleration and frame-exact crossing ticks to every crate passing the center UI selector reticle.',
-      'Added edge-stop lock-in suspense and seamless promotion from the Mobile and desktop reel into the 3D slab explosion.',
+      'Synced the horizontal 3D Supply Crates reel to extracted Audio beat ticks with a constant roll duration across all rarities.',
+      'Widened reel spacing and softened UI edge fades so 3D crates scale cleanly on Mobile and desktop screens without crowding.',
+      'Added subtle mud-free Audio deceleration and instant media teardown on skip, close, or background tab switches.',
     ],
   },
   {

@@ -73,21 +73,20 @@ export const CrateReelStrip = React.forwardRef<
   const reticleRef = useRef<HTMLDivElement | null>(null);
   const reticleLineRef = useRef<HTMLDivElement | null>(null);
   const measureProbeRef = useRef<HTMLDivElement | null>(null);
+  const gapProbeRef = useRef<HTMLDivElement | null>(null);
   const slotRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const floorSlotRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
   const reticleTierDef = SUPPLY_CRATE_TIER_BY_ID[reticleTierId];
 
   const readMetrics = () => {
-    const probeW = measureProbeRef.current?.offsetWidth ?? 110;
-    const crateWidthPx = Math.max(68, probeW);
-    // Match responsive `--reel-gap: clamp(18px, 4.2vw, 30px)`
     const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-    const isShortLandscape = vh <= 480 && vw > vh;
-    const gapPx = isShortLandscape
-      ? Math.max(14, Math.min(22, vw * 0.032))
-      : Math.max(18, Math.min(30, vw * 0.042));
+    const fallbackW = Math.max(72, Math.min(118, vw * 0.195));
+    const fallbackGap = Math.max(46, Math.min(76, vw * 0.125));
+    const probeW = measureProbeRef.current?.offsetWidth || fallbackW;
+    const probeGap = gapProbeRef.current?.offsetWidth || fallbackGap;
+    const crateWidthPx = Math.max(60, probeW);
+    const gapPx = Math.max(34, probeGap);
     const stridePx = crateWidthPx + gapPx;
     return {
       crateWidthPx,
@@ -228,11 +227,17 @@ export const CrateReelStrip = React.forwardRef<
       }
       className="sf-reel-stage select-none"
     >
-      {/* Hidden responsive width probe matching `--reel-crate-size` */}
+      {/* Hidden responsive width probes matching `--reel-crate-size` and `--reel-gap` */}
       <div
         ref={measureProbeRef}
         aria-hidden="true"
         style={{ width: 'var(--reel-crate-size)', height: 0 }}
+        className="absolute opacity-0 pointer-events-none"
+      />
+      <div
+        ref={gapProbeRef}
+        aria-hidden="true"
+        style={{ width: 'var(--reel-gap)', height: 0 }}
         className="absolute opacity-0 pointer-events-none"
       />
 

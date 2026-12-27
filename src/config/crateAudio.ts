@@ -19,7 +19,7 @@ export {
  *
  * Extracted via 48 kHz mono PyAV/FFmpeg band-split PCM analysis:
  * - `crate_arm.mp3` (5,144ms): Peak 1 = `80ms` (`handoffHitMs = 40ms`), Peak 2 hydraulic latch lock = `1,570ms`.
- * - `crate_roulette.mp3` (20,324ms): `123` detected beat ticks (`~128.5ms / 257ms` grid); cutoffs snapped directly onto beat ticks.
+ * - `crate_roulette.mp3` (14,322ms): `65` detected eighth-note beat ticks (`134 BPM`, `~223.5ms` grid); constant `4,700ms` beat-tick cutoff across all 5 tiers (rarity only scales post-lock reveal).
  * - `crate_t4.mp3` (16,871ms):
  *     handoffHitMs = `50ms`, riserStartMs = `4,150ms`,
  *     fakeoutDip = `10,750ms → 11,460ms` (sub-bass cutout + screaming 2.5 kHz+ wire riser),
@@ -51,6 +51,8 @@ export type CrateRevealPhase =
   | 'detonating'
   | 'revealed';
 
+export const CRATE_ROULETTE_CONSTANT_CUTOFF_MS = 4700;
+
 export const CRATE_AUDIO_CUES = {
   arm: {
     src: '/audio/crate_arm.mp3',
@@ -63,16 +65,17 @@ export const CRATE_AUDIO_CUES = {
   },
   roulette: {
     src: '/audio/crate_roulette.mp3',
-    durationMs: 20324,
-    bpm: 117,
-    beatStepMs: 257,
-    fadeOutMs: 85,
+    durationMs: 14322,
+    bpm: 134,
+    beatStepMs: 223,
+    fadeOutMs: 90,
+    fixedCutoffMs: CRATE_ROULETTE_CONSTANT_CUTOFF_MS,
     cutoffMsByTier: {
-      t1: 1700,
-      t2: 1950,
-      t3: 3500,
-      t4: 5300,
-      t5: 5820,
+      t1: CRATE_ROULETTE_CONSTANT_CUTOFF_MS,
+      t2: CRATE_ROULETTE_CONSTANT_CUTOFF_MS,
+      t3: CRATE_ROULETTE_CONSTANT_CUTOFF_MS,
+      t4: CRATE_ROULETTE_CONSTANT_CUTOFF_MS,
+      t5: CRATE_ROULETTE_CONSTANT_CUTOFF_MS,
     } as Readonly<Record<SupplyCrateTierId, number>>,
   },
   /** Tight beat-tick crossfade window (`~60–100ms`) for zero-gap roulette -> rarity music switch. */

@@ -2105,9 +2105,9 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
    ============================================================================ */
 .sf-reel-stage {
   --crate-size: clamp(132px, 34vw, 196px);
-  --reel-crate-size: calc(var(--crate-size) * 0.68);
+  --reel-crate-size: clamp(74px, 19.5vw, 118px);
   --reel-crate-half: calc(var(--reel-crate-size) / 2);
-  --reel-gap: clamp(18px, 4.2vw, 30px);
+  --reel-gap: clamp(46px, 12.5vw, 76px);
   --crate-perspective: clamp(680px, 140vw, 1100px);
   --reticle-color: var(--sf-accent-text);
   position: absolute;
@@ -2120,10 +2120,18 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   pointer-events: none;
 }
 
+@media (max-width: 440px) and (min-height: 740px) {
+  .sf-reel-stage {
+    --reel-crate-size: clamp(72px, 19vw, 84px);
+    --reel-gap: clamp(48px, 13vw, 60px);
+  }
+}
+
 @media (max-height: 480px) and (orientation: landscape) {
   .sf-reel-stage {
     --crate-size: clamp(112px, 28vh, 148px);
-    --reel-gap: clamp(14px, 3.2vw, 22px);
+    --reel-crate-size: clamp(64px, 16.5vh, 90px);
+    --reel-gap: clamp(38px, 8.5vw, 56px);
   }
 }
 
@@ -2292,7 +2300,7 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   pointer-events: none;
 }
 
-/* Sibling 2D tunnel edge fade so crates enter smoothly on left & exit on right without clipping 3D */
+/* Sibling 2D tunnel edge fade — soft feathered outer 14% margins so narrow mobile screens never feel pinched */
 .sf-reel-edge-vignette {
   position: absolute;
   left: 50%;
@@ -2304,12 +2312,12 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--sf-bg) 97%, var(--sf-backdrop)) 0%,
-    color-mix(in srgb, var(--sf-bg) 62%, transparent) 9%,
-    transparent 21%,
-    transparent 79%,
-    color-mix(in srgb, var(--sf-bg) 62%, transparent) 91%,
-    color-mix(in srgb, var(--sf-bg) 97%, var(--sf-backdrop)) 100%
+    color-mix(in srgb, var(--sf-bg) 82%, var(--sf-backdrop)) 0%,
+    color-mix(in srgb, var(--sf-bg) 32%, transparent) 6%,
+    transparent 14%,
+    transparent 86%,
+    color-mix(in srgb, var(--sf-bg) 32%, transparent) 94%,
+    color-mix(in srgb, var(--sf-bg) 82%, var(--sf-backdrop)) 100%
   );
   will-change: opacity;
 }

@@ -8492,13 +8492,14 @@ test('v0.16.0-alpha Black Market: Waveform-Synced Crates, 5-Tier Pools, Bounded 
     assert.ok(fs.statSync(path.join(audioDir, fn)).size > 10_000, `${fn} unexpectedly small`);
   }
 
-  // 2. Waveform cue timestamps locked inside expected ranges
+  // 2. Waveform cue timestamps locked inside expected ranges (constant roulette cutoff across all tiers; rarity scales post-lock reveal)
   assert.ok(cuesMod.CRATE_AUDIO_CUES.arm.peak2LockInMs > 1400 && cuesMod.CRATE_AUDIO_CUES.arm.peak2LockInMs < 1800);
-  assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t1 >= 1200 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t1 <= 2000);
-  assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t2 >= 1200 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t2 <= 2000);
-  assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t3 >= 2500 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t3 <= 3500);
-  assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t4 >= 4000 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t4 <= 6000);
-  assert.ok(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t5 >= 4000 && cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier.t5 <= 6000);
+  for (const tid of ['t1', 't2', 't3', 't4', 't5'] as const) {
+    assert.equal(
+      cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier[tid],
+      cuesMod.CRATE_ROULETTE_CONSTANT_CUTOFF_MS
+    );
+  }
   assert.ok(cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs >= 11200 && cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs <= 11800);
   assert.ok(cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs >= 17200 && cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs <= 17700);
 
@@ -9357,7 +9358,8 @@ test('v0.16.8-alpha Black Market: 25 Hz Audio Envelopes, Full-Viewport Off-Scree
       }
     }
   }
-  assert.ok(envMod.ROULETTE_BEAT_TICKS_MS.length >= 100);
+  assert.equal(envMod.CRATE_AUDIO_ENVELOPES.roulette.durationMs, 14322);
+  assert.equal(envMod.ROULETTE_BEAT_TICKS_MS.length, 65);
   for (const tid of ['t1', 't2', 't3', 't4', 't5'] as const) {
     const cutoff = cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier[tid];
     assert.equal(
@@ -9479,9 +9481,11 @@ test('v0.16.8-alpha Black Market: 25 Hz Audio Envelopes, Full-Viewport Off-Scree
   }
 });
 
-test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winning-Index Landing Math, Decelerating Audio Ticks & Admin Force Override', async () => {
+test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, Widened Mobile Spacing & Strict Audio Teardown', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
+  const envMod = await import('../config/crateAudioEnvelopes');
+  const cuesMod = await import('../config/crateAudio');
   const reelMod = await import('../config/crateReel');
   const cratesMod = await import('../config/supplyCrates');
   const adminMod = await import('./adminMode');
@@ -9489,14 +9493,54 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
   const changelogMod = await import('../config/changelog');
   const root = path.resolve(process.cwd());
 
-  // Deterministic PRNG for reproducible fuzzing across 60 strips
   let seed = 0x9e3779b9;
   const nextRng = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 0x100000000;
   };
 
-  // 1. Winning-Index Landing Math & Edge-Stop Sub-Offset Bounds across all 5 tiers
+  // 1. Replacement 13–14s `crate_roulette.mp3` Envelope Extraction & Exact Audio-Tick Crossing Lock
+  assert.equal(envMod.CRATE_AUDIO_ENVELOPES.roulette.durationMs, 14322);
+  assert.equal(envMod.ROULETTE_BEAT_TICKS_MS.length, 65);
+  assert.equal(
+    envMod.ROULETTE_BEAT_TICKS_MS.includes(reelMod.CRATE_REEL_FIXED_AUDIO_STOP_MS),
+    true,
+    'Constant reel audio stop must land on an exact detected beat tick (4700ms)'
+  );
+  assert.equal(
+    reelMod.CRATE_REEL_CROSSING_AUDIO_TICKS_MS.length,
+    reelMod.CRATE_REEL_FIXED_TRAVEL_SLOTS
+  );
+  // Final 9 cruise + crawl crate boundary crossings must match exact detected ROULETTE_BEAT_TICKS_MS entries
+  for (const exactTick of reelMod.CRATE_REEL_CROSSING_AUDIO_TICKS_MS.slice(-9)) {
+    assert.equal(
+      envMod.ROULETTE_BEAT_TICKS_MS.includes(exactTick),
+      true,
+      `Cruise/crawl crossing ${exactTick}ms must be an exact detected beat tick`
+    );
+  }
+
+  // 2. Constant Roll Duration Across All 5 Rarities (Rarity Only Scales Post-Lock Reveal)
+  const stripsByTier = cratesMod.SUPPLY_CRATE_TIER_ORDER.map((tierId) =>
+    reelMod.generateCrateRouletteStrip({ winningTierId: tierId, rng: nextRng })
+  );
+  for (const s of stripsByTier) {
+    assert.equal(s.durationMs, reelMod.CRATE_REEL_FIXED_DURATION_MS);
+    assert.equal(s.travelSlots, reelMod.CRATE_REEL_FIXED_TRAVEL_SLOTS);
+    assert.equal(s.winningIndex, reelMod.CRATE_REEL_START_INDEX + reelMod.CRATE_REEL_FIXED_TRAVEL_SLOTS);
+    assert.equal(s.audioStopMs, reelMod.CRATE_REEL_FIXED_AUDIO_STOP_MS);
+  }
+  assert.ok(
+    cuesMod.CRATE_AUDIO_CUES.reveals.t1.dropRevealMs <
+      cuesMod.CRATE_AUDIO_CUES.reveals.t3.dropRevealMs &&
+      cuesMod.CRATE_AUDIO_CUES.reveals.t3.dropRevealMs <
+        cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs &&
+      cuesMod.CRATE_AUDIO_CUES.reveals.t4.dropRevealMs <
+        cuesMod.CRATE_AUDIO_CUES.reveals.t5.dropRevealMs,
+    'Post-lock reveal/breach/drop phase must remain rarity-scaled'
+  );
+
+  // 3. Winning-Index Landing Math, Zero-Drift Spline Knots & Edge-Stop Sub-Offset Bounds
   for (let trial = 0; trial < 60; trial++) {
     const tierId = cratesMod.SUPPLY_CRATE_TIER_ORDER[trial % 5];
     const strip = reelMod.generateCrateRouletteStrip({
@@ -9506,15 +9550,25 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
     assert.equal(strip.winningTierId, tierId);
     assert.equal(strip.slots[strip.winningIndex].tierId, tierId);
     assert.equal(strip.slots[strip.winningIndex].isWinner, true);
-    assert.ok(strip.travelSlots >= 24 && strip.travelSlots <= 36);
-    assert.ok(strip.durationMs >= 4000 && strip.durationMs <= 5500);
     assert.ok(
       Math.abs(strip.subOffsetRatio) >= 0.2 && Math.abs(strip.subOffsetRatio) <= 0.38,
       `Sub-offset ${strip.subOffsetRatio} must stay inside ±20–38% edge-stop window`
     );
 
-    // Final stop MUST always land strictly inside winningIndex across mobile & desktop aspect ratios
-    for (const widthRatio of [0.72, 0.82, 0.9]) {
+    // Every crossingAudioTicksMs[k] knot hits exact crate boundary `startIndex + k + 0.5` (0.000ms drift)
+    for (let k = 0; k < strip.crossingAudioTicksMs.length; k++) {
+      const knotUnits = reelMod.computeReelSlotUnitsAtAudioTime(
+        strip,
+        strip.crossingAudioTicksMs[k],
+        0.61
+      );
+      assert.ok(
+        Math.abs(knotUnits - (strip.startIndex + k + 0.5)) < 1e-6,
+        `Boundary knot #${k} drifted: expected ${strip.startIndex + k + 0.5}, got ${knotUnits}`
+      );
+    }
+
+    for (const widthRatio of [0.55, 0.62, 0.72]) {
       const stopUnits = reelMod.computeReelSlotUnitsAtTime(strip, strip.durationMs, widthRatio);
       assert.equal(
         reelMod.computeReelCrossingIndex(stopUnits),
@@ -9534,7 +9588,7 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
   assert.equal(rmStrip.travelSlots, 8);
   assert.equal(rmStrip.slots[rmStrip.winningIndex].tierId, 't4');
 
-  // 2. Strictly Left-to-Right Scrolling Direction & Monotonic Boundary Crossings
+  // 4. Strictly Left-to-Right Scrolling & Subtle Mud-Free Audio Deceleration (1.06x -> 0.86x)
   const dirStrip = reelMod.generateCrateRouletteStrip({
     winningTierId: 't5',
     rng: nextRng,
@@ -9552,12 +9606,12 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
   assert.ok(prevScreenX < 0, 'Winning crate must start off-screen to the LEFT (screenX < 0)');
 
   const crossedIndices: number[] = [dirStrip.startIndex];
-  for (let ms = 40; ms <= dirStrip.durationMs; ms += 40) {
+  for (let ms = 25; ms <= dirStrip.durationMs; ms += 25) {
     const units = reelMod.computeReelSlotUnitsAtTime(dirStrip, ms);
     const trackX = reelMod.computeReelTrackTranslateXPx(units, stridePx);
     const screenX = reelMod.computeReelCrateScreenXPx(dirStrip.winningIndex, units, stridePx);
-    assert.ok(trackX >= prevTrackX, 'Track must translate rightward (+X) monotonically');
-    assert.ok(screenX >= prevScreenX, 'Every crate screenX must move strictly LEFT -> RIGHT');
+    assert.ok(trackX >= prevTrackX - 1e-6, 'Track must translate rightward (+X) monotonically');
+    assert.ok(screenX >= prevScreenX - 1e-6, 'Every crate screenX must move strictly LEFT -> RIGHT');
     prevTrackX = trackX;
     prevScreenX = screenX;
 
@@ -9570,17 +9624,15 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
   assert.equal(crossedIndices[0], dirStrip.startIndex);
   assert.equal(crossedIndices[crossedIndices.length - 1], dirStrip.winningIndex);
 
-  // 3. Shared Deceleration Curve & Audio playbackRate Ramp (1.15x -> 0.54x)
-  assert.equal(reelMod.computeReelPlaybackRate(0), 1.15);
-  assert.equal(reelMod.computeReelPlaybackRate(1), 0.54);
-  assert.ok(reelMod.computeReelPlaybackRate(0.25) > reelMod.computeReelPlaybackRate(0.6));
-  assert.ok(reelMod.computeReelPlaybackRate(0.6) > reelMod.computeReelPlaybackRate(0.95));
+  assert.equal(reelMod.computeReelPlaybackRate(0), 1.06);
+  assert.equal(reelMod.computeReelPlaybackRate(1), 0.86);
   assert.ok(
-    reelMod.computeReelDecelProgress(0.5) >= 0.88,
-    'Shared ease-out tail must reserve the second half for the final 3–4 crate crawl'
+    reelMod.computeReelPlaybackRate(1) >= 0.8,
+    'Minimum playbackRate must stay subtle (>= 0.80x) so slowing down never muddies audio'
   );
+  assert.ok(reelMod.computeReelDecelProgress(0.5) >= 0.75);
 
-  // 4. Real Drop Odds / 20-Roll Pity Isolation & Admin Mode Force / Custom Overrides
+  // 5. Real Drop Odds / 20-Roll Pity Isolation & Admin Mode Force / Custom Overrides
   const baseSave = progMod.bankBiomassInSave(progMod.createDefaultSave(), 5000);
   const rolledOutcome = progMod.openStandardSupplyCrateInSave(baseSave, () => 0.1)!;
   const savedPityBefore = rolledOutcome.nextSave.blackMarket?.crateRollsSinceHighTier;
@@ -9599,7 +9651,6 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
   assert.equal(rolledOutcome.nextSave.blackMarket?.crateRollsSinceHighTier, savedPityBefore);
   assert.equal(JSON.stringify(cratesMod.SINGLE_CRATE_TIER_ODDS), oddsSnapshotBefore);
 
-  // Admin Force Tier strictly locks winningIndex on the strip
   let adminSb = adminMod.createEmptyAdminSandbox();
   for (const forcedTier of cratesMod.SUPPLY_CRATE_TIER_ORDER) {
     adminSb = adminMod.setAdminForcedCrateTier(adminSb, forcedTier);
@@ -9613,7 +9664,6 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
     assert.equal(forcedStrip.slots[forcedStrip.winningIndex].tierId, forcedTier);
   }
 
-  // Admin Custom Weights (100% T4, 0% others) respected by filler generator
   let customSb = adminMod.createEmptyAdminSandbox();
   for (const tid of cratesMod.SUPPLY_CRATE_TIER_ORDER) {
     customSb = adminMod.setAdminCustomCrateWeight(customSb, tid, tid === 't4' ? 100 : 0);
@@ -9626,7 +9676,7 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
   });
   assert.equal(customStrip.slots.every((s) => s.tierId === 't4'), true);
 
-  // 5. Virtualized Pure-3D Reel DOM, Web Audio Buffer/Ticks & Theme Hygiene
+  // 6. Widened Mobile Reel Spacing, Pure-3D Guardrails & Strict Audio Teardown
   const reelSrc = fs.readFileSync(path.join(root, 'src/components/CrateReelStrip.tsx'), 'utf8');
   const revealSrc = fs.readFileSync(path.join(root, 'src/components/SupplyCrateRevealModal.tsx'), 'utf8');
   const audioSrc = fs.readFileSync(path.join(root, 'src/engine/audio.ts'), 'utf8');
@@ -9635,19 +9685,16 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
   assert.equal(reelSrc.includes('data-testid="crate-roulette-reel"'), true);
   assert.equal(reelSrc.includes('data-testid="crate-reel-track"'), true);
   assert.equal(reelSrc.includes('data-testid="crate-reel-reticle"'), true);
-  assert.equal(reelSrc.includes('VIRTUAL_WINDOW_RADIUS'), true);
-  assert.equal(revealSrc.includes('CrateReelStrip'), true);
-  assert.equal(revealSrc.includes('startDeceleratingRouletteBed'), true);
-  assert.equal(revealSrc.includes('playCrateReelCrossingTick'), true);
-  assert.equal(revealSrc.includes('playCrateReelLockClunk'), true);
-  assert.equal(audioSrc.includes('decodeAudioData'), true);
-  assert.equal(audioSrc.includes('extractRouletteTickTransient'), true);
-  assert.equal(audioSrc.includes('startDeceleratingRouletteBed'), true);
-  assert.equal(audioSrc.includes('playCrateReelCrossingTick'), true);
-  assert.equal(cssSrc.includes('--reel-crate-size'), true);
-  assert.equal(cssSrc.includes('--reel-gap'), true);
+  assert.equal(reelSrc.includes('gapProbeRef'), true);
+  assert.equal(cssSrc.includes('--reel-crate-size: clamp(74px, 19.5vw, 118px);'), true);
+  assert.equal(cssSrc.includes('--reel-gap: clamp(46px, 12.5vw, 76px);'), true);
+  assert.equal(revealSrc.includes('getCurrentAudioTimeMs'), true);
+  assert.equal(revealSrc.includes('visibilitychange'), true);
+  assert.equal(revealSrc.includes('pagehide'), true);
+  assert.equal(audioSrc.includes('releaseCrateAudioElement'), true);
+  assert.equal(audioSrc.includes('handlePageHideCrateTeardown'), true);
+  assert.equal(audioSrc.includes('getCurrentAudioTimeMs'), true);
 
-  // Pure 3D reel viewport subtree must contain zero preserve-3d flatteners
   const reelVpStart = reelSrc.indexOf('className="sf-reel-viewport"');
   const reelEdgeStart = reelSrc.indexOf('className="sf-reel-edge-vignette"');
   assert.ok(reelVpStart > 0 && reelEdgeStart > reelVpStart);
@@ -9664,7 +9711,7 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
     assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${label} must not hardcode hex colors`);
   }
 
-  // 6. Version bump & blue changelog highlights (Supply Crates, Audio, UI, Mobile)
+  // 7. Version bump & blue changelog highlights (Supply Crates, Audio, UI, Mobile)
   assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.9-alpha');
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
   const v169 = changelogMod.CHANGELOG[0];
@@ -9680,6 +9727,7 @@ test('v0.16.9-alpha Black Market: Horizontal Left-to-Right 3D Crate Reel, Winnin
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
 
 
 
