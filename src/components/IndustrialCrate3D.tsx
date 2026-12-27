@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import {
   CrateBreakApartState,
   CrateRevealPhase,
+  getTierSpotlightProfile,
   getTierSpotlightSpecs,
   isSpotlightBeamIgnited,
 } from '../config/crateAudio';
@@ -35,13 +36,27 @@ export interface CrateLiveFramePayload {
   disableSlabTransition?: boolean;
   coreTransform?: string;
   coreOpacity?: number;
+  /** Imperative CSS variable tint update (`--crate-glow`) without React state churn. */
+  glowTierColor?: string;
   lighting?: CrateSurfaceLightingFrame;
   beamOpacities?: Readonly<Record<string, number>>;
   beamScaleY?: Readonly<Record<string, number>>;
+  beamScaleX?: Readonly<Record<string, number>>;
+  beamAnglesDeg?: Readonly<Record<string, number>>;
   sweeperLeftDeg?: number;
   sweeperRightDeg?: number;
   floorPoolOpacity?: number;
   floorPoolScale?: number;
+  /** GPU pulsing core glow disc behind crate/reward (`T2–T5`, strongest on `T4/T5`). */
+  tierCoreGlowOpacity?: number;
+  tierCoreGlowScale?: number;
+  /** GPU rotating radial halo burst (`T5` Mythic signature). */
+  mythicHaloOpacity?: number;
+  mythicHaloAngleDeg?: number;
+  mythicHaloScale?: number;
+  /** Crisp GPU lock-in flash burst on reel halt (`T2–T5`, strongest on `T5`). */
+  lockInFlashOpacity?: number;
+  lockInFlashScale?: number;
 }
 
 export interface IndustrialCrate3DHandle {
@@ -160,12 +175,12 @@ function faceShadeClass(face: CrateSlabFaceId): string {
 }
 
 /**
- * Extruded 3D Brushed-Steel Industrial Supply Crate (`v0.16.8-alpha`).
- * - Full-viewport off-screen theatre spotlights (`top: -28vmax`, `height: 170vmax`, T5 side sweepers at `±32vmax`)
- *   with both back volumetric cones and a soft foreground atmospheric haze pass strictly outside `preserve-3d`.
- * - Watertight 6-sided extruded 3D steel slabs (`~12–16px` thickness: outer armor face + 4 bevel edge walls + ribbed inner wall).
- * - Compact pressurized armored payload core vessel inside `(0,0,0)`.
- * - Live spotlight-reactive metal surface sheen, directional bevel rim highlights, and imperative 60fps ballistic physics API.
+ * Extruded 3D Brushed-Steel Industrial Supply Crate (`v0.17.2-alpha`).
+ * - Modal-anchored GPU volumetric spotlight shafts escalating cleanly from `T1` (subtle single dim top wash)
+ *   through `T2` (crisp shaft + rim accent), `T3` (2 crossing side beams + top flare), `T4` (4 sweeping
+ *   intersecting beams + center shaft + pulsing core glow + pooled motes), to `T5` (7 converging shafts +
+ *   rotating radial halo burst + pre-reveal charge glow + lock-in flash).
+ * - Strictly GPU-composited `transform` + `opacity` (zero CSS blur filters, zero canvas shadow-blur).
  */
 export const IndustrialCrate3D = React.forwardRef<
   IndustrialCrate3DHandle,
@@ -191,6 +206,9 @@ export const IndustrialCrate3D = React.forwardRef<
   const cubeRef = useRef<HTMLDivElement | null>(null);
   const coreRef = useRef<HTMLDivElement | null>(null);
   const floorPoolRef = useRef<HTMLDivElement | null>(null);
+  const tierCoreGlowRef = useRef<HTMLDivElement | null>(null);
+  const mythicHaloRef = useRef<HTMLDivElement | null>(null);
+  const lockInFlashRef = useRef<HTMLDivElement | null>(null);
   const slabRefs = useRef<Partial<Record<CrateSlabFaceId, HTMLDivElement | null>>>({});
   const backBeamRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const hazeBeamRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -198,6 +216,7 @@ export const IndustrialCrate3D = React.forwardRef<
   const tierDef = SUPPLY_CRATE_TIER_BY_ID[glowTierId];
   const finalTierId = rolledTierId ?? glowTierId;
   const finalTierDef = SUPPLY_CRATE_TIER_BY_ID[finalTierId];
+  const tierProfile = getTierSpotlightProfile(finalTierId);
   const isSm = size === 'sm';
   const halfVar = 'var(--crate-half)';
 
@@ -237,25 +256,18 @@ export const IndustrialCrate3D = React.forwardRef<
     ? undefined
     : `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0) scale(${totalScale}) rotateX(${(-22 + sy * 0.35).toFixed(2)}deg) rotateY(${(32 + sx * 0.42).toFixed(2)}deg) rotateZ(${(srot * 0.28).toFixed(2)}deg)`;
 
-  const spotlightTierForSpecs: SupplyCrateTierId =
-    phase === 'arming' || phase === 'roulette' ? 't1' : finalTierId;
-  const spotlightSpecs = isSm ? [] : getTierSpotlightSpecs(spotlightTierForSpecs);
+  // Mount the rolled tier's complete spotlight rig from frame 0 so beams can ramp in during final reel deceleration without DOM remounts
+  const spotlightSpecs = isSm ? [] : getTierSpotlightSpecs(finalTierId);
 
   const floorPoolOpacity = isIdle
     ? 0
     : phase === 'arming'
       ? armLocked
-        ? 0.48
-        : 0.34
+        ? 0.36
+        : 0.24
       : phase === 'roulette'
-        ? 0.64
-        : phase === 'locked'
-          ? 0.8
-          : phase === 'building'
-            ? 0.78 + buildProgress * 0.18
-            : isDetonating
-              ? 1
-              : 0.88;
+        ? 0.38
+        : tierProfile.floorPoolPeak;
 
   const halfSizeCacheRef = useRef<number>(68);
 
@@ -307,15 +319,20 @@ export const IndustrialCrate3D = React.forwardRef<
         }
 
         const sceneEl = sceneRef.current;
-        if (sceneEl && frame.lighting) {
-          const L = frame.lighting;
-          sceneEl.style.setProperty('--rim-top', L.rimTop.toFixed(3));
-          sceneEl.style.setProperty('--rim-left', L.rimLeft.toFixed(3));
-          sceneEl.style.setProperty('--rim-right', L.rimRight.toFixed(3));
-          sceneEl.style.setProperty('--sheen-x', `${L.sheenXPercent.toFixed(1)}%`);
-          sceneEl.style.setProperty('--sheen-opacity', L.sheenOpacity.toFixed(3));
-          sceneEl.style.setProperty('--face-cast-opacity', L.faceCastOpacity.toFixed(3));
-          sceneEl.style.setProperty('--cavity-glow', L.cavityGlow.toFixed(3));
+        if (sceneEl) {
+          if (frame.glowTierColor) {
+            sceneEl.style.setProperty('--crate-glow', frame.glowTierColor);
+          }
+          if (frame.lighting) {
+            const L = frame.lighting;
+            sceneEl.style.setProperty('--rim-top', L.rimTop.toFixed(3));
+            sceneEl.style.setProperty('--rim-left', L.rimLeft.toFixed(3));
+            sceneEl.style.setProperty('--rim-right', L.rimRight.toFixed(3));
+            sceneEl.style.setProperty('--sheen-x', `${L.sheenXPercent.toFixed(1)}%`);
+            sceneEl.style.setProperty('--sheen-opacity', L.sheenOpacity.toFixed(3));
+            sceneEl.style.setProperty('--face-cast-opacity', L.faceCastOpacity.toFixed(3));
+            sceneEl.style.setProperty('--cavity-glow', L.cavityGlow.toFixed(3));
+          }
         }
 
         if (frame.beamOpacities) {
@@ -323,19 +340,31 @@ export const IndustrialCrate3D = React.forwardRef<
             const clamped = Math.max(0, Math.min(1, op));
             const backEl = backBeamRefs.current[id];
             const hazeEl = hazeBeamRefs.current[id];
-            const syVal = frame.beamScaleY?.[id];
+            const syVal = frame.beamScaleY?.[id] ?? 1;
+            const sxVal = frame.beamScaleX?.[id] ?? 1;
+            const overrideDeg = frame.beamAnglesDeg?.[id];
+
             if (backEl) {
               backEl.style.opacity = clamped.toFixed(3);
-              if (typeof syVal === 'number' && backEl.dataset.beamAngle) {
-                const tx = `rotate(${backEl.dataset.beamAngle}deg) scaleY(${syVal.toFixed(3)})`;
+              backEl.dataset.spotlightIgnited = clamped > 0.04 ? 'true' : 'false';
+              if (backEl.dataset.beamAngle !== undefined) {
+                const deg =
+                  typeof overrideDeg === 'number'
+                    ? overrideDeg
+                    : Number(backEl.dataset.beamAngle) || 0;
+                const tx = `rotate(${deg.toFixed(2)}deg) scale3d(${sxVal.toFixed(3)}, ${syVal.toFixed(3)}, 1)`;
                 backEl.style.webkitTransform = tx;
                 backEl.style.transform = tx;
               }
             }
             if (hazeEl) {
               hazeEl.style.opacity = (clamped * 0.24).toFixed(3);
-              if (typeof syVal === 'number' && hazeEl.dataset.beamAngle) {
-                const tx = `rotate(${hazeEl.dataset.beamAngle}deg) scaleY(${syVal.toFixed(3)})`;
+              if (hazeEl.dataset.beamAngle !== undefined) {
+                const deg =
+                  typeof overrideDeg === 'number'
+                    ? overrideDeg
+                    : Number(hazeEl.dataset.beamAngle) || 0;
+                const tx = `rotate(${deg.toFixed(2)}deg) scale3d(${sxVal.toFixed(3)}, ${syVal.toFixed(3)}, 1)`;
                 hazeEl.style.webkitTransform = tx;
                 hazeEl.style.transform = tx;
               }
@@ -382,6 +411,48 @@ export const IndustrialCrate3D = React.forwardRef<
             const pTx = `translateX(-50%) scale(${frame.floorPoolScale.toFixed(3)})`;
             floorPoolRef.current.style.webkitTransform = pTx;
             floorPoolRef.current.style.transform = pTx;
+          }
+        }
+
+        if (tierCoreGlowRef.current) {
+          if (typeof frame.tierCoreGlowOpacity === 'number') {
+            tierCoreGlowRef.current.style.opacity = Math.max(
+              0,
+              Math.min(1, frame.tierCoreGlowOpacity)
+            ).toFixed(3);
+          }
+          if (typeof frame.tierCoreGlowScale === 'number') {
+            const gTx = `translate3d(-50%, -50%, 0) scale(${frame.tierCoreGlowScale.toFixed(3)})`;
+            tierCoreGlowRef.current.style.webkitTransform = gTx;
+            tierCoreGlowRef.current.style.transform = gTx;
+          }
+        }
+
+        if (mythicHaloRef.current) {
+          if (typeof frame.mythicHaloOpacity === 'number') {
+            mythicHaloRef.current.style.opacity = Math.max(
+              0,
+              Math.min(1, frame.mythicHaloOpacity)
+            ).toFixed(3);
+          }
+          const deg = frame.mythicHaloAngleDeg ?? 0;
+          const sc = frame.mythicHaloScale ?? 1;
+          const hTx = `translate3d(-50%, -50%, 0) rotate(${deg.toFixed(2)}deg) scale(${sc.toFixed(3)})`;
+          mythicHaloRef.current.style.webkitTransform = hTx;
+          mythicHaloRef.current.style.transform = hTx;
+        }
+
+        if (lockInFlashRef.current) {
+          if (typeof frame.lockInFlashOpacity === 'number') {
+            lockInFlashRef.current.style.opacity = Math.max(
+              0,
+              Math.min(1, frame.lockInFlashOpacity)
+            ).toFixed(3);
+          }
+          if (typeof frame.lockInFlashScale === 'number') {
+            const fTx = `translate3d(-50%, -50%, 0) scale(${frame.lockInFlashScale.toFixed(3)})`;
+            lockInFlashRef.current.style.webkitTransform = fTx;
+            lockInFlashRef.current.style.transform = fTx;
           }
         }
       },
@@ -556,17 +627,13 @@ export const IndustrialCrate3D = React.forwardRef<
       const ignited = isSpotlightBeamIgnited(beam, phase, buildProgress);
       const baseOp = !ignited
         ? 0
-        : phase === 'arming'
-          ? armLocked
-            ? 0.52
-            : 0.38
-          : phase === 'roulette'
-            ? 0.7
-            : isDetonating
-              ? 0.98
-              : isRevealed
-                ? 0.88
-                : 0.92;
+        : phase === 'arming' || phase === 'roulette'
+          ? 0.28
+          : isDetonating
+            ? tierProfile.peakBeamOpacity
+            : isRevealed
+              ? tierProfile.peakBeamOpacity * 0.92
+              : tierProfile.peakBeamOpacity * 0.95;
       const targetOpacity = isForegroundHaze ? baseOp * 0.24 : baseOp;
       const refMap = isForegroundHaze ? hazeBeamRefs : backBeamRefs;
 
@@ -591,7 +658,9 @@ export const IndustrialCrate3D = React.forwardRef<
         );
       }
 
-      const coneTx = `rotate(${beam.angleDeg}deg) scaleY(${ignited ? 1 : 0.88})`;
+      const coneTx = `rotate(${beam.angleDeg}deg) scale3d(${tierProfile.coneWidthScale.toFixed(3)}, ${
+        ignited ? '1' : '0.88'
+      }, 1)`;
       return (
         <div
           key={`${isForegroundHaze ? 'haze' : 'back'}-${beam.id}`}
@@ -623,6 +692,7 @@ export const IndustrialCrate3D = React.forwardRef<
       ref={sceneRef}
       data-testid="industrial-crate-3d"
       data-glow-tier={glowTierId}
+      data-spotlight-tier={finalTierId}
       style={
         {
           '--crate-glow': tierDef.cssVar,
@@ -634,7 +704,7 @@ export const IndustrialCrate3D = React.forwardRef<
         isSm ? 'sf-crate3d-scene--sm' : 'sf-crate3d-scene--lg'
       }`}
     >
-      {/* SIBLING LAYER 1: Full-Viewport Off-Screen Back Spotlight Cones & Floor Reflection Pool */}
+      {/* SIBLING LAYER 1: Modal-Anchored Volumetric Spotlight Cones, Mythic Halo, Core Glow & Floor Pool */}
       <div aria-hidden="true" className="sf-crate3d-back-fx">
         {isSm && <div className="sf-crate3d-thumb-shadow" />}
 
@@ -642,9 +712,29 @@ export const IndustrialCrate3D = React.forwardRef<
           <>
             <div
               data-testid="crate-spotlight-rig"
+              data-spotlight-tier={finalTierId}
               data-spotlight-count={spotlightSpecs.length}
               className="sf-crate-viewport-spotlights sf-crate-viewport-spotlights--back sf-crate3d-spotlight-rig"
             >
+              {tierProfile.showMythicHalo && (
+                <div
+                  ref={mythicHaloRef}
+                  data-testid="crate-mythic-halo"
+                  className="sf-crate3d-mythic-halo"
+                  style={{ opacity: isRevealed || isDetonating ? 0.88 : 0 }}
+                />
+              )}
+
+              <div
+                ref={tierCoreGlowRef}
+                data-testid="crate-tier-core-glow"
+                className="sf-crate3d-tier-core-glow"
+                style={{
+                  opacity:
+                    isRevealed || isDetonating ? tierProfile.coreGlowPeak * 0.85 : 0,
+                }}
+              />
+
               {renderSpotlightBeamNodes(false)}
             </div>
 
@@ -734,15 +824,17 @@ export const IndustrialCrate3D = React.forwardRef<
         </div>
       </div>
 
-      {/* SIBLING LAYER 3: Soft Foreground Atmospheric Haze, Cone Motes, Bolt Shears, Sparks & Shockwave */}
+      {/* SIBLING LAYER 3: Soft Foreground Atmospheric Haze, T4/T5 Dust Motes, Lock-In Flash, Bolts & Shockwave */}
       <div aria-hidden="true" className="sf-crate3d-front-fx">
         {!isSm && (
           <div className="sf-crate-viewport-spotlights sf-crate-viewport-spotlights--haze">
             {renderSpotlightBeamNodes(true)}
             {!isIdle &&
+              tierProfile.showDustMotes &&
               CONE_MOTE_SPECS.map((m, idx) => (
                 <div
                   key={`mote-${idx}`}
+                  data-testid="crate-spotlight-mote"
                   className="sf-crate-cone-mote"
                   style={
                     {
@@ -755,6 +847,15 @@ export const IndustrialCrate3D = React.forwardRef<
                 />
               ))}
           </div>
+        )}
+
+        {!isSm && (
+          <div
+            ref={lockInFlashRef}
+            data-testid="crate-lockin-flash"
+            className="sf-crate-lockin-flash"
+            style={{ opacity: 0 }}
+          />
         )}
 
         {!isSm && musicSwitchPulseKey > 0 && (

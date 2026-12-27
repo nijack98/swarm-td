@@ -70,6 +70,9 @@ export const CRATE_AUDIO_CUES = {
     durationMs: 14322,
     bpm: 134,
     beatStepMs: 223,
+    fadeInMs: 90,
+    tailFadeOutMs: 520,
+    skipFadeOutMs: 80,
     fadeOutMs: 85,
     fixedCutoffMs: CRATE_ROULETTE_CONSTANT_CUTOFF_MS,
     cutoffMsByTier: {
@@ -149,6 +152,97 @@ export interface TierSpotlightBeamSpec {
   staggerGroup: 0 | 1 | 2 | 3;
 }
 
+export interface TierSpotlightVisualProfile {
+  tierId: SupplyCrateTierId;
+  /** Peak opacity of lit volumetric shafts (`T1` dim wash `0.30` -> `T5` full flare `1.0`). */
+  peakBeamOpacity: number;
+  /** Horizontal width multiplier on overhead/angled shafts (`T1` soft wash -> `T2-T5` crisp shafts). */
+  coneWidthScale: number;
+  /** Floor reflection pool opacity target during lock-in & reveal pedestal. */
+  floorPoolPeak: number;
+  /** Extra rim highlight intensity on brushed-steel bevels. */
+  rimAccentBoost: number;
+  /** Pulsing volumetric core glow intensity behind crate/reward (`0` on `T1`, strong on `T4/T5`). */
+  coreGlowPeak: number;
+  /** Subtle gentle angular sweep oscillation (deg) on angled shafts (`T4/T5`). */
+  angleOscillationDeg: number;
+  /** Pooled drifting dust/spark motes inside lit beam volume (`T4/T5` only). */
+  showDustMotes: boolean;
+  /** Rotating radial prismatic/golden halo burst (`T5` Mythic signature). */
+  showMythicHalo: boolean;
+  /** Crisp lock-in flash burst when winning crate halts (`T3–T5`, strongest on `T5`). */
+  lockInFlashPeak: number;
+}
+
+const TIER_SPOTLIGHT_PROFILES: Readonly<Record<SupplyCrateTierId, TierSpotlightVisualProfile>> = {
+  t1: {
+    tierId: 't1',
+    peakBeamOpacity: 0.3,
+    coneWidthScale: 1.28,
+    floorPoolPeak: 0.34,
+    rimAccentBoost: 0,
+    coreGlowPeak: 0,
+    angleOscillationDeg: 0,
+    showDustMotes: false,
+    showMythicHalo: false,
+    lockInFlashPeak: 0,
+  },
+  t2: {
+    tierId: 't2',
+    peakBeamOpacity: 0.78,
+    coneWidthScale: 0.96,
+    floorPoolPeak: 0.68,
+    rimAccentBoost: 0.22,
+    coreGlowPeak: 0.16,
+    angleOscillationDeg: 0,
+    showDustMotes: false,
+    showMythicHalo: false,
+    lockInFlashPeak: 0.18,
+  },
+  t3: {
+    tierId: 't3',
+    peakBeamOpacity: 0.88,
+    coneWidthScale: 0.9,
+    floorPoolPeak: 0.82,
+    rimAccentBoost: 0.34,
+    coreGlowPeak: 0.38,
+    angleOscillationDeg: 2.4,
+    showDustMotes: false,
+    showMythicHalo: false,
+    lockInFlashPeak: 0.42,
+  },
+  t4: {
+    tierId: 't4',
+    peakBeamOpacity: 0.94,
+    coneWidthScale: 0.86,
+    floorPoolPeak: 0.92,
+    rimAccentBoost: 0.48,
+    coreGlowPeak: 0.76,
+    angleOscillationDeg: 7.2,
+    showDustMotes: true,
+    showMythicHalo: false,
+    lockInFlashPeak: 0.7,
+  },
+  t5: {
+    tierId: 't5',
+    peakBeamOpacity: 1.0,
+    coneWidthScale: 0.84,
+    floorPoolPeak: 1.0,
+    rimAccentBoost: 0.64,
+    coreGlowPeak: 1.0,
+    angleOscillationDeg: 9.8,
+    showDustMotes: true,
+    showMythicHalo: true,
+    lockInFlashPeak: 1.0,
+  },
+};
+
+export function getTierSpotlightProfile(
+  tierId: SupplyCrateTierId
+): TierSpotlightVisualProfile {
+  return TIER_SPOTLIGHT_PROFILES[tierId] ?? TIER_SPOTLIGHT_PROFILES.t1;
+}
+
 const SPOTLIGHTS_T1_T2: readonly TierSpotlightBeamSpec[] = [
   { id: 'spot-0', angleDeg: 0, kind: 'fixed', staggerGroup: 0 },
 ] as const;
@@ -174,11 +268,12 @@ const SPOTLIGHTS_T5: readonly TierSpotlightBeamSpec[] = [
 ] as const;
 
 /**
- * Exact Tier Spotlight Rig counts & angles (`v0.16.8-alpha`):
- * - T1 & T2: 1 overhead spotlight (`0°`)
- * - T3: 3 spotlights (`0°`, `-45°`, `+45°`)
- * - T4: 5 spotlights `30°` apart (`-60°`, `-30°`, `0°`, `+30°`, `+60°`)
- * - T5: 5 spotlights (`-60°`, `-30°`, `0°`, `+30°`, `+60°`) + 2 wide-sweeping off-screen side spotlights
+ * Exact Tier Spotlight Rig counts & angles (`v0.17.2-alpha`):
+ * - T1: 1 subtle dim overhead wash (`0°`)
+ * - T2: 1 crisp overhead spotlight shaft (`0°`) + soft rim accent
+ * - T3: 3 spotlights — center top flare (`0°`) + 2 angled crossing side beams (`-45°`, `+45°`)
+ * - T4: 5 sweeping/intersecting volumetric shafts (`-60°`, `-30°`, `0°`, `+30°`, `+60°`) + pulsing core glow + motes
+ * - T5: 7 converging golden/prismatic light shafts (`5` overhead/angled + `2` wide sweepers) + rotating radial halo + lock-in flash
  */
 export function getTierSpotlightSpecs(
   tierId: SupplyCrateTierId

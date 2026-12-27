@@ -12,23 +12,25 @@ import {
 import {
   CRATE_AUDIO_CUES,
   CrateRevealPhase,
-  ROULETTE_BEAT_TICKS_MS,
   TierSpotlightBeamSpec,
   computeCrateBreakApartStage,
+  getTierSpotlightProfile,
   getTierSpotlightSpecs,
   isSpotlightBeamIgnited,
   sampleCrateAudioEnvelope,
   shouldTriggerCrateDrop,
 } from '../config/crateAudio';
 import {
+  CRATE_REEL_AUDIO_FADE_IN_MS,
+  CRATE_REEL_AUDIO_SKIP_FADE_MS,
   CRATE_REEL_LOCK_HOLD_MS,
   CRATE_REEL_PLAYBACK_RATE_MAX,
   CRATE_REEL_PROMOTE_MS,
   CrateRouletteStrip,
+  computeReelAudioGainEnvelope,
   computeReelCrossingIndex,
-  computeReelIntegratedAudioTimeMs,
   computeReelPlaybackRate,
-  computeReelSlotUnitsAtAudioTime,
+  computeReelSlotUnitsAtTime,
   computeReelVelocityNorm,
   generateCrateRouletteStrip,
 } from '../config/crateReel';
@@ -119,7 +121,6 @@ const TIER_BLAST_SCALE: Readonly<Record<SupplyCrateTierId, number>> = {
 const HIT_STOP_DURATION_MS = 48;
 const REVEAL_STAGE_DELAY_MS = 155;
 const SLAB_BOUNCE_RESTITUTION = 0.34;
-const REEL_TO_HERO_START_SCALE = 0.68;
 
 function readReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -314,11 +315,12 @@ function computeLiveSurfaceLighting(
   bassPunch: number,
   cavityGlow: number,
   sheenSweepX: number,
-  dipMultiplier: number
+  dipMultiplier: number,
+  rimAccentBoost = 0
 ): CrateSurfaceLightingFrame {
-  let topLight = 0.1;
-  let leftLight = 0.08;
-  let rightLight = 0.08;
+  let topLight = 0.08 + rimAccentBoost * 0.32;
+  let leftLight = 0.06 + rimAccentBoost * 0.24;
+  let rightLight = 0.06 + rimAccentBoost * 0.24;
   let totalLitBeams = 0;
 
   for (const beam of specs) {
@@ -370,12 +372,17 @@ function computeLiveSurfaceLighting(
   );
   const sheenOpacity = Math.min(
     0.92,
-    (0.14 + rms * 0.28 + high * 0.16 + sweeperCrossGlint * 0.36 + bassPunch * 0.18) *
+    (0.12 +
+      rimAccentBoost * 0.18 +
+      rms * 0.28 +
+      high * 0.16 +
+      sweeperCrossGlint * 0.36 +
+      bassPunch * 0.18) *
       dipMultiplier
   );
   const faceCastOpacity = Math.min(
     0.48,
-    (0.07 + totalLitBeams * 0.036 + rms * 0.13) * dipMultiplier
+    (0.06 + totalLitBeams * 0.036 + rms * 0.13) * dipMultiplier
   );
 
   return {
@@ -405,6 +412,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   onClose,
 }) => {
   const tierDef = SUPPLY_CRATE_TIER_BY_ID[result.tierId];
+  const tierProfile = getTierSpotlightProfile(result.tierId);
   const [phase, setPhase] = useState<CrateRevealPhase>('roulette');
   const [armLocked, setArmLocked] = useState(true);
   const [armedLedCount, setArmedLedCount] = useState(4);
@@ -414,7 +422,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   const [glowTierId, setGlowTierId] = useState<SupplyCrateTierId>('t1');
   const [buildBanner, setBuildBanner] = useState<string>('Decrypting Supply Reel…');
 
-  // Horizontal CS:GO Crate Reel state (`v0.16.10-alpha`)
+  // Horizontal CS:GO Crate Reel state (`v0.17.2-alpha`)
   const [reelStrip, setReelStrip] = useState<CrateRouletteStrip>(() =>
     generateCrateRouletteStrip({
       winningTierId: result.tierId,
@@ -439,6 +447,9 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   const [pillPop, setPillPop] = useState(false);
   const [burst, setBurst] = useState<BiomassOrbBurstRequest | null>(null);
 
+  const modalRootRef = useRef<HTMLDivElement | null>(null);
+  const popupFrameRef = useRef<HTMLDivElement | null>(null);
+  const topTierPillRef = useRef<HTMLDivElement | null>(null);
   const crate3dRef = useRef<IndustrialCrate3DHandle | null>(null);
   const crateReelRef = useRef<CrateReelStripHandle | null>(null);
   const stageCenterRef = useRef<HTMLDivElement | null>(null);
@@ -487,7 +498,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     cancelRaf();
     setBurst(null);
     const audio = getSharedAudio();
-    audio.stopAllCrateAudio(0);
+    audio.stopAllCrateAudio(60);
     audio.clearMediaSessionState();
     audio.setCrateAudioDucking(false);
     audio.playMenuModal(false);
@@ -514,7 +525,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
   const handleSkip = useCallback(() => {
     if (phase === 'revealed') {
       const audio = getSharedAudio();
-      audio.stopAllCrateAudio(0);
+      audio.stopAllCrateAudio(CRATE_REEL_AUDIO_SKIP_FADE_MS);
       audio.clearMediaSessionState();
       return;
     }
@@ -522,7 +533,8 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     clearTimers();
     cancelRaf();
     const audio = getSharedAudio();
-    audio.stopAllCrateAudio(0);
+    // Fast ~80ms smooth ramp to 0 before stopping so SKIP >> never clicks or pops
+    audio.stopAllCrateAudio(CRATE_REEL_AUDIO_SKIP_FADE_MS);
     audio.clearMediaSessionState();
     audio.playSelect();
     getSharedHaptics().uiTap();
@@ -533,12 +545,23 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     setGlowTierId(result.tierId);
     setShearBurstStage(0);
 
+    if (popupFrameRef.current) {
+      popupFrameRef.current.style.borderColor = tierDef.cssBorderVar;
+    }
+    if (topTierPillRef.current) {
+      topTierPillRef.current.style.borderColor = tierDef.cssBorderVar;
+      topTierPillRef.current.style.backgroundColor = tierDef.cssSoftVar;
+      topTierPillRef.current.style.color = tierDef.cssVar;
+    }
+
     const specs = getTierSpotlightSpecs(result.tierId);
     const settledBeams: Record<string, number> = {};
     const settledScaleY: Record<string, number> = {};
+    const settledScaleX: Record<string, number> = {};
     for (const b of specs) {
-      settledBeams[b.id] = 0.88;
+      settledBeams[b.id] = tierProfile.peakBeamOpacity * 0.92;
       settledScaleY[b.id] = 1;
+      settledScaleX[b.id] = tierProfile.coneWidthScale;
     }
     const settledSlabs: Partial<Record<CrateSlabFaceId, string>> = {};
     for (const face of ALL_CRATE_FACES) {
@@ -550,29 +573,38 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       slabTransforms: settledSlabs,
       disableSlabTransition: true,
       coreOpacity: 0,
+      glowTierColor: tierDef.cssVar,
       beamOpacities: settledBeams,
       beamScaleY: settledScaleY,
-      sweeperLeftDeg: -45,
-      sweeperRightDeg: 45,
-      floorPoolOpacity: 0.9,
+      beamScaleX: settledScaleX,
+      sweeperLeftDeg: -42,
+      sweeperRightDeg: 42,
+      floorPoolOpacity: tierProfile.floorPoolPeak,
       floorPoolScale: 1.04,
+      tierCoreGlowOpacity: tierProfile.coreGlowPeak * 0.86,
+      tierCoreGlowScale: 1.04,
+      mythicHaloOpacity: tierProfile.showMythicHalo ? 0.88 : 0,
+      mythicHaloAngleDeg: 18,
+      mythicHaloScale: 1.02,
+      lockInFlashOpacity: 0,
       lighting: computeLiveSurfaceLighting(
         specs,
         settledBeams,
-        -45,
-        45,
-        0.55,
-        0.4,
-        0.35,
+        -42,
+        42,
+        0.5,
+        0.38,
+        0.32,
         0,
         0.45,
         12,
-        1
+        1,
+        tierProfile.rimAccentBoost
       ),
     });
 
     setPhase('revealed');
-  }, [clearTimers, cancelRaf, phase, result.tierId]);
+  }, [clearTimers, cancelRaf, phase, result.tierId, tierDef, tierProfile]);
 
   // Strict background / visibilitychange / pagehide crate audio & MediaSession teardown
   useEffect(() => {
@@ -679,7 +711,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     }
   }, [phase, biomassAfterRoll, result, fireBiomassBurst]);
 
-  // Unified 60fps Audio-Clock-Driven Horizontal Reel -> Hero Promotion -> Ballistic Physics Controller
+  // Unified 60fps Continuous Eased Reel -> Tiered Volumetric Spotlights -> Ballistic Physics Controller
   useEffect(() => {
     const audio = getSharedAudio();
     audio.unlockFromGesture();
@@ -688,6 +720,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     const reducedMotion = readReducedMotion();
     const revealCue = CRATE_AUDIO_CUES.reveals[result.tierId];
     const winningTierRank = tierIdToRank(result.tierId);
+    const profile = getTierSpotlightProfile(result.tierId);
 
     const nextStrip = generateCrateRouletteStrip({
       winningTierId: result.tierId,
@@ -697,7 +730,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     });
     const startSlotTier = nextStrip.slots[nextStrip.startIndex]?.tierId ?? 't1';
 
-    // Pre-decode Web Audio roulette buffer + pre-buffer rolled rarity reveal track only
+    // Pre-decode Web Audio roulette buffer + pre-buffer rolled rarity reveal track
     audio.preloadRouletteReelBuffer(CRATE_AUDIO_CUES.roulette.src);
     audio.preloadCrateClip(revealCue.src);
 
@@ -714,7 +747,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     setReelReticleLocked(false);
     setReelHideWinnerSlot(false);
 
-    // Start directly in horizontal scrolling reel (0ms dead wait, zero opening boom)
+    // Start directly in horizontal scrolling reel (0ms dead wait)
     setPhase('roulette');
     setArmLocked(true);
     setArmedLedCount(4);
@@ -731,12 +764,10 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
     const rouletteStartWallMs = performance.now();
     let lastFrameWallMs = rouletteStartWallMs;
-    let maxObservedAudioPosMs = 0;
-    let rouletteBeatTickCursor = 0;
-    let rouletteBeatFlash = 0;
     let lastCrossedSlotIdx = nextStrip.startIndex;
-    let lastRenderedWindowIdx = nextStrip.startIndex;
+    let currentCrossedTierId: SupplyCrateTierId = startSlotTier;
     let reticlePulse = 0;
+    let lockInFlashPulse = 0;
     let landedSlotUnits = nextStrip.winningIndex;
 
     let reelLockStartWallMs = 0;
@@ -755,12 +786,15 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     let bounceDustDispatched = false;
     let slabBodies: SlabBallisticBody[] = [];
 
-    // Single roll audio source only (`crate_roulette.mp3` at 1.0x speed, zero layered synthetic ticks)
+    // Single roll audio voice (`crate_roulette.mp3`) with 90ms fade-in, 1.0x -> 0.66x deceleration, and 520ms tail fade-out
     rouletteBedHandle = audio.startDeceleratingRouletteBed(
       CRATE_AUDIO_CUES.roulette.src,
       CRATE_REEL_PLAYBACK_RATE_MAX,
-      0.78
+      0.78,
+      CRATE_REEL_AUDIO_FADE_IN_MS
     );
+
+    const specs = getTierSpotlightSpecs(result.tierId);
 
     const tick = (now: number) => {
       if (disposed || skippedRef.current) return;
@@ -778,36 +812,17 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         const elapsed = now - rouletteStartWallMs;
         const tNorm = Math.min(1, elapsed / Math.max(1, nextStrip.durationMs));
         const velNorm = computeReelVelocityNorm(tNorm);
+
+        // Smoothly decelerate `crate_roulette.mp3` (`1.00x -> 0.66x`) & apply 90ms fade-in / 520ms tail fade-out
         const playbackRate = computeReelPlaybackRate(tNorm);
+        const gainEnv = computeReelAudioGainEnvelope(elapsed, nextStrip.durationMs);
         rouletteBedHandle?.setPlaybackRate(playbackRate);
+        rouletteBedHandle?.setGainEnvelope(gainEnv);
 
-        // Lock reel travel directly to the live audio clock (`getCurrentAudioTimeMs()`) so visual crossings and audio ticks never drift
-        const fallbackAudioMs = computeReelIntegratedAudioTimeMs(
-          elapsed,
-          nextStrip.durationMs,
-          nextStrip.audioStopMs
-        );
-        const liveAudioMs = rouletteBedHandle?.getCurrentAudioTimeMs() ?? 0;
-        const rawAudioMs = liveAudioMs > 5 ? liveAudioMs : fallbackAudioMs;
-        maxObservedAudioPosMs = Math.max(
-          maxObservedAudioPosMs,
-          Math.min(nextStrip.audioStopMs, rawAudioMs)
-        );
-        const audioPosMs = maxObservedAudioPosMs;
-
-        const env = sampleCrateAudioEnvelope('roulette', audioPosMs);
-        while (
-          rouletteBeatTickCursor < ROULETTE_BEAT_TICKS_MS.length &&
-          audioPosMs >= ROULETTE_BEAT_TICKS_MS[rouletteBeatTickCursor]
-        ) {
-          rouletteBeatTickCursor++;
-          rouletteBeatFlash = 1;
-        }
-        rouletteBeatFlash = Math.max(0, rouletteBeatFlash - dt * 6.5);
-
-        const slotUnits = computeReelSlotUnitsAtAudioTime(
+        // Pure continuous rAF-eased position (zero MP3 envelope or beat-tick coupling!)
+        const slotUnits = computeReelSlotUnitsAtTime(
           nextStrip,
-          audioPosMs,
+          elapsed,
           reelMetrics.widthToStrideRatio
         );
 
@@ -819,14 +834,20 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           lastCrossedSlotIdx = crossingIdx;
           reticlePulse = 1;
           const crossedSlot = nextStrip.slots[crossingIdx];
-          const crossedTierId = crossedSlot?.tierId ?? 't1';
-          setReelReticleTierId(crossedTierId);
-          setGlowTierId(crossedTierId);
-          if (crossingIdx !== lastRenderedWindowIdx) {
-            lastRenderedWindowIdx = crossingIdx;
-            setReelWindowIndex(crossingIdx);
+          currentCrossedTierId = crossedSlot?.tierId ?? 't1';
+          const crossedDef = SUPPLY_CRATE_TIER_BY_ID[currentCrossedTierId];
+
+          // Imperatively tint modal border & top pill via DOM refs — ZERO React re-renders during the 60fps spin!
+          if (popupFrameRef.current) {
+            popupFrameRef.current.style.borderColor = crossedDef.cssBorderVar;
           }
-          if (velNorm < 0.26) {
+          if (topTierPillRef.current) {
+            topTierPillRef.current.style.borderColor = crossedDef.cssBorderVar;
+            topTierPillRef.current.style.backgroundColor = crossedDef.cssSoftVar;
+            topTierPillRef.current.style.color = crossedDef.cssVar;
+          }
+
+          if (velNorm < 0.24) {
             getSharedHaptics().uiTap();
           }
         } else {
@@ -835,39 +856,75 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
         crateReelRef.current?.updateFrame({
           slotUnits,
-          reticlePulse: Math.max(reticlePulse, rouletteBeatFlash * 0.42),
+          reticlePulse,
+          reticleTierId: currentCrossedTierId,
         });
 
-        const spotOp = Math.min(
-          0.94,
-          0.52 + env.rms * 0.24 + (1 - velNorm) * 0.14 + rouletteBeatFlash * 0.1
-        );
+        // Ramp volumetric spotlights gently during final deceleration (`tNorm: 0.70 -> 1.0`)
+        const finalTailRamp = Math.max(0, Math.min(1, (tNorm - 0.7) / 0.3));
+        const activeTintVar =
+          finalTailRamp > 0.35
+            ? tierDef.cssVar
+            : SUPPLY_CRATE_TIER_BY_ID[currentCrossedTierId].cssVar;
+        const beamOps: Record<string, number> = {};
+        const beamScaleX: Record<string, number> = {};
+        const beamScaleY: Record<string, number> = {};
+        for (const b of specs) {
+          if (b.staggerGroup === 0) {
+            beamOps[b.id] =
+              0.24 + finalTailRamp * (profile.peakBeamOpacity * 0.85 - 0.24);
+            beamScaleY[b.id] = 1;
+          } else {
+            beamOps[b.id] =
+              finalTailRamp * profile.peakBeamOpacity * (b.staggerGroup === 1 ? 0.55 : 0.34);
+            beamScaleY[b.id] = 0.9 + finalTailRamp * 0.1;
+          }
+          beamScaleX[b.id] = profile.coneWidthScale;
+        }
+
         crate3dRef.current?.updateFrame({
           cubeTransform:
             'translate3d(0px, 0px, 0) scale(0.001) rotateX(-22.00deg) rotateY(32.00deg) rotateZ(0.00deg)',
           slabTransforms: buildClampedSlabTransforms(halfPx, 0.4, 0),
           disableSlabTransition: true,
           coreOpacity: 0,
-          beamOpacities: { 'spot-0': spotOp },
-          beamScaleY: { 'spot-0': 1 },
-          floorPoolOpacity: spotOp * 0.9,
-          floorPoolScale: 0.98 + Math.max(reticlePulse, rouletteBeatFlash) * 0.08 + env.low * 0.05,
+          glowTierColor: activeTintVar,
+          beamOpacities: beamOps,
+          beamScaleX,
+          beamScaleY,
+          sweeperLeftDeg: -42,
+          sweeperRightDeg: 42,
+          floorPoolOpacity: 0.24 + finalTailRamp * (profile.floorPoolPeak * 0.8 - 0.24),
+          floorPoolScale: 0.96 + reticlePulse * 0.06,
+          tierCoreGlowOpacity: finalTailRamp * profile.coreGlowPeak * 0.45,
+          tierCoreGlowScale: 0.9 + finalTailRamp * 0.12,
+          mythicHaloOpacity: profile.showMythicHalo ? finalTailRamp * 0.42 : 0,
+          mythicHaloAngleDeg: elapsed * 0.014,
+          mythicHaloScale: 0.88 + finalTailRamp * 0.1,
+          lockInFlashOpacity: 0,
         });
 
-        if (audioPosMs >= nextStrip.audioStopMs || tNorm >= 1) {
-          // Stage 3A: Lock-In Beat (~240ms) — halt on winning crate, fade & release roulette bed, center sub-offset
-          landedSlotUnits = computeReelSlotUnitsAtAudioTime(
-            nextStrip,
-            nextStrip.audioStopMs,
-            reelMetrics.widthToStrideRatio
-          );
-          rouletteBedHandle?.stop(CRATE_AUDIO_CUES.roulette.fadeOutMs);
+        if (tNorm >= 1) {
+          // Lock-In Beat (~240ms) — gainEnv is already at 0.0, cleanly release audio node & fire lock-in flash
+          landedSlotUnits = slotUnits;
+          rouletteBedHandle?.stop(40);
           rouletteBedHandle = null;
           getSharedHaptics().place();
 
           stage = 'reel-lock';
           reelLockStartWallMs = now;
           reticlePulse = 1;
+          lockInFlashPulse = profile.lockInFlashPeak;
+
+          if (popupFrameRef.current) {
+            popupFrameRef.current.style.borderColor = tierDef.cssBorderVar;
+          }
+          if (topTierPillRef.current) {
+            topTierPillRef.current.style.borderColor = tierDef.cssBorderVar;
+            topTierPillRef.current.style.backgroundColor = tierDef.cssSoftVar;
+            topTierPillRef.current.style.color = tierDef.cssVar;
+          }
+
           setReelWindowIndex(nextStrip.winningIndex);
           setReelReticleTierId(result.tierId);
           setReelReticleLocked(true);
@@ -882,11 +939,29 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         const centeredUnits =
           landedSlotUnits + (nextStrip.winningIndex - landedSlotUnits) * easeLock;
         reticlePulse = Math.max(0.35, 1 - pLock * 0.65);
+        lockInFlashPulse = Math.max(0, lockInFlashPulse - dt * 2.8);
 
         crateReelRef.current?.updateFrame({
           slotUnits: centeredUnits,
           reticlePulse,
+          reticleTierId: result.tierId,
+          reticleLocked: true,
         });
+
+        const beamOps: Record<string, number> = {};
+        const beamScaleX: Record<string, number> = {};
+        const beamScaleY: Record<string, number> = {};
+        for (const b of specs) {
+          const groupFactor =
+            b.staggerGroup === 0
+              ? 0.92
+              : b.staggerGroup === 1
+                ? 0.58 + easeLock * 0.24
+                : 0.36 + easeLock * 0.34;
+          beamOps[b.id] = profile.peakBeamOpacity * groupFactor;
+          beamScaleX[b.id] = profile.coneWidthScale;
+          beamScaleY[b.id] = 1;
+        }
 
         crate3dRef.current?.updateFrame({
           cubeTransform:
@@ -894,10 +969,21 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           slabTransforms: buildClampedSlabTransforms(halfPx, 0.9, 0),
           disableSlabTransition: true,
           coreOpacity: 0.72,
-          beamOpacities: { 'spot-0': 0.82 },
-          beamScaleY: { 'spot-0': 1 },
-          floorPoolOpacity: 0.82,
-          floorPoolScale: 1.01,
+          glowTierColor: tierDef.cssVar,
+          beamOpacities: beamOps,
+          beamScaleX,
+          beamScaleY,
+          sweeperLeftDeg: -42,
+          sweeperRightDeg: 42,
+          floorPoolOpacity: profile.floorPoolPeak * 0.9,
+          floorPoolScale: 1.02,
+          tierCoreGlowOpacity: profile.coreGlowPeak * (0.55 + easeLock * 0.25),
+          tierCoreGlowScale: 0.98 + easeLock * 0.08,
+          mythicHaloOpacity: profile.showMythicHalo ? 0.55 + easeLock * 0.25 : 0,
+          mythicHaloAngleDeg: (now - rouletteStartWallMs) * 0.016,
+          mythicHaloScale: 0.96 + easeLock * 0.06,
+          lockInFlashOpacity: lockInFlashPulse,
+          lockInFlashScale: 0.85 + (1 - pLock) * 0.1 + pLock * 0.55,
         });
 
         if (pLock >= 1) {
@@ -909,6 +995,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         const promElapsed = now - reelPromoteStartWallMs;
         const pProm = Math.min(1, promElapsed / Math.max(1, promoteDurMs));
         const easeProm = 1 - Math.pow(1 - pProm, 2.8);
+        lockInFlashPulse = Math.max(0, lockInFlashPulse - dt * 3.0);
 
         crateReelRef.current?.updateFrame({
           slotUnits: nextStrip.winningIndex,
@@ -917,7 +1004,6 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           reticlePulse: 0,
         });
 
-        // Dynamic live pixel ratio from responsive `--reel-crate-size` -> `--crate-size` (zero resize jump on 390x844 or 1280px+)
         const liveStartScale = Math.max(
           0.45,
           Math.min(0.85, reelMetrics.crateWidthPx / Math.max(1, halfPx * 2))
@@ -926,13 +1012,15 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         const heroScale =
           liveStartScale + (targetEndScale - liveStartScale) * easeProm;
         const gap = 0.8 + easeProm * 1.2;
-        const specs = getTierSpotlightSpecs(result.tierId);
+
         const beamOps: Record<string, number> = {};
-        const beamScales: Record<string, number> = {};
+        const beamScaleX: Record<string, number> = {};
+        const beamScaleY: Record<string, number> = {};
         for (const b of specs) {
-          const isCenter = b.staggerGroup === 0;
-          beamOps[b.id] = isCenter ? 0.82 + easeProm * 0.1 : 0;
-          beamScales[b.id] = isCenter ? 1 : 0.88;
+          const factor = b.staggerGroup === 0 ? 0.95 : 0.72 + easeProm * 0.22;
+          beamOps[b.id] = profile.peakBeamOpacity * factor;
+          beamScaleX[b.id] = profile.coneWidthScale;
+          beamScaleY[b.id] = 1;
         }
 
         crate3dRef.current?.updateFrame({
@@ -940,27 +1028,37 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           slabTransforms: buildClampedSlabTransforms(halfPx, gap, 0),
           disableSlabTransition: true,
           coreOpacity: 0.74,
+          glowTierColor: tierDef.cssVar,
           beamOpacities: beamOps,
-          beamScaleY: beamScales,
-          floorPoolOpacity: 0.82 + easeProm * 0.08,
+          beamScaleX,
+          beamScaleY,
+          sweeperLeftDeg: -42,
+          sweeperRightDeg: 42,
+          floorPoolOpacity: profile.floorPoolPeak * (0.9 + easeProm * 0.1),
           floorPoolScale: 0.96 + easeProm * 0.06,
+          tierCoreGlowOpacity: profile.coreGlowPeak * (0.75 + easeProm * 0.15),
+          tierCoreGlowScale: 1.0 + easeProm * 0.06,
+          mythicHaloOpacity: profile.showMythicHalo ? 0.76 + easeProm * 0.16 : 0,
+          mythicHaloAngleDeg: (now - rouletteStartWallMs) * 0.018,
+          mythicHaloScale: 1.0 + easeProm * 0.05,
+          lockInFlashOpacity: lockInFlashPulse,
           lighting: computeLiveSurfaceLighting(
             specs,
             beamOps,
-            -45,
-            45,
+            -42,
+            42,
             0.35,
             0.25,
             0.2,
             0,
             0.26,
             -40 + easeProm * 36,
-            1
+            1,
+            profile.rimAccentBoost
           ),
         });
 
         if (pProm >= 1) {
-          // Stage 4: Frame 0 of Rarity Music -> Snappy T1/T2 Chime or T3-T5 Build-Up Choreography!
           setReelVisible(false);
           revealHandle = audio.playCrateClip(revealCue.src, {
             volumeScale: 0.95,
@@ -1030,12 +1128,12 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         }
 
         if (shouldTriggerCrateDrop(result.tierId, elapsedMs)) {
-          // Exact Audio-Synced Drop -> 48ms Hit-Stop + 60fps Ballistic 3D Slab Launch!
           stage = 'detonating';
           detonationStartWallMs = now;
           revealStageDispatched = false;
           bounceDustDispatched = false;
           slabBodies = createInitialBallisticSlabs(halfPx, bStage.seamGapPx, result.tierId);
+          lockInFlashPulse = profile.lockInFlashPeak * 0.85;
           setShearBurstStage(4);
           setBounceDustKey((k) => k + 1);
           setPhase('detonating');
@@ -1046,30 +1144,44 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             ? Math.max(0.14, 1 - bStage.fakeoutDipDepth * 0.84)
             : 1;
 
-          const specs = getTierSpotlightSpecs(result.tierId);
           const beamOps: Record<string, number> = {};
-          const beamScales: Record<string, number> = {};
+          const beamScaleX: Record<string, number> = {};
+          const beamScaleY: Record<string, number> = {};
+          const beamAngles: Record<string, number> = {};
           const spotlightPhase: CrateRevealPhase = stage === 'locked' ? 'locked' : 'building';
-          for (const beam of specs) {
+          const sweepPhase = elapsedMs * 0.0024;
+          const oscAmp = reducedMotion
+            ? 0
+            : bStage.inFakeoutDip
+              ? profile.angleOscillationDeg * 0.25
+              : profile.angleOscillationDeg;
+
+          for (let i = 0; i < specs.length; i++) {
+            const beam = specs[i];
             const ignited = isSpotlightBeamIgnited(beam, spotlightPhase, bStage.progress);
             const rawOp = !ignited
-              ? 0
+              ? 0.22 * profile.peakBeamOpacity * dipLightMult
               : Math.min(
                   1,
-                  (0.68 +
-                    bStage.rms * 0.24 +
-                    bStage.low * 0.14 +
-                    switchImpulse * 0.24) *
+                  profile.peakBeamOpacity *
+                    (0.76 +
+                      bStage.rms * 0.2 +
+                      bStage.low * 0.12 +
+                      switchImpulse * 0.2) *
                     dipLightMult
                 );
             beamOps[beam.id] = rawOp;
-            beamScales[beam.id] = ignited ? 1 : 0.88;
+            beamScaleX[beam.id] = profile.coneWidthScale;
+            beamScaleY[beam.id] = ignited ? 1 : 0.92;
+            if (beam.kind === 'fixed' && beam.angleDeg !== 0 && oscAmp > 0) {
+              beamAngles[beam.id] =
+                beam.angleDeg + Math.sin(sweepPhase + i * 0.9) * oscAmp;
+            }
           }
 
-          const sweepPhase = elapsedMs * 0.0024;
-          const sweepAmp = reducedMotion ? 0 : bStage.inFakeoutDip ? 3.5 : 17;
-          const sweeperLeftDeg = -45 + Math.sin(sweepPhase) * sweepAmp;
-          const sweeperRightDeg = 45 + Math.sin(sweepPhase + 1.15) * sweepAmp;
+          const sweepAmp = reducedMotion ? 0 : bStage.inFakeoutDip ? 3.5 : 15;
+          const sweeperLeftDeg = -42 + Math.sin(sweepPhase) * sweepAmp;
+          const sweeperRightDeg = 42 + Math.sin(sweepPhase + 1.15) * sweepAmp;
 
           const recoilDropY = reducedMotion
             ? 0
@@ -1091,6 +1203,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
               : Math.sin(sweepPhase * 1.35) * 48 + bStage.high * 12;
 
           const corePulse = 1 + bStage.low * 0.06 + bStage.bassPunch * 0.08;
+          const chargeBoost = 0.72 + bStage.progress * 0.38;
 
           crate3dRef.current?.updateFrame({
             cubeTransform: `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0) scale(${zoom.toFixed(3)}) rotateX(${(-22 + sy * 0.35).toFixed(2)}deg) rotateY(${(32 + sx * 0.42).toFixed(2)}deg) rotateZ(${(srot * 0.28).toFixed(2)}deg)`,
@@ -1102,15 +1215,32 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             disableSlabTransition: true,
             coreTransform: `scale3d(${corePulse.toFixed(3)}, ${corePulse.toFixed(3)}, ${corePulse.toFixed(3)})`,
             coreOpacity: Math.min(1, 0.74 + bStage.crackGlow * 0.26),
+            glowTierColor: tierDef.cssVar,
             beamOpacities: beamOps,
-            beamScaleY: beamScales,
+            beamScaleX,
+            beamScaleY,
+            beamAnglesDeg: beamAngles,
             sweeperLeftDeg,
             sweeperRightDeg,
             floorPoolOpacity: Math.min(
               1,
-              (0.76 + bStage.rms * 0.2 + switchImpulse * 0.16) * dipLightMult
+              profile.floorPoolPeak *
+                (0.84 + bStage.rms * 0.16 + switchImpulse * 0.14) *
+                dipLightMult
             ),
             floorPoolScale: 1 + bStage.low * 0.12 + bStage.bassPunch * 0.08,
+            tierCoreGlowOpacity: Math.min(
+              1,
+              profile.coreGlowPeak * chargeBoost * dipLightMult
+            ),
+            tierCoreGlowScale:
+              0.98 + bStage.progress * 0.18 + bStage.bassPunch * 0.1,
+            mythicHaloOpacity: profile.showMythicHalo
+              ? Math.min(1, (0.78 + bStage.progress * 0.22) * dipLightMult)
+              : 0,
+            mythicHaloAngleDeg: (now - rouletteStartWallMs) * 0.026,
+            mythicHaloScale: 1.0 + bStage.progress * 0.14,
+            lockInFlashOpacity: 0,
             lighting: computeLiveSurfaceLighting(
               specs,
               beamOps,
@@ -1122,7 +1252,8 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
               Math.max(bStage.bassPunch, switchImpulse * 0.8),
               bStage.crackGlow,
               sheenX,
-              dipLightMult
+              dipLightMult,
+              profile.rimAccentBoost
             ),
           });
         }
@@ -1131,21 +1262,40 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       if (stage === 'detonating' || stage === 'revealed') {
         const detAgeMs = now - detonationStartWallMs;
         const hitStopMs = reducedMotion ? 0 : HIT_STOP_DURATION_MS;
-        const specs = getTierSpotlightSpecs(result.tierId);
         const postDropElapsed = revealHandle?.isPlaying()
           ? revealHandle.getCurrentTimeMs()
           : revealCue.dropRevealMs + detAgeMs;
         const env = sampleCrateAudioEnvelope(result.tierId, postDropElapsed);
+        lockInFlashPulse = Math.max(0, lockInFlashPulse - dt * 2.6);
 
         const beamOps: Record<string, number> = {};
-        const beamScales: Record<string, number> = {};
-        const settleFade = Math.max(0.84, 1 - Math.min(1, detAgeMs / 900) * 0.14);
-        for (const beam of specs) {
-          beamOps[beam.id] = Math.min(1, settleFade + env.rms * 0.12);
-          beamScales[beam.id] = 1;
+        const beamScaleX: Record<string, number> = {};
+        const beamScaleY: Record<string, number> = {};
+        const beamAngles: Record<string, number> = {};
+        const settleFade = Math.max(0.88, 1 - Math.min(1, detAgeMs / 900) * 0.1);
+        const oscAmp = reducedMotion ? 0 : profile.angleOscillationDeg * 0.72;
+        const oscPhase = now * 0.0017;
+
+        for (let i = 0; i < specs.length; i++) {
+          const beam = specs[i];
+          beamOps[beam.id] = Math.min(
+            1,
+            profile.peakBeamOpacity * (settleFade + env.rms * 0.1)
+          );
+          beamScaleX[beam.id] = profile.coneWidthScale;
+          beamScaleY[beam.id] = 1;
+          if (beam.kind === 'fixed' && beam.angleDeg !== 0 && oscAmp > 0) {
+            beamAngles[beam.id] =
+              beam.angleDeg + Math.sin(oscPhase + i * 0.95) * oscAmp;
+          }
         }
-        const sweeperLeftDeg = reducedMotion ? -45 : -45 + Math.sin(now * 0.0018) * 11;
-        const sweeperRightDeg = reducedMotion ? 45 : 45 + Math.sin(now * 0.0018 + 1.1) * 11;
+        const sweeperLeftDeg = reducedMotion
+          ? -42
+          : -42 + Math.sin(now * 0.0018) * 10;
+        const sweeperRightDeg = reducedMotion
+          ? 42
+          : 42 + Math.sin(now * 0.0018 + 1.1) * 10;
+        const corePulse = 0.5 + 0.5 * Math.sin(now * 0.0032);
 
         if (reducedMotion) {
           const settledSlabs: Partial<Record<CrateSlabFaceId, string>> = {};
@@ -1158,12 +1308,20 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             slabTransforms: settledSlabs,
             disableSlabTransition: true,
             coreOpacity: 0,
+            glowTierColor: tierDef.cssVar,
             beamOpacities: beamOps,
-            beamScaleY: beamScales,
+            beamScaleX,
+            beamScaleY,
             sweeperLeftDeg,
             sweeperRightDeg,
-            floorPoolOpacity: 0.9,
+            floorPoolOpacity: profile.floorPoolPeak,
             floorPoolScale: 1.04,
+            tierCoreGlowOpacity: profile.coreGlowPeak * 0.85,
+            tierCoreGlowScale: 1.02,
+            mythicHaloOpacity: profile.showMythicHalo ? 0.88 : 0,
+            mythicHaloAngleDeg: 0,
+            mythicHaloScale: 1.02,
+            lockInFlashOpacity: 0,
             lighting: computeLiveSurfaceLighting(
               specs,
               beamOps,
@@ -1175,7 +1333,8 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
               env.bassPunch,
               0.42,
               10,
-              1
+              1,
+              profile.rimAccentBoost
             ),
           });
           stage = 'revealed';
@@ -1263,17 +1422,35 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             ? 1.07
             : 1 + Math.exp(-flightAge / 180) * 0.055;
 
+        const keepPedestalAnimating =
+          !allResting ||
+          !revealStageDispatched ||
+          lockInFlashPulse > 0.01 ||
+          profile.angleOscillationDeg > 0 ||
+          profile.showMythicHalo ||
+          profile.coreGlowPeak >= 0.5;
+
         crate3dRef.current?.updateFrame({
           cubeTransform: `translate3d(0px, 0px, 0) scale(${blastCameraKick.toFixed(3)}) rotateX(-22.00deg) rotateY(32.00deg) rotateZ(0.00deg)`,
-          slabTransforms,
+          slabTransforms: !allResting ? slabTransforms : undefined,
           disableSlabTransition: true,
           coreOpacity,
+          glowTierColor: tierDef.cssVar,
           beamOpacities: beamOps,
-          beamScaleY: beamScales,
+          beamScaleX,
+          beamScaleY,
+          beamAnglesDeg: beamAngles,
           sweeperLeftDeg,
           sweeperRightDeg,
-          floorPoolOpacity: Math.min(1, 0.88 + env.rms * 0.12),
-          floorPoolScale: 1.04 + env.low * 0.08,
+          floorPoolOpacity: Math.min(1, profile.floorPoolPeak * (0.92 + env.rms * 0.08)),
+          floorPoolScale: 1.02 + corePulse * 0.04 + env.low * 0.05,
+          tierCoreGlowOpacity: profile.coreGlowPeak * (0.78 + corePulse * 0.18),
+          tierCoreGlowScale: 1.0 + corePulse * 0.08,
+          mythicHaloOpacity: profile.showMythicHalo ? 0.84 + corePulse * 0.12 : 0,
+          mythicHaloAngleDeg: (now - rouletteStartWallMs) * 0.02,
+          mythicHaloScale: 1.02 + corePulse * 0.04,
+          lockInFlashOpacity: lockInFlashPulse,
+          lockInFlashScale: 1.0 + (1 - lockInFlashPulse) * 0.45,
           lighting: computeLiveSurfaceLighting(
             specs,
             beamOps,
@@ -1285,11 +1462,12 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             env.bassPunch,
             0.48,
             Math.sin(now * 0.002) * 32,
-            1
+            1,
+            profile.rimAccentBoost
           ),
         });
 
-        if (allResting && revealStageDispatched) {
+        if (!keepPedestalAnimating) {
           return;
         }
       }
@@ -1312,7 +1490,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     result,
     adminMode,
     adminCrateTestConfig,
-    tierDef.rarity,
+    tierDef,
     biomassAfterRoll,
     clearTimers,
     cancelRaf,
@@ -1343,6 +1521,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
   return (
     <div
+      ref={modalRootRef}
       data-testid="crate-reveal-modal"
       data-phase={phase}
       style={{ '--crate-glow': tierDef.cssVar } as React.CSSProperties}
@@ -1360,22 +1539,24 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         onComplete={handleBurstComplete}
       />
 
-      {/* Centered Pop-Up Modal Window (Underlying Active Screen Stays Visible as Dimmed Bezel) */}
+      {/* Centered Pop-Up Modal Window — zero horizontal padding on outer frame so reel & edge fades run 100% full-bleed! */}
       <div
+        ref={popupFrameRef}
         data-testid="crate-reveal-popup"
         onClick={(e) => e.stopPropagation()}
         style={{ borderColor: activeTierDisplay.cssBorderVar }}
-        className="sf-crate-popup-frame sf-crate-reveal-backdrop w-full max-w-[366px] sm:max-w-[580px] rounded-2xl border-2 shadow-2xl flex flex-col justify-between p-3 sm:p-4 gap-2"
+        className="sf-crate-popup-frame sf-crate-reveal-backdrop w-full max-w-[366px] sm:max-w-[580px] rounded-2xl border-2 shadow-2xl flex flex-col justify-between py-3 sm:py-4 px-0 gap-2"
       >
         {/* Pop-Up Top Bar: Tier Pill + Live Biomass Counter + SKIP >> / Close */}
-        <div className="flex items-center justify-between gap-2 w-full z-20 shrink-0">
+        <div className="flex items-center justify-between gap-2 w-full z-20 shrink-0 px-3 sm:px-4">
           <div
+            ref={topTierPillRef}
             style={{
               borderColor: activeTierDisplay.cssBorderVar,
               backgroundColor: activeTierDisplay.cssSoftVar,
               color: activeTierDisplay.cssVar,
             }}
-            className="inline-flex items-center gap-1.5 px-2.5 min-h-[38px] rounded-xl border text-[11px] sm:text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors duration-200 truncate"
+            className="inline-flex items-center gap-1.5 px-2.5 min-h-[38px] rounded-xl border text-[11px] sm:text-xs font-extrabold uppercase tracking-wider shadow-sm transition-colors duration-150 truncate"
           >
             <Package className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">
@@ -1422,7 +1603,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
           </div>
         </div>
 
-        {/* Pop-Up In-Scene 3D Stage (Horizontal CS:GO Reel -> Hero Promotion -> 6-Slab Ballistic Explosion) */}
+        {/* Full-Bleed Pop-Up In-Scene 3D Stage (0% -> 100% flush to modal inner rounded border) */}
         <div
           onClick={phase !== 'revealed' ? handleSkip : undefined}
           className={`flex-1 flex flex-col items-center justify-center w-full py-1 relative z-10 ${
@@ -1431,9 +1612,10 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         >
           <div
             ref={stageCenterRef}
+            data-testid="crate-fullbleed-stage"
             className="sf-crate-popup-stage relative w-full flex items-center justify-center"
           >
-            {/* Virtualized CS:GO Horizontal 3D Crate Strip (Left -> Right, unmounts cleanly after Hero Promotion) */}
+            {/* Full-Bleed Horizontal 3D Crate Strip (Left -> Right, unmounts cleanly after Hero Promotion) */}
             {reelVisible && (
               <CrateReelStrip
                 ref={crateReelRef}
@@ -1513,7 +1695,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
           {/* Readout Strip Below Rubble */}
           {phase !== 'revealed' ? (
-            <div className="mt-1.5 text-center space-y-0.5 z-20">
+            <div className="mt-1.5 text-center space-y-0.5 z-20 px-3 sm:px-4">
               <p className="font-display text-lg sm:text-xl font-extrabold uppercase tracking-wide text-[var(--sf-text)] leading-tight">
                 {buildBanner}
               </p>
@@ -1522,7 +1704,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
               </p>
             </div>
           ) : (
-            <div className="mt-1 w-full text-center space-y-1.5 z-20 px-1">
+            <div className="mt-1 w-full text-center space-y-1.5 z-20 px-3 sm:px-4">
               <div
                 className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider"
                 style={{
@@ -1584,7 +1766,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
 
         {/* Pop-Up Bottom Action Strip (48px+ touch targets) */}
         {phase === 'revealed' && (
-          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 w-full z-20 pt-1 shrink-0">
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 w-full z-20 pt-1 shrink-0 px-3 sm:px-4">
             {isDuplicateRelicWaiting && onSalvageDuplicateRelic && relicDef && (
               <button
                 type="button"

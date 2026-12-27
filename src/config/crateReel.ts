@@ -1,4 +1,3 @@
-import { ROULETTE_BEAT_TICKS_MS } from './crateAudioEnvelopes';
 import {
   SINGLE_CRATE_TIER_ODDS,
   SUPPLY_CRATE_TIER_BY_ID,
@@ -11,22 +10,19 @@ import {
 } from '../engine/adminMode';
 
 /**
- * CS:GO-style Horizontal Supply Crate Reel configuration & audio-tick-locked kinematics (`v0.16.9-alpha`).
+ * CS:GO-style Horizontal Supply Crate Reel configuration & continuous 60 FPS kinematics (`v0.17.2-alpha`).
  *
  * Key guarantees:
- * 1. **Constant Roll Duration Across All Rarities (`T1`–`T5`):**
- *    Every crate rolls for the exact same fixed duration (`5,000 ms` wall-clock / `4,700 ms` audio time,
- *    `24` crates scrolled) so roll length never leaks the rolled rarity before lock-in.
- *    Rarity-scaled pacing applies strictly to the post-lock reveal/breach/drop phase.
- * 2. **Zero-Drift Audio-Tick Sync (`ROULETTE_BEAT_TICKS_MS`):**
- *    Crate boundary crossings (`startIndex + k - 0.5`) are anchored directly onto the extracted
- *    beat ticks of `public/audio/crate_roulette.mp3` via a monotone Fritsch-Carlson cubic Hermite
- *    spline keyed to `audioTimeMs` (`getCurrentAudioTimeMs()`), keeping visual markers and audio
- *    ticks locked together without drift.
- * 3. **Subtle, Mud-Free Deceleration (`1.06x -> 0.86x`):**
- *    Playback rate shifts gently by only `+1.0` to `-2.6` semitones (average `0.940x`, mapping
- *    `5,000 ms` wall-clock cleanly onto the `4,700 ms` detected beat-tick stop) paired with crisp
- *    transient crossing ticks so slowing down never muddies the soundtrack.
+ * 1. **Zero MP3 Envelope / Beat-Tick Coupling:**
+ *    Horizontal crate movement is driven purely by a continuous `requestAnimationFrame` eased
+ *    deceleration curve (`1 - (1 - u)^4.2`) writing `translate3d(x, 0, 0)` directly to DOM refs —
+ *    never chasing audio transients or piecewise spline knots.
+ * 2. **Constant Roll Duration Across All Rarities (`T1`–`T5`):**
+ *    Every crate rolls for the exact same fixed duration (`4,915 ms`, `25` crates scrolled) so
+ *    spin length never leaks rarity before lock-in. Rarity-scaled pacing applies strictly post-lock.
+ * 3. **Gentle, Clamped `crate_roulette.mp3` Slowdown & Clean Fades:**
+ *    `playbackRate` glides smoothly from `1.00x` down to `0.66x` (strictly clamped `>= 0.60x`)
+ *    with a `90 ms` spin-start fade-in and a `520 ms` tail fade-out reaching `0.0` at lock-in.
  * 4. **Strictly LEFT -> RIGHT Crate Movement:**
  *    `localX(i) = -i * crateStridePx`, `trackTranslateXPx = +slotUnits * crateStridePx`, so
  *    `screenX(i) = (slotUnits - i) * crateStridePx` increases monotonically (`d(screenX)/dt > 0`).
@@ -37,69 +33,30 @@ export const CRATE_REEL_LOOKAHEAD_TAIL = 5;
 
 export const CRATE_REEL_FIXED_TRAVEL_SLOTS = 25;
 export const CRATE_REEL_FIXED_DURATION_MS = 4915;
-export const CRATE_REEL_FIXED_AUDIO_STOP_MS = 4915;
 
 export const CRATE_REEL_REDUCED_TRAVEL_SLOTS = 8;
 export const CRATE_REEL_REDUCED_DURATION_MS = 1565;
-export const CRATE_REEL_REDUCED_AUDIO_STOP_MS = 1565;
 
-/** Fixed `1.0x` native studio playback rate so `crate_roulette.mp3` stays 100% crisp and un-muddied. */
+/** Continuous smooth quartic-plus ease-out exponent (`C∞`, strictly monotonic, zero velocity at `u = 1`). */
+export const CRATE_REEL_EASE_EXPONENT = 4.2;
+
+/**
+ * Conservative `crate_roulette.mp3` slowdown range (`1.00x -> 0.66x`, hard floor `0.60x`).
+ * Uses natural Web Audio varispeed resampling (`preservesPitch = false` on HTMLAudio fallback)
+ * so percussive ticks slow down cleanly without WSOLA time-stretch smearing or pitch muddiness.
+ */
 export const CRATE_REEL_PLAYBACK_RATE_MAX = 1.0;
-export const CRATE_REEL_PLAYBACK_RATE_MIN = 1.0;
-export const CRATE_REEL_PLAYBACK_RATE_EXP = 1.0;
+export const CRATE_REEL_PLAYBACK_RATE_MIN = 0.66;
+export const CRATE_REEL_PLAYBACK_RATE_FLOOR = 0.6;
+export const CRATE_REEL_PLAYBACK_RATE_EXP = 1.55;
+
+/** Smooth spin-start fade-in (`90 ms`), tail fade-out (`520 ms`), and fast `SKIP >>` ramp (`80 ms`). */
+export const CRATE_REEL_AUDIO_FADE_IN_MS = 90;
+export const CRATE_REEL_AUDIO_TAIL_FADE_OUT_MS = 520;
+export const CRATE_REEL_AUDIO_SKIP_FADE_MS = 80;
 
 export const CRATE_REEL_LOCK_HOLD_MS = 240;
 export const CRATE_REEL_PROMOTE_MS = 320;
-
-/**
- * Builds the exact `25` audio-clock timestamps (ms) at which each crate boundary
- * (`startIndex + 0.5 .. winningIndex - 0.5`) crosses the center selector reticle,
- * derived directly from `ROULETTE_BEAT_TICKS_MS` (`crate_roulette.mp3` at `1.0x`):
- * - Fast launch (`ticks[0..7]` = `25..1565 ms`): 16th-note beat + midpoint subdivisions (`15` crossings)
- * - Cruise (`ticks[8..14]` = `1785..3130 ms`): 1-to-1 on every detected eighth-note tick (`7` crossings)
- * - Final crawl (`3570, 4035, 4465 ms`): half-time detected ticks (`3` crossings), coming to rest on `4915 ms`!
- */
-function buildTickLockedCrossingScheduleMs(): readonly number[] {
-  const ticks = ROULETTE_BEAT_TICKS_MS;
-  if (ticks.length < 23) {
-    return Array.from({ length: CRATE_REEL_FIXED_TRAVEL_SLOTS }, (_, k) =>
-      Math.round(80 + ((k + 1) / (CRATE_REEL_FIXED_TRAVEL_SLOTS + 1)) * 4465)
-    );
-  }
-  const schedule: number[] = [];
-  // 15 fast crossings locked to ticks[0..7] and their exact midpoints
-  for (let i = 0; i < 7; i++) {
-    schedule.push(ticks[i]);
-    schedule.push(Math.round((ticks[i] + ticks[i + 1]) * 0.5));
-  }
-  schedule.push(ticks[7]); // 1565ms (15th crossing)
-
-  // 7 one-to-one eighth-note tick crossings: 1785, 2010, 2235, 2460, 2680, 2905, 3130ms (crossings 16..22)
-  for (let i = 8; i <= 14; i++) {
-    schedule.push(ticks[i]);
-  }
-
-  // 3 tense half-time tick crossings: 3570 (idx 16), 4035 (idx 18), 4465 (idx 20) -> total 25 crossings, stop at 4915ms (idx 22)!
-  schedule.push(ticks[16], ticks[18], ticks[20]);
-  return schedule;
-}
-
-export const CRATE_REEL_CROSSING_AUDIO_TICKS_MS: readonly number[] =
-  buildTickLockedCrossingScheduleMs();
-
-const REDUCED_CROSSING_AUDIO_TICKS_MS: readonly number[] =
-  ROULETTE_BEAT_TICKS_MS.length >= 8
-    ? [
-        ROULETTE_BEAT_TICKS_MS[0],
-        Math.round((ROULETTE_BEAT_TICKS_MS[0] + ROULETTE_BEAT_TICKS_MS[1]) * 0.5),
-        ROULETTE_BEAT_TICKS_MS[1],
-        ROULETTE_BEAT_TICKS_MS[2],
-        ROULETTE_BEAT_TICKS_MS[3],
-        ROULETTE_BEAT_TICKS_MS[4],
-        ROULETTE_BEAT_TICKS_MS[5],
-        ROULETTE_BEAT_TICKS_MS[6],
-      ]
-    : [40, 130, 220, 445, 670, 895, 1120, 1340];
 
 export interface CrateReelSlot {
   index: number;
@@ -113,12 +70,8 @@ export interface CrateRouletteStrip {
   winningIndex: number;
   winningTierId: SupplyCrateTierId;
   travelSlots: number;
-  /** Constant fixed roll duration (ms) across all 5 tiers (`5,000 ms`, or `1,450 ms` reduced-motion). */
+  /** Constant fixed roll duration (ms) across all 5 tiers (`4,915 ms`, or `1,565 ms` reduced-motion). */
   durationMs: number;
-  /** Exact detected audio beat-tick timestamp (`4,700 ms`) where the reel comes to rest. */
-  audioStopMs: number;
-  /** Audio-clock timestamps (ms) for every crate boundary crossing (`length === travelSlots`). */
-  crossingAudioTicksMs: readonly number[];
   /**
    * Edge-stop suspense offset inside the winning crate's faceplate width:
    * `[-0.38, -0.20]` or `[+0.20, +0.38]`, or `0` when `prefers-reduced-motion` is enabled.
@@ -154,8 +107,8 @@ function rollVisualFillerTier(
 
 /**
  * Generates a constant-duration horizontal crate strip around an ALREADY-determined `winningTierId`.
- * Every rarity (`T1`–`T5`) uses the exact same `travelSlots` (`24`), `durationMs` (`5,000 ms`),
- * and `audioStopMs` (`4,700 ms`) so roll timing never reveals rarity early.
+ * Every rarity (`T1`–`T5`) uses the exact same `travelSlots` (`25`) and `durationMs` (`4,915 ms`)
+ * so roll timing never reveals rarity early.
  */
 export function generateCrateRouletteStrip(
   options: GenerateCrateReelOptions
@@ -199,12 +152,6 @@ export function generateCrateRouletteStrip(
   const durationMs = reducedMotion
     ? CRATE_REEL_REDUCED_DURATION_MS
     : CRATE_REEL_FIXED_DURATION_MS;
-  const audioStopMs = reducedMotion
-    ? CRATE_REEL_REDUCED_AUDIO_STOP_MS
-    : CRATE_REEL_FIXED_AUDIO_STOP_MS;
-  const crossingAudioTicksMs = reducedMotion
-    ? REDUCED_CROSSING_AUDIO_TICKS_MS
-    : CRATE_REEL_CROSSING_AUDIO_TICKS_MS;
 
   const sign = rng() < 0.5 ? -1 : 1;
   const mag = 0.2 + rng() * 0.18;
@@ -259,185 +206,99 @@ export function generateCrateRouletteStrip(
     winningTierId: effectiveWinner,
     travelSlots,
     durationMs,
-    audioStopMs,
-    crossingAudioTicksMs,
     subOffsetRatio,
   };
 }
 
 /**
- * Subtle, mud-free audio `playbackRate` curve (`1.06x -> 0.86x`, average `0.940x`)
- * so `crate_roulette.mp3` eases naturally into the stop without pitch sludge.
+ * Continuous, strictly monotonic `0 -> 1` spatial ease-out curve (`1 - (1 - u)^4.2`).
+ * Zero knots, zero audio-clock coupling, zero per-frame allocations, and zero velocity at `u = 1`.
  */
-export function computeReelPlaybackRate(tNorm: number): number {
-  const u = clamp01(tNorm);
-  const rate =
-    CRATE_REEL_PLAYBACK_RATE_MIN +
-    (CRATE_REEL_PLAYBACK_RATE_MAX - CRATE_REEL_PLAYBACK_RATE_MIN) *
-      Math.pow(1 - u, CRATE_REEL_PLAYBACK_RATE_EXP);
-  return Math.round(rate * 1000) / 1000;
-}
-
-/**
- * Exact closed-form integral of `computeReelPlaybackRate(u)` mapping normalized wall-clock progress
- * `u ∈ [0, 1]` onto the corresponding audio buffer timestamp `audioTimeMs ∈ [0, audioStopMs]`.
- */
-export function computeReelIntegratedAudioTimeMs(
-  elapsedWallMs: number,
-  durationMs = CRATE_REEL_FIXED_DURATION_MS,
-  audioStopMs = CRATE_REEL_FIXED_AUDIO_STOP_MS
-): number {
-  const u = clamp01(elapsedWallMs / Math.max(1, durationMs));
-  const p = CRATE_REEL_PLAYBACK_RATE_EXP + 1; // 2.5
-  const span = CRATE_REEL_PLAYBACK_RATE_MAX - CRATE_REEL_PLAYBACK_RATE_MIN;
-  const avgRate = CRATE_REEL_PLAYBACK_RATE_MIN + span / p; // 0.94
-  const integratedNorm =
-    (CRATE_REEL_PLAYBACK_RATE_MIN * u + (span / p) * (1 - Math.pow(1 - u, p))) /
-    avgRate;
-  return clamp01(integratedNorm) * audioStopMs;
-}
-
-/**
- * Evaluates a Fritsch-Carlson monotone cubic Hermite spline (`PCHIP`) passing strictly through
- * `(0, startIndex)`, every `(crossingAudioTicksMs[k], startIndex + k + 0.5)`, and
- * `(audioStopMs, winningIndex + subOffsetSlotUnits)` with `velocity = 0` at `audioStopMs`.
- *
- * Guarantees:
- * - Zero drift: every crate boundary crosses `x = 0` on its exact `ROULETTE_BEAT_TICKS_MS` timestamp.
- * - Strictly monotonic (`d(slotUnits)/dt >= 0` everywhere, zero backward oscillation).
- * - Smooth `C1` continuous 60fps motion coming cleanly to rest inside `winningIndex`.
- */
-export function computeReelSlotUnitsAtAudioTime(
-  strip: CrateRouletteStrip,
-  audioTimeMs: number,
-  crateWidthToStrideRatio = 0.62
-): number {
-  const safeRatio = Math.max(0.45, Math.min(0.92, crateWidthToStrideRatio));
-  const subOffsetSlotUnits = strip.subOffsetRatio * safeRatio;
-  const targetUnits = strip.winningIndex + subOffsetSlotUnits;
-
-  if (!Number.isFinite(audioTimeMs) || audioTimeMs <= 0) {
-    return strip.startIndex;
-  }
-  if (audioTimeMs >= strip.audioStopMs) {
-    return targetUnits;
-  }
-
-  const ticks = strip.crossingAudioTicksMs;
-  const nKnots = ticks.length + 2;
-  const xs = new Array<number>(nKnots);
-  const ys = new Array<number>(nKnots);
-  xs[0] = 0;
-  ys[0] = strip.startIndex;
-  for (let k = 0; k < ticks.length; k++) {
-    xs[k + 1] = ticks[k];
-    ys[k + 1] = strip.startIndex + k + 0.5;
-  }
-  xs[nKnots - 1] = strip.audioStopMs;
-  ys[nKnots - 1] = targetUnits;
-
-  // Secant slopes
-  const nSeg = nKnots - 1;
-  const h = new Array<number>(nSeg);
-  const delta = new Array<number>(nSeg);
-  for (let i = 0; i < nSeg; i++) {
-    h[i] = Math.max(1e-3, xs[i + 1] - xs[i]);
-    delta[i] = Math.max(0, (ys[i + 1] - ys[i]) / h[i]);
-  }
-
-  // Fritsch-Carlson monotone tangents (with final tangent clamped to 0 for smooth stop)
-  const m = new Array<number>(nKnots);
-  m[0] = delta[0];
-  m[nKnots - 1] = 0;
-  for (let i = 1; i < nSeg; i++) {
-    if (delta[i - 1] <= 0 || delta[i] <= 0) {
-      m[i] = 0;
-    } else {
-      const w1 = 2 * h[i] + h[i - 1];
-      const w2 = h[i] + 2 * h[i - 1];
-      m[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i]);
-    }
-  }
-
-  // Locate active segment via binary search
-  let lo = 0;
-  let hi = nSeg - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (xs[mid] <= audioTimeMs) {
-      lo = mid;
-    } else {
-      hi = mid - 1;
-    }
-  }
-
-  const segH = h[lo];
-  const t = clamp01((audioTimeMs - xs[lo]) / segH);
-  const t2 = t * t;
-  const t3 = t2 * t;
-  const h00 = 2 * t3 - 3 * t2 + 1;
-  const h10 = t3 - 2 * t2 + t;
-  const h01 = -2 * t3 + 3 * t2;
-  const h11 = t3 - t2;
-
-  return (
-    h00 * ys[lo] +
-    h10 * segH * m[lo] +
-    h01 * ys[lo + 1] +
-    h11 * segH * m[lo + 1]
-  );
-}
-
-/** Normalized `0 -> 1` spatial travel progress at `tNorm ∈ [0, 1]`. */
 export function computeReelDecelProgress(tNorm: number): number {
   const u = clamp01(tNorm);
-  const dummyStrip: CrateRouletteStrip = {
-    slots: [],
-    startIndex: CRATE_REEL_START_INDEX,
-    winningIndex: CRATE_REEL_START_INDEX + CRATE_REEL_FIXED_TRAVEL_SLOTS,
-    winningTierId: 't1',
-    travelSlots: CRATE_REEL_FIXED_TRAVEL_SLOTS,
-    durationMs: CRATE_REEL_FIXED_DURATION_MS,
-    audioStopMs: CRATE_REEL_FIXED_AUDIO_STOP_MS,
-    crossingAudioTicksMs: CRATE_REEL_CROSSING_AUDIO_TICKS_MS,
-    subOffsetRatio: 0,
-  };
-  const audioMs = computeReelIntegratedAudioTimeMs(
-    u * dummyStrip.durationMs,
-    dummyStrip.durationMs,
-    dummyStrip.audioStopMs
-  );
-  const units = computeReelSlotUnitsAtAudioTime(dummyStrip, audioMs, 0.62);
-  return clamp01(
-    (units - dummyStrip.startIndex) / Math.max(1, dummyStrip.travelSlots)
-  );
+  return 1 - Math.pow(1 - u, CRATE_REEL_EASE_EXPONENT);
 }
 
-/** Normalized instantaneous reel velocity (`1 -> 0`) along the tick-locked timeline. */
+/** Normalized instantaneous reel velocity (`1 -> 0`) along the continuous deceleration curve. */
 export function computeReelVelocityNorm(tNorm: number): number {
   const u = clamp01(tNorm);
-  return Math.pow(1 - u, 1.85);
+  return Math.pow(1 - u, CRATE_REEL_EASE_EXPONENT - 1);
 }
 
 /**
- * Floating slot coordinate aligned with the center reticle (`x = 0`) at wall-clock `elapsedMs`
- * (using the exact closed-form integral of the audio playbackRate curve).
+ * Floating slot coordinate aligned with the center reticle (`x = 0`) at wall-clock `elapsedMs`.
  */
 export function computeReelSlotUnitsAtTime(
   strip: CrateRouletteStrip,
   elapsedMs: number,
   crateWidthToStrideRatio = 0.62
 ): number {
-  const audioTimeMs = computeReelIntegratedAudioTimeMs(
-    elapsedMs,
-    strip.durationMs,
-    strip.audioStopMs
+  const safeRatio = Math.max(0.45, Math.min(0.92, crateWidthToStrideRatio));
+  const subOffsetSlotUnits = strip.subOffsetRatio * safeRatio;
+  const targetUnits = strip.winningIndex + subOffsetSlotUnits;
+
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) {
+    return strip.startIndex;
+  }
+  if (elapsedMs >= strip.durationMs) {
+    return targetUnits;
+  }
+
+  const tNorm = clamp01(elapsedMs / Math.max(1, strip.durationMs));
+  const progress = computeReelDecelProgress(tNorm);
+  return strip.startIndex + (targetUnits - strip.startIndex) * progress;
+}
+
+/**
+ * Gentle, mud-free `crate_roulette.mp3` `playbackRate` curve (`1.00x -> 0.66x`, never `< 0.60x`)
+ * so ticking decelerates naturally without pitch-warping or time-stretch smearing.
+ */
+export function computeReelPlaybackRate(tNorm: number): number {
+  const u = clamp01(tNorm);
+  const raw =
+    CRATE_REEL_PLAYBACK_RATE_MIN +
+    (CRATE_REEL_PLAYBACK_RATE_MAX - CRATE_REEL_PLAYBACK_RATE_MIN) *
+      Math.pow(1 - u, CRATE_REEL_PLAYBACK_RATE_EXP);
+  const clamped = Math.max(
+    CRATE_REEL_PLAYBACK_RATE_FLOOR,
+    Math.min(CRATE_REEL_PLAYBACK_RATE_MAX, raw)
   );
-  return computeReelSlotUnitsAtAudioTime(
-    strip,
-    audioTimeMs,
-    crateWidthToStrideRatio
-  );
+  return Math.round(clamped * 1000) / 1000;
+}
+
+/**
+ * Raised-cosine audio gain envelope (`0..1`) for `crate_roulette.mp3`:
+ * - Smooth `90 ms` spin-start fade-in (`0 -> 1`)
+ * - Steady `1.0` cruise
+ * - Smooth `520 ms` final deceleration tail fade-out (`1 -> 0`), reaching `0` right at lock-in.
+ */
+export function computeReelAudioGainEnvelope(
+  elapsedMs: number,
+  durationMs = CRATE_REEL_FIXED_DURATION_MS,
+  fadeInMs = CRATE_REEL_AUDIO_FADE_IN_MS,
+  tailFadeOutMs = CRATE_REEL_AUDIO_TAIL_FADE_OUT_MS
+): number {
+  if (!Number.isFinite(elapsedMs) || !Number.isFinite(durationMs) || durationMs <= 0) {
+    return 0;
+  }
+  if (elapsedMs <= 0 || elapsedMs >= durationMs) {
+    return 0;
+  }
+
+  let gain = 1;
+  if (fadeInMs > 0 && elapsedMs < fadeInMs) {
+    const pIn = clamp01(elapsedMs / fadeInMs);
+    gain *= 0.5 - 0.5 * Math.cos(Math.PI * pIn);
+  }
+
+  const effectiveFadeOutMs = Math.min(tailFadeOutMs, durationMs * 0.65);
+  const fadeOutStartMs = durationMs - effectiveFadeOutMs;
+  if (effectiveFadeOutMs > 0 && elapsedMs > fadeOutStartMs) {
+    const pOut = clamp01((elapsedMs - fadeOutStartMs) / effectiveFadeOutMs);
+    gain *= 0.5 * (1 + Math.cos(Math.PI * pOut));
+  }
+
+  return clamp01(gain);
 }
 
 /** Track translation (`+X` pixels rightward as `slotUnits` increases -> LEFT-to-RIGHT scrolling). */
@@ -459,7 +320,6 @@ export function computeReelCrateScreenXPx(
 
 /**
  * Exact crate slot index currently beneath the center selector reticle.
- * Increments by +1 on the exact audio tick frame each crate boundary crosses center.
  */
 export function computeReelCrossingIndex(slotUnits: number): number {
   if (!Number.isFinite(slotUnits)) return 0;

@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.17.1-alpha';
+export const CURRENT_VERSION = 'v0.17.2-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -452,6 +452,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.17.2-alpha',
+    stage: 'Alpha',
+    title: 'Smooth 60 FPS Crate Reel, Tiered T1–T5 Spotlights & Celebratory Victory Panel',
+    type: 'Update',
+    changes: [
+      'Supply Crates: Smooth 60 FPS continuous reel easing with full-bleed fades and T1–T5 spotlight shafts.',
+      'Audio: Gentle crate_roulette.mp3 deceleration with smooth start/end fades and click-free skip teardown.',
+      'UI: Decluttered Victory panel with flying Stars, Biomass pop-in, High Score crest, and Match Stats drawer.',
+      'Performance: Eliminated per-frame React re-renders and layout reads across crate reels and reward arcs.',
+    ],
+  },
   {
     version: 'v0.17.1-alpha',
     stage: 'Alpha',

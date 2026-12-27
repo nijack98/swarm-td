@@ -11,11 +11,15 @@ export interface CrateReelLiveFramePayload {
   slotUnits: number;
   /** `0..1` crossing flash pulse on the center vertical laser reticle. */
   reticlePulse?: number;
-  /** `0..1` progress of the 400ms Reel Clear & Hero Promotion phase. */
+  /** Active rarity colour tinting the center laser reticle (updated imperatively, zero React setState). */
+  reticleTierId?: SupplyCrateTierId;
+  /** True once the winning crate has locked under the reticle. */
+  reticleLocked?: boolean;
+  /** `0..1` progress of the Reel Clear & Hero Promotion phase. */
   clearProgress?: number;
-  /** True once the hero `IndustrialCrate3D` takes over the centered winning crate at `0.68x` scale. */
+  /** True once the hero `IndustrialCrate3D` takes over the centered winning crate. */
   hideWinnerSlot?: boolean;
-  /** Subtle rail micro-tremor during ARMING. */
+  /** Subtle rail micro-tremor. */
   railShakeY?: number;
 }
 
@@ -33,9 +37,9 @@ export interface CrateReelStripHandle {
 
 interface CrateReelStripProps {
   strip: CrateRouletteStrip;
-  /** Integer slot index around which virtualized crates (`±6`) are mounted. */
+  /** Initial integer slot index around which active crates (`±6.5`) are visible. */
   windowCenterIndex: number;
-  /** Active rarity colour tinting the center laser reticle. */
+  /** Initial rarity colour tinting the center laser reticle. */
   reticleTierId: SupplyCrateTierId;
   /** True once the winning crate has halted under the reticle. */
   reticleLocked?: boolean;
@@ -43,13 +47,15 @@ interface CrateReelStripProps {
   hideWinnerSlot?: boolean;
 }
 
-/** Virtualization radius (`±6` crates = max 13 lightweight 3D crates in the DOM across wide 1280px+ screens). */
-const VIRTUAL_WINDOW_RADIUS = 6;
+/** Active display radius (`±6.5` crates = max 13 visible 3D crates painted at once, zero React remounts). */
+const ACTIVE_DISPLAY_RADIUS = 6.5;
 
 /**
- * Virtualized CS:GO-Style Horizontal 3D Supply Crate Reel (`v0.17.0-alpha`).
- * - Scrolls static rarity-coloured 3D `SF-CRATE` units smoothly from LEFT to RIGHT inside the pop-up modal frame.
- * - Caches layout metrics via ResizeObserver so the 60fps rAF loop never reads `offsetWidth` (zero layout thrashing).
+ * Full-Bleed CS:GO-Style Horizontal 3D Supply Crate Reel (`v0.17.2-alpha`).
+ * - Driven purely by a continuous 60fps `requestAnimationFrame` eased curve writing `translate3d(x, 0, 0)`
+ *   directly to DOM refs (zero MP3 envelope coupling, zero React re-renders during the spin).
+ * - Caches layout metrics via `ResizeObserver` so the 60fps tick loop performs zero layout reads.
+ * - Full-bleed edge-to-edge conveyor stage with smooth `--sf-*` surface edge fades flush to modal borders.
  * - Keeps `.sf-reel-viewport` -> `.sf-reel-track` -> `.sf-reel-crate-cube` strictly pure `preserve-3d`.
  */
 export const CrateReelStrip = React.forwardRef<
@@ -76,6 +82,7 @@ export const CrateReelStrip = React.forwardRef<
   const gapProbeRef = useRef<HTMLDivElement | null>(null);
   const slotRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const floorSlotRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const lastReticleTierRef = useRef<SupplyCrateTierId>(reticleTierId);
 
   const reticleTierDef = SUPPLY_CRATE_TIER_BY_ID[reticleTierId];
 
@@ -130,13 +137,50 @@ export const CrateReelStrip = React.forwardRef<
           floorTrackRef.current.style.transform = trackTx;
         }
 
+        if (
+          frame.reticleTierId &&
+          frame.reticleTierId !== lastReticleTierRef.current &&
+          stageRef.current
+        ) {
+          lastReticleTierRef.current = frame.reticleTierId;
+          const nextDef = SUPPLY_CRATE_TIER_BY_ID[frame.reticleTierId];
+          stageRef.current.style.setProperty('--reticle-color', nextDef.cssVar);
+        }
+
+        if (typeof frame.reticleLocked === 'boolean' && reticleRef.current) {
+          reticleRef.current.dataset.reticleLocked = frame.reticleLocked
+            ? 'true'
+            : 'false';
+        }
+
         const clearP = Math.max(0, Math.min(1, frame.clearProgress ?? 0));
         const shouldHideWinner = Boolean(frame.hideWinnerSlot);
 
-        // Position each mounted virtualized slot & animate outward parting during Reel Clear
-        for (const [key, slotEl] of Object.entries(slotRefs.current)) {
+        // Imperatively cull off-screen slots & animate visible slots without any React VDOM churn
+        const totalSlots = strip.slots.length;
+        for (let idx = 0; idx < totalSlots; idx++) {
+          const slotEl = slotRefs.current[idx];
           if (!slotEl) continue;
-          const idx = Number(key);
+          const flEl = floorSlotRefs.current[idx];
+          const distSlots = Math.abs(frame.slotUnits - idx);
+
+          if (distSlots > ACTIVE_DISPLAY_RADIUS) {
+            if (slotEl.style.display !== 'none') {
+              slotEl.style.display = 'none';
+            }
+            if (flEl && flEl.style.display !== 'none') {
+              flEl.style.display = 'none';
+            }
+            continue;
+          }
+
+          if (slotEl.style.display === 'none') {
+            slotEl.style.display = 'block';
+          }
+          if (flEl && flEl.style.display === 'none') {
+            flEl.style.display = 'block';
+          }
+
           const isWinner = idx === strip.winningIndex;
           const baseLocalX = -idx * stridePx;
 
@@ -144,12 +188,10 @@ export const CrateReelStrip = React.forwardRef<
             const hideTx = `translate3d(${baseLocalX.toFixed(1)}px, 0px, 0) scale(0.001)`;
             slotEl.style.webkitTransform = hideTx;
             slotEl.style.transform = hideTx;
-            const flEl = floorSlotRefs.current[idx];
             if (flEl) flEl.style.opacity = '0';
             continue;
           }
 
-          // Slots with idx > winningIndex sit to the LEFT (`screenX < 0`); idx < winningIndex sit to the RIGHT (`screenX > 0`)
           let partOutwardX = 0;
           let slotScale = 1;
           if (!isWinner && clearP > 0) {
@@ -158,8 +200,6 @@ export const CrateReelStrip = React.forwardRef<
             partOutwardX = dir * ease * stridePx * 1.15;
             slotScale = Math.max(0.001, 1 - ease * 0.42);
           } else {
-            // Subtle proximity pop when a crate passes dead-center under the selector laser
-            const distSlots = Math.abs(frame.slotUnits - idx);
             const centerBoost = Math.max(0, 1 - distSlots * 1.15);
             slotScale = 1 + centerBoost * 0.055;
           }
@@ -167,20 +207,15 @@ export const CrateReelStrip = React.forwardRef<
           const slotTx = `translate3d(${(baseLocalX + partOutwardX).toFixed(1)}px, 0px, 0) scale(${slotScale.toFixed(3)})`;
           slotEl.style.webkitTransform = slotTx;
           slotEl.style.transform = slotTx;
+          slotEl.style.opacity =
+            !isWinner && clearP > 0
+              ? Math.max(0, 1 - clearP * 1.25).toFixed(3)
+              : '1';
 
-          // Sibling 2D floor reflection glow & fade during Reel Clear (keeps 3D tree strictly opacity: 1 until cleared)
-          if (!isWinner && clearP > 0) {
-            slotEl.style.opacity = Math.max(0, 1 - clearP * 1.25).toFixed(3);
-          } else {
-            slotEl.style.opacity = '1';
-          }
-
-          const flEl = floorSlotRefs.current[idx];
           if (flEl) {
             const flTx = `translate3d(${(baseLocalX + partOutwardX).toFixed(1)}px, 0px, 0)`;
             flEl.style.webkitTransform = flTx;
             flEl.style.transform = flTx;
-            const distSlots = Math.abs(frame.slotUnits - idx);
             const prox = Math.max(0.32, 1 - distSlots * 0.28);
             const fadeMult = isWinner ? 1 - clearP : Math.max(0, 1 - clearP * 1.3);
             flEl.style.opacity = (prox * fadeMult).toFixed(3);
@@ -194,7 +229,6 @@ export const CrateReelStrip = React.forwardRef<
           edgeVignetteRef.current.style.opacity = Math.max(0, 1 - clearP * 1.35).toFixed(3);
         }
 
-        // Center selector reticle pulse on boundary crossing & smooth retraction during Hero Promotion
         if (reticleRef.current) {
           const pulse = Math.max(0, Math.min(1, frame.reticlePulse ?? 0));
           const retractScaleY = 1 + clearP * 0.24;
@@ -214,15 +248,9 @@ export const CrateReelStrip = React.forwardRef<
         }
       },
     }),
-    [strip.winningIndex]
+    [strip.slots.length, strip.winningIndex]
   );
 
-  const minIdx = Math.max(0, windowCenterIndex - VIRTUAL_WINDOW_RADIUS);
-  const maxIdx = Math.min(
-    strip.slots.length - 1,
-    windowCenterIndex + VIRTUAL_WINDOW_RADIUS
-  );
-  const visibleSlots = strip.slots.slice(minIdx, maxIdx + 1);
   const initialMetrics = metricsCacheRef.current;
   const initialTrackTx = `translate3d(${computeReelTrackTranslateXPx(
     windowCenterIndex,
@@ -256,7 +284,7 @@ export const CrateReelStrip = React.forwardRef<
         className="absolute opacity-0 pointer-events-none"
       />
 
-      {/* Horizontal Supply Conveyor Rail Frame */}
+      {/* Full-Bleed Horizontal Supply Conveyor Rail Frame */}
       <div ref={railFrameRef} aria-hidden="true" className="sf-reel-rail-frame" />
 
       {/* Sibling 2D Static-Rarity Floor Reflection Pools (outside preserve-3d) */}
@@ -266,10 +294,12 @@ export const CrateReelStrip = React.forwardRef<
         className="sf-reel-floor-track"
         style={{ WebkitTransform: initialTrackTx, transform: initialTrackTx }}
       >
-        {visibleSlots.map((slot) => {
+        {strip.slots.map((slot) => {
           const tier = SUPPLY_CRATE_TIER_BY_ID[slot.tierId];
           const localX = -slot.index * initialMetrics.stridePx;
           const flTx = `translate3d(${localX.toFixed(1)}px, 0px, 0)`;
+          const initiallyVisible =
+            Math.abs(slot.index - windowCenterIndex) <= ACTIVE_DISPLAY_RADIUS;
           return (
             <div
               key={`reel-floor-${slot.index}`}
@@ -280,6 +310,7 @@ export const CrateReelStrip = React.forwardRef<
               style={
                 {
                   '--reel-tier-color': tier.cssVar,
+                  display: initiallyVisible ? 'block' : 'none',
                   WebkitTransform: flTx,
                   transform: flTx,
                 } as React.CSSProperties
@@ -297,10 +328,12 @@ export const CrateReelStrip = React.forwardRef<
           className="sf-reel-track"
           style={{ WebkitTransform: initialTrackTx, transform: initialTrackTx }}
         >
-          {visibleSlots.map((slot) => {
+          {strip.slots.map((slot) => {
             const tier = SUPPLY_CRATE_TIER_BY_ID[slot.tierId];
             const localX = -slot.index * initialMetrics.stridePx;
             const isHiddenWinner = slot.isWinner && hideWinnerSlot;
+            const initiallyVisible =
+              Math.abs(slot.index - windowCenterIndex) <= ACTIVE_DISPLAY_RADIUS;
             const slotTx = `translate3d(${localX.toFixed(1)}px, 0px, 0) scale(${
               isHiddenWinner ? '0.001' : '1'
             })`;
@@ -318,6 +351,7 @@ export const CrateReelStrip = React.forwardRef<
                 style={
                   {
                     '--reel-tier-color': tier.cssVar,
+                    display: initiallyVisible ? 'block' : 'none',
                     WebkitTransform: slotTx,
                     transform: slotTx,
                   } as React.CSSProperties
@@ -372,9 +406,10 @@ export const CrateReelStrip = React.forwardRef<
         </div>
       </div>
 
-      {/* Sibling 2D Left/Right Conveyor Tunnel Edge Vignette */}
+      {/* Sibling 2D Full-Bleed Left/Right Edge Fade (0% -> 100% modal width, active --sf-* surface tokens) */}
       <div
         ref={edgeVignetteRef}
+        data-testid="crate-reel-edge-fade"
         aria-hidden="true"
         className="sf-reel-edge-vignette"
       />

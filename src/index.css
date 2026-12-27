@@ -1144,22 +1144,65 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   --crate-size: clamp(114px, 26vw, 152px);
   --reel-crate-size: clamp(66px, 16vw, 94px);
   --reel-gap: clamp(38px, 9.5vw, 56px);
-}
-
-.sf-crate-popup-frame .sf-reel-rail-frame,
-.sf-crate-popup-frame .sf-reel-edge-vignette {
+  left: 0;
+  right: 0;
   width: 100%;
 }
 
+.sf-crate-popup-frame .sf-reel-rail-frame {
+  left: 0;
+  right: 0;
+  width: 100%;
+  -webkit-transform: translate3d(0, -50%, 0);
+  transform: translate3d(0, -50%, 0);
+}
+
+.sf-crate-popup-frame .sf-reel-edge-vignette {
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  -webkit-transform: none;
+  transform: none;
+}
+
+/* Modal-anchored volumetric spotlight shafts pivoting dead-center through crate & reward pedestal (GPU transform+opacity only) */
 .sf-crate-popup-frame .sf-crate3d-spotlight-cone {
-  transform-origin: 50% calc(28vmax + 50%);
+  top: -45%;
+  left: 50%;
+  width: clamp(62px, 17%, 108px);
+  height: 190%;
+  margin-left: calc(clamp(62px, 17%, 108px) * -0.5);
+  transform-origin: 50% 48%;
+}
+
+.sf-crate-popup-frame .sf-crate3d-spotlight-cone--haze {
+  width: clamp(86px, 24%, 148px);
+  margin-left: calc(clamp(86px, 24%, 148px) * -0.5);
+}
+
+.sf-crate-popup-frame .sf-crate3d-spotlight-sweeper {
+  top: -34%;
+  width: clamp(68px, 18%, 116px);
+  height: 185%;
+  transform-origin: 50% 8%;
+}
+
+.sf-crate-popup-frame .sf-spotlight-sweeper-left {
+  left: -4%;
+}
+
+.sf-crate-popup-frame .sf-spotlight-sweeper-right {
+  right: -4%;
 }
 
 @media (max-height: 480px) and (orientation: landscape) {
   .sf-crate-popup-frame {
     max-width: min(84vw, 540px);
     max-height: 92dvh;
-    padding: 8px 12px;
+    padding: 8px 0;
     gap: 4px;
   }
 
@@ -1180,14 +1223,15 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   }
 }
 
-/* Deep 92–97% near-opaque dark vignette reveal stage inside the pop-up frame (--sf-* tokens only) */
+/* Deep 92–98% near-opaque vignette reveal stage inside the pop-up frame (--sf-* tokens only) */
 .sf-crate-reveal-backdrop {
+  --sf-crate-stage-edge: color-mix(in srgb, var(--sf-bg) 98%, var(--sf-backdrop));
   background:
     radial-gradient(
       ellipse 76% 66% at 50% 47%,
       color-mix(in srgb, var(--sf-bg) 92%, var(--sf-backdrop)) 0%,
       color-mix(in srgb, var(--sf-bg) 95%, var(--sf-backdrop)) 64%,
-      color-mix(in srgb, var(--sf-bg) 98%, var(--sf-backdrop)) 100%
+      var(--sf-crate-stage-edge) 100%
     );
 }
 
@@ -2377,7 +2421,7 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   pointer-events: none;
 }
 
-/* Sibling 2D tunnel edge fade — soft feathered outer 14% margins so narrow mobile screens never feel pinched */
+/* Sibling 2D full-bleed left/right focus fade — flush 0% -> 100% to modal surface edge (--sf-* tokens, never hardcoded black) */
 .sf-reel-edge-vignette {
   position: absolute;
   left: 50%;
@@ -2387,16 +2431,247 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   -webkit-transform: translate3d(-50%, -50%, 0);
   transform: translate3d(-50%, -50%, 0);
   pointer-events: none;
+  z-index: 12;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--sf-bg) 82%, var(--sf-backdrop)) 0%,
-    color-mix(in srgb, var(--sf-bg) 32%, transparent) 6%,
-    transparent 14%,
-    transparent 86%,
-    color-mix(in srgb, var(--sf-bg) 32%, transparent) 94%,
-    color-mix(in srgb, var(--sf-bg) 82%, var(--sf-backdrop)) 100%
+    var(--sf-crate-stage-edge, color-mix(in srgb, var(--sf-bg) 98%, var(--sf-backdrop))) 0%,
+    color-mix(in srgb, var(--sf-crate-stage-edge, var(--sf-bg)) 76%, transparent) 5.5%,
+    color-mix(in srgb, var(--sf-crate-stage-edge, var(--sf-bg)) 26%, transparent) 12.5%,
+    transparent 18%,
+    transparent 82%,
+    color-mix(in srgb, var(--sf-crate-stage-edge, var(--sf-bg)) 26%, transparent) 87.5%,
+    color-mix(in srgb, var(--sf-crate-stage-edge, var(--sf-bg)) 76%, transparent) 94.5%,
+    var(--sf-crate-stage-edge, color-mix(in srgb, var(--sf-bg) 98%, var(--sf-backdrop))) 100%
   );
   will-change: opacity;
+}
+
+/* Tiered Spotlight GPU Accessories (zero CSS blur filters, pure radial/linear gradients + transform/opacity) */
+.sf-crate3d-tier-core-glow {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: clamp(180px, 52%, 290px);
+  height: clamp(180px, 52%, 290px);
+  border-radius: 9999px;
+  pointer-events: none;
+  -webkit-transform: translate3d(-50%, -50%, 0) scale(1);
+  transform: translate3d(-50%, -50%, 0) scale(1);
+  background: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--spot-color) 52%, var(--sf-text) 16%) 0%,
+    color-mix(in srgb, var(--spot-color) 24%, transparent) 44%,
+    transparent 76%
+  );
+  will-change: transform, opacity;
+}
+
+.sf-crate3d-mythic-halo {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: clamp(236px, 68%, 380px);
+  height: clamp(236px, 68%, 380px);
+  border-radius: 9999px;
+  pointer-events: none;
+  -webkit-transform: translate3d(-50%, -50%, 0) rotate(0deg) scale(1);
+  transform: translate3d(-50%, -50%, 0) rotate(0deg) scale(1);
+  border: 1.5px solid color-mix(in srgb, var(--spot-color) 46%, transparent);
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      transparent 22%,
+      color-mix(in srgb, var(--spot-color) 28%, var(--sf-warning-text) 14%) 42%,
+      transparent 68%
+    ),
+    linear-gradient(
+      0deg,
+      transparent 44%,
+      color-mix(in srgb, var(--spot-color) 42%, var(--sf-text) 12%) 50%,
+      transparent 56%
+    ),
+    linear-gradient(
+      90deg,
+      transparent 44%,
+      color-mix(in srgb, var(--spot-color) 42%, var(--sf-text) 12%) 50%,
+      transparent 56%
+    ),
+    linear-gradient(
+      45deg,
+      transparent 46%,
+      color-mix(in srgb, var(--spot-color) 34%, var(--sf-warning-text) 12%) 50%,
+      transparent 54%
+    ),
+    linear-gradient(
+      135deg,
+      transparent 46%,
+      color-mix(in srgb, var(--spot-color) 34%, var(--sf-warning-text) 12%) 50%,
+      transparent 54%
+    );
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 16%,
+    rgba(0, 0, 0, 0.95) 38%,
+    rgba(0, 0, 0, 0.35) 62%,
+    transparent 74%
+  );
+  mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 16%,
+    rgba(0, 0, 0, 0.95) 38%,
+    rgba(0, 0, 0, 0.35) 62%,
+    transparent 74%
+  );
+  will-change: transform, opacity;
+}
+
+.sf-crate-lockin-flash {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: calc(var(--crate-size) * 1.48);
+  height: calc(var(--crate-size) * 1.48);
+  border-radius: 9999px;
+  pointer-events: none;
+  -webkit-transform: translate3d(-50%, -50%, 0) scale(0.9);
+  transform: translate3d(-50%, -50%, 0) scale(0.9);
+  border: 2px solid color-mix(in srgb, var(--spot-color) 82%, var(--sf-text));
+  background: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--spot-color) 42%, var(--sf-text) 18%) 0%,
+    color-mix(in srgb, var(--spot-color) 16%, transparent) 48%,
+    transparent 76%
+  );
+  will-change: transform, opacity;
+}
+
+/* ============================================================================
+   Victory Panel Celebration Choreography (v0.17.2-alpha, GPU transform + opacity)
+   ============================================================================ */
+@keyframes sfVictoryPanelIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sfVictoryPillPunch {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes sfVictoryCrestPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.94);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sfVictoryShimmerSweep {
+  0% {
+    transform: translate3d(-120%, 0, 0);
+  }
+  100% {
+    transform: translate3d(220%, 0, 0);
+  }
+}
+
+@keyframes sfVictoryConfettiBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.4);
+  }
+  28% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--spark-dx, 0px), var(--spark-dy, -60px), 0)
+      rotate(var(--spark-rot, 120deg)) scale(var(--spark-scale, 0.9));
+  }
+}
+
+.sf-victory-panel-in {
+  will-change: transform, opacity;
+  animation: sfVictoryPanelIn 210ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sf-victory-flying-star {
+  will-change: transform, opacity;
+}
+
+.sf-victory-pill-punch {
+  will-change: transform;
+  animation: sfVictoryPillPunch 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sf-victory-crest-pop {
+  will-change: transform, opacity;
+  animation: sfVictoryCrestPop 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sf-victory-shimmer-sweep {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 46%;
+  pointer-events: none;
+  background: linear-gradient(
+    108deg,
+    transparent 0%,
+    color-mix(in srgb, var(--sf-warning-text) 28%, transparent) 42%,
+    color-mix(in srgb, var(--sf-text) 46%, var(--sf-warning-text)) 50%,
+    color-mix(in srgb, var(--sf-warning-text) 24%, transparent) 58%,
+    transparent 100%
+  );
+  will-change: transform;
+  animation: sfVictoryShimmerSweep 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.sf-victory-confetti-spark {
+  position: absolute;
+  width: 8px;
+  height: 5px;
+  border-radius: 2px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: sfVictoryConfettiBurst 840ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sf-victory-confetti-spark--warning {
+  background: var(--sf-warning-text);
+}
+
+.sf-victory-confetti-spark--star {
+  background: var(--sf-star-text);
+}
+
+.sf-victory-confetti-spark--accent {
+  background: var(--sf-accent-text);
+}
+
+.sf-victory-confetti-spark--success {
+  background: var(--sf-success-text);
 }
 
 /* Crisp Center Vertical Laser & Tactical Bracket Selector Reticle */
@@ -2487,7 +2762,12 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   .sf-spotlight-sweeper-right,
   .sf-reward-hover-3d,
   .sf-dismantle-laser,
-  .sf-dismantle-glitch {
+  .sf-dismantle-glitch,
+  .sf-victory-panel-in,
+  .sf-victory-pill-punch,
+  .sf-victory-crest-pop,
+  .sf-victory-shimmer-sweep,
+  .sf-victory-confetti-spark {
     animation: none !important;
   }
 

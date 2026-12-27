@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.17.1-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.17.1-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.17.2-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.17.2-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 84);
+  assert.equal(CHANGELOG.length, 85);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.17.2-alpha',
       'v0.17.1-alpha',
       'v0.17.0-alpha',
       'v0.16.11-alpha',
@@ -9510,26 +9511,9 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
     return seed / 0x100000000;
   };
 
-  // 1. Replacement 13–14s `crate_roulette.mp3` Envelope Extraction & Exact Audio-Tick Crossing Lock
+  // 1. Extracted `crate_roulette.mp3` Envelope Asset Integrity (post-lock envelopes kept; reel decoupled from beat ticks in v0.17.2)
   assert.equal(envMod.CRATE_AUDIO_ENVELOPES.roulette.durationMs, 14322);
   assert.equal(envMod.ROULETTE_BEAT_TICKS_MS.length, 65);
-  assert.equal(
-    envMod.ROULETTE_BEAT_TICKS_MS.includes(reelMod.CRATE_REEL_FIXED_AUDIO_STOP_MS),
-    true,
-    'Constant reel audio stop must land on an exact detected beat tick (4700ms)'
-  );
-  assert.equal(
-    reelMod.CRATE_REEL_CROSSING_AUDIO_TICKS_MS.length,
-    reelMod.CRATE_REEL_FIXED_TRAVEL_SLOTS
-  );
-  // Final 9 cruise + crawl crate boundary crossings must match exact detected ROULETTE_BEAT_TICKS_MS entries
-  for (const exactTick of reelMod.CRATE_REEL_CROSSING_AUDIO_TICKS_MS.slice(-9)) {
-    assert.equal(
-      envMod.ROULETTE_BEAT_TICKS_MS.includes(exactTick),
-      true,
-      `Cruise/crawl crossing ${exactTick}ms must be an exact detected beat tick`
-    );
-  }
 
   // 2. Constant Roll Duration Across All 5 Rarities (Rarity Only Scales Post-Lock Reveal)
   const stripsByTier = cratesMod.SUPPLY_CRATE_TIER_ORDER.map((tierId) =>
@@ -9539,7 +9523,6 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
     assert.equal(s.durationMs, reelMod.CRATE_REEL_FIXED_DURATION_MS);
     assert.equal(s.travelSlots, reelMod.CRATE_REEL_FIXED_TRAVEL_SLOTS);
     assert.equal(s.winningIndex, reelMod.CRATE_REEL_START_INDEX + reelMod.CRATE_REEL_FIXED_TRAVEL_SLOTS);
-    assert.equal(s.audioStopMs, reelMod.CRATE_REEL_FIXED_AUDIO_STOP_MS);
   }
   assert.ok(
     cuesMod.CRATE_AUDIO_CUES.reveals.t1.dropRevealMs <
@@ -9551,7 +9534,7 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
     'Post-lock reveal/breach/drop phase must remain rarity-scaled'
   );
 
-  // 3. Winning-Index Landing Math, Zero-Drift Spline Knots & Edge-Stop Sub-Offset Bounds
+  // 3. Winning-Index Landing Math & Edge-Stop Sub-Offset Bounds
   for (let trial = 0; trial < 60; trial++) {
     const tierId = cratesMod.SUPPLY_CRATE_TIER_ORDER[trial % 5];
     const strip = reelMod.generateCrateRouletteStrip({
@@ -9565,19 +9548,6 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
       Math.abs(strip.subOffsetRatio) >= 0.2 && Math.abs(strip.subOffsetRatio) <= 0.38,
       `Sub-offset ${strip.subOffsetRatio} must stay inside ±20–38% edge-stop window`
     );
-
-    // Every crossingAudioTicksMs[k] knot hits exact crate boundary `startIndex + k + 0.5` (0.000ms drift)
-    for (let k = 0; k < strip.crossingAudioTicksMs.length; k++) {
-      const knotUnits = reelMod.computeReelSlotUnitsAtAudioTime(
-        strip,
-        strip.crossingAudioTicksMs[k],
-        0.61
-      );
-      assert.ok(
-        Math.abs(knotUnits - (strip.startIndex + k + 0.5)) < 1e-6,
-        `Boundary knot #${k} drifted: expected ${strip.startIndex + k + 0.5}, got ${knotUnits}`
-      );
-    }
 
     for (const widthRatio of [0.55, 0.62, 0.72]) {
       const stopUnits = reelMod.computeReelSlotUnitsAtTime(strip, strip.durationMs, widthRatio);
@@ -9599,7 +9569,7 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
   assert.equal(rmStrip.travelSlots, 8);
   assert.equal(rmStrip.slots[rmStrip.winningIndex].tierId, 't4');
 
-  // 4. Strictly Left-to-Right Scrolling & Subtle Mud-Free Audio Deceleration (1.06x -> 0.86x)
+  // 4. Strictly Left-to-Right Scrolling & Gentle Clamped Audio Deceleration (1.00x -> 0.66x)
   const dirStrip = reelMod.generateCrateRouletteStrip({
     winningTierId: 't5',
     rng: nextRng,
@@ -9636,7 +9606,7 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
   assert.equal(crossedIndices[crossedIndices.length - 1], dirStrip.winningIndex);
 
   assert.equal(reelMod.computeReelPlaybackRate(0), 1.0);
-  assert.equal(reelMod.computeReelPlaybackRate(1), 1.0);
+  assert.equal(reelMod.computeReelPlaybackRate(1), 0.66);
   assert.ok(reelMod.computeReelDecelProgress(0.5) >= 0.72);
 
   // 5. Real Drop Odds / 20-Roll Pity Isolation & Admin Mode Force / Custom Overrides
@@ -9695,7 +9665,6 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
   assert.equal(reelSrc.includes('gapProbeRef'), true);
   assert.equal(cssSrc.includes('--reel-crate-size: clamp(74px, 19.5vw, 118px);'), true);
   assert.equal(cssSrc.includes('--reel-gap: clamp(46px, 12.5vw, 76px);'), true);
-  assert.equal(revealSrc.includes('getCurrentAudioTimeMs'), true);
   assert.equal(revealSrc.includes('visibilitychange'), true);
   assert.equal(revealSrc.includes('pagehide'), true);
   assert.equal(audioSrc.includes('releaseCrateAudioElement'), true);
@@ -9734,7 +9703,7 @@ test('v0.16.9-alpha Black Market: Tick-Locked Constant-Duration 3D Crate Reel, W
   }
 });
 
-test('v0.16.10-alpha Black Market: Instant Zero-Boom Reel Start, Single-Source 1.0x Roulette Audio, Constant Roll Duration & MediaSession Cleanup', async () => {
+test('v0.16.10-alpha Black Market: Instant Zero-Boom Reel Start, Single-Source Roulette Audio, Constant Roll Duration & MediaSession Cleanup', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const envMod = await import('../config/crateAudioEnvelopes');
@@ -9767,7 +9736,7 @@ test('v0.16.10-alpha Black Market: Instant Zero-Boom Reel Start, Single-Source 1
     'SupplyCrateRevealModal must not create a duplicate preloaded <audio> tag for crate_roulette.mp3'
   );
 
-  // 2. Zero Layered / Synthetic Crossing Ticks or Lock Clunks (Single 1.0x Audio Source Only)
+  // 2. Zero Layered / Synthetic Crossing Ticks or Lock Clunks (Single Audio Source Only)
   for (const removedSymbol of [
     'playCrateReelCrossingTick',
     'playCrateReelLockClunk',
@@ -9787,25 +9756,22 @@ test('v0.16.10-alpha Black Market: Instant Zero-Boom Reel Start, Single-Source 1
   }
   assert.equal(audioSrc.includes('source.loop = false;'), true);
   assert.equal(reelMod.CRATE_REEL_PLAYBACK_RATE_MAX, 1.0);
-  assert.equal(reelMod.CRATE_REEL_PLAYBACK_RATE_MIN, 1.0);
-  assert.equal(reelMod.computeReelPlaybackRate(0), 1.0);
-  assert.equal(reelMod.computeReelPlaybackRate(0.5), 1.0);
-  assert.equal(reelMod.computeReelPlaybackRate(1), 1.0);
+  assert.ok(
+    reelMod.CRATE_REEL_PLAYBACK_RATE_MIN >= 0.6 &&
+      reelMod.CRATE_REEL_PLAYBACK_RATE_MIN <= 0.75
+  );
 
-  // 3. Re-extracted `crate_roulette.mp3` (14,322ms, 65 ticks) & Constant 4,915ms Roll Across T1–T5
+  // 3. Re-extracted `crate_roulette.mp3` (14,322ms) & Constant 4,915ms Roll Across T1–T5
   assert.equal(envMod.CRATE_AUDIO_ENVELOPES.roulette.durationMs, 14322);
   assert.equal(envMod.ROULETTE_BEAT_TICKS_MS.length, 65);
   assert.equal(cuesMod.CRATE_ROULETTE_CONSTANT_CUTOFF_MS, 4915);
   assert.equal(reelMod.CRATE_REEL_FIXED_DURATION_MS, 4915);
-  assert.equal(reelMod.CRATE_REEL_FIXED_AUDIO_STOP_MS, 4915);
   assert.equal(reelMod.CRATE_REEL_FIXED_TRAVEL_SLOTS, 25);
-  assert.equal(envMod.ROULETTE_BEAT_TICKS_MS.includes(4915), true);
 
   for (const tierId of cratesMod.SUPPLY_CRATE_TIER_ORDER) {
     assert.equal(cuesMod.CRATE_AUDIO_CUES.roulette.cutoffMsByTier[tierId], 4915);
     const strip = reelMod.generateCrateRouletteStrip({ winningTierId: tierId });
     assert.equal(strip.durationMs, 4915);
-    assert.equal(strip.audioStopMs, 4915);
     assert.equal(strip.travelSlots, 25);
   }
 
@@ -10544,10 +10510,9 @@ test('v0.17.1-alpha Visual & Effects Overhaul Pass 1: Theme-Match Audit, Pluggab
   assert.equal(pPool.countActiveByKind(poolsMod.PARTICLE_CHIP), 0);
   assert.equal(pPool.activeCount, 0);
 
-  // 7. v0.17.1-alpha Version Bump & Blue Changelog Highlights (`Graphics`, `Themes`, `Performance`, `Cosmetics`)
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.17.1-alpha');
-  const v171 = changelogMod.CHANGELOG[0];
-  assert.equal(v171.version, 'v0.17.1-alpha');
+  // 7. v0.17.1-alpha Version Entry & Blue Changelog Highlights (`Graphics`, `Themes`, `Performance`, `Cosmetics`)
+  const v171 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.17.1-alpha')!;
+  assert.ok(v171, 'Expected v0.17.1-alpha entry in CHANGELOG');
   const segs171 = v171.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
@@ -10563,6 +10528,323 @@ test('v0.17.1-alpha Visual & Effects Overhaul Pass 1: Theme-Match Audit, Pluggab
     assert.equal(blueWords171.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.17.2-alpha Smooth 60 FPS Crate Reel, Clamped Roulette Slowdown & Fades, Full-Bleed T1–T5 Spotlights & Celebratory Victory Panel', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const reelMod = await import('../config/crateReel');
+  const cuesMod = await import('../config/crateAudio');
+  const victoryMod = await import('../config/victoryCelebration');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  const crateReelSrc = fs.readFileSync(path.join(root, 'src/config/crateReel.ts'), 'utf8');
+  const revealSrc = fs.readFileSync(
+    path.join(root, 'src/components/SupplyCrateRevealModal.tsx'),
+    'utf8'
+  );
+  const reelStripSrc = fs.readFileSync(
+    path.join(root, 'src/components/CrateReelStrip.tsx'),
+    'utf8'
+  );
+  const crate3dSrc = fs.readFileSync(
+    path.join(root, 'src/components/IndustrialCrate3D.tsx'),
+    'utf8'
+  );
+  const endModalSrc = fs.readFileSync(
+    path.join(root, 'src/components/EndModal.tsx'),
+    'utf8'
+  );
+  const audioSrc = fs.readFileSync(path.join(root, 'src/engine/audio.ts'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+
+  // 1. Zero MP3 Envelope / Beat-Tick Coupling on Crate Reel & Zero React setState During Spin
+  assert.equal(
+    crateReelSrc.includes('crateAudioEnvelopes'),
+    false,
+    'crateReel.ts must be completely decoupled from crateAudioEnvelopes.ts'
+  );
+  assert.equal(
+    revealSrc.includes('ROULETTE_BEAT_TICKS_MS'),
+    false,
+    'SupplyCrateRevealModal must not drive reel from ROULETTE_BEAT_TICKS_MS'
+  );
+  assert.equal(
+    revealSrc.includes("sampleCrateAudioEnvelope('roulette'"),
+    false,
+    'SupplyCrateRevealModal must not sample roulette MP3 envelope'
+  );
+  // Inside `if (stage === 'roulette')` up to `if (tNorm >= 1)`, zero React setState calls fire
+  const rouletteBlockStart = revealSrc.indexOf("if (stage === 'roulette')");
+  const rouletteLockStart = revealSrc.indexOf('if (tNorm >= 1)', rouletteBlockStart);
+  assert.ok(rouletteBlockStart > 0 && rouletteLockStart > rouletteBlockStart);
+  const hotRouletteLoopSlice = revealSrc.slice(rouletteBlockStart, rouletteLockStart);
+  assert.equal(
+    /(?<![.?])\bset[A-Z][A-Za-z0-9_]*\(/.test(hotRouletteLoopSlice),
+    false,
+    'Hot 60fps stage === roulette loop must not trigger React setState calls'
+  );
+  assert.equal(
+    /getBoundingClientRect|offsetWidth|clientWidth/.test(hotRouletteLoopSlice),
+    false,
+    'Hot 60fps stage === roulette loop must perform zero DOM layout reads'
+  );
+
+  // 2. Continuous Easing Curve Strict Monotonicity & Velocity Decay
+  const testStrip = reelMod.generateCrateRouletteStrip({ winningTierId: 't5' });
+  let prevProgress = reelMod.computeReelDecelProgress(0);
+  let prevUnits = reelMod.computeReelSlotUnitsAtTime(testStrip, 0, 0.62);
+  let prevVel = reelMod.computeReelVelocityNorm(0);
+  assert.equal(prevProgress, 0);
+  assert.equal(prevUnits, testStrip.startIndex);
+  assert.equal(prevVel, 1);
+
+  const steps = 500;
+  for (let i = 1; i <= steps; i++) {
+    const u = i / steps;
+    const prog = reelMod.computeReelDecelProgress(u);
+    const units = reelMod.computeReelSlotUnitsAtTime(
+      testStrip,
+      u * testStrip.durationMs,
+      0.62
+    );
+    const vel = reelMod.computeReelVelocityNorm(u);
+    assert.ok(prog > prevProgress, `Easing progress not strictly monotonic at step ${i}`);
+    assert.ok(units > prevUnits, `Slot units not strictly monotonic at step ${i}`);
+    assert.ok(vel < prevVel, `Velocity not strictly decelerating at step ${i}`);
+    prevProgress = prog;
+    prevUnits = units;
+    prevVel = vel;
+  }
+  assert.equal(reelMod.computeReelDecelProgress(1), 1);
+  assert.equal(reelMod.computeReelVelocityNorm(1), 0);
+
+  // 3. Conservative `crate_roulette.mp3` Playback Rate Clamp (`1.00x -> 0.66x`, NEVER `< 0.60x`) & Clean Fades
+  let prevRate = reelMod.computeReelPlaybackRate(0);
+  assert.equal(prevRate, 1.0);
+  for (let i = 1; i <= 100; i++) {
+    const r = reelMod.computeReelPlaybackRate(i / 100);
+    assert.ok(r <= prevRate, 'playbackRate must decelerate monotonically');
+    assert.ok(
+      r >= 0.6 && r <= 1.0,
+      `playbackRate ${r} violated [0.60, 1.00] clamp bounds`
+    );
+    prevRate = r;
+  }
+  assert.equal(reelMod.computeReelPlaybackRate(-5), 1.0);
+  assert.equal(reelMod.computeReelPlaybackRate(5), 0.66);
+  assert.ok(reelMod.computeReelPlaybackRate(NaN) >= 0.6);
+
+  // Spin-start fade-in (90ms), steady mid-spin (1.0), and tail fade-out (520ms) reaching exact 0 at lock-in
+  const dur = reelMod.CRATE_REEL_FIXED_DURATION_MS;
+  assert.equal(reelMod.computeReelAudioGainEnvelope(0, dur), 0);
+  assert.ok(
+    reelMod.computeReelAudioGainEnvelope(45, dur) > 0.35 &&
+      reelMod.computeReelAudioGainEnvelope(45, dur) < 0.65,
+    'Mid-fade-in (45ms of 90ms) should sit around ~0.5 gain'
+  );
+  assert.equal(reelMod.computeReelAudioGainEnvelope(150, dur), 1);
+  assert.equal(reelMod.computeReelAudioGainEnvelope(2500, dur), 1);
+  assert.ok(
+    reelMod.computeReelAudioGainEnvelope(dur - 260, dur) > 0.35 &&
+      reelMod.computeReelAudioGainEnvelope(dur - 260, dur) < 0.65,
+    'Mid-tail-fade-out (260ms before stop) should sit around ~0.5 gain'
+  );
+  assert.equal(reelMod.computeReelAudioGainEnvelope(dur, dur), 0);
+  assert.equal(reelMod.CRATE_REEL_AUDIO_SKIP_FADE_MS, 80);
+  assert.equal(audioSrc.includes('preservesPitch = false'), true);
+  assert.equal(
+    revealSrc.includes('audio.stopAllCrateAudio(CRATE_REEL_AUDIO_SKIP_FADE_MS)'),
+    true,
+    'SKIP >> must ramp crate audio down smoothly over ~80ms to prevent clicks'
+  );
+
+  // 4. Full-Bleed Edge Fades (`px-0`, `--sf-crate-stage-edge`) & Tiered T1–T5 GPU Volumetric Spotlights
+  assert.equal(
+    revealSrc.includes('py-3 sm:py-4 px-0'),
+    true,
+    'Crate reveal popup frame must use px-0 so reel viewport runs full-bleed edge-to-edge'
+  );
+  assert.equal(reelStripSrc.includes('data-testid="crate-reel-edge-fade"'), true);
+  assert.equal(cssSrc.includes('--sf-crate-stage-edge:'), true);
+
+  // Zero `filter: blur()` or `shadowBlur` in reel/spotlight components & CSS
+  for (const [label, src] of [
+    ['CrateReelStrip.tsx', reelStripSrc],
+    ['IndustrialCrate3D.tsx', crate3dSrc],
+    ['SupplyCrateRevealModal.tsx', revealSrc],
+  ] as const) {
+    assert.equal(/filter\s*:\s*blur/i.test(src), false, `${label} must not use filter: blur()`);
+    assert.equal(/shadowBlur/.test(src), false, `${label} must not use shadowBlur`);
+  }
+  const crateCssRegion = cssSrc.slice(cssSrc.indexOf('.sf-crate-bezel-scrim'));
+  assert.equal(
+    /filter\s*:\s*blur/i.test(crateCssRegion),
+    false,
+    'Crate/Victory CSS must not use filter: blur()'
+  );
+
+  const p1 = cuesMod.getTierSpotlightProfile('t1');
+  const p2 = cuesMod.getTierSpotlightProfile('t2');
+  const p3 = cuesMod.getTierSpotlightProfile('t3');
+  const p4 = cuesMod.getTierSpotlightProfile('t4');
+  const p5 = cuesMod.getTierSpotlightProfile('t5');
+  assert.ok(
+    p1.peakBeamOpacity < p2.peakBeamOpacity &&
+      p2.peakBeamOpacity < p3.peakBeamOpacity &&
+      p3.peakBeamOpacity < p4.peakBeamOpacity &&
+      p4.peakBeamOpacity < p5.peakBeamOpacity,
+    'T1 -> T5 peak spotlight beam opacity must escalate strictly'
+  );
+  assert.equal(p1.showDustMotes, false);
+  assert.equal(p2.showDustMotes, false);
+  assert.equal(p3.showDustMotes, false);
+  assert.equal(p4.showDustMotes, true);
+  assert.equal(p5.showDustMotes, true);
+  assert.equal(p4.showMythicHalo, false);
+  assert.equal(p5.showMythicHalo, true);
+  assert.equal(cuesMod.getTierSpotlightSpecs('t1').length, 1);
+  assert.equal(cuesMod.getTierSpotlightSpecs('t2').length, 1);
+  assert.equal(cuesMod.getTierSpotlightSpecs('t3').length, 3);
+  assert.equal(cuesMod.getTierSpotlightSpecs('t4').length, 5);
+  assert.equal(cuesMod.getTierSpotlightSpecs('t5').length, 7);
+
+  // 5. Decluttered Victory Panel & Idempotent Reward Choreography
+  assert.equal(endModalSrc.includes('data-testid="victory-heading"'), true);
+  assert.equal(endModalSrc.includes('data-testid="victory-reward-stage"'), true);
+  assert.equal(endModalSrc.includes('data-testid="victory-star-counter-pill"'), true);
+  assert.equal(endModalSrc.includes('data-testid="victory-biomass-pill"'), true);
+  assert.equal(endModalSrc.includes('data-testid="victory-high-score-banner"'), true);
+  assert.equal(endModalSrc.includes('data-testid="victory-match-stats-toggle"'), true);
+  assert.equal(endModalSrc.includes('const [matchStatsOpen, setMatchStatsOpen] = useState(false);'), true);
+  assert.equal(/#[0-9a-fA-F]{3,8}/.test(endModalSrc), false, 'EndModal.tsx must not hardcode hex colors');
+
+  // High Score detection fires ONLY on victorious genuine Personal Best runs
+  assert.equal(
+    victoryMod.shouldShowHighScoreCelebration({
+      victory: true,
+      isPersonalBest: true,
+      biomassEarned: 420,
+    }),
+    true
+  );
+  assert.equal(
+    victoryMod.shouldShowHighScoreCelebration({
+      victory: true,
+      isPersonalBest: false,
+      biomassEarned: 420,
+    }),
+    false
+  );
+  assert.equal(
+    victoryMod.shouldShowHighScoreCelebration({
+      victory: false,
+      isPersonalBest: true,
+      biomassEarned: 420,
+    }),
+    false
+  );
+
+  // Sequential Star flights (`140ms` stagger, `C5 -> E5 -> G5`), Biomass tick-up & single-fire chimes
+  const pbOutcome = {
+    victory: true,
+    isPersonalBest: true,
+    biomassEarned: 600,
+    biomassBankAfter: 1600,
+    newStarsCount: 3,
+    starsEarnedThisRun: {
+      normalClear: true,
+      perfectHp: true,
+      speedClear: true,
+      hardcoreClear: false,
+      endlessStar: false,
+    },
+  };
+  const ctrl = victoryMod.createVictoryCelebrationController(pbOutcome, {
+    includeStars: true,
+    reducedMotion: false,
+  });
+  assert.equal(ctrl.earnedStars.length, 3);
+  assert.equal(
+    ctrl.earnedStars[1].launchAtMs - ctrl.earnedStars[0].launchAtMs,
+    victoryMod.VICTORY_STAR_STAGGER_MS
+  );
+  assert.ok(
+    ctrl.earnedStars[0].chimeHz < ctrl.earnedStars[1].chimeHz &&
+      ctrl.earnedStars[1].chimeHz < ctrl.earnedStars[2].chimeHz,
+    'Star harmonic chimes must escalate in pitch (C5 -> E5 -> G5)'
+  );
+
+  let totalStarLandEvents = 0;
+  let totalBioLockEvents = 0;
+  let totalHsChordEvents = 0;
+  for (let ms = 0; ms <= ctrl.totalDurationMs + 100; ms += 20) {
+    const f = ctrl.sample(ms);
+    totalStarLandEvents += f.newlyLandedStarIndices.length;
+    if (f.biomassJustLocked) totalBioLockEvents += 1;
+    if (f.highScoreChordJustFired) totalHsChordEvents += 1;
+  }
+  assert.equal(totalStarLandEvents, 3, 'Each earned Star must land and chime exactly once');
+  assert.equal(totalBioLockEvents, 1, 'Biomass lock-in chime must fire exactly once');
+  assert.equal(totalHsChordEvents, 1, 'High Score chord must fire exactly once on PB run');
+
+  // Tap-to-skip idempotency (mid-flight skip + 10 repeated skips = exact final totals, zero double-grant)
+  const skipCtrl = victoryMod.createVictoryCelebrationController(pbOutcome, {
+    includeStars: true,
+    reducedMotion: false,
+  });
+  const midFrame = skipCtrl.sample(250);
+  assert.equal(midFrame.settled, false);
+  assert.ok(midFrame.displayedBiomassEarned < 600);
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const settled = skipCtrl.skip();
+    assert.equal(settled.settled, true);
+    assert.equal(settled.landedStarCount, 3);
+    assert.equal(settled.displayedBiomassEarned, 600);
+    assert.equal(settled.displayedBiomassBank, 1600);
+    assert.equal(settled.newlyLandedStarIndices.length, 0);
+    assert.equal(settled.biomassJustLocked, false);
+    assert.equal(settled.highScoreChordJustFired, false);
+  }
+  const postSkipSample = skipCtrl.sample(500);
+  assert.equal(postSkipSample.settled, true);
+  assert.equal(postSkipSample.displayedBiomassEarned, 600);
+  assert.equal(postSkipSample.displayedBiomassBank, 1600);
+
+  // Non-PB run never fires High Score banner or chord
+  const nonPbCtrl = victoryMod.createVictoryCelebrationController(
+    { ...pbOutcome, isPersonalBest: false },
+    { includeStars: true, reducedMotion: false }
+  );
+  assert.equal(nonPbCtrl.showHighScoreBanner, false);
+  for (let ms = 0; ms <= nonPbCtrl.totalDurationMs + 60; ms += 40) {
+    const f = nonPbCtrl.sample(ms);
+    assert.equal(f.showHighScoreBanner, false);
+    assert.equal(f.highScoreBannerRevealed, false);
+    assert.equal(f.highScoreChordJustFired, false);
+  }
+
+  // 6. v0.17.2-alpha Version Bump & Blue Changelog Highlights (`Supply Crates`, `UI`, `Audio`, `Performance`)
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.17.2-alpha');
+  const v172 = changelogMod.CHANGELOG[0];
+  assert.equal(v172.version, 'v0.17.2-alpha');
+  const segs172 = v172.changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  assert.equal(
+    segs172.some((s) => s.tone === 'combat'),
+    false,
+    'v0.17.2-alpha changelog must not highlight stray combat keywords in red'
+  );
+  const blueWords172 = new Set(
+    segs172.filter((s) => s.tone === 'system').map((s) => s.text)
+  );
+  for (const kw of ['Supply Crates', 'UI', 'Audio', 'Performance']) {
+    assert.equal(blueWords172.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 
 

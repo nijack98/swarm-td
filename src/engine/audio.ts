@@ -184,6 +184,8 @@ export interface CrateAudioHandle {
 export interface RouletteReelAudioHandle {
   setPlaybackRate: (rate: number) => void;
   getPlaybackRate: () => number;
+  setGainEnvelope: (envelope01: number) => void;
+  getGainEnvelope: () => number;
   getCurrentAudioTimeMs: () => number;
   isUsingWebAudioBuffer: () => boolean;
   stop: (fadeMs?: number) => void;
@@ -1982,23 +1984,29 @@ export class TacticalAudio {
   }
 
   /**
-   * Plays `public/audio/crate_roulette.mp3` as the SINGLE non-looping audio source (`1.0x` crisp studio speed,
-   * zero layered synthetic clicks or duplicate slices), immediately cancelling any prior crate voices first.
+   * Plays `public/audio/crate_roulette.mp3` as the SINGLE non-looping audio voice with gentle
+   * varispeed deceleration (`1.00x -> 0.66x`, hard floor `0.60x`, `preservesPitch = false`),
+   * smooth `90 ms` spin-start fade-in, smooth `520 ms` tail fade-out, and click-free `80 ms` skip ramp.
    */
   startDeceleratingRouletteBed(
     src = '/audio/crate_roulette.mp3',
     initialRate = 1.0,
-    volumeScale = 0.78
+    volumeScale = 0.78,
+    fadeInMs = 90
   ): RouletteReelAudioHandle | null {
-    // Hard-cancel all previous crate audio sources and pending fade timers before starting
+    // Hard-cancel all previous crate audio sources and pending fade timers before starting (strict 1-voice invariant)
     this.stopAllCrateAudio(0);
 
     if (this.muted || Math.max(this.uiVolume, this.gameplayVolume) <= 0) {
       return null;
     }
     const clampRate = (r: number) =>
-      Number.isFinite(r) ? Math.max(0.85, Math.min(1.15, r)) : 1;
+      Number.isFinite(r) ? Math.max(0.6, Math.min(1.15, r)) : 1;
+    const clampEnv = (g: number) =>
+      Number.isFinite(g) ? Math.max(0, Math.min(1, g)) : 1;
     let currentRate = clampRate(initialRate);
+    let currentEnvelope = 0;
+    const safeFadeInSec = Math.max(0.03, Math.min(0.25, fadeInMs / 1000));
 
     const ctx = this.ensureContext();
     const targetBus = this.uiGain ?? this.gameplayGain;
@@ -2016,14 +2024,18 @@ export class TacticalAudio {
 
         const bedGain = ctx.createGain();
         const peakGain = Math.max(0.001, Math.min(1, volumeScale * 0.74));
-        bedGain.gain.setValueAtTime(peakGain, ctx.currentTime);
+        const startCtxSec = ctx.currentTime;
+        // Smooth 90ms spin-start fade-in from near-silence to peakGain (zero attack pop)
+        bedGain.gain.setValueAtTime(0.0001, startCtxSec);
+        bedGain.gain.linearRampToValueAtTime(peakGain, startCtxSec + safeFadeInSec);
+        currentEnvelope = 1;
 
         source.connect(bedGain);
         bedGain.connect(targetBus);
         source.start(0);
 
         let audioCursorMs = 0;
-        let lastCtxSec = ctx.currentTime;
+        let lastCtxSec = startCtxSec;
         const advanceCursor = () => {
           const nowSec = ctx.currentTime;
           const dtSec = Math.max(0, nowSec - lastCtxSec);
@@ -2050,6 +2062,9 @@ export class TacticalAudio {
           } catch {
             // ignore
           }
+          if (this.activeCrateClips.length === 0 && !this.activeRouletteBedStop) {
+            this.clearMediaSessionState();
+          }
         };
 
         const forceKillWebBed = () => {
@@ -2069,7 +2084,7 @@ export class TacticalAudio {
           disconnectNodes();
         };
 
-        const stopWebAudioBed = (fadeMs = 85) => {
+        const stopWebAudioBed = (fadeMs = 80) => {
           if (stopped) return;
           stopped = true;
           if (this.activeRouletteBedStop === stopWebAudioBed) {
@@ -2103,12 +2118,30 @@ export class TacticalAudio {
             if (Math.abs(nextRate - currentRate) < 0.001) return;
             currentRate = nextRate;
             try {
-              source.playbackRate.setTargetAtTime(currentRate, ctx.currentTime, 0.018);
+              // 32ms exponential time-constant prevents zipper noise on frame-by-frame deceleration
+              source.playbackRate.setTargetAtTime(currentRate, ctx.currentTime, 0.032);
             } catch {
               // ignore
             }
           },
           getPlaybackRate: () => currentRate,
+          setGainEnvelope: (envelope01: number) => {
+            if (stopped) return;
+            const nextEnv = clampEnv(envelope01);
+            currentEnvelope = nextEnv;
+            // Let the scheduled 90ms linear spin-start fade-in run undisturbed until tail fade begins
+            const now = ctx.currentTime;
+            if (now - startCtxSec < safeFadeInSec && nextEnv >= 0.98) {
+              return;
+            }
+            try {
+              const targetGain = Math.max(0.0001, peakGain * nextEnv);
+              bedGain.gain.setTargetAtTime(targetGain, now, 0.02);
+            } catch {
+              // ignore
+            }
+          },
+          getGainEnvelope: () => currentEnvelope,
           getCurrentAudioTimeMs: () => (stopped ? audioCursorMs : advanceCursor()),
           isUsingWebAudioBuffer: () => true,
           stop: stopWebAudioBed,
@@ -2126,8 +2159,18 @@ export class TacticalAudio {
     try {
       const el = new Audio(src);
       el.loop = false;
+      // Disable phase-vocoder pitch stretching so percussive ticks stay razor-sharp during 1.0x -> 0.66x slowdown
+      const pitchAware = el as HTMLAudioElement & {
+        preservesPitch?: boolean;
+        mozPreservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+      };
+      pitchAware.preservesPitch = false;
+      pitchAware.mozPreservesPitch = false;
+      pitchAware.webkitPreservesPitch = false;
       el.playbackRate = currentRate;
-      el.volume = this.getEffectiveCrateSfxVolume(volumeScale * 0.9, 1);
+      currentEnvelope = 0;
+      el.volume = 0;
 
       const playRes = el.play();
       if (playRes && typeof playRes.catch === 'function') {
@@ -2158,7 +2201,7 @@ export class TacticalAudio {
         { once: true }
       );
 
-      const stopHtmlBed = (fadeMs = 85) => {
+      const stopHtmlBed = (fadeMs = 80) => {
         if (stopped) return;
         stopped = true;
         if (this.activeRouletteBedStop === stopHtmlBed) {
@@ -2169,7 +2212,8 @@ export class TacticalAudio {
           return;
         }
         this.pendingCrateStopKillers.add(forceKillHtmlBed);
-        const steps = 4;
+        const startEnv = Math.max(0.02, currentEnvelope);
+        const steps = 5;
         const stepMs = Math.max(12, Math.floor(fadeMs / steps));
         let s = 0;
         fadeIv = setInterval(() => {
@@ -2177,7 +2221,7 @@ export class TacticalAudio {
           try {
             el.volume = this.getEffectiveCrateSfxVolume(
               volumeScale * 0.9,
-              Math.max(0, 1 - s / steps)
+              Math.max(0, startEnv * (1 - s / steps))
             );
           } catch {
             // ignore
@@ -2203,6 +2247,19 @@ export class TacticalAudio {
           }
         },
         getPlaybackRate: () => currentRate,
+        setGainEnvelope: (envelope01: number) => {
+          if (stopped) return;
+          currentEnvelope = clampEnv(envelope01);
+          try {
+            el.volume = this.getEffectiveCrateSfxVolume(
+              volumeScale * 0.9,
+              currentEnvelope
+            );
+          } catch {
+            // ignore
+          }
+        },
+        getGainEnvelope: () => currentEnvelope,
         getCurrentAudioTimeMs: () => {
           try {
             return Number.isFinite(el.currentTime) ? el.currentTime * 1000 : 0;
@@ -2216,6 +2273,35 @@ export class TacticalAudio {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Escalating crystalline harmonic chime (`C5 -> E5 -> G5 -> B5 -> C6`) as each earned Star
+   * arcs into the Victory panel Star counter pill.
+   */
+  playVictoryStarChime(starIndex = 0): void {
+    if (!this.canPlayChannel('ui', 'victory_star_chime', 55, true)) return;
+    const scaleHz = [523.25, 659.25, 783.99, 987.77, 1046.5];
+    const idx = Math.max(0, Math.min(scaleHz.length - 1, Math.floor(starIndex)));
+    const freq = scaleHz[idx];
+    this.playTone(freq, freq * 1.008, 0.22, 0.056, 'sine', 0, 'ui');
+    this.playTone(freq * 2, freq * 2.02, 0.14, 0.024, 'triangle', 0.012, 'ui');
+  }
+
+  /** Crisp emerald lock-in chime (`D5 -> A5`) when Victory Biomass finishes popping into the balance pill. */
+  playVictoryBiomassLockChime(): void {
+    if (!this.canPlayChannel('ui', 'victory_bio_lock', 90, true)) return;
+    this.playTone(587.33, 592, 0.11, 0.046, 'triangle', 0, 'ui');
+    this.playTone(880.0, 888, 0.19, 0.052, 'sine', 0.055, 'ui');
+  }
+
+  /** Brief celebratory golden major-9th chord (`C5 - E5 - G5 - D6`) when a NEW HIGH SCORE is set. */
+  playVictoryHighScoreChord(): void {
+    if (!this.canPlayChannel('ui', 'victory_highscore_chord', 250, true)) return;
+    this.playTone(523.25, 525, 0.28, 0.042, 'sine', 0, 'ui');
+    this.playTone(659.25, 661, 0.28, 0.038, 'sine', 0.038, 'ui');
+    this.playTone(783.99, 786, 0.3, 0.038, 'triangle', 0.076, 'ui');
+    this.playTone(1174.66, 1180, 0.36, 0.042, 'sine', 0.115, 'ui');
   }
 
   /**
