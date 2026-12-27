@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.5-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.5-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.6-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.6-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 76);
+  assert.equal(CHANGELOG.length, 77);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.6-alpha',
       'v0.16.5-alpha',
       'v0.16.4-alpha',
       'v0.16.3-alpha',
@@ -8841,7 +8842,7 @@ test('v0.16.2-alpha Black Market: Single Crate Store, 3D Industrial Crate, Audio
   assert.equal(crateSrc.includes('translate3d'), true);
   assert.equal(crateSrc.includes('rotate3d'), true);
   assert.equal(cssSrc.includes('transform-style: preserve-3d'), true);
-  assert.equal(cssSrc.includes('perspective: 840px'), true);
+  assert.equal(cssSrc.includes('perspective: var(--crate-perspective, 840px)'), true);
   assert.equal(cssSrc.includes('.sf-crate3d-shockwave'), true);
   const rmSlice = cssSrc.slice(cssSrc.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
   assert.equal(rmSlice.includes('.sf-crate3d-idle'), true);
@@ -9028,7 +9029,7 @@ test('v0.16.4-alpha Black Market: Isometric 3D Geometry, Normal-Drifting Steel P
   assert.equal(revealSrc.includes('backdrop-blur'), false, 'Full-screen backdrop-blur removed for 60fps mobile');
 
   // 2. Proper isometric 3/4 3D angle (-22deg X, +32deg Y) maintained across idle, Arm, Roulette, Lock-In & Build-Up
-  assert.equal(crateCssSlice.includes('transform: rotateX(-22deg) rotateY(32deg)'), true);
+  assert.equal(crateCssSlice.includes('rotateX(-22deg) rotateY(32deg)'), true);
   assert.equal(crateSrc.includes('rotateX(${(-22 +'), true);
   assert.equal(crateSrc.includes('rotateY(${(32 +'), true);
 
@@ -9103,7 +9104,7 @@ test('v0.16.5-alpha Black Market: Soft Radial Plasma Core Bloom & 3D Directional
   assert.equal(bloomBlock.includes('mix-blend-mode: screen'), true);
   assert.equal(bloomBlock.includes('filter: blur(18px)'), true);
 
-  // 3. Directional feathered 3D seam light-shaft planes anchored to top, side & front lid seams
+  // 3. Directional feathered seam light-shaft planes anchored to top, side & front lid seams
   const beamBlock = crateCssSlice.slice(
     crateCssSlice.indexOf('.sf-crate3d-seam-beam {'),
     crateCssSlice.indexOf('}', crateCssSlice.indexOf('.sf-crate3d-seam-beam {')) + 1
@@ -9132,11 +9133,9 @@ test('v0.16.5-alpha Black Market: Soft Radial Plasma Core Bloom & 3D Directional
   assert.equal(rmSlice.includes('.sf-crate3d-core-bloom'), true);
   assert.equal(/#[0-9a-fA-F]{3,8}/.test(crateSrc), false, 'IndustrialCrate3D.tsx must not hardcode hex colors');
 
-  // 5. Version bump & blue changelog highlights
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.5-alpha');
-  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
-  const v165 = changelogMod.CHANGELOG[0];
-  assert.equal(v165.version, 'v0.16.5-alpha');
+  // 5. v0.16.5-alpha changelog highlights preserved
+  const v165 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.5-alpha')!;
+  assert.ok(v165, 'Missing v0.16.5-alpha changelog entry');
   const segs = v165.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   assert.equal(
     segs.some((s) => s.tone === 'combat'),
@@ -9148,6 +9147,80 @@ test('v0.16.5-alpha Black Market: Soft Radial Plasma Core Bloom & 3D Directional
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.16.6-alpha Black Market: Mobile/Desktop preserve-3d Isolation, Sibling FX Layers & Responsive 3D Rig', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  const bmSrc = fs.readFileSync(path.join(root, 'src/components/BlackMarketPanel.tsx'), 'utf8');
+  const crateSrc = fs.readFileSync(path.join(root, 'src/components/IndustrialCrate3D.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  const crateCssSlice = cssSrc.slice(cssSrc.indexOf('.sf-crate3d-scene'));
+
+  // 1. Responsive 3D rig CSS custom properties for Mobile (390x844 portrait & landscape) + PC (1280px+)
+  assert.equal(crateCssSlice.includes('--crate-size: clamp(132px, 34vw, 196px)'), true);
+  assert.equal(crateCssSlice.includes('--crate-half: calc(var(--crate-size) / 2)'), true);
+  assert.equal(crateCssSlice.includes('--crate-perspective: clamp(680px, 140vw, 1100px)'), true);
+
+  // 2. Pure unclipped 3D viewport & cube: bloom and seam beams moved into sibling FX layers OUTSIDE .sf-crate3d-viewport
+  const viewportStart = crateSrc.indexOf('data-testid="crate-3d-viewport"');
+  const frontFxStart = crateSrc.indexOf('className="sf-crate3d-front-fx"');
+  assert.ok(viewportStart > 0 && frontFxStart > viewportStart);
+  const pure3dSubtree = crateSrc.slice(viewportStart, frontFxStart);
+  assert.equal(
+    pure3dSubtree.includes('sf-crate3d-core-bloom'),
+    false,
+    'filter:blur/mix-blend-mode core bloom must sit outside the preserve-3d viewport subtree'
+  );
+  assert.equal(
+    pure3dSubtree.includes('sf-crate3d-seam-beam'),
+    false,
+    'clip-path/mix-blend-mode seam beams must sit outside the preserve-3d viewport subtree'
+  );
+  assert.equal(
+    pure3dSubtree.includes('-translate-y-'),
+    false,
+    'Tailwind individual translate property must not mix with transform on preserve-3d cube'
+  );
+
+  // 3. No overflow-hidden on single-supply-crate-card & pure will-change: transform + WebKit prefixes on faceplates
+  const singleCardLine = bmSrc.slice(
+    bmSrc.indexOf('data-testid="single-supply-crate-card"'),
+    bmSrc.indexOf('>', bmSrc.indexOf('data-testid="single-supply-crate-card"')) + 1
+  );
+  assert.equal(singleCardLine.includes('overflow-hidden'), false);
+
+  const faceBlock = crateCssSlice.slice(
+    crateCssSlice.indexOf('.sf-crate3d-face {'),
+    crateCssSlice.indexOf('}', crateCssSlice.indexOf('.sf-crate3d-face {')) + 1
+  );
+  assert.equal(faceBlock.includes('will-change: transform;'), true);
+  assert.equal(faceBlock.includes('will-change: transform, opacity'), false);
+  assert.equal(faceBlock.includes('-webkit-backface-visibility: hidden'), true);
+  assert.equal(faceBlock.includes('backface-visibility: hidden'), true);
+  assert.equal(crateCssSlice.includes('-webkit-transform-style: preserve-3d'), true);
+  assert.equal(crateCssSlice.includes('-webkit-perspective: var(--crate-perspective, 840px)'), true);
+  assert.equal(crateSrc.includes('WebkitTransform:'), true);
+
+  // 4. Version bump & blue changelog highlights (Supply Crates, UI, Mobile)
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.6-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v166 = changelogMod.CHANGELOG[0];
+  assert.equal(v166.version, 'v0.16.6-alpha');
+  const segs = v166.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  assert.equal(
+    segs.some((s) => s.tone === 'combat'),
+    false,
+    'v0.16.6-alpha 3D parity fix changelog must not highlight stray combat keywords in red'
+  );
+  const blueWords = new Set(segs.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Supply Crates', 'UI', 'Mobile']) {
+    assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+
 
 
 

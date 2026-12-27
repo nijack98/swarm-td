@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.5-alpha';
+export const CURRENT_VERSION = 'v0.16.6-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -305,6 +305,7 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Economy',
   'Save Data',
   'Biomass',
+  'Mobile',
   'UI',
   'Viewport',
   'Field Manual',
@@ -447,6 +448,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.6-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — Mobile & Desktop 3D Crate Parity Fix',
+    type: 'Fix',
+    changes: [
+      'Isolated the 3D Supply Crates steel rig from glow and beam layers so Mobile browsers never flatten crate depth.',
+      'Added responsive 3D sizing and Camera perspective variables so Mobile and desktop viewports share the same isometric angle.',
+      'Added WebKit backface and transform rules on steel faceplates to keep the reveal UI crisp at 60 FPS.',
+    ],
+  },
   {
     version: 'v0.16.5-alpha',
     stage: 'Alpha',

@@ -95,14 +95,17 @@ const EMBER_SPECS = [
 ] as const;
 
 /**
- * Directional 3D light-shaft planes anchored directly to the crate's top, side, and front lid seams
- * inside `.sf-crate3d-cube` (`preserve-3d` space).
+ * Directional feathered light-shaft leaf planes positioned in a sibling 2D FX layer outside `.sf-crate3d-viewport`
+ * so `mix-blend-mode: screen` and `clip-path` NEVER flatten `.sf-crate3d-cube` (`preserve-3d`) on mobile browsers.
+ * Coordinates (`xProj`, `yProj`) are the exact 2D isometric projections (`rotateX(-22deg) rotateY(32deg)`)
+ * of the crate's top, side, and front lid seams in units of `var(--crate-half)`.
  */
 const SEAM_BEAM_SPECS: readonly {
   id: string;
-  xMul: number;
-  yMul: number;
-  zMul: number;
+  xProj: number;
+  yProj: number;
+  nx: number;
+  ny: number;
   angleDeg: number;
   lenMul: number;
   widMul: number;
@@ -110,9 +113,10 @@ const SEAM_BEAM_SPECS: readonly {
 }[] = [
   {
     id: 'front-top-lid',
-    xMul: 0.16,
-    yMul: -0.94,
-    zMul: 0.94,
+    xProj: 0.62,
+    yProj: -0.63,
+    nx: 0.56,
+    ny: -0.83,
     angleDeg: -146,
     lenMul: 1.12,
     widMul: 1.12,
@@ -120,9 +124,10 @@ const SEAM_BEAM_SPECS: readonly {
   },
   {
     id: 'top-left-lid',
-    xMul: -0.94,
-    yMul: -0.94,
-    zMul: 0.08,
+    xProj: -0.82,
+    yProj: -0.71,
+    nx: -0.67,
+    ny: -0.74,
     angleDeg: 138,
     lenMul: 1.1,
     widMul: 1.05,
@@ -130,29 +135,32 @@ const SEAM_BEAM_SPECS: readonly {
   },
   {
     id: 'top-apex-lid',
-    xMul: 0.14,
-    yMul: -0.96,
-    zMul: -0.3,
-    angleDeg: -176,
+    xProj: -0.15,
+    yProj: -1.05,
+    nx: -0.07,
+    ny: -1.0,
+    angleDeg: 176,
     lenMul: 1.06,
     widMul: 0.98,
     igniteAt: 0.06,
   },
   {
     id: 'side-front-left',
-    xMul: -0.95,
-    yMul: -0.04,
-    zMul: 0.58,
-    angleDeg: 84,
+    xProj: -0.68,
+    yProj: 0.34,
+    nx: -0.99,
+    ny: 0.14,
+    angleDeg: 82,
     lenMul: 0.98,
     widMul: 0.95,
     igniteAt: 0.14,
   },
   {
     id: 'side-front-right',
-    xMul: 0.94,
-    yMul: -0.06,
-    zMul: 0.86,
+    xProj: 1.14,
+    yProj: 0.05,
+    nx: 0.99,
+    ny: 0.07,
     angleDeg: -86,
     lenMul: 1.02,
     widMul: 0.96,
@@ -160,13 +168,14 @@ const SEAM_BEAM_SPECS: readonly {
   },
   {
     id: 'front-lower-lid',
-    xMul: -0.1,
-    yMul: 0.88,
-    zMul: 0.95,
-    angleDeg: 20,
-    lenMul: 0.86,
-    widMul: 0.9,
-    igniteAt: 0.24,
+    xProj: -0.22,
+    yProj: -0.28,
+    nx: -0.34,
+    ny: -0.94,
+    angleDeg: 160,
+    lenMul: 0.92,
+    widMul: 0.94,
+    igniteAt: 0.1,
   },
 ] as const;
 
@@ -195,13 +204,11 @@ function faceShadeClass(face: FaceId): string {
 }
 
 /**
- * Pure CSS 3D Industrial Steel Supply Crate (`v0.16.5-alpha`).
- * - Proper isometric 3/4 3D angle (`rotateX(-22deg) rotateY(32deg)`) across idle, Arm, Roulette, Lock-In & Build-Up.
- * - Soft, borderless radial plasma bloom inside the crate center (`mix-blend-mode: screen`, `filter: blur(18px)`)
- *   so detonation never renders hard-edged white cube corners.
- * - Directional feathered light-shaft planes attached directly to top, side, and front lid seams in `preserve-3d`
- *   space, ramping from `0` during Arm/Roulette -> jetting shafts in Breaching Containment -> wide drop flare ->
- *   smooth fade-out into the solid steel rubble reveal.
+ * Pure CSS 3D Industrial Steel Supply Crate (`v0.16.6-alpha`).
+ * - Strictly pure 3D steel rig (`.sf-crate3d-viewport` -> `.sf-crate3d-cube` -> 6 solid `.sf-crate3d-face` plates)
+ *   with zero `filter`, `mix-blend-mode`, `clip-path`, `overflow: hidden`, or `opacity < 1` flattening on mobile.
+ * - Soft radial plasma bloom and tapered seam light-shaft leaf planes live in sibling 2D FX layers synced 1:1
+ *   with crate shake, zoom, and responsive `--crate-size` / `--crate-half` custom properties.
  */
 export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
   size = 'lg',
@@ -214,8 +221,7 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
 }) => {
   const tierDef = SUPPLY_CRATE_TIER_BY_ID[glowTierId];
   const isSm = size === 'sm';
-  const dimClass = isSm ? 'w-[96px] h-[96px]' : 'w-[148px] h-[148px] sm:w-[172px] sm:h-[172px]';
-  const halfVar = isSm ? '48px' : 'var(--crate-half, 74px)';
+  const halfVar = 'var(--crate-half)';
 
   const isDetonating = phase === 'detonating';
   const isRevealed = phase === 'revealed';
@@ -245,32 +251,48 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
   const detachedPanels = isDetonating || isRevealed ? 6 : breakStage?.detachedPanels ?? 0;
   const buildProgress = breakStage?.progress ?? 0;
 
-  // Soft borderless radial plasma bloom at crate center (0, 0, 0)
+  const sx = shakeOffset?.x ?? 0;
+  const sy = shakeOffset?.y ?? 0;
+  const srot = shakeOffset?.rot ?? 0;
+  const compressScale = phase === 'arming' && armLocked ? 0.93 : isDetonating ? 1.06 : 1;
+  const totalScale = (compressScale * cameraZoom).toFixed(3);
+
+  // Maintain crisp isometric 3/4 3D angle (-22deg X, +32deg Y) across Arm, Roulette, Lock-In & Build-Up
+  const cubeTransform = isIdle
+    ? undefined
+    : `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) scale(${totalScale}) rotateX(${(-22 + sy * 0.42).toFixed(1)}deg) rotateY(${(32 + sx * 0.52).toFixed(1)}deg) rotateZ(${(srot * 0.35).toFixed(1)}deg)`;
+
+  // Pure 2D sibling tracker transform matching crate position & zoom without touching preserve-3d
+  const fxTrackerTransform = isIdle
+    ? 'translate3d(0, -5px, 0)'
+    : `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) scale(${totalScale})`;
+
+  // Soft borderless radial plasma bloom behind the 3D steel rig (shines through real separating 3D plate gaps)
   const coreBloomOpacity = isIdle
-    ? 0.24
+    ? 0.26
     : phase === 'arming'
-      ? 0.2
+      ? 0.22
       : phase === 'roulette'
-        ? 0.34
+        ? 0.38
         : phase === 'locked'
-          ? 0.54
+          ? 0.58
           : phase === 'building'
-            ? 0.54 + buildProgress * 0.38
+            ? 0.58 + buildProgress * 0.38
             : isDetonating
               ? 0.96
               : 0;
   const coreBloomScale = isIdle
-    ? 0.68
+    ? 0.72
     : phase === 'arming'
-      ? 0.66
+      ? 0.7
       : phase === 'roulette'
-        ? 0.76
+        ? 0.8
         : phase === 'locked'
-          ? 0.88
+          ? 0.92
           : phase === 'building'
-            ? 0.88 + buildProgress * 0.4
+            ? 0.92 + buildProgress * 0.42
             : isDetonating
-              ? 1.56
+              ? 1.58
               : 1.24;
   const coreBloomTransition = isRevealed
     ? 'transform 520ms cubic-bezier(0.16, 1, 0.3, 1), opacity 480ms ease-out'
@@ -279,10 +301,11 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
       : 'transform 95ms linear, opacity 95ms linear';
 
   const getSeamBeamStyle = (beam: (typeof SEAM_BEAM_SPECS)[number]): React.CSSProperties => {
-    const seamOut = (Math.min(seamGapPx, 28) * 0.48).toFixed(1);
-    const sxExpr = `calc(${halfVar} * ${beam.xMul} + ${(Math.sign(beam.xMul) * Number(seamOut)).toFixed(1)}px)`;
-    const syExpr = `calc(${halfVar} * ${beam.yMul} + ${(Math.sign(beam.yMul) * Number(seamOut)).toFixed(1)}px)`;
-    const szExpr = `calc(${halfVar} * ${beam.zMul} + ${(Math.sign(beam.zMul) * Number(seamOut)).toFixed(1)}px)`;
+    const seamOut = Math.min(seamGapPx, 28) * 0.55;
+    const dxPx = (beam.nx * seamOut).toFixed(1);
+    const dyPx = (beam.ny * seamOut).toFixed(1);
+    const pxExpr = `calc(${halfVar} * ${beam.xProj} + ${dxPx}px)`;
+    const pyExpr = `calc(${halfVar} * ${beam.yProj} + ${dyPx}px)`;
 
     let beamOpacity = 0;
     let scaleX = 0.34 * beam.widMul;
@@ -294,7 +317,7 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
       scaleX = 0.34 * beam.widMul;
       scaleY = 0;
     } else if (phase === 'locked') {
-      beamOpacity = beam.igniteAt === 0 ? 0.15 : 0.05;
+      beamOpacity = beam.igniteAt === 0 ? 0.16 : 0.05;
       scaleX = 0.42 * beam.widMul;
       scaleY = 0.18 * beam.lenMul;
       transition = 'transform 220ms ease-out, opacity 220ms ease-out';
@@ -303,7 +326,7 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
         0,
         Math.min(1, (buildProgress - beam.igniteAt) / Math.max(0.01, 1 - beam.igniteAt))
       );
-      beamOpacity = 0.15 + localP * 0.77;
+      beamOpacity = 0.16 + localP * 0.78;
       scaleX = (0.44 + localP * 0.84) * beam.widMul;
       scaleY = (0.2 + Math.pow(localP, 1.08) * 1.02) * beam.lenMul;
       transition = 'transform 85ms linear, opacity 85ms linear';
@@ -325,9 +348,11 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
       }
     }
 
+    const beamTransform = `translate3d(${pxExpr}, ${pyExpr}, 0) rotateZ(${beam.angleDeg}deg) scale3d(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)}, 1)`;
     return {
       '--beam-opacity': beamOpacity.toFixed(3),
-      transform: `translate3d(${sxExpr}, ${syExpr}, ${szExpr}) rotateY(-32deg) rotateX(22deg) rotateZ(${beam.angleDeg}deg) rotateX(8deg) scale3d(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)}, 1)`,
+      WebkitTransform: beamTransform,
+      transform: beamTransform,
       transition,
     } as React.CSSProperties;
   };
@@ -356,28 +381,20 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
     const baseNormalTransform = `${faceOrientationRotation(face)}translateZ(calc(${halfVar} + ${normalGap.toFixed(1)}px))${extraTilt}`;
 
     if (isDetonating) {
+      const detonateTx = `${baseNormalTransform} ${FACE_DETONATE_TRANSFORM[face]}`;
       return {
-        transform: `${baseNormalTransform} ${FACE_DETONATE_TRANSFORM[face]}`,
+        WebkitTransform: detonateTx,
+        transform: detonateTx,
         opacity: 0,
       };
     }
 
     return {
+      WebkitTransform: baseNormalTransform,
       transform: baseNormalTransform,
       opacity: 1,
     };
   };
-
-  const sx = shakeOffset?.x ?? 0;
-  const sy = shakeOffset?.y ?? 0;
-  const srot = shakeOffset?.rot ?? 0;
-  const compressScale = phase === 'arming' && armLocked ? 0.93 : isDetonating ? 1.06 : 1;
-  const totalScale = (compressScale * cameraZoom).toFixed(3);
-
-  // Maintain crisp isometric 3/4 3D angle (-22deg X, +32deg Y) across Arm, Roulette, Lock-In & Build-Up
-  const cubeTransform = isIdle
-    ? undefined
-    : `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) scale(${totalScale}) rotateX(${(-22 + sy * 0.42).toFixed(1)}deg) rotateY(${(32 + sx * 0.52).toFixed(1)}deg) rotateZ(${(srot * 0.35).toFixed(1)}deg)`;
 
   const strapOutwardZ = latchesDetached ? 34 : Math.max(2, 2 + seamGapPx * 0.55);
 
@@ -386,71 +403,78 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
     showStencil: boolean,
     showStraps: boolean,
     stencilLabel: string
-  ) => (
-    <>
-      <div className="sf-crate3d-recess" />
+  ) => {
+    const leftStrapTx = latchesDetached
+      ? `translate3d(-16px, -18px, ${strapOutwardZ.toFixed(1)}px) rotateZ(-24deg)`
+      : `translateZ(${strapOutwardZ.toFixed(1)}px)`;
+    const rightStrapTx = latchesDetached
+      ? `translate3d(16px, -18px, ${strapOutwardZ.toFixed(1)}px) rotateZ(24deg)`
+      : `translateZ(${strapOutwardZ.toFixed(1)}px)`;
 
-      {hasHazard && (
-        <>
-          <div className="sf-crate3d-hazard top-[7px]" />
-          <div className="sf-crate3d-hazard bottom-[7px]" />
-        </>
-      )}
+    return (
+      <>
+        <div className="sf-crate3d-recess" />
 
-      {/* Heavy corner L-brackets */}
-      <div className="sf-crate3d-bracket top-1 left-1 border-t-[3px] border-l-[3px] rounded-tl-[3px]" />
-      <div className="sf-crate3d-bracket top-1 right-1 border-t-[3px] border-r-[3px] rounded-tr-[3px]" />
-      <div className="sf-crate3d-bracket bottom-1 left-1 border-b-[3px] border-l-[3px] rounded-bl-[3px]" />
-      <div className="sf-crate3d-bracket bottom-1 right-1 border-b-[3px] border-r-[3px] rounded-br-[3px]" />
+        {hasHazard && (
+          <>
+            <div className="sf-crate3d-hazard top-[7px]" />
+            <div className="sf-crate3d-hazard bottom-[7px]" />
+          </>
+        )}
 
-      {/* Brushed-steel corner rivets */}
-      <div className="sf-crate3d-rivet top-2 left-2" />
-      <div className="sf-crate3d-rivet top-2 right-2" />
-      <div className="sf-crate3d-rivet bottom-2 left-2" />
-      <div className="sf-crate3d-rivet bottom-2 right-2" />
+        {/* Heavy corner L-brackets */}
+        <div className="sf-crate3d-bracket top-1 left-1 border-t-[3px] border-l-[3px] rounded-tl-[3px]" />
+        <div className="sf-crate3d-bracket top-1 right-1 border-t-[3px] border-r-[3px] rounded-tr-[3px]" />
+        <div className="sf-crate3d-bracket bottom-1 left-1 border-b-[3px] border-l-[3px] rounded-bl-[3px]" />
+        <div className="sf-crate3d-bracket bottom-1 right-1 border-b-[3px] border-r-[3px] rounded-br-[3px]" />
 
-      {/* Heavy latch straps drifting outward along the face normal before snapping free */}
-      {showStraps && (
-        <>
-          <div
-            className="sf-crate3d-strap left-[19%]"
-            style={{
-              transform: latchesDetached
-                ? `translate3d(-16px, -18px, ${strapOutwardZ.toFixed(1)}px) rotateZ(-24deg)`
-                : `translateZ(${strapOutwardZ.toFixed(1)}px)`,
-              opacity: latchesDetached ? 0 : 1,
-            }}
-          />
-          <div
-            className="sf-crate3d-strap right-[19%]"
-            style={{
-              transform: latchesDetached
-                ? `translate3d(16px, -18px, ${strapOutwardZ.toFixed(1)}px) rotateZ(24deg)`
-                : `translateZ(${strapOutwardZ.toFixed(1)}px)`,
-              opacity: latchesDetached ? 0 : 1,
-            }}
-          />
-        </>
-      )}
+        {/* Brushed-steel corner rivets */}
+        <div className="sf-crate3d-rivet top-2 left-2" />
+        <div className="sf-crate3d-rivet top-2 right-2" />
+        <div className="sf-crate3d-rivet bottom-2 left-2" />
+        <div className="sf-crate3d-rivet bottom-2 right-2" />
 
-      {/* Opaque stamped steel stencil badge (zero backdrop-filter so 3D tree never flattens) */}
-      {showStencil && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div
-            style={{
-              borderColor: tierDef.cssBorderVar,
-              backgroundColor: 'var(--sf-surface)',
-            }}
-            className={`${
-              isSm ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-1 text-xs sm:text-sm'
-            } rounded border font-display font-extrabold uppercase tracking-widest text-[var(--sf-text)] shadow-sm`}
-          >
-            {stencilLabel}
+        {/* Heavy latch straps drifting outward along the face normal before snapping free */}
+        {showStraps && (
+          <>
+            <div
+              className="sf-crate3d-strap left-[19%]"
+              style={{
+                WebkitTransform: leftStrapTx,
+                transform: leftStrapTx,
+                opacity: latchesDetached ? 0 : 1,
+              }}
+            />
+            <div
+              className="sf-crate3d-strap right-[19%]"
+              style={{
+                WebkitTransform: rightStrapTx,
+                transform: rightStrapTx,
+                opacity: latchesDetached ? 0 : 1,
+              }}
+            />
+          </>
+        )}
+
+        {/* Opaque stamped steel stencil badge (zero backdrop-filter so 3D tree never flattens) */}
+        {showStencil && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div
+              style={{
+                borderColor: tierDef.cssBorderVar,
+                backgroundColor: 'var(--sf-surface)',
+              }}
+              className={`${
+                isSm ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-1 text-xs sm:text-sm'
+              } rounded border font-display font-extrabold uppercase tracking-widest text-[var(--sf-text)] shadow-sm`}
+            >
+              {stencilLabel}
+            </div>
           </div>
-        </div>
-      )}
-    </>
-  );
+        )}
+      </>
+    );
+  };
 
   const activeStencilLabel =
     phase === 'roulette' || phase === 'idle' || phase === 'arming' ? 'SF-CRATE' : tierDef.code;
@@ -467,150 +491,171 @@ export const IndustrialCrate3D: React.FC<IndustrialCrate3DProps> = ({
           '--crack-glow': String(crackGlow),
         } as React.CSSProperties
       }
-      className={`sf-crate3d-scene relative select-none ${
-        isSm
-          ? 'w-[144px] h-[144px]'
-          : 'w-[260px] h-[260px] sm:w-[304px] sm:h-[304px] [--crate-half:74px] sm:[--crate-half:86px]'
+      className={`sf-crate3d-scene select-none ${
+        isSm ? 'sf-crate3d-scene--sm' : 'sf-crate3d-scene--lg'
       }`}
     >
-      {/* Armoury Bay thumbnail soft dark-slate floor drop shadow */}
-      {isSm && <div aria-hidden="true" className="sf-crate3d-thumb-shadow" />}
+      {/* SIBLING LAYER 1 (Back 2D Ambient & Plasma Core Bloom — strictly outside the 3D preserve-3d rig) */}
+      <div aria-hidden="true" className="sf-crate3d-back-fx">
+        {isSm && <div className="sf-crate3d-thumb-shadow" />}
 
-      {/* Large reveal stage 3D perspective floor plane + soft wide elliptical floor spotlight */}
-      {!isSm && (
-        <>
-          <div aria-hidden="true" className="sf-crate3d-floor-plane" />
-          <div
-            aria-hidden="true"
-            className="sf-crate3d-floor-spotlight"
-            style={{
-              opacity: isDetonating ? 1 : isRevealed ? 0.92 : 0.25 + crackGlow * 0.55,
-            }}
-          />
-        </>
-      )}
-
-      {/* Subtle upward dust motes / embers tinted to the rolled rarity colour on reveal */}
-      {isRevealed &&
-        EMBER_SPECS.map((m, idx) => (
-          <div
-            key={idx}
-            aria-hidden="true"
-            className="sf-crate3d-ember"
-            style={
-              {
-                left: m.left,
-                bottom: '16%',
-                '--ember-dx': m.dx,
-                animationDelay: m.delay,
-              } as React.CSSProperties
-            }
-          />
-        ))}
-
-      {/* Exact drop detonation flash & shockwave */}
-      {isDetonating && (
-        <>
-          <div
-            aria-hidden="true"
-            className="sf-crate3d-shockwave absolute inset-8 rounded-full border-4 pointer-events-none"
-            style={{ borderColor: tierDef.cssVar }}
-          />
-          <div
-            aria-hidden="true"
-            className="sf-crate3d-flash absolute inset-10 rounded-full pointer-events-none"
-            style={{
-              background:
-                'radial-gradient(circle, var(--sf-text) 0%, var(--crate-glow) 42%, transparent 74%)',
-            }}
-          />
-        </>
-      )}
-
-      {/* 3D Isometric Steel Crate + Center Plasma Bloom + Directional Seam Light Beams */}
-      <div
-        className={`sf-crate3d-cube ${dimClass} ${isIdle ? 'sf-crate3d-idle -translate-y-1.5' : ''}`}
-        style={cubeTransform ? { transform: cubeTransform } : undefined}
-      >
-        {/* Soft, borderless radial plasma bloom inside the crate center (zero sharp cube corners) */}
-        <div
-          aria-hidden="true"
-          data-testid="crate-core-bloom"
-          className="sf-crate3d-core-bloom"
-          style={{
-            opacity: coreBloomOpacity,
-            transform: `rotateY(-32deg) rotateX(22deg) scale(${coreBloomScale.toFixed(3)})`,
-            transition: coreBloomTransition,
-          }}
-        />
-
-        {/* Directional feathered light-shaft planes anchored directly to top, side & front lid seams */}
-        {!isSm &&
-          SEAM_BEAM_SPECS.map((beam) => (
+        {!isSm && (
+          <>
+            <div className="sf-crate3d-floor-plane" />
             <div
-              key={beam.id}
-              aria-hidden="true"
-              data-seam-id={beam.id}
-              className="sf-crate3d-seam-beam"
-              style={getSeamBeamStyle(beam)}
+              className="sf-crate3d-floor-spotlight"
+              style={{
+                opacity: isDetonating ? 1 : isRevealed ? 0.92 : 0.25 + crackGlow * 0.55,
+              }}
             />
-          ))}
+          </>
+        )}
 
-        {/* Solid opaque brushed-steel outer faces drifting outward along 3D normals */}
-        {!isRevealed &&
-          ALL_FACES.map((face) => {
-            const hasHazard =
-              face === 'front' || face === 'back' || face === 'left' || face === 'right';
-            const showStencil = face === 'front';
-            const showStraps = face === 'front' || face === 'top';
-            return (
-              <div
-                key={face}
-                className={`sf-crate3d-face ${faceShadeClass(face)}`}
-                style={getOuterFaceStyle(face)}
-              >
-                {renderHardwareDetails(hasHazard, showStencil, showStraps, activeStencilLabel)}
-              </div>
-            );
-          })}
+        <div
+          className="sf-crate3d-fx-tracker"
+          style={{
+            WebkitTransform: fxTrackerTransform,
+            transform: fxTrackerTransform,
+          }}
+        >
+          <div
+            data-testid="crate-core-bloom"
+            className="sf-crate3d-core-bloom"
+            style={{
+              opacity: coreBloomOpacity,
+              WebkitTransform: `scale(${coreBloomScale.toFixed(3)})`,
+              transform: `scale(${coreBloomScale.toFixed(3)})`,
+              transition: coreBloomTransition,
+            }}
+          />
+        </div>
       </div>
 
-      {/* Post-Detonation Scattered Opaque Brushed-Steel Rubble Resting on 3D Perspective Floor */}
-      {isRevealed && (
-        <div
-          data-testid="crate-rubble-floor"
-          aria-hidden="true"
-          className="absolute inset-0 flex items-center justify-center pointer-events-none"
-          style={{ transformStyle: 'preserve-3d' }}
-        >
-          {RUBBLE_SLAB_SPECS.map((slab) => (
+      {/* SIBLING LAYER 2 (Strictly Pure Unclipped 3D Camera & Isometric Steel Rig) */}
+      <div data-testid="crate-3d-viewport" className="sf-crate3d-viewport">
+        {!isRevealed && (
+          <div
+            className={`sf-crate3d-cube ${isIdle ? 'sf-crate3d-idle' : ''}`}
+            style={
+              cubeTransform
+                ? { WebkitTransform: cubeTransform, transform: cubeTransform }
+                : undefined
+            }
+          >
+            {ALL_FACES.map((face) => {
+              const hasHazard =
+                face === 'front' || face === 'back' || face === 'left' || face === 'right';
+              const showStencil = face === 'front';
+              const showStraps = face === 'front' || face === 'top';
+              return (
+                <div
+                  key={face}
+                  className={`sf-crate3d-face ${faceShadeClass(face)}`}
+                  style={getOuterFaceStyle(face)}
+                >
+                  {renderHardwareDetails(hasHazard, showStencil, showStraps, activeStencilLabel)}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Post-Detonation Scattered Opaque Brushed-Steel Rubble Resting on 3D Perspective Floor */}
+        {isRevealed && (
+          <div
+            data-testid="crate-rubble-floor"
+            aria-hidden="true"
+            className="absolute inset-0 flex items-center justify-center pointer-events-none"
+            style={{
+              WebkitTransformStyle: 'preserve-3d',
+              transformStyle: 'preserve-3d',
+            }}
+          >
+            {RUBBLE_SLAB_SPECS.map((slab) => (
+              <div
+                key={slab.id}
+                className="sf-crate3d-rubble-plate"
+                style={{
+                  width: `${slab.widthPx}px`,
+                  height: `${slab.heightPx}px`,
+                  WebkitTransform: slab.transform,
+                  transform: slab.transform,
+                }}
+              >
+                {renderHardwareDetails(slab.hasHazard, slab.showStencil, false, tierDef.code)}
+              </div>
+            ))}
+            {RUBBLE_STRAP_TRANSFORMS.map((tx, idx) => (
+              <div
+                key={`rubble-strap-${idx}`}
+                className="sf-crate3d-strap"
+                style={{
+                  height: '66px',
+                  top: 'auto',
+                  bottom: 'auto',
+                  WebkitTransform: tx,
+                  transform: tx,
+                  opacity: 1,
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* SIBLING LAYER 3 (Front 2D Seam Light-Shafts & Detonation FX — leaf divs only, outside preserve-3d) */}
+      <div aria-hidden="true" className="sf-crate3d-front-fx">
+        {!isSm && (
+          <div
+            className="sf-crate3d-fx-tracker"
+            style={{
+              WebkitTransform: fxTrackerTransform,
+              transform: fxTrackerTransform,
+            }}
+          >
+            {SEAM_BEAM_SPECS.map((beam) => (
+              <div
+                key={beam.id}
+                data-seam-id={beam.id}
+                className="sf-crate3d-seam-beam"
+                style={getSeamBeamStyle(beam)}
+              />
+            ))}
+          </div>
+        )}
+
+        {isDetonating && (
+          <>
             <div
-              key={slab.id}
-              className="sf-crate3d-rubble-plate"
-              style={{
-                width: `${slab.widthPx}px`,
-                height: `${slab.heightPx}px`,
-                transform: slab.transform,
-              }}
-            >
-              {renderHardwareDetails(slab.hasHazard, slab.showStencil, false, tierDef.code)}
-            </div>
-          ))}
-          {RUBBLE_STRAP_TRANSFORMS.map((tx, idx) => (
+              className="sf-crate3d-shockwave absolute inset-8 rounded-full border-4 pointer-events-none"
+              style={{ borderColor: tierDef.cssVar }}
+            />
             <div
-              key={`rubble-strap-${idx}`}
-              className="sf-crate3d-strap"
+              className="sf-crate3d-flash absolute inset-10 rounded-full pointer-events-none"
               style={{
-                height: '66px',
-                top: 'auto',
-                bottom: 'auto',
-                transform: tx,
-                opacity: 1,
+                background:
+                  'radial-gradient(circle, var(--sf-text) 0%, var(--crate-glow) 42%, transparent 74%)',
               }}
             />
+          </>
+        )}
+
+        {isRevealed &&
+          EMBER_SPECS.map((m, idx) => (
+            <div
+              key={idx}
+              className="sf-crate3d-ember"
+              style={
+                {
+                  left: m.left,
+                  bottom: '16%',
+                  '--ember-dx': m.dx,
+                  animationDelay: m.delay,
+                } as React.CSSProperties
+              }
+            />
           ))}
-        </div>
-      )}
+      </div>
     </div>
   );
 };

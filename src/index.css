@@ -1106,26 +1106,101 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   animation: sfBiomassPillPop 190ms ease-out;
 }
 
-/* 3D Industrial Steel Supply Crate (v0.16.5-alpha, --sf-* tokens only, preserve-3d intact on cube) */
+/* 3D Industrial Steel Supply Crate (v0.16.6-alpha, mobile/desktop preserve-3d parity, --sf-* tokens only) */
 .sf-crate3d-scene {
-  perspective: 840px;
+  --crate-size: clamp(132px, 34vw, 196px);
+  --crate-half: calc(var(--crate-size) / 2);
+  --crate-perspective: clamp(680px, 140vw, 1100px);
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: visible;
 }
 
-.sf-crate3d-cube {
+.sf-crate3d-scene--lg {
+  width: calc(var(--crate-size) * 1.62);
+  height: calc(var(--crate-size) * 1.62);
+}
+
+.sf-crate3d-scene--sm {
+  --crate-size: 92px;
+  --crate-half: calc(var(--crate-size) / 2);
+  --crate-perspective: 680px;
+  width: 144px;
+  height: 144px;
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .sf-crate3d-scene--lg {
+    --crate-size: clamp(112px, 28vh, 148px);
+  }
+}
+
+/* Sibling Layer 1 (Back 2D Ambient & Core Plasma Bloom — strictly outside the 3D preserve-3d rig) */
+.sf-crate3d-back-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sf-crate3d-fx-tracker {
   position: relative;
-  transform-style: preserve-3d;
-  transform: rotateX(-22deg) rotateY(32deg);
+  width: var(--crate-size);
+  height: var(--crate-size);
   pointer-events: none;
   will-change: transform;
 }
 
-/* Soft, borderless radial plasma bloom inside the 3D crate center (never renders sharp cube corners) */
+/* Sibling Layer 2 (Pure Unclipped 3D Camera & Isometric Steel Rig — zero filter/blend/clip/opacity<1) */
+.sf-crate3d-viewport {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  pointer-events: none;
+  -webkit-perspective: var(--crate-perspective, 840px);
+  perspective: var(--crate-perspective, 840px);
+  -webkit-perspective-origin: 50% 50%;
+  perspective-origin: 50% 50%;
+}
+
+.sf-crate3d-cube {
+  position: relative;
+  width: var(--crate-size);
+  height: var(--crate-size);
+  -webkit-transform-style: preserve-3d;
+  transform-style: preserve-3d;
+  -webkit-transform: translate3d(0, 0, 0) rotateX(-22deg) rotateY(32deg);
+  transform: translate3d(0, 0, 0) rotateX(-22deg) rotateY(32deg);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Sibling Layer 3 (Front 2D Seam Light-Shafts & Breach FX — leaf divs only, outside preserve-3d) */
+.sf-crate3d-front-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* Soft, borderless radial plasma bloom on leaf div (never renders sharp cube corners) */
 .sf-crate3d-core-bloom {
   position: absolute;
-  inset: 4%;
+  inset: -6%;
   border: 0;
   border-radius: 9999px;
   pointer-events: none;
@@ -1141,14 +1216,14 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   will-change: transform, opacity;
 }
 
-/* Directional feathered 3D light-shaft planes attached directly to top, side, and front lid seams */
+/* Directional feathered seam light-shaft leaf divs aligned to top, side, and front lid seams */
 .sf-crate3d-seam-beam {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 76px;
-  height: 156px;
-  margin-left: -38px;
+  width: calc(var(--crate-size) * 0.46);
+  height: calc(var(--crate-size) * 0.96);
+  margin-left: calc(var(--crate-size) * -0.23);
   transform-origin: 50% 0%;
   pointer-events: none;
   mix-blend-mode: screen;
@@ -1171,8 +1246,7 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   will-change: transform, opacity;
 }
 
-
-/* Opaque brushed-steel outer armor plates (never translucent, directional 3/4 shading) */
+/* Opaque brushed-steel outer armor plates (strictly pure 3D planes, pure will-change: transform) */
 .sf-crate3d-face {
   position: absolute;
   inset: 1px;
@@ -1190,8 +1264,9 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
     inset 0 1px 0 color-mix(in srgb, var(--sf-text) 22%, transparent),
     inset 0 0 0 4px color-mix(in srgb, var(--sf-bg) 68%, var(--sf-surface)),
     inset 0 0 10px color-mix(in srgb, var(--sf-bg) 75%, transparent);
+  -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  will-change: transform, opacity;
+  will-change: transform;
   transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out;
 }
 
@@ -1240,6 +1315,8 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
     0 4px 0 color-mix(in srgb, var(--sf-bg) 88%, var(--sf-border-strong)),
     0 7px 0 color-mix(in srgb, var(--sf-bg) 95%, var(--sf-surface)),
     0 12px 18px color-mix(in srgb, var(--sf-bg) 88%, transparent);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   pointer-events: none;
   will-change: transform;
 }
@@ -1309,8 +1386,10 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   );
   border: 1px solid color-mix(in srgb, var(--sf-border-strong) 85%, var(--sf-text));
   box-shadow: 0 2px 4px color-mix(in srgb, var(--sf-bg) 70%, transparent);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   pointer-events: none;
-  will-change: transform, opacity;
+  will-change: transform;
   transition: transform 260ms cubic-bezier(0.2, 0.9, 0.3, 1.1), opacity 220ms ease-out;
 }
 
@@ -1336,12 +1415,12 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
 .sf-crate3d-floor-plane {
   position: absolute;
   left: 50%;
-  bottom: -18px;
-  width: 310px;
-  height: 220px;
+  bottom: -14px;
+  width: calc(var(--crate-size) * 1.82);
+  height: calc(var(--crate-size) * 1.28);
   border-radius: 9999px;
   pointer-events: none;
-  transform-style: preserve-3d;
+  -webkit-transform: translateX(-50%) rotateX(72deg);
   transform: translateX(-50%) rotateX(72deg);
   background:
     radial-gradient(
@@ -1357,9 +1436,9 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
 .sf-crate3d-floor-spotlight {
   position: absolute;
   left: 50%;
-  bottom: 24px;
-  width: 248px;
-  height: 64px;
+  bottom: 10%;
+  width: calc(var(--crate-size) * 1.48);
+  height: calc(var(--crate-size) * 0.38);
   border-radius: 9999px;
   pointer-events: none;
   transform: translateX(-50%);
@@ -1421,10 +1500,12 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
 @keyframes sfCrateIdleFloat {
   0%,
   100% {
-    transform: translate3d(0, 0px, 0) rotateX(-22deg) rotateY(32deg);
+    -webkit-transform: translate3d(0, -5px, 0) rotateX(-22deg) rotateY(32deg);
+    transform: translate3d(0, -5px, 0) rotateX(-22deg) rotateY(32deg);
   }
   50% {
-    transform: translate3d(0, -4px, 0) rotateX(-19deg) rotateY(38deg);
+    -webkit-transform: translate3d(0, -9px, 0) rotateX(-19deg) rotateY(38deg);
+    transform: translate3d(0, -9px, 0) rotateX(-19deg) rotateY(38deg);
   }
 }
 

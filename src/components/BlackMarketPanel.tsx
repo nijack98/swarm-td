@@ -238,7 +238,7 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
       {/* Single Purchasable Supply Crate (100% Biomass, rolls T1–T5) */}
       <section
         data-testid="single-supply-crate-card"
-        className="rounded-2xl border-2 border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-4 sm:p-5 overflow-hidden"
+        className="rounded-2xl border-2 border-[var(--sf-accent-border)] bg-[var(--sf-surface-2)] p-4 sm:p-5"
       >
         <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
           <div className="shrink-0 flex items-center justify-center">

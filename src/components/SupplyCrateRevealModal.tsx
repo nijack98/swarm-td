@@ -538,7 +538,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
       >
         <div
           ref={stageCenterRef}
-          className="relative flex items-center justify-center w-[260px] h-[260px] sm:w-[304px] sm:h-[304px]"
+          className="relative flex items-center justify-center"
         >
           <IndustrialCrate3D
             size="lg"
