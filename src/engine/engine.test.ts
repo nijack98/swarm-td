@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.10-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.16.10-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.16.11-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.16.11-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 81);
+  assert.equal(CHANGELOG.length, 82);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.16.11-alpha',
       'v0.16.10-alpha',
       'v0.16.9-alpha',
       'v0.16.8-alpha',
@@ -9808,11 +9809,10 @@ test('v0.16.10-alpha Black Market: Instant Zero-Boom Reel Start, Single-Source 1
   assert.equal(audioSrc.includes("ms.playbackState = 'none';"), true);
   assert.equal(revealSrc.includes('audio.clearMediaSessionState()'), true);
 
-  // 5. Version bump & blue changelog highlights (`Supply Crates`, `Audio`, `Mobile`, `UI`)
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.10-alpha');
+  // 5. Historical v0.16.10-alpha blue changelog highlights (`Supply Crates`, `Audio`, `Mobile`, `UI`)
   assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
-  const v1610 = changelogMod.CHANGELOG[0];
-  assert.equal(v1610.version, 'v0.16.10-alpha');
+  const v1610 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.16.10-alpha')!;
+  assert.ok(v1610, 'Missing v0.16.10-alpha changelog entry');
   const segs = v1610.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
   assert.equal(
     segs.some((s) => s.tone === 'combat'),
@@ -9824,3 +9824,139 @@ test('v0.16.10-alpha Black Market: Instant Zero-Boom Reel Start, Single-Source 1
     assert.equal(blueWords.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.16.11-alpha Black Market: Q/E Speed Keybinds Migration, Live Tooltips & Armoury Per-Stat Downgrade Parity', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const hotkeysMod = await import('../config/hotkeys');
+  const upgradesMod = await import('../config/upgrades');
+  const progMod = await import('./progression');
+  const adminMod = await import('./adminMode');
+  const changelogMod = await import('../config/changelog');
+  const root = path.resolve(process.cwd());
+
+  // 1. Default Q / W / E keybinds have zero collisions across all 18 actions
+  assert.deepEqual(hotkeysMod.DEFAULT_PC_KEYBINDS.speed_down, { code: 'KeyQ', key: 'q' });
+  assert.deepEqual(hotkeysMod.DEFAULT_PC_KEYBINDS.call_wave, { code: 'KeyW', key: 'w' });
+  assert.deepEqual(hotkeysMod.DEFAULT_PC_KEYBINDS.speed_up, { code: 'KeyE', key: 'e' });
+  for (const def of hotkeysMod.PC_KEYBIND_DEFS) {
+    assert.equal(
+      hotkeysMod.findKeybindConflict(
+        hotkeysMod.DEFAULT_PC_KEYBINDS,
+        def.id,
+        hotkeysMod.DEFAULT_PC_KEYBINDS[def.id]
+      ),
+      null,
+      `Default keybind collision on ${def.id}`
+    );
+  }
+
+  // 2. Graceful legacy [ / ] -> Q / E migration (skips custom binds & avoids collisions)
+  const legacyMap = {
+    ...hotkeysMod.DEFAULT_PC_KEYBINDS,
+    speed_down: { ...hotkeysMod.LEGACY_SPEED_DOWN_SPEC },
+    speed_up: { ...hotkeysMod.LEGACY_SPEED_UP_SPEC },
+  };
+  const migratedRes = hotkeysMod.migrateLegacySpeedKeybinds(legacyMap);
+  assert.equal(migratedRes.migrated, true);
+  assert.deepEqual(migratedRes.map.speed_down, { code: 'KeyQ', key: 'q' });
+  assert.deepEqual(migratedRes.map.speed_up, { code: 'KeyE', key: 'e' });
+
+  const customMap = {
+    ...hotkeysMod.DEFAULT_PC_KEYBINDS,
+    speed_down: { code: 'Minus', key: '-' },
+    speed_up: { code: 'Equal', key: '=' },
+  };
+  const customRes = hotkeysMod.migrateLegacySpeedKeybinds(customMap);
+  assert.equal(customRes.migrated, false);
+  assert.deepEqual(customRes.map.speed_down, { code: 'Minus', key: '-' });
+  assert.deepEqual(customRes.map.speed_up, { code: 'Equal', key: '=' });
+
+  const collidingLegacy = {
+    ...legacyMap,
+    mute: { code: 'KeyQ', key: 'q' },
+  };
+  const collisionRes = hotkeysMod.migrateLegacySpeedKeybinds(collidingLegacy);
+  assert.deepEqual(collisionRes.map.speed_down, hotkeysMod.LEGACY_SPEED_DOWN_SPEC);
+  assert.deepEqual(collisionRes.map.speed_up, { code: 'KeyE', key: 'e' });
+
+  // 3. Armoury Per-Stat Downgrade (`↓`), Lv 0 Guard, Exact Round-Trip Parity & Invested Bio Sum
+  let save = progMod.bankBiomassInSave(progMod.createDefaultSave(), 5000);
+  const startBio = progMod.getAvailableBiomass(save);
+  const dmgDef = upgradesMod.TURRET_UPGRADE_BY_KEY['vulcan:damage'];
+  const rofDef = upgradesMod.TURRET_UPGRADE_BY_KEY['vulcan:fireRate'];
+
+  // At Lv 0: downgrade disabled, refund 0, save unchanged
+  assert.equal(progMod.canDowngradeTurretUpgrade(save, 'vulcan:damage'), false);
+  assert.equal(progMod.getTurretUpgradeRefundForPrevRank(save, 'vulcan:damage'), 0);
+  assert.equal(progMod.downgradeTurretUpgradeInSave(save, 'vulcan:damage'), save);
+  assert.equal(progMod.getBiomassSpentOnTower(save, 'vulcan'), 0);
+
+  // Upgrade vulcan:damage 0 -> 1 -> 2 -> 3 and vulcan:fireRate 0 -> 1
+  const c0 = upgradesMod.getTurretUpgradeCost(dmgDef, 0);
+  const c1 = upgradesMod.getTurretUpgradeCost(dmgDef, 1);
+  const c2 = upgradesMod.getTurretUpgradeCost(dmgDef, 2);
+  const r0 = upgradesMod.getTurretUpgradeCost(rofDef, 0);
+  save = progMod.buyTurretUpgradeInSave(save, 'vulcan:damage');
+  save = progMod.buyTurretUpgradeInSave(save, 'vulcan:damage');
+  save = progMod.buyTurretUpgradeInSave(save, 'vulcan:damage');
+  save = progMod.buyTurretUpgradeInSave(save, 'vulcan:fireRate');
+
+  assert.equal(progMod.getTurretUpgradeRank(save, 'vulcan:damage'), 3);
+  assert.equal(progMod.getTurretUpgradeRefundForPrevRank(save, 'vulcan:damage'), c2);
+  assert.equal(progMod.getBiomassSpentOnTower(save, 'vulcan'), c0 + c1 + c2 + r0);
+  assert.equal(progMod.getAvailableBiomass(save), startBio - (c0 + c1 + c2 + r0));
+
+  // Downgrade vulcan:damage 3 -> 2 -> 1 -> 0 and vulcan:fireRate 1 -> 0 => exact 0 Biomass drift!
+  save = progMod.downgradeTurretUpgradeInSave(save, 'vulcan:damage');
+  assert.equal(progMod.getTurretUpgradeRank(save, 'vulcan:damage'), 2);
+  assert.equal(progMod.getTurretUpgradeRefundForPrevRank(save, 'vulcan:damage'), c1);
+  assert.equal(progMod.getBiomassSpentOnTower(save, 'vulcan'), c0 + c1 + r0);
+
+  save = progMod.downgradeTurretUpgradeInSave(save, 'vulcan:damage');
+  save = progMod.downgradeTurretUpgradeInSave(save, 'vulcan:damage');
+  save = progMod.downgradeTurretUpgradeInSave(save, 'vulcan:fireRate');
+
+  assert.equal(progMod.getTurretUpgradeRank(save, 'vulcan:damage'), 0);
+  assert.equal(progMod.getTurretUpgradeRank(save, 'vulcan:fireRate'), 0);
+  assert.equal(progMod.getBiomassSpentOnTower(save, 'vulcan'), 0);
+  assert.equal(progMod.getAvailableBiomass(save), startBio, 'Round-trip ↑ then ↓ must net exact 0 Biomass drift');
+
+  // Admin Mode downgrade leaves real save untouched
+  const realSave = progMod.bankBiomassInSave(progMod.createDefaultSave(), 100);
+  let sb = adminMod.createEmptyAdminSandbox();
+  sb = adminMod.buyTurretUpgradeInAdminSandbox(realSave, sb, 'vulcan:damage');
+  assert.equal(progMod.getTurretUpgradeRank(adminMod.getEffectiveSave(realSave, true, sb), 'vulcan:damage'), 1);
+  sb = adminMod.downgradeTurretUpgradeInAdminSandbox(realSave, sb, 'vulcan:damage');
+  assert.equal(progMod.getTurretUpgradeRank(adminMod.getEffectiveSave(realSave, true, sb), 'vulcan:damage'), 0);
+  assert.equal(progMod.getAvailableBiomass(realSave), 100);
+
+  // 4. Live Tooltip Wiring & Mobile 48px+ Armoury Layout Checks
+  const speedSrc = fs.readFileSync(path.join(root, 'src/components/SpeedDial.tsx'), 'utf8');
+  const hudSrc = fs.readFileSync(path.join(root, 'src/components/GameHud.tsx'), 'utf8');
+  const armorySrc = fs.readFileSync(path.join(root, 'src/components/ArmoryModal.tsx'), 'utf8');
+  assert.equal(speedSrc.includes('title={speedTooltip}'), true);
+  assert.equal(hudSrc.includes('title={callWaveTooltip}'), true);
+  assert.equal(hudSrc.includes('pcKeybinds={pcKeybinds}'), true);
+  assert.equal(armorySrc.includes('downgrade-turret-upgrade-'), true);
+  assert.equal(armorySrc.includes('armory-tower-invested-'), true);
+  assert.equal(armorySrc.includes('min-h-[48px]'), true);
+  assert.equal(/#[0-9a-fA-F]{3,8}/.test(armorySrc), false, 'ArmoryModal must not hardcode hex colors');
+
+  // 5. Version bump & blue changelog highlights (`Controls`, `Armoury`, `UI`)
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.16.11-alpha');
+  assert.equal(changelogMod.CURRENT_SERIES_NAME, 'Black Market');
+  const v1611 = changelogMod.CHANGELOG[0];
+  assert.equal(v1611.version, 'v0.16.11-alpha');
+  const segs1611 = v1611.changes.flatMap((line) => changelogMod.parseChangelogHighlightSegments(line));
+  assert.equal(
+    segs1611.some((s) => s.tone === 'combat'),
+    false,
+    'v0.16.11-alpha changelog must not highlight stray combat keywords in red'
+  );
+  const blueWords1611 = new Set(segs1611.filter((s) => s.tone === 'system').map((s) => s.text));
+  for (const kw of ['Controls', 'Armoury', 'UI']) {
+    assert.equal(blueWords1611.has(kw), true, `Missing blue highlight for "${kw}"`);
+  }
+});
+

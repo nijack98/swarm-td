@@ -105,6 +105,7 @@ interface TitleScreenProps {
   onUnlockTower: (towerId: string) => void;
   onUnlockTrapBranch?: (branchId: BarricadeBranchId) => void;
   onBuyTurretUpgrade: (upgradeKey: string) => void;
+  onDowngradeTurretUpgrade?: (upgradeKey: string) => void;
   onSelectTheme: (themeId: ThemeId) => void;
   onUpdateCosmetics: (patch: Partial<EquippedCosmetics>) => void;
   onUpdateAccount: (patch: { username?: string; avatarId?: AvatarId }) => void;
@@ -156,6 +157,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onUnlockTower,
   onUnlockTrapBranch,
   onBuyTurretUpgrade,
+  onDowngradeTurretUpgrade,
   onSelectTheme,
   onUpdateCosmetics,
   onUpdateAccount,
@@ -1938,6 +1940,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onUnlockTower={onUnlockTower}
                 onUnlockTrapBranch={onUnlockTrapBranch}
                 onBuyTurretUpgrade={onBuyTurretUpgrade}
+                onDowngradeTurretUpgrade={onDowngradeTurretUpgrade}
                 onBuyUpgrade={onBuyUpgrade}
                 onRespec={onRespec}
                 onOpenStandardCrate={onOpenStandardCrate}

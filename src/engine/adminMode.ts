@@ -335,6 +335,27 @@ export function buyTurretUpgradeInAdminSandbox(
 }
 
 /**
+ * Decrements a per-turret Biomass upgrade track by 1 level inside the ephemeral
+ * Admin sandbox without touching real SaveData.
+ */
+export function downgradeTurretUpgradeInAdminSandbox(
+  realSave: SaveData,
+  sandbox: AdminSandboxOverrides,
+  upgradeKey: string
+): AdminSandboxOverrides {
+  const effective = getEffectiveSave(realSave, true, sandbox);
+  const currentRank = getTurretUpgradeRank(effective, upgradeKey);
+  if (currentRank <= 0) return sandbox;
+  return {
+    ...sandbox,
+    turretUpgradeRankOverrides: {
+      ...sandbox.turretUpgradeRankOverrides,
+      [upgradeKey]: currentRank - 1,
+    },
+  };
+}
+
+/**
  * Resets global Skill and per-turret Biomass ranks inside the ephemeral Admin
  * sandbox without altering real SaveData.
  */

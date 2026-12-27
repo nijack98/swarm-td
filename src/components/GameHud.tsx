@@ -14,6 +14,11 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
+  DEFAULT_PC_KEYBINDS,
+  PcKeybindMap,
+  formatKeybindLabel,
+} from '../config/hotkeys';
+import {
   HudSnapshot,
   NEXT_WAVE_COOLDOWN_SECONDS,
   SimSpeed,
@@ -299,6 +304,7 @@ interface BottomHudBarProps {
   onToggleEmergencyPause: () => void;
   onToggleAutoWave: () => void;
   onCallWave: () => void;
+  pcKeybinds?: PcKeybindMap;
 }
 
 export const BottomHudBar: React.FC<BottomHudBarProps> = ({
@@ -309,6 +315,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
   onToggleEmergencyPause,
   onToggleAutoWave,
   onCallWave,
+  pcKeybinds = DEFAULT_PC_KEYBINDS,
 }) => {
   const isPaused = hud.screen === 'paused' || hud.speed === 0;
   const hasBonus = hud.earlyCallBonus > 0;
@@ -322,6 +329,17 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
     0,
     Math.min(100, (callWaveCooldown / NEXT_WAVE_COOLDOWN_SECONDS) * 100)
   );
+  const pauseKeyLabel = formatKeybindLabel(pcKeybinds.pause);
+  const callWaveKeyLabel = formatKeybindLabel(pcKeybinds.call_wave);
+  const callWaveTooltip = hud.isPrepPhase
+    ? `Start Wave 1 (${callWaveKeyLabel})`
+    : isOnCallCooldown
+      ? `Next wave ready in ${callCooldownSeconds} second${callCooldownSeconds === 1 ? '' : 's'} (${callWaveKeyLabel})`
+      : !hud.canCallWave
+        ? isFinalWaveReached
+          ? 'Final Wave'
+          : 'Clear current wave first'
+        : `Call next wave (${callWaveKeyLabel}) · Bonus +$${hud.earlyCallBonus}`;
 
   return (
     <div className="relative z-30 shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 h-12 [@media(max-height:460px)]:h-10 bg-[var(--sf-surface)] border-t border-[var(--sf-border)]">
@@ -333,6 +351,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
           open={speedDialOpen}
           onOpenChange={onSpeedDialOpenChange}
           onSelectSpeed={onSetSpeed}
+          pcKeybinds={pcKeybinds}
         />
 
         <button
@@ -346,10 +365,14 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
           }}
           title={
             isPaused
-              ? 'Resume simulation at previous speed'
-              : 'Emergency Pause (0x)'
+              ? `Resume simulation at previous speed (${pauseKeyLabel})`
+              : `Emergency Pause (0x) (${pauseKeyLabel})`
           }
-          aria-label={isPaused ? 'Resume simulation' : 'Emergency Pause'}
+          aria-label={
+            isPaused
+              ? `Resume simulation (${pauseKeyLabel})`
+              : `Emergency Pause (${pauseKeyLabel})`
+          }
           className={`flex items-center justify-center gap-1 h-9 px-2.5 sm:px-3 rounded-lg border font-mono-num text-xs font-extrabold transition-all select-none ${
             isPaused
               ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white shadow-lg'
@@ -410,17 +433,8 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
             if (isOnCallCooldown) return;
             onCallWave();
           }}
-          aria-label={
-            hud.isPrepPhase
-              ? 'Start Wave 1'
-              : isOnCallCooldown
-                ? `Next wave ready in ${callCooldownSeconds} second${callCooldownSeconds === 1 ? '' : 's'}`
-                : !hud.canCallWave
-                  ? isFinalWaveReached
-                    ? 'Final Wave'
-                    : 'Clear current wave first'
-                  : `Call next wave, bonus $${hud.earlyCallBonus}`
-          }
+          title={callWaveTooltip}
+          aria-label={callWaveTooltip}
           className={`relative overflow-hidden flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 h-9 rounded-lg text-xs sm:text-sm font-display font-bold tracking-wide uppercase transition-colors whitespace-nowrap ${
             !hud.canCallWave || isOnCallCooldown
               ? 'bg-[var(--sf-surface-3)] text-[var(--sf-text-dim)] border border-[var(--sf-border)] cursor-not-allowed'

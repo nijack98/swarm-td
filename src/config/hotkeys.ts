@@ -84,14 +84,14 @@ export const PC_KEYBIND_DEFS: readonly PcKeybindDef[] = [
     group: 'tactical',
     label: 'Speed Down (1x)',
     description: 'Drops game speed back to normal 1x speed.',
-    defaultSpec: { code: 'BracketLeft', key: '[' },
+    defaultSpec: { code: 'KeyQ', key: 'q' },
   },
   {
     id: 'speed_up',
     group: 'tactical',
     label: 'Speed Up / Cycle',
     description: 'Cycles combat speed up through the speed dial tiers.',
-    defaultSpec: { code: 'BracketRight', key: ']' },
+    defaultSpec: { code: 'KeyE', key: 'e' },
   },
   {
     id: 'speed_half',
@@ -450,15 +450,77 @@ export function sanitizePcKeybinds(raw: unknown): PcKeybindMap {
   return result;
 }
 
+export const PC_KEYBINDS_QE_MIGRATED_KEY = 'swarmfront_pc_keybinds_qe_migrated_v1';
+
+export const LEGACY_SPEED_DOWN_SPEC: PcKeybindSpec = {
+  code: 'BracketLeft',
+  key: '[',
+};
+
+export const LEGACY_SPEED_UP_SPEC: PcKeybindSpec = {
+  code: 'BracketRight',
+  key: ']',
+};
+
+/**
+ * Gracefully migrates untouched legacy `[` / `]` speed defaults to `Q` / `E`
+ * without overwriting custom binds or creating collisions if a player already
+ * bound `Q` or `E` to another action.
+ */
+export function migrateLegacySpeedKeybinds(map: PcKeybindMap): {
+  map: PcKeybindMap;
+  migrated: boolean;
+} {
+  let next: PcKeybindMap = map;
+  let migrated = false;
+
+  const targetDown: PcKeybindSpec = { code: 'KeyQ', key: 'q' };
+  if (
+    areKeybindsEqual(next.speed_down, LEGACY_SPEED_DOWN_SPEC) &&
+    !findKeybindConflict(next, 'speed_down', targetDown)
+  ) {
+    next = { ...next, speed_down: { ...targetDown } };
+    migrated = true;
+  }
+
+  const targetUp: PcKeybindSpec = { code: 'KeyE', key: 'e' };
+  if (
+    areKeybindsEqual(next.speed_up, LEGACY_SPEED_UP_SPEC) &&
+    !findKeybindConflict(next, 'speed_up', targetUp)
+  ) {
+    next = { ...next, speed_up: { ...targetUp } };
+    migrated = true;
+  }
+
+  return { map: next, migrated };
+}
+
 export function loadPcKeybinds(): PcKeybindMap {
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
       return sanitizePcKeybinds(null);
     }
     const raw = window.localStorage.getItem(PC_KEYBINDS_STORAGE_KEY);
-    if (!raw) return sanitizePcKeybinds(null);
+    if (!raw) {
+      window.localStorage.setItem(PC_KEYBINDS_QE_MIGRATED_KEY, '1');
+      return sanitizePcKeybinds(null);
+    }
     const parsed = JSON.parse(raw);
-    return sanitizePcKeybinds(parsed);
+    const sanitized = sanitizePcKeybinds(parsed);
+    const alreadyMigrated =
+      window.localStorage.getItem(PC_KEYBINDS_QE_MIGRATED_KEY) === '1';
+    if (!alreadyMigrated) {
+      const { map: migratedMap, migrated } = migrateLegacySpeedKeybinds(sanitized);
+      if (migrated) {
+        window.localStorage.setItem(
+          PC_KEYBINDS_STORAGE_KEY,
+          JSON.stringify(migratedMap)
+        );
+      }
+      window.localStorage.setItem(PC_KEYBINDS_QE_MIGRATED_KEY, '1');
+      return migratedMap;
+    }
+    return sanitized;
   } catch {
     return sanitizePcKeybinds(null);
   }
@@ -468,6 +530,7 @@ export function persistPcKeybinds(map: PcKeybindMap): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.setItem(PC_KEYBINDS_STORAGE_KEY, JSON.stringify(map));
+    window.localStorage.setItem(PC_KEYBINDS_QE_MIGRATED_KEY, '1');
   } catch {
     // Ignore storage quota or private-mode errors safely.
   }

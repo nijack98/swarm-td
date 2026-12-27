@@ -987,6 +987,52 @@ export function canPurchaseTurretUpgrade(
   return getAvailableBiomass(save) >= nextCost;
 }
 
+export function getBiomassSpentOnTower(
+  save: SaveData,
+  towerId: string
+): number {
+  const ranks = isPlainObject(save?.turretUpgradeRanks)
+    ? save.turretUpgradeRanks
+    : undefined;
+  if (!ranks) return 0;
+  let spent = 0;
+  for (const key of Object.keys(ranks)) {
+    const def = hasOwn(TURRET_UPGRADE_BY_KEY, key)
+      ? TURRET_UPGRADE_BY_KEY[key]
+      : undefined;
+    if (!def || def.towerId !== towerId) continue;
+    const rank = getTurretUpgradeRank(save, key);
+    if (rank > 0) {
+      spent += getTotalTurretUpgradeSpentForRank(def, rank);
+    }
+  }
+  return spent;
+}
+
+export function getTurretUpgradeRefundForPrevRank(
+  save: SaveData,
+  upgradeKey: string
+): number {
+  const def = hasOwn(TURRET_UPGRADE_BY_KEY, upgradeKey)
+    ? TURRET_UPGRADE_BY_KEY[upgradeKey]
+    : undefined;
+  if (!def) return 0;
+  const currentRank = getTurretUpgradeRank(save, upgradeKey);
+  if (currentRank <= 0) return 0;
+  return getTurretUpgradeCost(def, currentRank - 1);
+}
+
+export function canDowngradeTurretUpgrade(
+  save: SaveData,
+  upgradeKey: string
+): boolean {
+  const def = hasOwn(TURRET_UPGRADE_BY_KEY, upgradeKey)
+    ? TURRET_UPGRADE_BY_KEY[upgradeKey]
+    : undefined;
+  if (!def) return false;
+  return getTurretUpgradeRank(save, upgradeKey) > 0;
+}
+
 export function buyTurretUpgradeInSave(
   save: SaveData,
   upgradeKey: string
@@ -1005,6 +1051,36 @@ export function buyTurretUpgradeInSave(
       ...prevRanks,
       [upgradeKey]: currentRank + 1,
     },
+  };
+}
+
+/**
+ * Refunds 1 level of a permanent Armoury turret upgrade using the exact cost
+ * paid for `currentLevel - 1 -> currentLevel`, so `↑` then `↓` always nets 0 Biomass.
+ * Does NOT affect in-run placed turret sell refunds.
+ */
+export function downgradeTurretUpgradeInSave(
+  save: SaveData,
+  upgradeKey: string
+): SaveData {
+  if (!canDowngradeTurretUpgrade(save, upgradeKey)) return save;
+  const def = TURRET_UPGRADE_BY_KEY[upgradeKey];
+  const currentRank = getTurretUpgradeRank(save, upgradeKey);
+  const refund = getTurretUpgradeCost(def, currentRank - 1);
+  const prevRanks = isPlainObject(save?.turretUpgradeRanks)
+    ? save.turretUpgradeRanks
+    : {};
+  const nextRank = currentRank - 1;
+  const nextRanks: Record<string, number> = { ...prevRanks };
+  if (nextRank <= 0) {
+    delete nextRanks[upgradeKey];
+  } else {
+    nextRanks[upgradeKey] = nextRank;
+  }
+  return {
+    ...save,
+    biomassBank: getAvailableBiomass(save) + refund,
+    turretUpgradeRanks: nextRanks,
   };
 }
 

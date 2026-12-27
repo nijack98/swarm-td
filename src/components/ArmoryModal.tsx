@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowDown,
   ArrowUp,
   Award,
   BookOpen,
@@ -50,10 +51,12 @@ import {
   canUnlockTrapBranch,
   getAvailableBiomass,
   getAvailableStars,
+  getBiomassSpentOnTower,
   getTotalBiomassSpent,
   getTotalTurretUpgradeRanks,
   getTotalUpgradeRanks,
   getTurretUpgradeRank,
+  getTurretUpgradeRefundForPrevRank,
   getUpgradeRank,
 } from '../engine/progression';
 import {
@@ -93,6 +96,7 @@ interface ArmoryModalProps {
   onUnlockTower: (towerId: string) => void;
   onUnlockTrapBranch?: (branchId: BarricadeBranchId) => void;
   onBuyTurretUpgrade: (upgradeKey: string) => void;
+  onDowngradeTurretUpgrade?: (upgradeKey: string) => void;
   onBuyUpgrade: (nodeId: string) => void;
   onRespec: () => void;
   onOpenStandardCrate?: () => void;
@@ -205,6 +209,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onUnlockTower,
   onUnlockTrapBranch,
   onBuyTurretUpgrade,
+  onDowngradeTurretUpgrade,
   onBuyUpgrade,
   onRespec,
   onOpenStandardCrate,
@@ -779,96 +784,156 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                   </div>
 
                   {/* Per-Turret 3 Endless Biomass Upgrade Tracks (for Unlocked Combat Turrets) */}
-                  {turretTracks.length > 0 && (
-                    <div
-                      data-testid={`armory-turret-upgrades-${tower.id}`}
-                      className="pt-2.5 border-t border-[var(--sf-border)] space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num text-[var(--sf-text-muted)] uppercase tracking-wider">
-                        <span>Permanent Biomass Upgrades</span>
-                        <span className="text-[var(--sf-bio-text)] font-bold">
-                          Endless · Lv 10 Soft-Cap
-                        </span>
-                      </div>
-
-                      {turretTracks.map((track) => {
-                        const rank = getTurretUpgradeRank(save, track.key);
-                        const cost = getTurretUpgradeCost(track, rank);
-                        const canBuy = canEffectivePurchaseTurretUpgrade(
-                          save,
-                          track.key,
-                          adminMode
-                        );
-                        const totalLabel = formatTurretUpgradeBonus(track, rank);
-                        const nextDelta = formatTurretUpgradeNextIncrement(
-                          track,
-                          rank
-                        );
-                        const isSoftCapped = rank >= SOFT_CAP_LEVEL;
-
-                        return (
-                          <div
-                            key={track.key}
-                            data-testid={`turret-upgrade-row-${track.key}`}
-                            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)]"
+                  {turretTracks.length > 0 && (() => {
+                    const towerInvestedBio = getBiomassSpentOnTower(save, tower.id);
+                    return (
+                      <div
+                        data-testid={`armory-turret-upgrades-${tower.id}`}
+                        className="pt-2.5 border-t border-[var(--sf-border)] space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] font-mono-num text-[var(--sf-text-muted)] uppercase tracking-wider">
+                          <span>Permanent Biomass Upgrades</span>
+                          <span
+                            data-testid={`armory-tower-invested-${tower.id}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--sf-surface)] border border-[var(--sf-border)] text-[var(--sf-bio-text)] font-bold normal-case tracking-normal"
                           >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-xs font-bold text-[var(--sf-text)] truncate">
-                                  {track.name}
-                                </span>
-                                <span
-                                  data-testid={`turret-upgrade-lv-${track.key}`}
-                                  className="px-1.5 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] font-mono-num text-[10px] font-bold text-[var(--sf-text-secondary)]"
-                                >
-                                  Lv {rank}
-                                </span>
-                                {isSoftCapped && (
-                                  <span className="font-mono-num text-[10px] font-semibold text-[var(--sf-warning-text)]">
-                                    Soft-Cap
+                            <Dna className="w-3 h-3 shrink-0" />
+                            <span>
+                              Invested: {formatCompactBiomass(towerInvestedBio)} Bio
+                            </span>
+                          </span>
+                        </div>
+
+                        {turretTracks.map((track) => {
+                          const rank = getTurretUpgradeRank(save, track.key);
+                          const cost = getTurretUpgradeCost(track, rank);
+                          const prevRefund = getTurretUpgradeRefundForPrevRank(
+                            save,
+                            track.key
+                          );
+                          const canDowngrade =
+                            rank > 0 && Boolean(onDowngradeTurretUpgrade);
+                          const canBuy = canEffectivePurchaseTurretUpgrade(
+                            save,
+                            track.key,
+                            adminMode
+                          );
+                          const totalLabel = formatTurretUpgradeBonus(track, rank);
+                          const nextDelta = formatTurretUpgradeNextIncrement(
+                            track,
+                            rank
+                          );
+                          const isSoftCapped = rank >= SOFT_CAP_LEVEL;
+
+                          return (
+                            <div
+                              key={track.key}
+                              data-testid={`turret-upgrade-row-${track.key}`}
+                              className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-2.5 py-2 rounded-lg bg-[var(--sf-surface)] border border-[var(--sf-border)]"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-xs font-bold text-[var(--sf-text)] truncate">
+                                    {track.name}
                                   </span>
-                                )}
+                                  <span
+                                    data-testid={`turret-upgrade-lv-${track.key}`}
+                                    className="px-1.5 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] font-mono-num text-[10px] font-bold text-[var(--sf-text-secondary)]"
+                                  >
+                                    Lv {rank}
+                                  </span>
+                                  {isSoftCapped && (
+                                    <span className="font-mono-num text-[10px] font-semibold text-[var(--sf-warning-text)]">
+                                      Soft-Cap
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="font-mono-num text-[11px] text-[var(--sf-text-muted)] mt-0.5">
+                                  <span className="text-[var(--sf-text-secondary)] font-semibold">
+                                    {totalLabel}
+                                  </span>
+                                  <span> · Next </span>
+                                  <span className="text-[var(--sf-bio-text)] font-bold">
+                                    {nextDelta}
+                                  </span>
+                                </div>
                               </div>
-                              <div className="font-mono-num text-[11px] text-[var(--sf-text-muted)] mt-0.5">
-                                <span className="text-[var(--sf-text-secondary)] font-semibold">
-                                  {totalLabel}
-                                </span>
-                                <span> · Next </span>
-                                <span className="text-[var(--sf-bio-text)] font-bold">
-                                  {nextDelta}
-                                </span>
+
+                              <div className="flex items-center gap-1.5 shrink-0 w-full sm:w-auto">
+                                <button
+                                  type="button"
+                                  data-testid={`downgrade-turret-upgrade-${track.key}`}
+                                  disabled={!canDowngrade}
+                                  aria-disabled={!canDowngrade}
+                                  onClick={() => onDowngradeTurretUpgrade?.(track.key)}
+                                  title={
+                                    rank <= 0
+                                      ? 'Already at Lv 0 (nothing to refund)'
+                                      : adminMode
+                                        ? `Downgrade ${track.name} to Lv ${rank - 1} (Admin)`
+                                        : `Downgrade ${track.name} to Lv ${rank - 1} (+${prevRefund} Bio exact refund)`
+                                  }
+                                  aria-label={
+                                    rank <= 0
+                                      ? `Cannot downgrade ${tower.name} ${track.name}, already at level 0`
+                                      : adminMode
+                                        ? `Downgrade ${tower.name} ${track.name} to level ${rank - 1}`
+                                        : `Downgrade ${tower.name} ${track.name} to level ${rank - 1} and refund ${prevRefund} Biomass`
+                                  }
+                                  className={`flex-1 sm:flex-none shrink-0 inline-flex items-center justify-center gap-1 px-2.5 min-h-[48px] min-w-[78px] rounded-lg font-mono-num text-xs font-extrabold transition-colors ${
+                                    canDowngrade
+                                      ? adminMode
+                                        ? 'bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-500/50 text-[var(--sf-admin-text)]'
+                                        : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-[var(--sf-text)]'
+                                      : 'bg-[var(--sf-surface-3)]/60 border border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
+                                  }`}
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5 shrink-0" />
+                                  {rank <= 0 ? (
+                                    <span>—</span>
+                                  ) : adminMode ? (
+                                    <span>-1</span>
+                                  ) : (
+                                    <span>+{formatCompactBiomass(prevRefund)}</span>
+                                  )}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  data-testid={`buy-turret-upgrade-${track.key}`}
+                                  disabled={!canBuy}
+                                  onClick={() => onBuyTurretUpgrade(track.key)}
+                                  title={
+                                    adminMode
+                                      ? `Upgrade ${track.name} to Lv ${rank + 1} (Admin Free)`
+                                      : `Upgrade ${track.name} to Lv ${rank + 1} (${cost} Bio)`
+                                  }
+                                  aria-label={`Upgrade ${tower.name} ${track.name} to level ${rank + 1}`}
+                                  className={`flex-1 sm:flex-none shrink-0 inline-flex items-center justify-center gap-1 px-2.5 min-h-[48px] min-w-[92px] rounded-lg font-mono-num text-xs font-extrabold transition-colors ${
+                                    canBuy
+                                      ? adminMode
+                                        ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white'
+                                        : 'bg-[var(--sf-bio-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-bio-border)] text-[var(--sf-bio-text)]'
+                                      : 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
+                                  }`}
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5 shrink-0" />
+                                  {adminMode ? (
+                                    <span>Free</span>
+                                  ) : (
+                                    <>
+                                      <Dna className="w-3 h-3 shrink-0" />
+                                      <span>{formatCompactBiomass(cost)}</span>
+                                    </>
+                                  )}
+                                </button>
                               </div>
                             </div>
-
-                            <button
-                              type="button"
-                              data-testid={`buy-turret-upgrade-${track.key}`}
-                              disabled={!canBuy}
-                              onClick={() => onBuyTurretUpgrade(track.key)}
-                              aria-label={`Upgrade ${tower.name} ${track.name} to level ${rank + 1}`}
-                              className={`shrink-0 inline-flex items-center justify-center gap-1 px-2.5 min-h-[40px] min-w-[92px] rounded-lg font-mono-num text-xs font-extrabold transition-colors ${
-                                canBuy
-                                  ? adminMode
-                                    ? 'bg-fuchsia-600 hover:bg-fuchsia-500 text-white'
-                                    : 'bg-[var(--sf-bio-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-bio-border)] text-[var(--sf-bio-text)]'
-                                  : 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
-                              }`}
-                            >
-                              <ArrowUp className="w-3.5 h-3.5 shrink-0" />
-                              {adminMode ? (
-                                <span>Free</span>
-                              ) : (
-                                <>
-                                  <Dna className="w-3 h-3 shrink-0" />
-                                  <span>{formatCompactBiomass(cost)}</span>
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}

@@ -61,6 +61,7 @@ import {
   buyTurretUpgradeInAdminSandbox,
   buyUpgradeInAdminSandbox,
   createEmptyAdminSandbox,
+  downgradeTurretUpgradeInAdminSandbox,
   getEffectiveSave,
   isEffectiveAvatarUnlocked,
   isEffectiveThemeUnlocked,
@@ -83,6 +84,7 @@ import {
   buyUpgradeInSave,
   completeTutorialInSave,
   computePlayerModifiers,
+  downgradeTurretUpgradeInSave,
   equipCrateCosmeticInSave,
   getAvailableBiomass,
   getEquippedLoadout,
@@ -1148,6 +1150,35 @@ export default function App() {
     [adminMode, adminSandbox, save, commitSave]
   );
 
+  const handleDowngradeTurretUpgrade = useCallback(
+    (upgradeKey: string) => {
+      if (adminMode) {
+        const nextSandbox = downgradeTurretUpgradeInAdminSandbox(
+          save,
+          adminSandbox,
+          upgradeKey
+        );
+        if (nextSandbox !== adminSandbox) {
+          const audio = getSharedAudio();
+          audio.unlockFromGesture();
+          audio.playMenuToggle(false);
+          getSharedHaptics().uiTap();
+          setAdminSandbox(nextSandbox);
+        }
+        return;
+      }
+      const next = downgradeTurretUpgradeInSave(save, upgradeKey);
+      if (next !== save) {
+        const audio = getSharedAudio();
+        audio.unlockFromGesture();
+        audio.playMenuToggle(false);
+        getSharedHaptics().uiTap();
+        commitSave(next);
+      }
+    },
+    [adminMode, adminSandbox, save, commitSave]
+  );
+
   const handleBuyUpgrade = useCallback(
     (nodeId: string) => {
       if (adminMode) {
@@ -2203,6 +2234,7 @@ export default function App() {
           hud={hud}
           speedDialOpen={speedDialOpen}
           onSpeedDialOpenChange={setSpeedDialOpen}
+          pcKeybinds={pcKeybinds}
           onSetSpeed={(spd) => {
             getSharedAudio().playMenuToggle(true);
             getSharedHaptics().uiTap();
@@ -2258,6 +2290,7 @@ export default function App() {
           onUnlockTower={handleUnlockTower}
           onUnlockTrapBranch={handleUnlockTrapBranch}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
+          onDowngradeTurretUpgrade={handleDowngradeTurretUpgrade}
           onSelectTheme={(theme: ThemeId) => handleUpdateSettings({ theme })}
           onUpdateCosmetics={handleUpdateCosmetics}
           onUpdateAccount={handleUpdateAccount}
@@ -2508,6 +2541,7 @@ export default function App() {
           onUnlockTower={handleUnlockTower}
           onUnlockTrapBranch={handleUnlockTrapBranch}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
+          onDowngradeTurretUpgrade={handleDowngradeTurretUpgrade}
           onBuyUpgrade={handleBuyUpgrade}
           onRespec={handleRespec}
           onOpenStandardCrate={handleOpenStandardCrate}

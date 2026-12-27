@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Gauge, Pause } from 'lucide-react';
+import {
+  DEFAULT_PC_KEYBINDS,
+  PcKeybindMap,
+  formatKeybindLabel,
+} from '../config/hotkeys';
 import { SimSpeed } from '../config/types';
 import {
   DIAL_START_ANGLE_DEG,
@@ -15,6 +20,7 @@ interface SpeedDialProps {
   onSelectSpeed: (speed: SimSpeed) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  pcKeybinds?: PcKeybindMap;
 }
 
 interface SpeedTheme {
@@ -138,6 +144,7 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
   onSelectSpeed,
   open: controlledOpen,
   onOpenChange,
+  pcKeybinds = DEFAULT_PC_KEYBINDS,
 }) => {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -152,6 +159,9 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
   const activeIdx = getSpeedNotchIndex(effectiveSpeed);
   const activeAngle = getNotchAngleDeg(activeIdx);
   const theme = getSpeedTheme(effectiveSpeed);
+  const speedDownKey = formatKeybindLabel(pcKeybinds.speed_down);
+  const speedUpKey = formatKeybindLabel(pcKeybinds.speed_up);
+  const speedTooltip = `Speed: ${theme.label} (${speedDownKey} slower · ${speedUpKey} faster)`;
 
   useEffect(() => {
     if (!open) return;
@@ -424,7 +434,8 @@ export const SpeedDial: React.FC<SpeedDialProps> = ({
           e.currentTarget.blur();
           updateOpen(!open);
         }}
-        aria-label={`Simulation speed control: ${theme.label}`}
+        title={speedTooltip}
+        aria-label={`Simulation speed control: ${theme.label} (${speedDownKey} slower, ${speedUpKey} faster)`}
         aria-expanded={open}
         className={`relative z-40 flex items-center justify-center gap-1.5 px-3 h-9 min-w-[66px] rounded-lg border font-mono-num text-xs font-bold transition-colors ${theme.buttonClasses}`}
       >

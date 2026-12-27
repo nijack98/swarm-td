@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.16.10-alpha';
+export const CURRENT_VERSION = 'v0.16.11-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -449,6 +449,17 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.16.11-alpha',
+    stage: 'Alpha',
+    title: 'Black Market — Q/E Speed Keybinds, Live Tooltips & Armoury Refund Controls',
+    type: 'Update',
+    changes: [
+      'Switched default Controls for speed down and up to Q and E flanking W, migrating untouched legacy brackets safely.',
+      'Added live hover tooltips to the speed and wave UI buttons showing each currently bound key automatically.',
+      'Added per-stat downgrade buttons with exact Bio refunds and a live Invested readout inside every Armoury card.',
+    ],
+  },
   {
     version: 'v0.16.10-alpha',
     stage: 'Alpha',
