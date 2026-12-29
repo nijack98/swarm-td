@@ -2304,6 +2304,8 @@ export interface RenderEnemyPool25DParams {
   packPalette: EnemySpritePackDef;
   colourSetId: ColourSetId | string;
   effectSet: EffectSet;
+  /** Defaults to true; pass false when drawing overhead bars in a dedicated top pass above projectiles/VFX. */
+  includeOverheadBars?: boolean;
 }
 
 export function renderEnemyPool25D(
@@ -2313,6 +2315,7 @@ export function renderEnemyPool25D(
   const pool = params.pool;
   const count = pool.activeCount;
   if (count === 0) return;
+  const includeOverheadBars = params.includeOverheadBars !== false;
 
   const pack = getRegisteredEnemySpritePack(params.enemyPackId);
   const dprBucket = quantizeDprBucket(params.dpr * params.cameraZoom);
@@ -2538,38 +2541,40 @@ export function renderEnemyPool25D(
     ctx.translate(-ex, -ey);
   }
 
-  // 1C. Non-boss theme-matched overhead HP + Armor + Bio-Shield bars
-  for (let k = 0; k < count; k++) {
-    const idx = activeList[k];
-    if (isBossArr[idx] === 1 || koTimers[idx] > 0) continue;
-    const code = types[idx];
-    if (code < 2 || code === 14) continue;
-    const hpRatio = maxHps[idx] > 0 ? hps[idx] / maxHps[idx] : 0;
-    const shieldRatio =
-      bioShieldHps[idx] > 0 && bioShieldMaxHps[idx] > 0
-        ? bioShieldHps[idx] / bioShieldMaxHps[idx]
-        : 0;
-    const shredded = shredTimers[idx] > 0;
-    if (hpRatio >= 0.99 && shieldRatio <= 0 && !shredded) continue;
+  // 1C. Non-boss theme-matched overhead HP + Armor + Bio-Shield bars (optional inline pass)
+  if (includeOverheadBars) {
+    for (let k = 0; k < count; k++) {
+      const idx = activeList[k];
+      if (isBossArr[idx] === 1 || koTimers[idx] > 0) continue;
+      const code = types[idx];
+      if (code < 2 || code === 14) continue;
+      const hpRatio = maxHps[idx] > 0 ? hps[idx] / maxHps[idx] : 0;
+      const shieldRatio =
+        bioShieldHps[idx] > 0 && bioShieldMaxHps[idx] > 0
+          ? bioShieldHps[idx] / bioShieldMaxHps[idx]
+          : 0;
+      const shredded = shredTimers[idx] > 0;
+      if (hpRatio >= 0.99 && shieldRatio <= 0 && !shredded) continue;
 
-    ensureCodeAssets(code);
-    renderEnemyOverheadBarFast(
-      ctx,
-      xs[idx],
-      ys[idx],
-      radii[idx],
-      false,
-      code,
-      hpRatio,
-      armors[idx],
-      computeEnemyArmorIntegrity(
+      ensureCodeAssets(code);
+      renderEnemyOverheadBarFast(
+        ctx,
+        xs[idx],
+        ys[idx],
+        radii[idx],
+        false,
+        code,
+        hpRatio,
         armors[idx],
-        shredded ? shredAmounts[idx] : 0
-      ),
-      shieldRatio,
-      shredded,
-      SCRATCH_DERIVED_STYLES[code]!.read
-    );
+        computeEnemyArmorIntegrity(
+          armors[idx],
+          shredded ? shredAmounts[idx] : 0
+        ),
+        shieldRatio,
+        shredded,
+        SCRATCH_DERIVED_STYLES[code]!.read
+      );
+    }
   }
 
   // ===========================================================================
@@ -2609,7 +2614,7 @@ export function renderEnemyPool25D(
     }
     ctx.restore();
 
-    if (SCRATCH_STATE.koProgress <= 0) {
+    if (includeOverheadBars && SCRATCH_STATE.koProgress <= 0) {
       renderEnemyOverheadBarFast(
         ctx,
         xs[idx],
@@ -2627,4 +2632,116 @@ export function renderEnemyPool25D(
     }
   }
 }
+
+export interface RenderEnemyOverheadBarsParams {
+  pool: import('./pools').EnemyPool;
+  themeIsLight: boolean;
+  canvasTheme: CanvasThemePalette & ResolvedCanvasThemeTokens;
+  packPalette: EnemySpritePackDef;
+}
+
+/**
+ * Dedicated top-layer pass drawing non-boss and boss overhead HP/Armor/Bio-Shield bars
+ * AFTER projectiles, spinning blades, beams, and explosion rings so combat readability is never obscured.
+ */
+export function renderEnemyOverheadBars25D(
+  ctx: CanvasRenderingContext2D,
+  params: RenderEnemyOverheadBarsParams
+): void {
+  const pool = params.pool;
+  const count = pool.activeCount;
+  if (count === 0) return;
+
+  const activeList = pool.activeList;
+  const types = pool.type;
+  const isBossArr = pool.isBoss;
+  const xs = pool.x;
+  const ys = pool.y;
+  const radii = pool.radius;
+  const hps = pool.hp;
+  const maxHps = pool.maxHp;
+  const armors = pool.armor;
+  const koTimers = pool.koTimer;
+  const shredTimers = pool.shredTimer;
+  const shredAmounts = pool.shredAmount;
+  const bioShieldHps = pool.bioShieldHp;
+  const bioShieldMaxHps = pool.bioShieldMaxHp;
+
+  let hasLiveBoss = false;
+
+  // 1. Non-boss overhead bars
+  for (let k = 0; k < count; k++) {
+    const idx = activeList[k];
+    if (isBossArr[idx] === 1) {
+      if (koTimers[idx] <= 0) hasLiveBoss = true;
+      continue;
+    }
+    if (koTimers[idx] > 0) continue;
+    const code = types[idx];
+    if (code < 2 || code === 14) continue;
+    const hpRatio = maxHps[idx] > 0 ? hps[idx] / maxHps[idx] : 0;
+    const shieldRatio =
+      bioShieldHps[idx] > 0 && bioShieldMaxHps[idx] > 0
+        ? bioShieldHps[idx] / bioShieldMaxHps[idx]
+        : 0;
+    const shredded = shredTimers[idx] > 0;
+    if (hpRatio >= 0.99 && shieldRatio <= 0 && !shredded) continue;
+
+    const style = getCachedEnemyDerivedStyle(
+      code,
+      params.themeIsLight,
+      params.canvasTheme,
+      params.packPalette
+    );
+    renderEnemyOverheadBarFast(
+      ctx,
+      xs[idx],
+      ys[idx],
+      radii[idx],
+      false,
+      code,
+      hpRatio,
+      armors[idx],
+      computeEnemyArmorIntegrity(armors[idx], shredded ? shredAmounts[idx] : 0),
+      shieldRatio,
+      shredded,
+      style.read
+    );
+  }
+
+  // 2. Boss overhead bars strictly above non-boss bars
+  if (!hasLiveBoss) return;
+  for (let k = 0; k < count; k++) {
+    const idx = activeList[k];
+    if (isBossArr[idx] !== 1 || koTimers[idx] > 0) continue;
+    const code = types[idx];
+    const hpRatio = maxHps[idx] > 0 ? Math.max(0, Math.min(1, hps[idx] / maxHps[idx])) : 0;
+    const shieldRatio =
+      bioShieldHps[idx] > 0 && bioShieldMaxHps[idx] > 0
+        ? Math.max(0, Math.min(1, bioShieldHps[idx] / bioShieldMaxHps[idx]))
+        : 0;
+    const shredded = shredTimers[idx] > 0;
+    const style = getCachedEnemyDerivedStyle(
+      code,
+      params.themeIsLight,
+      params.canvasTheme,
+      params.packPalette
+    );
+    renderEnemyOverheadBarFast(
+      ctx,
+      xs[idx],
+      ys[idx],
+      radii[idx],
+      true,
+      code,
+      hpRatio,
+      armors[idx],
+      computeEnemyArmorIntegrity(armors[idx], shredded ? shredAmounts[idx] : 0),
+      shieldRatio,
+      shredded,
+      style.read
+    );
+  }
+}
+
 

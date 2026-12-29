@@ -79,26 +79,26 @@ export function drawHazardZone(
     // 1. NAPALM (Pyro Path A): Charred tar pool + glowing molten orange core + bubbling ember blisters
     case 'napalm': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(41, 24, 18, 0.52)'
-        : 'rgba(24, 13, 10, 0.58)';
+        ? 'rgba(41, 24, 18, 0.26)'
+        : 'rgba(24, 13, 10, 0.30)';
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = `rgba(249, 115, 22, ${(0.28 * contrastBoost + pulse * 0.12).toFixed(3)})`;
+      ctx.fillStyle = `rgba(249, 115, 22, ${(0.22 * contrastBoost + pulse * 0.09).toFixed(3)})`;
       ctx.strokeStyle = isLightTheme ? '#c2410c' : '#fb923c';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       if (highDetail) {
-        drawSoftGlow(ctx, 0, 0, r * 0.78, '#f97316', 0.34);
+        drawSoftGlow(ctx, 0, 0, r * 0.76, '#f97316', 0.26);
       }
 
-      // Inner molten tar core & 4 bubbling white-hot ember blisters
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.36)';
+      // Inner molten tar core & bubbling white-hot ember blisters
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
       ctx.beginPath();
       ctx.arc(0, 0, r * (0.48 + pulse * 0.06), 0, Math.PI * 2);
       ctx.fill();
@@ -107,7 +107,7 @@ export function drawHazardZone(
       for (let i = 0; i < blisterCount; i++) {
         const a = spin * 0.45 + i * 1.256;
         const dist = r * (0.28 + ((i * 0.19) % 0.42));
-        const br = 2.0 + Math.sin(time * 7.2 + i * 1.7) * 1.05;
+        const br = 1.7 + Math.sin(time * 7.2 + i * 1.7) * 0.85;
         ctx.fillStyle = i % 2 === 0 ? '#fef08a' : '#fb923c';
         ctx.beginPath();
         ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, Math.max(0.8, br), 0, Math.PI * 2);
@@ -119,8 +119,8 @@ export function drawHazardZone(
     // 2. CAUSTIC MIST (Acid Path B): Multi-lobed billowing lime chemical cloud + dissolution ring
     case 'caustic_mist': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(101, 163, 13, 0.28)'
-        : 'rgba(132, 204, 22, 0.22)';
+        ? 'rgba(101, 163, 13, 0.24)'
+        : 'rgba(132, 204, 22, 0.19)';
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
@@ -132,15 +132,15 @@ export function drawHazardZone(
         const py = Math.sin(a) * r * 0.34;
         const pr = r * (0.5 + 0.06 * Math.sin(time * 3.6 + i * 1.4));
         ctx.fillStyle = isLightTheme
-          ? 'rgba(132, 204, 22, 0.24)'
-          : 'rgba(163, 230, 53, 0.19)';
+          ? 'rgba(132, 204, 22, 0.20)'
+          : 'rgba(163, 230, 53, 0.16)';
         ctx.beginPath();
         ctx.arc(px, py, pr, 0, Math.PI * 2);
         ctx.fill();
       }
 
       ctx.strokeStyle = isLightTheme ? '#4d7c0f' : '#bef264';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.5;
       ctx.setLineDash([6, 5]);
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.94, spin * 0.2, spin * 0.2 + Math.PI * 2);
@@ -152,10 +152,10 @@ export function drawHazardZone(
     // 3. BLIZZARD (Cryo Path B): Frost vortex ring + counter-rotating 6-blade wind spokes + ice hex
     case 'blizzard': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(14, 165, 233, 0.24)'
-        : 'rgba(56, 189, 248, 0.19)';
+        ? 'rgba(14, 165, 233, 0.21)'
+        : 'rgba(56, 189, 248, 0.17)';
       ctx.strokeStyle = isLightTheme ? '#0284c7' : '#7dd3fc';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.65;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
@@ -164,7 +164,7 @@ export function drawHazardZone(
       // Swirling frost wind vortex blades
       const spokes = highDetail ? 6 : 4;
       ctx.strokeStyle = isLightTheme ? '#0369a1' : '#e0f2fe';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.45;
       for (let i = 0; i < spokes; i++) {
         const a = spin * 1.35 + (i / spokes) * Math.PI * 2;
         ctx.beginPath();
@@ -175,7 +175,7 @@ export function drawHazardZone(
       // Inner crystalline ice hexagon
       traceHexPath(ctx, r * 0.42, -spin * 0.7);
       ctx.strokeStyle = isLightTheme ? '#0284c7' : '#bae6fd';
-      ctx.lineWidth = 1.35;
+      ctx.lineWidth = 1.25;
       ctx.stroke();
       break;
     }
@@ -183,13 +183,13 @@ export function drawHazardZone(
     // 4. ION WAKE (Railgun Path A): Electric cobalt-cyan plasma scar + crackling arc filaments
     case 'ion_wake': {
       if (highDetail) {
-        drawSoftGlow(ctx, 0, 0, r * 0.92, '#38bdf8', 0.32);
+        drawSoftGlow(ctx, 0, 0, r * 0.92, '#38bdf8', 0.26);
       }
       ctx.fillStyle = isLightTheme
-        ? 'rgba(59, 130, 246, 0.24)'
-        : 'rgba(99, 102, 241, 0.22)';
+        ? 'rgba(59, 130, 246, 0.21)'
+        : 'rgba(99, 102, 241, 0.19)';
       ctx.strokeStyle = isLightTheme ? '#2563eb' : '#818cf8';
-      ctx.lineWidth = 1.7;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
       ctx.fill();
@@ -197,7 +197,7 @@ export function drawHazardZone(
 
       // Crackling electric zig-zag filaments across plasma scar
       ctx.strokeStyle = isLightTheme ? '#0284c7' : '#e0f2fe';
-      ctx.lineWidth = 1.45;
+      ctx.lineWidth = 1.35;
       const bolts = highDetail ? 3 : 2;
       for (let b = 0; b < bolts; b++) {
         const a = spin * 0.8 + (b / bolts) * Math.PI;
@@ -205,7 +205,7 @@ export function drawHazardZone(
         const sa = Math.sin(a);
         const nx = -sa;
         const ny = ca;
-        const jag = Math.sin(time * 19 + b * 2.3) * 4.2;
+        const jag = Math.sin(time * 19 + b * 2.3) * 3.4;
         ctx.beginPath();
         ctx.moveTo(-ca * r * 0.74, -sa * r * 0.74);
         ctx.lineTo(-ca * r * 0.24 + nx * jag, -sa * r * 0.24 + ny * jag);
@@ -219,8 +219,8 @@ export function drawHazardZone(
     // 5. GRAVITY WELL (Railgun Path B): Inward-collapsing dark-violet singularity rings + event horizon
     case 'gravity_well': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(59, 7, 100, 0.36)'
-        : 'rgba(30, 10, 60, 0.52)';
+        ? 'rgba(59, 7, 100, 0.22)'
+        : 'rgba(30, 10, 60, 0.28)';
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
@@ -231,20 +231,20 @@ export function drawHazardZone(
         const frac = 1 - ((time * 1.45 + w / waveCount) % 1);
         const wr = Math.max(4, r * frac);
         ctx.strokeStyle = isLightTheme
-          ? `rgba(126, 34, 206, ${(0.3 + (1 - frac) * 0.55).toFixed(3)})`
-          : `rgba(216, 180, 254, ${(0.24 + (1 - frac) * 0.6).toFixed(3)})`;
-        ctx.lineWidth = 1.6;
+          ? `rgba(126, 34, 206, ${(0.28 + (1 - frac) * 0.5).toFixed(3)})`
+          : `rgba(216, 180, 254, ${(0.22 + (1 - frac) * 0.52).toFixed(3)})`;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(0, 0, wr, 0, Math.PI * 2);
         ctx.stroke();
       }
 
       // Event-horizon Schwarzschild singularity core
-      ctx.fillStyle = '#1e1b4b';
+      ctx.fillStyle = 'rgba(30, 27, 75, 0.78)';
       ctx.strokeStyle = '#e879f9';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(0, 0, Math.min(12, r * 0.22), 0, Math.PI * 2);
+      ctx.arc(0, 0, Math.min(9, r * 0.22), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       break;
@@ -253,10 +253,10 @@ export function drawHazardZone(
     // 6. MOLTEN SLAG (Mortar Path A): Scorched basalt impact crater + radial magma cracks + thermite core
     case 'molten_slag': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(41, 37, 36, 0.48)'
-        : 'rgba(28, 25, 23, 0.58)';
+        ? 'rgba(41, 37, 36, 0.26)'
+        : 'rgba(28, 25, 23, 0.32)';
       ctx.strokeStyle = isLightTheme ? '#b45309' : '#f59e0b';
-      ctx.lineWidth = 2.0;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2);
       ctx.fill();
@@ -265,7 +265,7 @@ export function drawHazardZone(
       // Radial glowing magma fracture seams
       const crackCount = highDetail ? 6 : 4;
       ctx.strokeStyle = '#fb923c';
-      ctx.lineWidth = 1.75;
+      ctx.lineWidth = 1.55;
       for (let c = 0; c < crackCount; c++) {
         const a = (c / crackCount) * Math.PI * 2 + 0.35;
         const midA = a + 0.14 * (c % 2 === 0 ? 1 : -1);
@@ -277,11 +277,11 @@ export function drawHazardZone(
       }
 
       if (highDetail) {
-        drawSoftGlow(ctx, 0, 0, r * 0.55, '#fbbf24', 0.38);
+        drawSoftGlow(ctx, 0, 0, r * 0.52, '#fbbf24', 0.3);
       }
-      ctx.fillStyle = '#fef08a';
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.88)';
       ctx.beginPath();
-      ctx.arc(0, 0, Math.max(3.5, r * (0.22 + pulse * 0.04)), 0, Math.PI * 2);
+      ctx.arc(0, 0, Math.max(3.0, r * (0.2 + pulse * 0.04)), 0, Math.PI * 2);
       ctx.fill();
       break;
     }
@@ -292,7 +292,7 @@ export function drawHazardZone(
         ? 'rgba(22, 163, 74, 0.14)'
         : 'rgba(34, 197, 94, 0.12)';
       ctx.strokeStyle = isLightTheme ? '#15803d' : '#4ade80';
-      ctx.lineWidth = 1.45;
+      ctx.lineWidth = 1.4;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
@@ -300,7 +300,7 @@ export function drawHazardZone(
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // 5 armed cluster bomblet pucks with rhythmically blinking red/amber LED pips
+      // Armed cluster bomblet pucks with rhythmically blinking red/amber LED pips
       const mineCount = highDetail ? 5 : 3;
       const blinkOn = Math.sin(time * 9.5) > -0.15;
       for (let m = 0; m < mineCount; m++) {
@@ -312,13 +312,13 @@ export function drawHazardZone(
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.arc(mx, my, 3.3, 0, Math.PI * 2);
+        ctx.arc(mx, my, 3.0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
         ctx.fillStyle = blinkOn ? '#ef4444' : '#f59e0b';
         ctx.beginPath();
-        ctx.arc(mx, my, 1.35, 0, Math.PI * 2);
+        ctx.arc(mx, my, 1.25, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
@@ -327,10 +327,10 @@ export function drawHazardZone(
     // 8. STATIC FIELD (Tesla Path B): Crackling electric blue Faraday lattice grid + perimeter arc nodes
     case 'static_field': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(37, 99, 235, 0.18)'
-        : 'rgba(59, 130, 246, 0.16)';
+        ? 'rgba(37, 99, 235, 0.16)'
+        : 'rgba(59, 130, 246, 0.14)';
       ctx.strokeStyle = isLightTheme ? '#1d4ed8' : '#60a5fa';
-      ctx.lineWidth = 1.7;
+      ctx.lineWidth = 1.55;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
       ctx.fill();
@@ -338,9 +338,9 @@ export function drawHazardZone(
 
       // Crossed electrostatic Faraday grid chords inside zone
       ctx.strokeStyle = isLightTheme
-        ? 'rgba(2, 132, 199, 0.45)'
-        : 'rgba(147, 197, 253, 0.38)';
-      ctx.lineWidth = 1.1;
+        ? 'rgba(2, 132, 199, 0.42)'
+        : 'rgba(147, 197, 253, 0.35)';
+      ctx.lineWidth = 1.05;
       for (const frac of [-0.45, 0, 0.45]) {
         const off = r * frac;
         const span = Math.sqrt(Math.max(0, r * r * 0.86 - off * off));
@@ -358,7 +358,7 @@ export function drawHazardZone(
           const sa = spin * 1.5 + (s / 4) * Math.PI * 2;
           ctx.fillStyle = '#e0f2fe';
           ctx.beginPath();
-          ctx.arc(Math.cos(sa) * r * 0.92, Math.sin(sa) * r * 0.92, 1.9, 0, Math.PI * 2);
+          ctx.arc(Math.cos(sa) * r * 0.92, Math.sin(sa) * r * 0.92, 1.75, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -368,10 +368,10 @@ export function drawHazardZone(
     // 9. BLIGHT POOL (Acid Path A): Necrotic bio-spore puddle + toxic contagion rings
     case 'blight_pool': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(54, 83, 20, 0.42)'
-        : 'rgba(26, 46, 5, 0.52)';
+        ? 'rgba(54, 83, 20, 0.26)'
+        : 'rgba(26, 46, 5, 0.30)';
       ctx.strokeStyle = isLightTheme ? '#65a30d' : '#a3e635';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.65;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2);
       ctx.fill();
@@ -380,9 +380,9 @@ export function drawHazardZone(
       // Expanding bio-contagion spore ring
       const sporeWave = (time * 0.95) % 1;
       ctx.strokeStyle = isLightTheme
-        ? `rgba(126, 34, 206, ${(0.55 * (1 - sporeWave)).toFixed(3)})`
-        : `rgba(217, 70, 239, ${(0.55 * (1 - sporeWave)).toFixed(3)})`;
-      ctx.lineWidth = 1.6;
+        ? `rgba(126, 34, 206, ${(0.5 * (1 - sporeWave)).toFixed(3)})`
+        : `rgba(217, 70, 239, ${(0.5 * (1 - sporeWave)).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(0, 0, r * (0.25 + sporeWave * 0.68), 0, Math.PI * 2);
       ctx.stroke();
@@ -392,78 +392,89 @@ export function drawHazardZone(
         const a = -spin * 0.5 + (i / spores) * Math.PI * 2;
         ctx.fillStyle = i % 2 === 0 ? '#bef264' : '#e879f9';
         ctx.beginPath();
-        ctx.arc(Math.cos(a) * r * 0.48, Math.sin(a) * r * 0.48, 2.2, 0, Math.PI * 2);
+        ctx.arc(Math.cos(a) * r * 0.48, Math.sin(a) * r * 0.48, 2.0, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
     }
 
-    // 10. GRINDER CHAKRAM (Ripper Path B): High-RPM spinning toothed tungsten saw-ring!
+    // 10. GRINDER CHAKRAM (Ripper Path B): Hollow-center spinning toothed tungsten saw-ring (zero solid plate / zero pie-wedge spokes!)
     case 'grinder_chakram': {
-      // Grounded drop shadow under hovering chakram ring
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+      const bladeSpin = spin * 4.2 + time * 8.5;
+      const toothCount = highDetail ? 12 : 10;
+      const outerR = r * 0.97;
+      const rootR = r * 0.78;
+      const holeR = r * 0.55;
+      const stepA = (Math.PI * 2) / toothCount;
+
+      // Grounded hollow ring contact shadow (preserves open road center)
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
+      ctx.lineWidth = Math.max(2, rootR - holeR);
       ctx.beginPath();
-      ctx.arc(LIGHT_SHADOW_DX, LIGHT_SHADOW_DY, r * 0.92, 0, Math.PI * 2);
+      ctx.arc(
+        LIGHT_SHADOW_DX,
+        LIGHT_SHADOW_DY,
+        (rootR + holeR) * 0.5,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+
+      // Subtle translucent open vortex wash inside the hollow chakram eye
+      ctx.fillStyle = isLightTheme
+        ? 'rgba(249, 115, 22, 0.12)'
+        : 'rgba(251, 146, 60, 0.14)';
+      ctx.beginPath();
+      ctx.arc(0, 0, holeR, 0, Math.PI * 2);
       ctx.fill();
 
-      const bladeSpin = spin * 4.2 + time * 8.5;
-      const toothCount = highDetail ? 12 : 8;
-      const outerR = r * 0.96;
-      const rootR = r * 0.78;
-
-      // Toothed outer tungsten saw-ring
-      ctx.fillStyle = isLightTheme ? '#cbd5e1' : '#e2e8f0';
+      // True hollow evenodd toothed tungsten saw-ring (3-vertex gullet teeth, open center)
+      ctx.fillStyle = isLightTheme
+        ? 'rgba(203, 213, 225, 0.88)'
+        : 'rgba(226, 232, 240, 0.86)';
       ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = 1.15;
       ctx.beginPath();
       for (let i = 0; i < toothCount; i++) {
-        const a0 = bladeSpin + (i / toothCount) * Math.PI * 2;
-        const a1 = a0 + (Math.PI * 2) / (toothCount * 1.7);
-        const ix = Math.cos(a0) * rootR;
-        const iy = Math.sin(a0) * rootR;
-        const ox = Math.cos(a1) * outerR;
-        const oy = Math.sin(a1) * outerR;
-        if (i === 0) ctx.moveTo(ix, iy);
-        else ctx.lineTo(ix, iy);
-        ctx.lineTo(ox, oy);
+        const a0 = bladeSpin + i * stepA;
+        const aTip = a0 + stepA * 0.42;
+        const aBase = a0 + stepA * 0.78;
+        const x0 = Math.cos(a0) * rootR;
+        const y0 = Math.sin(a0) * rootR;
+        if (i === 0) ctx.moveTo(x0, y0);
+        else ctx.lineTo(x0, y0);
+        ctx.lineTo(Math.cos(aTip) * outerR, Math.sin(aTip) * outerR);
+        ctx.lineTo(Math.cos(aBase) * rootR, Math.sin(aBase) * rootR);
       }
       ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(holeR, 0);
+      ctx.arc(0, 0, holeR, 0, Math.PI * 2, true);
+      ctx.fill('evenodd');
       ctx.stroke();
 
-      // Glowing plasma friction rim & open vortex center
-      ctx.fillStyle = isLightTheme
-        ? 'rgba(249, 115, 22, 0.22)'
-        : 'rgba(251, 146, 60, 0.18)';
+      // Heated plasma inner bevel rim + dual counter-spinning spark arcs (no radial spokes)
       ctx.strokeStyle = '#f97316';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 1.75;
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(0, 0, holeR + 0.9, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Central magnetic tether anchor hub + 3 spinning rotor spokes
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 1.8;
-      for (let k = 0; k < 3; k++) {
-        const ka = -bladeSpin * 0.6 + (k / 3) * Math.PI * 2;
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.25;
+      for (let k = 0; k < 2; k++) {
+        const sa = -bladeSpin * 0.8 + k * Math.PI;
         ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(ka) * r * 0.6, Math.sin(ka) * r * 0.6);
+        ctx.arc(0, 0, holeR * 0.68, sa, sa + 0.9);
         ctx.stroke();
       }
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.arc(0, 0, 3.4, 0, Math.PI * 2);
-      ctx.fill();
       break;
     }
 
     // 11. MAELSTROM (Torpedo Barge Path B): Swirling ocean cobalt/seafoam whirlpool vortex
     case 'maelstrom': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(2, 132, 199, 0.28)'
-        : 'rgba(3, 105, 161, 0.34)';
+        ? 'rgba(2, 132, 199, 0.20)'
+        : 'rgba(3, 105, 161, 0.24)';
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
@@ -471,7 +482,7 @@ export function drawHazardZone(
       // 4 curved rotating seafoam current spiral arms converging inward
       const armCount = highDetail ? 4 : 3;
       ctx.strokeStyle = isLightTheme ? '#0369a1' : '#7dd3fc';
-      ctx.lineWidth = 1.9;
+      ctx.lineWidth = 1.75;
       for (let a = 0; a < armCount; a++) {
         const baseA = -spin * 1.6 + (a / armCount) * Math.PI * 2;
         ctx.beginPath();
@@ -488,11 +499,11 @@ export function drawHazardZone(
       }
 
       // Dark abyssal whirlpool eye
-      ctx.fillStyle = 'rgba(12, 74, 110, 0.72)';
+      ctx.fillStyle = 'rgba(12, 74, 110, 0.58)';
       ctx.strokeStyle = '#bae6fd';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(0, 0, Math.max(4, r * 0.18), 0, Math.PI * 2);
+      ctx.arc(0, 0, Math.max(3.5, r * 0.18), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       break;
@@ -501,10 +512,10 @@ export function drawHazardZone(
     // 12. FISSURE (Thumper Path B): Cracked tectonic fault-line scar + glowing amber magma fractures
     case 'fissure': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(120, 53, 15, 0.26)'
-        : 'rgba(69, 26, 3, 0.38)';
+        ? 'rgba(120, 53, 15, 0.20)'
+        : 'rgba(69, 26, 3, 0.26)';
       ctx.strokeStyle = isLightTheme ? '#b45309' : '#d97706';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.5;
       ctx.setLineDash([7, 4]);
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2);
@@ -513,8 +524,8 @@ export function drawHazardZone(
       ctx.setLineDash([]);
 
       // Main jagged continental fault crack + side fracture branches
-      ctx.strokeStyle = '#1c1917';
-      ctx.lineWidth = 4.2;
+      ctx.strokeStyle = 'rgba(28, 25, 23, 0.78)';
+      ctx.lineWidth = 3.4;
       ctx.beginPath();
       ctx.moveTo(-r * 0.82, -r * 0.22);
       ctx.lineTo(-r * 0.28, r * 0.14);
@@ -523,7 +534,7 @@ export function drawHazardZone(
       ctx.stroke();
 
       ctx.strokeStyle = pulse > 0.45 ? '#fef08a' : '#f59e0b';
-      ctx.lineWidth = 2.1;
+      ctx.lineWidth = 1.9;
       ctx.beginPath();
       ctx.moveTo(-r * 0.8, -r * 0.22);
       ctx.lineTo(-r * 0.28, r * 0.14);

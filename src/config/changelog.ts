@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.1-alpha';
+export const CURRENT_VERSION = 'v0.18.2-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -456,6 +456,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.2-alpha',
+    stage: 'Alpha',
+    title: 'Ripper Sawblade Fix, Full-Roster Ability Scale Audit & Top-Layer Enemy HP Bars',
+    type: 'Fix',
+    changes: [
+      'Ripper: Sized flying saws and Grinder Chakrams to road width with a hollow ring cutout and zero center wedge seams.',
+      'Turrets: Right-sized ground puddles, mines, blasts, and Pyro flame cone reach for 1-to-1 hitbox and tooltip parity.',
+      'Graphics: Softened overlapping ground decals and moved enemy HP and Bio-Shields bars above all blades and blasts.',
+      'Balance: Added shared lane-anchored size clamps so stacked AoE bonuses and DPR scaling never blow past readable bounds.',
+    ],
+  },
   {
     version: 'v0.18.1-alpha',
     stage: 'Alpha',

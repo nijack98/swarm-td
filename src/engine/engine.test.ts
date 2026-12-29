@@ -2944,14 +2944,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.1-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.1-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.2-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.2-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 88);
+  assert.equal(CHANGELOG.length, 89);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.2-alpha',
       'v0.18.1-alpha',
       'v0.18.0-alpha',
       'v0.17.3-alpha',
@@ -7004,7 +7005,8 @@ test('v0.12.6-alpha Acid Spitter Chain-Reaction Nerf & Trap Blueprint Ghost Setu
 
   // 5. Acid Spitter Path A T3 perk text stays auto-synced directly from config effects
   const perk3 = TOWER_BY_ID.acid.tracks!.paths.A.tiers[2];
-  assert.ok(perk3.description.includes('58u'));
+  assert.equal(perk3.effects.deathBurstRadius, 36);
+  assert.ok(perk3.description.includes(`${perk3.effects.deathBurstRadius}u`));
   assert.ok(perk3.description.includes('max 5'));
 
   // 6. Trap Blueprint summary clearly communicates ghost non-blocking state
@@ -12141,9 +12143,8 @@ test('v0.18.1-alpha 25-Track OST Manifest, Case-Sensitive Cleanup, Equal-Power C
   engineAudio.stopAllStingers(0);
 
   // 7. v0.18.1-alpha Changelog Highlights (`Audio`, `OST`, `Cleanup`, `Performance`)
-  assert.equal(CURRENT_VERSION, 'v0.18.1-alpha');
-  const v181 = CHANGELOG[0];
-  assert.equal(v181.version, 'v0.18.1-alpha');
+  const v181 = CHANGELOG.find((e) => e.version === 'v0.18.1-alpha');
+  assert.ok(v181);
   const segs181 = v181.changes.flatMap((line) => parseChangelogHighlightSegments(line));
   const highlighted181 = new Set(
     segs181.filter((s) => s.tone !== 'plain').map((s) => s.text)
@@ -12152,6 +12153,458 @@ test('v0.18.1-alpha 25-Track OST Manifest, Case-Sensitive Cleanup, Equal-Power C
     assert.equal(highlighted181.has(kw), true, `Expected changelog highlight on "${kw}"`);
   }
 });
+
+// =============================================================================
+// v0.18.2-alpha — RIPPER BLADE FIX, FULL-ROSTER SCALE AUDIT, DPR 1/2/3 BLITS & TOP-LAYER HP BARS
+// =============================================================================
+
+test('v0.18.2-alpha: Ripper blade scale & hollow ring parity, full-roster AoE clamps, DPR 1/2/3 blit invariance & HP bar z-order', async () => {
+  const fsMod = await import('node:fs');
+  const pathMod = await import('node:path');
+  const hitboxesMod = await import('./hitboxes');
+  const mapGeomMod = await import('./mapGeometry');
+  const towersMod = await import('../config/towers');
+  const towerPathsMod = await import('../config/towerPaths');
+  const tracksMod = await import('./towerTracks');
+  const poolsMod = await import('./pools');
+  const towerRendererMod = await import('./towerRenderer');
+  const turretVfxMod = await import('./turretVfxRenderer');
+  const enemyRendererMod = await import('./enemyRenderer');
+  const enemiesMod = await import('../config/enemies');
+  const themesMod = await import('../config/themes');
+  const cosmeticsMod = await import('../config/cosmetics');
+  const saveMod = await import('./progression');
+
+  const laneW = mapGeomMod.PATH_VISUAL_WIDTH; // 42u
+  assert.equal(laneW, 42);
+  assert.equal(hitboxesMod.LANE_VISUAL_WIDTH, 42);
+
+  // 1. Ripper Flying Blade (Base + Path A T1-T5) & Grinder Chakram (Path B T1-T5) Scale & Hitbox Parity
+  const ripperFlyVisR = hitboxesMod.getProjectileVisualRadius(poolsMod.PROJ_RIPPER);
+  const ripperFlyColR = hitboxesMod.getProjectileCollisionRadius(poolsMod.PROJ_RIPPER);
+  const ripperFlyDiam = ripperFlyVisR * 2;
+  assert.ok(
+    ripperFlyDiam >= laneW * 0.34 && ripperFlyDiam <= laneW * 0.55,
+    `Ripper flying blade diameter (${ripperFlyDiam}u) must sit inside 0.34x-0.55x lane width (${laneW}u)`
+  );
+  assert.ok(
+    ripperFlyColR / ripperFlyVisR >= 0.75 && ripperFlyColR / ripperFlyVisR <= 0.82,
+    `Ripper flying blade collision/visual ratio (${ripperFlyColR / ripperFlyVisR}) must match 78% hitbox core band`
+  );
+
+  const ripperDef = towersMod.TOWER_BY_ID.ripper;
+  const normalMods = saveMod.computePlayerModifiers(saveMod.createDefaultSave());
+  const extremeAoeMods = { ...normalMods, aoeRadiusMult: 1.65 };
+
+  for (let tier = 1; tier <= 5; tier++) {
+    const statsNormal = tracksMod.resolveTowerCombatStats(
+      ripperDef,
+      { damage: 1, fireRate: 1, coreStat: 1, uniquePerk: tier, perkPath: 'B' },
+      normalMods
+    );
+    const statsExtreme = tracksMod.resolveTowerCombatStats(
+      ripperDef,
+      { damage: 5, fireRate: 5, coreStat: 5, uniquePerk: tier, perkPath: 'B' },
+      extremeAoeMods
+    );
+    assert.ok(statsNormal.hazardZone, `Ripper Path B T${tier} must define grinder_chakram zone`);
+    assert.equal(statsNormal.hazardZone!.kind, 'grinder_chakram');
+    // Normal diameter strictly under 1.0x road width (28u..40u <= 42u)
+    const normalDiam = statsNormal.hazardZone!.radius * 2;
+    assert.ok(
+      normalDiam >= laneW * 0.6 && normalDiam <= laneW,
+      `Ripper Path B T${tier} chakram diameter (${normalDiam}u) must stay <= 1.0x lane width (${laneW}u)`
+    );
+    // Even under extreme stacked aoeRadiusMult = 1.65, hard clamp keeps diameter <= 1.0x lane width (42u)
+    const extremeDiam = statsExtreme.hazardZone!.radius * 2;
+    assert.ok(
+      extremeDiam <= laneW,
+      `Ripper Path B T${tier} maxed AoE chakram diameter (${extremeDiam}u) exceeded lane width (${laneW}u)`
+    );
+  }
+
+  // Verify Grinder Chakram draws a genuine hollow evenodd ring cutout with ZERO center radial spoke lines
+  const fillRules: string[] = [];
+  const centerOriginLines: number[] = [];
+  let lastMoveX = NaN;
+  let lastMoveY = NaN;
+  const vfxSpyCtx = {
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    scale() {},
+    beginPath() {},
+    closePath() {},
+    moveTo(x: number, y: number) {
+      lastMoveX = x;
+      lastMoveY = y;
+    },
+    lineTo(x: number, y: number) {
+      if (Math.abs(lastMoveX) < 1e-6 && Math.abs(lastMoveY) < 1e-6) {
+        centerOriginLines.push(Math.hypot(x, y));
+      }
+    },
+    arc() {},
+    fill(rule?: string) {
+      fillRules.push(rule ?? 'nonzero');
+    },
+    stroke() {},
+    setLineDash() {},
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    globalAlpha: 1,
+  } as unknown as CanvasRenderingContext2D;
+
+  turretVfxMod.drawHazardZone(
+    vfxSpyCtx,
+    {
+      kind: 'grinder_chakram',
+      x: 200,
+      y: 160,
+      radius: 18,
+      remaining: 2.2,
+      duration: 3.6,
+      spinPhase: 1.1,
+    },
+    4.0,
+    true,
+    'high'
+  );
+  assert.equal(
+    fillRules.includes('evenodd'),
+    true,
+    'Grinder Chakram must cut out a hollow open center via evenodd fill rule'
+  );
+  assert.equal(
+    centerOriginLines.length,
+    0,
+    'Grinder Chakram must not draw radial center spoke lines that create pie-wedge seam artifacts'
+  );
+
+  // 2. Full-Roster Visual & Hitbox Clamp Sanity Across All 16 Combat Turrets (Base + Path A/B T1-T5)
+  const combatTowers = towersMod.TOWER_DEFS.filter((d) => d.archetype !== 'barricade');
+  assert.equal(combatTowers.length, 16);
+
+  for (const def of combatTowers) {
+    // Check all projectile visual/collision pairs stay compact (<= 0.5x lane width diameter)
+    for (const pKind of [
+      poolsMod.PROJ_BULLET,
+      poolsMod.PROJ_NAVAL_BULLET,
+      poolsMod.PROJ_FLAK,
+      poolsMod.PROJ_ACID,
+      poolsMod.PROJ_MORTAR,
+      poolsMod.PROJ_RAIL,
+      poolsMod.PROJ_SNIPER,
+      poolsMod.PROJ_HELIOS_BEAM,
+      poolsMod.PROJ_RIPPER,
+      poolsMod.PROJ_TORPEDO,
+      poolsMod.PROJ_FLECHETTE,
+      poolsMod.PROJ_ICE_LANCE,
+      poolsMod.PROJ_THERMOBARIC,
+      poolsMod.PROJ_PLASMA_ORB,
+      poolsMod.PROJ_NULL_SPHERE,
+    ]) {
+      const vr = hitboxesMod.getProjectileVisualRadius(pKind);
+      const cr = hitboxesMod.getProjectileCollisionRadius(pKind);
+      assert.ok(vr * 2 <= laneW * 0.5, `Projectile kind ${pKind} diameter (${vr * 2}u) > 0.5x lane width`);
+      assert.ok(cr / vr >= 0.74 && cr / vr <= 0.82);
+    }
+
+    const isRadialPulse =
+      def.archetype === 'cryo' || def.archetype === 'thumper' || def.archetype === 'emp';
+
+    for (const pathId of ['none', 'A', 'B'] as const) {
+      const tiers = pathId === 'none' ? [0] : [1, 2, 3, 4, 5];
+      for (const tier of tiers) {
+        const ranks = {
+          damage: 5,
+          fireRate: 5,
+          coreStat: 5,
+          uniquePerk: tier,
+          perkPath: pathId === 'none' ? null : pathId,
+        };
+        const resolvedBase = tracksMod.resolveTowerCombatStats(def, ranks, normalMods);
+        const resolvedMaxAoe = tracksMod.resolveTowerCombatStats(def, ranks, extremeAoeMods);
+
+        if (resolvedMaxAoe.hazardZone) {
+          const hz = resolvedMaxAoe.hazardZone;
+          if (hz.kind === 'grinder_chakram') {
+            assert.ok(hz.radius <= hitboxesMod.MAX_BLADE_ZONE_RADIUS);
+          } else if (hz.kind === 'shore_mine' || hz.kind === 'shrapnel_mine') {
+            assert.ok(
+              hz.radius <= hitboxesMod.MAX_MINE_ZONE_RADIUS,
+              `${def.id} ${pathId} T${tier} mine radius (${hz.radius}) > ${hitboxesMod.MAX_MINE_ZONE_RADIUS}`
+            );
+          } else {
+            assert.ok(
+              hz.radius <= hitboxesMod.MAX_GROUND_HAZARD_ZONE_RADIUS,
+              `${def.id} ${pathId} T${tier} hazard ${hz.kind} radius (${hz.radius}) > ${hitboxesMod.MAX_GROUND_HAZARD_ZONE_RADIUS}`
+            );
+          }
+        }
+
+        const usesDirectAimedProj =
+          (def.archetype === 'cryo' && pathId === 'A') ||
+          (def.archetype === 'emp' && pathId === 'B');
+        if (!isRadialPulse || usesDirectAimedProj) {
+          assert.ok(
+            resolvedMaxAoe.splashRadius <= hitboxesMod.MAX_IMPACT_EXPLOSION_RADIUS,
+            `${def.id} ${pathId} T${tier} impact splash (${resolvedMaxAoe.splashRadius}) > ${hitboxesMod.MAX_IMPACT_EXPLOSION_RADIUS}`
+          );
+        }
+
+        assert.ok(resolvedMaxAoe.deathBurstRadius <= hitboxesMod.MAX_DEATH_NOVA_BURST_RADIUS);
+        assert.ok(resolvedMaxAoe.periodicNovaRadius <= hitboxesMod.MAX_DEATH_NOVA_BURST_RADIUS);
+        assert.ok(resolvedMaxAoe.lanePullRadius <= hitboxesMod.MAX_LANE_PULL_RADIUS);
+
+        // Single-source tooltip parity check: authored hazardZone radius appears verbatim in description when changed
+        if (pathId !== 'none') {
+          const branch = def.tracks!.paths[pathId];
+          const tDef = branch.tiers[tier - 1];
+          const prevEff = tier > 1 ? branch.tiers[tier - 2].effects : null;
+          assert.equal(
+            tDef.description,
+            towerPathsMod.generatePathTierDescription(
+              branch.deliveryMode,
+              tDef.effects,
+              prevEff,
+              def.baseBarrelCount ?? 1
+            )
+          );
+          if (
+            tDef.effects.hazardZone &&
+            (!prevEff?.hazardZone ||
+              prevEff.hazardZone.radius !== tDef.effects.hazardZone.radius)
+          ) {
+            assert.equal(
+              tDef.description.includes(`${tDef.effects.hazardZone.radius}u`),
+              true,
+              `${def.id} Path ${pathId} T${tier} tooltip ("${tDef.description}") missing exact ${tDef.effects.hazardZone.radius}u zone radius`
+            );
+          }
+          // Base (unmodified) combat stats match tooltip authored hazard radius 1-to-1
+          if (tDef.effects.hazardZone) {
+            assert.equal(resolvedBase.hazardZone?.radius, tDef.effects.hazardZone.radius);
+          }
+        }
+      }
+    }
+  }
+
+  // Verify Pyro flame cone reach is NOT double-multiplied by aoeRadiusMult in SwarmEngine.ts
+  const swarmEngineSrc = fsMod.readFileSync(
+    pathMod.resolve(process.cwd(), 'src/engine/SwarmEngine.ts'),
+    'utf8'
+  );
+  assert.equal(
+    swarmEngineSrc.includes('effRange * mods.aoeRadiusMult'),
+    false,
+    'Pyro combat cone must not multiply effRange by aoeRadiusMult past its range ring'
+  );
+  assert.equal(
+    swarmEngineSrc.includes('stats.range * extBuff.rangeMult * this.modifiers.aoeRadiusMult'),
+    false,
+    'Pyro visual flame cone must match stats.range * extBuff.rangeMult 1-to-1'
+  );
+
+  // 3. DPR 1 / 2 / 3 Offscreen Stamp Blit Logical Dimension Invariance + Source Audit for 3-Arg drawImage Bugs
+  const engineDir = pathMod.resolve(process.cwd(), 'src/engine');
+  for (const file of fsMod.readdirSync(engineDir)) {
+    if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue;
+    const src = fsMod.readFileSync(pathMod.join(engineDir, file), 'utf8');
+    const re = /\.drawImage\s*\(/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(src)) !== null) {
+      // Walk balanced parentheses from opening '('; 5-arg has 4 top-level commas, 9-arg has 8; raw 3-arg has 2!
+      const openIdx = m.index + m[0].length - 1;
+      let depth = 1;
+      let commas = 0;
+      let c = openIdx + 1;
+      for (; c < src.length && depth > 0; c++) {
+        const ch = src[c];
+        if (ch === '(' || ch === '[' || ch === '{') depth++;
+        else if (ch === ')' || ch === ']' || ch === '}') depth--;
+        else if (ch === ',' && depth === 1) commas++;
+      }
+      const callText = src.slice(m.index, c);
+      assert.ok(
+        commas === 4 || commas === 8,
+        `Found non-explicit logical-dimension drawImage call in ${file}: ${callText}`
+      );
+    }
+  }
+
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  try {
+    const createRecordingCtx = (blits?: Array<{ w: number; h: number }>) =>
+      ({
+        save() {},
+        restore() {},
+        translate() {},
+        rotate() {},
+        scale() {},
+        setTransform() {},
+        clearRect() {},
+        beginPath() {},
+        closePath() {},
+        moveTo() {},
+        lineTo() {},
+        quadraticCurveTo() {},
+        bezierCurveTo() {},
+        arc() {},
+        ellipse() {},
+        rect() {},
+        roundRect() {},
+        fill() {},
+        stroke() {},
+        clip() {},
+        fillRect() {},
+        strokeRect() {},
+        setLineDash() {},
+        drawImage(...args: unknown[]) {
+          if (!blits) return;
+          if (args.length === 5) {
+            blits.push({ w: Number(args[3]), h: Number(args[4]) });
+          } else if (args.length === 9) {
+            blits.push({ w: Number(args[7]), h: Number(args[8]) });
+          }
+        },
+        createRadialGradient() {
+          return { addColorStop() {} };
+        },
+        createLinearGradient() {
+          return { addColorStop() {} };
+        },
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        lineJoin: 'round',
+        lineCap: 'round',
+        globalAlpha: 1,
+        globalCompositeOperation: 'source-over',
+      }) as unknown as CanvasRenderingContext2D;
+
+    (globalThis as { document?: unknown }).document = {
+      documentElement: { dataset: { theme: 'daylight' } },
+      createElement(tag: string) {
+        if (tag === 'canvas') {
+          return {
+            width: 64,
+            height: 64,
+            getContext: () => createRecordingCtx(),
+          };
+        }
+        return {};
+      },
+    };
+
+    towerRendererMod.clearTowerStampCache();
+    enemyRendererMod.clearEnemyStampCache();
+
+    const towerBlitsByDpr: Array<{ w: number; h: number }> = [];
+    const enemyBlitsByDpr: Array<{ w: number; h: number }> = [];
+    const dprPool = new poolsMod.EnemyPool(8);
+    const e0 = dprPool.allocate();
+    const brute = enemiesMod.ENEMY_BY_CODE[2];
+    dprPool.type[e0] = brute.code;
+    dprPool.x[e0] = 100;
+    dprPool.y[e0] = 100;
+    dprPool.radius[e0] = brute.radius;
+    dprPool.hp[e0] = brute.hp * 0.6;
+    dprPool.maxHp[e0] = brute.hp;
+    dprPool.armor[e0] = brute.armor;
+
+    for (const dpr of [1, 2, 3]) {
+      const tBlits: Array<{ w: number; h: number }> = [];
+      towerRendererMod.renderTowerSilhouette(createRecordingCtx(tBlits), {
+        x: 120,
+        y: 120,
+        towerId: 'ripper',
+        angle: 0.4,
+        visualTime: 1.5,
+        dprBucket: dpr,
+        themeId: 'daylight',
+        trackRanks: { damage: 3, fireRate: 3, coreStat: 3, uniquePerk: 5, perkPath: 'B' },
+      });
+      assert.ok(tBlits.length >= 1, `Expected cached tower base stamp blit at DPR=${dpr}`);
+      towerBlitsByDpr.push(tBlits[0]);
+
+      const eBlits: Array<{ w: number; h: number }> = [];
+      enemyRendererMod.renderEnemyPool25D(createRecordingCtx(eBlits), {
+        pool: dprPool,
+        cameraZoom: 1.0,
+        dpr,
+        visualTime: 1.5,
+        dt: 0.016,
+        themeId: 'daylight',
+        themeIsLight: true,
+        canvasTheme: themesMod.resolveLiveCanvasThemePalette('daylight'),
+        enemyPackId: 'default',
+        packPalette: cosmeticsMod.getEnemySpritePack('default'),
+        colourSetId: 'theme-adaptive',
+        effectSet: cosmeticsMod.getEffectSet('default'),
+        includeOverheadBars: false,
+      });
+      assert.ok(eBlits.length >= 1, `Expected cached enemy stamp blit at DPR=${dpr}`);
+      enemyBlitsByDpr.push(eBlits[0]);
+    }
+
+    // Logical world dimensions blitted at DPR 1, 2, and 3 must match to < 1e-6!
+    for (let i = 1; i < 3; i++) {
+      assert.ok(Math.abs(towerBlitsByDpr[i].w - towerBlitsByDpr[0].w) < 1e-6);
+      assert.ok(Math.abs(towerBlitsByDpr[i].h - towerBlitsByDpr[0].h) < 1e-6);
+      assert.ok(Math.abs(enemyBlitsByDpr[i].w - enemyBlitsByDpr[0].w) < 1e-6);
+      assert.ok(Math.abs(enemyBlitsByDpr[i].h - enemyBlitsByDpr[0].h) < 1e-6);
+    }
+
+    // 4. Z-Order Check: Enemy Overhead HP Bars Render Strictly After Projectiles & Particles
+    const idxEnemiesCall = swarmEngineSrc.indexOf('this.renderEnemiesBatched(ctx);');
+    const idxProjCall = swarmEngineSrc.indexOf('this.renderProjectiles(ctx);');
+    const idxPartCall = swarmEngineSrc.indexOf('this.renderParticles(ctx);');
+    const idxBarsCall = swarmEngineSrc.indexOf('this.renderEnemyOverheadBars(ctx);');
+    assert.ok(idxEnemiesCall > 0 && idxProjCall > idxEnemiesCall);
+    assert.ok(idxPartCall > idxProjCall && idxBarsCall > idxPartCall);
+
+    let barRectCount = 0;
+    const barSpyCtx = createRecordingCtx();
+    barSpyCtx.fillRect = () => {
+      barRectCount++;
+    };
+    enemyRendererMod.renderEnemyOverheadBars25D(barSpyCtx, {
+      pool: dprPool,
+      themeIsLight: true,
+      canvasTheme: themesMod.resolveLiveCanvasThemePalette('daylight'),
+      packPalette: cosmeticsMod.getEnemySpritePack('default'),
+    });
+    assert.ok(barRectCount >= 2, 'Dedicated top-layer renderEnemyOverheadBars25D must draw damaged enemy HP bars');
+  } finally {
+    (globalThis as { document?: unknown }).document = prevDoc;
+  }
+
+  // 5. SF1: Save Code Backwards Compatibility & v0.18.2-alpha Changelog Highlights
+  const sampleSave = saveMod.createDefaultSave();
+  const sf1Code = saveMod.exportSaveCode(sampleSave);
+  assert.equal(sf1Code.startsWith('SF1:'), true);
+  const imported = saveMod.importSaveCode(sf1Code);
+  assert.equal(imported.ok, true);
+
+  assert.equal(CURRENT_VERSION, 'v0.18.2-alpha');
+  const v182 = CHANGELOG[0];
+  assert.equal(v182.version, 'v0.18.2-alpha');
+  const segs182 = v182.changes.flatMap((line) => parseChangelogHighlightSegments(line));
+  const highlighted182 = new Set(
+    segs182.filter((s) => s.tone !== 'plain').map((s) => s.text)
+  );
+  for (const kw of ['Ripper', 'Turrets', 'Graphics', 'Balance']) {
+    assert.equal(highlighted182.has(kw), true, `Expected changelog highlight on "${kw}"`);
+  }
+});
+
 
 
 

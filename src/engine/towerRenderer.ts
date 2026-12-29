@@ -1432,36 +1432,39 @@ function drawSpinningSawDisc(
   if (spin !== 0) ctx.rotate(spin);
   ctx.fillStyle = fill;
   ctx.strokeStyle = edge;
-  ctx.lineWidth = 0.9;
+  ctx.lineWidth = 0.85;
+  const rootR = discR * 0.74;
+  const stepA = (Math.PI * 2) / toothCount;
   ctx.beginPath();
   for (let i = 0; i < toothCount; i++) {
-    const a0 = (i / toothCount) * Math.PI * 2;
-    const a1 = a0 + (Math.PI * 2) / (toothCount * 1.75);
-    const ix = Math.cos(a0) * (discR * 0.74);
-    const iy = Math.sin(a0) * (discR * 0.74);
-    const ox = Math.cos(a1) * discR;
-    const oy = Math.sin(a1) * discR;
+    const a0 = i * stepA;
+    const aTip = a0 + stepA * 0.42;
+    const aBase = a0 + stepA * 0.78;
+    const ix = Math.cos(a0) * rootR;
+    const iy = Math.sin(a0) * rootR;
     if (i === 0) ctx.moveTo(ix, iy);
     else ctx.lineTo(ix, iy);
-    ctx.lineTo(ox, oy);
+    ctx.lineTo(Math.cos(aTip) * discR, Math.sin(aTip) * discR);
+    ctx.lineTo(Math.cos(aBase) * rootR, Math.sin(aBase) * rootR);
   }
   ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
   if (hollowRatio > 0) {
-    // Hollow ring-chakram plasma rim & open center vortex
-    ctx.strokeStyle = hubColor;
-    ctx.lineWidth = 1.35;
-    ctx.beginPath();
-    ctx.arc(0, 0, discR * 0.62, 0, Math.PI * 2);
+    const holeR = discR * hollowRatio;
+    ctx.moveTo(holeR, 0);
+    ctx.arc(0, 0, holeR, 0, Math.PI * 2, true);
+    ctx.fill('evenodd');
     ctx.stroke();
 
-    ctx.fillStyle = edge;
+    // Heated plasma inner bevel rim around genuine hollow opening
+    ctx.strokeStyle = hubColor;
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.arc(0, 0, discR * hollowRatio, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(0, 0, holeR + 0.55, 0, Math.PI * 2);
+    ctx.stroke();
   } else {
+    ctx.fill();
+    ctx.stroke();
+
     ctx.fillStyle = hubColor;
     ctx.strokeStyle = edge;
     ctx.lineWidth = 0.85;

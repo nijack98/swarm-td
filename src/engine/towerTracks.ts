@@ -12,6 +12,13 @@ import {
   TowerTrackRanks,
 } from '../config/types';
 import { computeEffectiveBurnDps } from './combat';
+import {
+  clampBurstNovaRadius,
+  clampHazardZoneRadius,
+  clampImpactSplashRadius,
+  clampLanePullRadius,
+  clampStackedAoeMult,
+} from './hitboxes';
 
 export const MAX_STAT_TRACK_RANK = 5;
 export const MAX_PERK_TRACK_RANK = 5;
@@ -759,9 +766,10 @@ export function resolveTowerCombatStats(
         relicLongRange;
 
   // Unify radial pulse towers (Cryo Blizzard, Thumper, EMP Nova) so range ring === hit radius!
+  const cappedAoeMult = clampStackedAoeMult(mods.aoeRadiusMult);
   const resolvedSplash = isRadialPulse
     ? resolvedRange
-    : splashRadius * mods.aoeRadiusMult * tbSplash;
+    : clampImpactSplashRadius(splashRadius, mods.aoeRadiusMult * tbSplash);
 
   const vulnBonus = eff?.vulnBonus ?? 0;
   const markBonus = eff?.markBonus ?? 0;
@@ -775,7 +783,7 @@ export function resolveTowerCombatStats(
     range: resolvedRange,
     splashRadius: resolvedSplash,
     scatterRadius,
-    coneAngleRad: coneAngleRad * Math.min(1.3, mods.aoeRadiusMult),
+    coneAngleRad: coneAngleRad * cappedAoeMult,
     slowFactor: Math.min(
       0.82,
       slowFactor *
@@ -830,23 +838,35 @@ export function resolveTowerCombatStats(
     executeHpThreshold: eff?.executeHpThreshold ?? 0.35,
     killCooldownRefund: Math.max(0, Math.min(0.85, eff?.killCooldownRefund ?? 0)),
     periodicNovaEveryN: eff?.periodicNovaEveryN ?? 0,
-    periodicNovaRadius:
-      (eff?.periodicNovaRadius ?? 0) * mods.aoeRadiusMult,
+    periodicNovaRadius: clampBurstNovaRadius(
+      eff?.periodicNovaRadius ?? 0,
+      mods.aoeRadiusMult
+    ),
     periodicNovaMult: eff?.periodicNovaMult ?? 1,
     echoBeamMult: eff?.echoBeamMult ?? 0,
     lanePushUnits: eff?.lanePushUnits ?? 0,
-    lanePullRadius: (eff?.lanePullRadius ?? 0) * mods.aoeRadiusMult,
+    lanePullRadius: clampLanePullRadius(
+      eff?.lanePullRadius ?? 0,
+      mods.aoeRadiusMult
+    ),
     lanePullUnits: eff?.lanePullUnits ?? 0,
     aftershockCount: eff?.aftershockCount ?? 0,
     aftershockDamageMult: eff?.aftershockDamageMult ?? 0,
-    deathBurstRadius: (eff?.deathBurstRadius ?? 0) * mods.aoeRadiusMult,
+    deathBurstRadius: clampBurstNovaRadius(
+      eff?.deathBurstRadius ?? 0,
+      mods.aoeRadiusMult
+    ),
     deathBurstMult: eff?.deathBurstMult ?? 0,
     deathBurstMaxTargets: eff?.deathBurstMaxTargets ?? 0,
     deathBurstMaxDepth: eff?.deathBurstMaxDepth ?? 1,
     hazardZone: eff?.hazardZone
       ? {
           ...eff.hazardZone,
-          radius: Math.round(eff.hazardZone.radius * mods.aoeRadiusMult),
+          radius: clampHazardZoneRadius(
+            eff.hazardZone.kind,
+            eff.hazardZone.radius,
+            mods.aoeRadiusMult
+          ),
         }
       : null,
     radarRangeBonusPct: isRadar ? radarRangeBonusPct * tbDmg : 0,

@@ -61,6 +61,7 @@ import {
   sanitizeEquippedCosmetics,
 } from '../config/cosmetics';
 import {
+  renderEnemyOverheadBars25D,
   renderEnemyPool25D,
   spawnEnemyDeathBurst,
 } from './enemyRenderer';
@@ -105,6 +106,7 @@ import {
 import {
   LANE_HAZARD_CORE_HALF_WIDTH,
   LANE_HAZARD_VISUAL_HALF_WIDTH,
+  clampSpinningBladeVisualRadius,
   getBarricadeHitboxBounds,
   getEnemyCombatHitboxRadius,
   getInteractiveTapRadiusWorld,
@@ -7449,7 +7451,7 @@ export class SwarmEngine {
             this.projectiles.vy[pIdx] = ((tyR - my) / dist) * pSpeed;
             this.projectiles.damage[pIdx] = effDamage;
             this.projectiles.armorPierce[pIdx] = effPierce;
-            this.projectiles.splashRadius[pIdx] = Math.max(46, stats.splashRadius);
+            this.projectiles.splashRadius[pIdx] = Math.max(24, stats.splashRadius);
             this.projectiles.stunDuration[pIdx] = stats.stunDuration;
             this.projectiles.duration[pIdx] = Math.min(0.85, dist / pSpeed + 0.04);
             this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
@@ -7462,7 +7464,7 @@ export class SwarmEngine {
 
         st.flameVisualTimer = 0.22;
         st.activeMuzzleMask = 0xffff;
-        const coneRange = effRange * mods.aoeRadiusMult;
+        const coneRange = effRange;
         const halfCone = stats.coneAngleRad * 0.5;
         const dirX = Math.cos(st.angle);
         const dirY = Math.sin(st.angle);
@@ -8809,7 +8811,7 @@ export class SwarmEngine {
         if (hitEnemy !== -1 || p.elapsed[idx] >= p.duration[idx]) {
           const ix = hitEnemy !== -1 ? this.enemies.x[hitEnemy] : nextX;
           const iy = hitEnemy !== -1 ? this.enemies.y[hitEnemy] : nextY;
-          const splash = Math.max(44, p.splashRadius[idx]);
+          const splash = Math.max(20, p.splashRadius[idx]);
           const srcId = p.sourceSlotIdx[idx];
           const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
           const sDef = st ? TOWER_BY_ID[st.towerId] : null;
@@ -10642,10 +10644,18 @@ export class SwarmEngine {
         ctx.drawImage(
           this.viewportBackdropCache,
           Math.round(shakeX * this.dpr),
-          Math.round(shakeY * this.dpr)
+          Math.round(shakeY * this.dpr),
+          this.viewportBackdropCache.width,
+          this.viewportBackdropCache.height
         );
       } else {
-        ctx.drawImage(this.viewportBackdropCache, 0, 0);
+        ctx.drawImage(
+          this.viewportBackdropCache,
+          0,
+          0,
+          this.viewportBackdropCache.width,
+          this.viewportBackdropCache.height
+        );
       }
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.translate(this.cssWidth * 0.5 + shakeX, this.cssHeight * 0.5 + shakeY);
@@ -10759,16 +10769,19 @@ export class SwarmEngine {
     this.renderTutorialCanvasHighlights(ctx);
     this.renderPlacedTowers(ctx);
 
-    // 6. Batched high-contrast geometric Swarm Enemies (always crisp above Pyro flames)
+    // 6. Batched 2.5D Swarm Enemy bodies (always crisp above ground hazard zones & Pyro flames)
     this.renderEnemiesBatched(ctx);
 
-    // 7. Projectiles, Railgun beams, Cryo rings, Mortar shells
+    // 7. Projectiles, spinning Ripper blades, Railgun/Helios beams, Cryo/EMP rings, Mortar shells
     this.renderProjectiles(ctx);
 
-    // 8. Non-flame Pooled Particles (impacts, casings, steam wisps, rings) & Floating Cash/Combo Pops
+    // 8. Non-flame Pooled Particles (impacts, casings, steam wisps, explosion rings)
     if (this.particles.activeCount > 0) {
       this.renderParticles(ctx);
     }
+
+    // 8b. Enemy overhead HP/Armor/Bio-Shield bars & Floating Cash/Combo Pops — strictly above all blades/projectiles/VFX!
+    this.renderEnemyOverheadBars(ctx);
     if (this.settings.floatingLabels) {
       this.renderFloatingTexts(ctx);
     }
@@ -12470,6 +12483,17 @@ export class SwarmEngine {
       packPalette: this.enemyPack,
       colourSetId: this.cosmetics.colourSet,
       effectSet: this.effectSet,
+      includeOverheadBars: false,
+    });
+  }
+
+  private renderEnemyOverheadBars(ctx: CanvasRenderingContext2D): void {
+    if (this.enemies.activeCount === 0) return;
+    renderEnemyOverheadBars25D(ctx, {
+      pool: this.enemies,
+      themeIsLight: this.themePalette.isLight,
+      canvasTheme: this.getLiveCanvasPalette(),
+      packPalette: this.enemyPack,
     });
   }
 
@@ -12563,34 +12587,52 @@ export class SwarmEngine {
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = PARTICLE_PALETTE[16];
-        ctx.lineWidth = 5.5 * alpha + 1.5;
+        ctx.lineWidth = 4.6 * alpha + 1.0;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(p.startX[idx], p.startY[idx]);
         ctx.lineTo(p.targetX[idx], p.targetY[idx]);
         ctx.stroke();
         ctx.strokeStyle = '#fef3c7';
-        ctx.lineWidth = 2.0 * alpha + 0.6;
+        ctx.lineWidth = 1.8 * alpha + 0.55;
         ctx.stroke();
         ctx.restore();
       } else if (kind === PROJ_RIPPER) {
         const x = p.x[idx];
         const y = p.y[idx];
-        const spin = p.elapsed[idx] * 26;
+        const spin = p.elapsed[idx] * 24;
+        const discR = clampSpinningBladeVisualRadius(getProjectileVisualRadius(PROJ_RIPPER)); // 7.5u = 15.0u diameter (0.36x lane width)
+        const rootR = discR * 0.72;
+        const teeth = 8;
+        const stepA = (Math.PI * 2) / teeth;
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(spin);
-        ctx.strokeStyle = PARTICLE_PALETTE[17];
-        ctx.lineWidth = 2.2;
+        ctx.fillStyle = '#e2e8f0';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 0.95;
         ctx.beginPath();
-        ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        for (let b = 0; b < 4; b++) {
-          const ba = (b * Math.PI) / 2;
-          ctx.moveTo(Math.cos(ba) * 3.5, Math.sin(ba) * 3.5);
-          ctx.lineTo(Math.cos(ba + 0.35) * 7.2, Math.sin(ba + 0.35) * 7.2);
+        for (let b = 0; b < teeth; b++) {
+          const a0 = b * stepA;
+          const aTip = a0 + stepA * 0.42;
+          const aBase = a0 + stepA * 0.78;
+          const rx = Math.cos(a0) * rootR;
+          const ry = Math.sin(a0) * rootR;
+          if (b === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+          ctx.lineTo(Math.cos(aTip) * discR, Math.sin(aTip) * discR);
+          ctx.lineTo(Math.cos(aBase) * rootR, Math.sin(aBase) * rootR);
         }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = PARTICLE_PALETTE[17];
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.arc(0, 0, discR * 0.34, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
         ctx.restore();
       } else if (kind === PROJ_TORPEDO) {
@@ -12614,9 +12656,9 @@ export class SwarmEngine {
         const alpha = Math.max(0, 1 - frac);
         const rad = p.splashRadius[idx] * (0.2 + frac * 0.8);
         ctx.save();
-        ctx.globalAlpha = alpha * 0.85;
+        ctx.globalAlpha = alpha * 0.65;
         ctx.strokeStyle = kind === PROJ_THUMPER_RING ? PARTICLE_PALETTE[19] : PARTICLE_PALETTE[20];
-        ctx.lineWidth = (kind === PROJ_THUMPER_RING ? 4.2 : 3.2) * alpha + 1;
+        ctx.lineWidth = (kind === PROJ_THUMPER_RING ? 3.2 : 2.6) * alpha + 0.9;
         ctx.beginPath();
         ctx.arc(p.x[idx], p.y[idx], rad, 0, Math.PI * 2);
         ctx.stroke();
@@ -12777,9 +12819,9 @@ export class SwarmEngine {
         const t = Math.min(1, p.elapsed[idx] / p.duration[idx]);
         const r = p.splashRadius[idx] * t;
         ctx.save();
-        ctx.globalAlpha = (1 - t) * 0.72;
+        ctx.globalAlpha = (1 - t) * 0.62;
         ctx.strokeStyle = fx.cryoRing;
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
         ctx.arc(p.x[idx], p.y[idx], r, 0, Math.PI * 2);
         ctx.stroke();
@@ -12872,23 +12914,23 @@ export class SwarmEngine {
       } else if (kind === PROJ_PLASMA_ORB) {
         const x = p.x[idx];
         const y = p.y[idx];
-        const pulse = 1 + 0.12 * Math.sin(p.elapsed[idx] * 24);
+        const pulse = 1 + 0.08 * Math.sin(p.elapsed[idx] * 24);
         ctx.save();
         ctx.translate(x, y);
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.34)';
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.30)';
         ctx.beginPath();
-        ctx.arc(0, 0, 9.2 * pulse, 0, Math.PI * 2);
+        ctx.arc(0, 0, 6.4 * pulse, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#60a5fa';
         ctx.strokeStyle = '#e0f2fe';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.35;
         ctx.beginPath();
-        ctx.arc(0, 0, 5.4 * pulse, 0, Math.PI * 2);
+        ctx.arc(0, 0, 4.1 * pulse, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(0, 0, 2.3, 0, Math.PI * 2);
+        ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       } else if (kind === PROJ_NULL_SPHERE) {
@@ -12896,15 +12938,15 @@ export class SwarmEngine {
         const y = p.y[idx];
         ctx.save();
         ctx.translate(x, y);
-        ctx.fillStyle = 'rgba(168, 85, 247, 0.32)';
+        ctx.fillStyle = 'rgba(168, 85, 247, 0.28)';
         ctx.beginPath();
-        ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+        ctx.arc(0, 0, 6.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#3b0764';
         ctx.strokeStyle = '#e879f9';
-        ctx.lineWidth = 1.7;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(0, 0, 5.0, 0, Math.PI * 2);
+        ctx.arc(0, 0, 4.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();
@@ -12945,7 +12987,7 @@ export class SwarmEngine {
 
       const stats = resolveTowerCombatStats(def, st.trackRanks, this.modifiers);
       const extBuff = this.getTowerExternalBuffs(st);
-      const coneRange = stats.range * extBuff.rangeMult * this.modifiers.aoeRadiusMult;
+      const coneRange = stats.range * extBuff.rangeMult;
       const halfCone = stats.coneAngleRad * 0.5;
       const needsLos = !def.ignoresLOS && tallObs.length > 0;
       const fireFade = Math.min(1, st.flameVisualTimer / 0.16);
@@ -13120,21 +13162,22 @@ export class SwarmEngine {
 
       if (kind === PARTICLE_RING) {
         const r = Math.max(4, pt.size[i] * (1 - ratio * 0.72));
+        ctx.globalAlpha = ratio * 0.68;
         ctx.strokeStyle = color;
-        ctx.lineWidth = 3 * ratio;
+        ctx.lineWidth = 2.4 * ratio + 0.35;
         ctx.beginPath();
         ctx.arc(pt.x[i], pt.y[i], r, 0, Math.PI * 2);
         ctx.stroke();
 
         if (fx.explosionRingStyle === 'double' && r > 7) {
-          ctx.globalAlpha = ratio * 0.65;
-          ctx.lineWidth = 1.6 * ratio;
+          ctx.globalAlpha = ratio * 0.5;
+          ctx.lineWidth = 1.4 * ratio;
           ctx.beginPath();
           ctx.arc(pt.x[i], pt.y[i], r * 0.66, 0, Math.PI * 2);
           ctx.stroke();
         } else if (fx.explosionRingStyle === 'spiky') {
-          ctx.globalAlpha = ratio * 0.85;
-          ctx.lineWidth = 1.8 * ratio;
+          ctx.globalAlpha = ratio * 0.65;
+          ctx.lineWidth = 1.5 * ratio;
           ctx.beginPath();
           for (let s = 0; s < 6; s++) {
             const ang = (s * Math.PI) / 3 + (1 - ratio) * 0.8;
