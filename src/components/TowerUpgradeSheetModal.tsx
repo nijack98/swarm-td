@@ -2,10 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronUp,
   Crosshair,
   Eye,
   Flame,
   Gauge,
+  GitBranch,
+  Lock,
   Sparkles,
   Swords,
   Trash2,
@@ -26,6 +30,9 @@ import {
   PlayerModifiers,
   TargetPriority,
   ThemeId,
+  TowerBranchPathDef,
+  TowerBranchPathId,
+  TowerPathTierMilestone,
   TowerStatTrackDef,
   TowerTrackId,
 } from '../config/types';
@@ -33,7 +40,9 @@ import {
   MAX_PERK_TRACK_RANK,
   MAX_STAT_TRACK_RANK,
   formatTrackStatValue,
+  getActivePathId,
   getNextTrackUpgradeCost,
+  isBranchPathLockedOut,
   normalizeTrackRanks,
   resolveTowerCombatStats,
 } from '../engine/towerTracks';
@@ -43,6 +52,24 @@ import {
 } from '../engine/towerAiming';
 import { computeTrackPreviewDelta } from '../engine/upgradePreview';
 import { TowerPreviewCanvas } from './TowerPreviewCanvas';
+
+function renderMilestoneBadge(milestone: TowerPathTierMilestone) {
+  if (milestone === 'late_wave') {
+    return (
+      <span className="font-mono-num text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--sf-warning-soft)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] whitespace-nowrap">
+        Late Wave
+      </span>
+    );
+  }
+  if (milestone === 'endless_apex') {
+    return (
+      <span className="font-mono-num text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] whitespace-nowrap">
+        Endless / Hardcore
+      </span>
+    );
+  }
+  return null;
+}
 
 interface TowerUpgradeSheetModalProps {
   inspected: InspectedTowerInfo;
@@ -84,8 +111,9 @@ function getTrackMeta(trackId: TowerStatTrackDef['id']) {
   if (trackId === 'damage') {
     return {
       icon: <Swords className="w-3.5 h-3.5 text-[var(--sf-danger-text)] shrink-0" />,
-      pipColor: 'bg-rose-500',
-      ghostPipColor: 'bg-rose-500/55 ring-1 ring-rose-400 animate-pulse',
+      pipColor: 'bg-[var(--sf-danger-text)]',
+      ghostPipColor:
+        'bg-[var(--sf-danger-soft)] ring-1 ring-[var(--sf-danger-border)] animate-pulse',
       activeRowBorder:
         'border-[var(--sf-danger-border)] bg-[var(--sf-danger-soft)]',
     };
@@ -93,16 +121,18 @@ function getTrackMeta(trackId: TowerStatTrackDef['id']) {
   if (trackId === 'fireRate') {
     return {
       icon: <Gauge className="w-3.5 h-3.5 text-[var(--sf-success-text)] shrink-0" />,
-      pipColor: 'bg-emerald-500',
-      ghostPipColor: 'bg-emerald-500/55 ring-1 ring-emerald-400 animate-pulse',
+      pipColor: 'bg-[var(--sf-success-text)]',
+      ghostPipColor:
+        'bg-[var(--sf-success-soft)] ring-1 ring-[var(--sf-success-border)] animate-pulse',
       activeRowBorder:
         'border-[var(--sf-success-border)] bg-[var(--sf-success-soft)]',
     };
   }
   return {
     icon: <Crosshair className="w-3.5 h-3.5 text-[var(--sf-secondary-text)] shrink-0" />,
-    pipColor: 'bg-sky-500',
-    ghostPipColor: 'bg-sky-500/55 ring-1 ring-sky-400 animate-pulse',
+    pipColor: 'bg-[var(--sf-secondary-text)]',
+    ghostPipColor:
+      'bg-[var(--sf-secondary-soft)] ring-1 ring-[var(--sf-secondary-border)] animate-pulse',
     activeRowBorder:
       'border-[var(--sf-secondary-border)] bg-[var(--sf-secondary-soft)]',
   };
@@ -144,6 +174,10 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   onClose,
 }) => {
   const [previewTrack, setPreviewTrack] = useState<TowerTrackId | null>(null);
+  const [expandedPaths, setExpandedPaths] = useState<{ A: boolean; B: boolean }>({
+    A: false,
+    B: false,
+  });
   const [selectedBranchPreview, setSelectedBranchPreview] =
     useState<BarricadeBranchId | null>(null);
   const [confirmingBarricadeUpgrade, setConfirmingBarricadeUpgrade] = useState(false);
@@ -154,6 +188,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
 
   useEffect(() => {
     setPreviewTrack(null);
+    setExpandedPaths({ A: false, B: false });
     setSelectedBranchPreview(null);
     setConfirmingBarricadeUpgrade(false);
     setConfirmingActivateBlueprint(false);
@@ -485,7 +520,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                           type="button"
                           data-testid="sheet-spotlight-confirm-aim-btn"
                           onClick={onConfirmSpotlightReaim}
-                          className="min-h-[48px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+                          className="min-h-[48px] px-3 rounded-xl bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] text-xs font-bold"
                         >
                           Save Aim
                         </button>
@@ -775,14 +810,16 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
     def.tracks.fireRate,
     def.tracks.coreStat,
   ];
-  const perkConfig = def.tracks.uniquePerk;
+  const activePathId = getActivePathId(ranks);
   const perkRank = ranks.uniquePerk;
-  const activePerkTier = perkRank > 0 ? perkConfig.tiers[perkRank - 1] : null;
-  const nextPerkTier =
-    perkRank < MAX_PERK_TRACK_RANK ? perkConfig.tiers[perkRank] : null;
-  const perkCost = getNextTrackUpgradeCost(def, ranks, 'uniquePerk');
-  const canAffordPerk = perkCost !== null && cash >= perkCost;
-  const isPerkPreviewed = previewTrack === 'uniquePerk';
+  const branchEntries: Array<{
+    pathId: TowerBranchPathId;
+    trackId: 'pathA' | 'pathB';
+    branch: TowerBranchPathDef;
+  }> = [
+    { pathId: 'A', trackId: 'pathA', branch: def.tracks.paths.A },
+    { pathId: 'B', trackId: 'pathB', branch: def.tracks.paths.B },
+  ];
 
   const baseRange = resolveTowerCombatStats(def, ranks, modifiers).range;
   const activeDelta = previewTrack
@@ -794,10 +831,10 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
 
   const handleTrackPrimaryAction = (
     trackId: TowerTrackId,
-    isMaxed: boolean,
+    isBlockedOrMaxed: boolean,
     canAfford: boolean
   ) => {
-    if (isMaxed) return;
+    if (isBlockedOrMaxed) return;
     if (pcSingleClick) {
       if (!canAfford) return;
       onUpgradeTrack(trackId);
@@ -812,6 +849,27 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
     onUpgradeTrack(trackId);
     setPreviewTrack(null);
   };
+
+  const previewLabel = (() => {
+    if (!activeDelta) return null;
+    if (
+      activeDelta.trackId === 'pathA' ||
+      activeDelta.trackId === 'pathB' ||
+      activeDelta.trackId === 'uniquePerk'
+    ) {
+      const pid: TowerBranchPathId =
+        activeDelta.trackId === 'pathB'
+          ? 'B'
+          : activeDelta.trackId === 'pathA'
+            ? 'A'
+            : activePathId === 'B'
+              ? 'B'
+              : 'A';
+      const bName = def.tracks.paths[pid].name;
+      return `Previewing Path ${pid} · ${bName} T${activeDelta.nextRank}/${MAX_PERK_TRACK_RANK}`;
+    }
+    return `Previewing ${def.tracks[activeDelta.trackId].name} Lv ${activeDelta.nextRank}/${MAX_STAT_TRACK_RANK}`;
+  })();
 
   const combatInner = (
     <div
@@ -863,17 +921,19 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                 </span>
               </div>
 
-              {/* Active Preview Status Banner (fixed 2-line height on docked PC so hover never shifts rows) */}
+              {/* Active Preview Status Banner */}
               <div
                 data-testid="sheet-preview-slot"
                 className={`mt-1.5 flex items-center overflow-hidden ${
                   docked ? 'h-[34px] min-h-[34px]' : 'min-h-[20px]'
                 }`}
               >
-                {activeDelta ? (
+                {activeDelta && previewLabel ? (
                   <div
                     data-testid="sheet-preview-banner"
                     className={`inline-flex items-center gap-1.5 text-[11px] leading-[16px] font-mono-num font-semibold line-clamp-2 ${
+                      activeDelta.trackId === 'pathA' ||
+                      activeDelta.trackId === 'pathB' ||
                       activeDelta.trackId === 'uniquePerk'
                         ? 'text-[var(--sf-warning-text)]'
                         : 'text-[var(--sf-secondary-text)]'
@@ -881,11 +941,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                   >
                     <Eye className="w-3 h-3 shrink-0" />
                     <span className="line-clamp-2">
-                      {activeDelta.trackId === 'uniquePerk'
-                        ? `Previewing Perk ${activeDelta.nextRank}/${MAX_PERK_TRACK_RANK}`
-                        : `Previewing ${
-                            def.tracks[activeDelta.trackId].name
-                          } Lv ${activeDelta.nextRank}/${MAX_STAT_TRACK_RANK}`}
+                      {previewLabel}
                       {!activeDelta.canAfford
                         ? ' (Need Cash)'
                         : pcSingleClick
@@ -899,7 +955,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                       ? pcSingleClick
                         ? 'Hover to preview, click to buy · Shift+Drag to clone.'
                         : 'Live panel · Shift+Drag turret to clone.'
-                      : 'Tap any track once to preview stats & visual evolution.'}
+                      : 'Tap any track or specialization path to preview stats & evolution.'}
                   </p>
                 )}
               </div>
@@ -928,7 +984,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             {def.description}
           </p>
 
-          {/* Target Priority & Mortar Retarget Controls (shared for Docked PC Panel & Mobile Sheet) */}
+          {/* Target Priority & Mortar Retarget Controls */}
           {def.archetype !== 'radar' && (
             <div
               className="flex flex-wrap items-center gap-2"
@@ -950,7 +1006,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                         onClick={onConfirmMortarRetarget}
                         className={`flex-1 min-h-[48px] px-3 rounded-xl text-xs font-bold ${
                           inspected.retargetValid
-                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                            ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)]'
                             : 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
                         }`}
                       >
@@ -994,7 +1050,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             </div>
           )}
 
-          {/* Tactical Telemetry Chips with Live Current -> Previewed Delta (fixed height on docked PC) */}
+          {/* Tactical Telemetry Chips */}
           <div
             data-testid="sheet-telemetry-slot"
             className={`flex flex-wrap items-center content-start gap-1.5 text-[11px] font-mono-num ${
@@ -1056,7 +1112,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                   </span>
                 )}
               </span>
-            ) : def.archetype === 'flamethrower' ? (
+            ) : def.archetype === 'flamethrower' && activePathId !== 'B' ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
                 <Flame className="w-3 h-3 shrink-0" />
                 Thermal Cone · {Math.round(baseRange)}u
@@ -1098,7 +1154,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
             </span>
           </div>
 
-          {/* Tracks A, B, C — Independent 5-Tier Stat Rows (2-Stage Preview -> Confirm) */}
+          {/* Tracks A, B, C — Base Non-Branching 5-Rank Core Stat Rows */}
           <div className="space-y-2">
             {statTracks.map((track) => {
               const rank = ranks[track.id];
@@ -1166,7 +1222,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                       </span>
                     </div>
 
-                    {/* 5-Pip Progress Bar with Glowing Ghost Pip Extension when Previewing */}
+                    {/* 5-Pip Progress Bar */}
                     <div className="grid grid-cols-5 gap-1 mb-1.5">
                       {Array.from({ length: MAX_STAT_TRACK_RANK }).map((_, idx) => {
                         const isOwned = idx < rank;
@@ -1187,11 +1243,11 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                       })}
                     </div>
 
-                    {/* Current -> Next Stat Readout (constant box metrics & reserved 2-line height on docked PC) */}
+                    {/* Current -> Next Stat Readout */}
                     <div
                       data-testid={`track-stat-delta-${track.id}`}
                       className={`font-mono-num text-[11px] leading-[18px] text-[var(--sf-text)] flex items-center content-center gap-1 flex-wrap ${
-                        docked ? 'min-h-[42px]' : 'min-h-[24px]'
+                        docked ? 'min-h-[34px]' : 'min-h-[22px]'
                       }`}
                     >
                       <span
@@ -1264,11 +1320,11 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                           ? 'bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-warning-text)] cursor-default'
                           : pcSingleClick
                             ? canAfford
-                              ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white'
+                              ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.98] text-[var(--sf-accent-fg)]'
                               : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
                             : isPreviewed
                               ? canAfford
-                                ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white ring-2 ring-emerald-400/70'
+                                ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.98] text-[var(--sf-accent-fg)] ring-2 ring-[var(--sf-accent-border)]'
                                 : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
                               : canAfford
                                 ? 'bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)]'
@@ -1293,187 +1349,349 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                 </div>
               );
             })}
+          </div>
 
-            {/* Track D — Unique Perk (3 Capped Tiers + Bold Silhouette Evolution) */}
-            <div
-              data-testid="track-row-uniquePerk"
-              data-previewing={isPerkPreviewed ? 'true' : 'false'}
-              onMouseEnter={() => {
-                if (pcSingleClick && nextPerkTier) setPreviewTrack('uniquePerk');
-              }}
-              onMouseLeave={() => {
-                if (pcSingleClick && previewTrack === 'uniquePerk') setPreviewTrack(null);
-              }}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!nextPerkTier) return;
-                if (pcSingleClick) {
-                  if (canAffordPerk) {
-                    onUpgradeTrack('uniquePerk');
-                    setPreviewTrack(null);
-                  }
-                  return;
-                }
-                setPreviewTrack(isPerkPreviewed ? null : 'uniquePerk');
-              }}
-              className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 px-3 py-3 rounded-xl border transition-colors ${
-                isPerkPreviewed
-                  ? 'bg-[var(--sf-warning-soft)] border-[var(--sf-accent)]'
-                  : 'bg-[var(--sf-surface-2)] border-[var(--sf-warning-border)] hover:border-[var(--sf-accent)]'
-              } ${nextPerkTier ? (pcSingleClick && !canAffordPerk ? 'cursor-not-allowed' : 'cursor-pointer') : ''}`}
-            >
-              <div className="flex-1 min-w-[160px]">
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--sf-warning-soft)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] shrink-0">
-                      D
-                    </span>
-                    <Sparkles className="w-3.5 h-3.5 text-[var(--sf-warning-text)] shrink-0" />
-                    <span className="font-display text-xs sm:text-sm font-bold text-[var(--sf-text)] truncate">
-                      {perkConfig.name}
-                    </span>
-                  </div>
-                  <span
-                    data-testid="track-rank-uniquePerk"
-                    className="font-mono-num text-[11px] font-bold text-[var(--sf-warning-text)] whitespace-nowrap shrink-0"
+          {/* Dual Mutually Exclusive 5-Tier Specialization Paths (Path A vs Path B) */}
+          <div
+            data-testid="specialization-paths-section"
+            className="pt-1 space-y-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap px-0.5">
+              <div className="flex items-center gap-1.5">
+                <GitBranch className="w-3.5 h-3.5 text-[var(--sf-accent-text)] shrink-0" />
+                <span className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--sf-text)]">
+                  Weapon Specialization
+                </span>
+              </div>
+              <span className="font-mono-num text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]">
+                {activePathId === 'none'
+                  ? 'Choose Path A or B · T1 Locks Other'
+                  : `Path ${activePathId} Active · T${perkRank}/${MAX_PERK_TRACK_RANK}`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5">
+              {branchEntries.map(({ pathId, trackId, branch }) => {
+                const isCommittedHere = activePathId === pathId;
+                const isLockedOut = isBranchPathLockedOut(ranks, pathId);
+                const pathRank = isCommittedHere ? perkRank : 0;
+                const isPathMaxed = isCommittedHere && pathRank >= MAX_PERK_TRACK_RANK;
+                const activeTier =
+                  isCommittedHere && pathRank > 0
+                    ? branch.tiers[pathRank - 1]
+                    : null;
+                const nextTier =
+                  !isLockedOut && pathRank < MAX_PERK_TRACK_RANK
+                    ? branch.tiers[pathRank]
+                    : null;
+                const nextCost = getNextTrackUpgradeCost(def, ranks, trackId);
+                const canAfford = nextCost !== null && cash >= nextCost;
+                const isPreviewed = previewTrack === trackId;
+                const isExpanded = expandedPaths[pathId];
+                const otherPathLabel = pathId === 'A' ? 'Path B' : 'Path A';
+
+                return (
+                  <div
+                    key={pathId}
+                    data-testid={`track-row-${trackId}`}
+                    data-locked={isLockedOut ? 'true' : 'false'}
+                    data-active-path={isCommittedHere ? 'true' : 'false'}
+                    data-previewing={isPreviewed ? 'true' : 'false'}
+                    onMouseEnter={() => {
+                      if (pcSingleClick && !isLockedOut && nextTier) {
+                        setPreviewTrack(trackId);
+                      }
+                    }}
+                    onMouseLeave={() => {
+                      if (pcSingleClick && previewTrack === trackId) {
+                        setPreviewTrack(null);
+                      }
+                    }}
+                    className={`rounded-xl border p-3 transition-colors ${
+                      isLockedOut
+                        ? 'bg-[var(--sf-surface-2)] border-[var(--sf-border)] opacity-75'
+                        : isPreviewed
+                          ? 'bg-[var(--sf-warning-soft)] border-[var(--sf-accent)]'
+                          : isCommittedHere
+                            ? 'bg-[var(--sf-surface-2)] border-[var(--sf-accent-border)]'
+                            : 'bg-[var(--sf-surface-2)] border-[var(--sf-border-strong)] hover:border-[var(--sf-accent-border)]'
+                    }`}
                   >
-                    {perkRank}
-                    {isPerkPreviewed && nextPerkTier && (
-                      <span>→{perkRank + 1}</span>
-                    )}
-                    /{MAX_PERK_TRACK_RANK}
-                  </span>
-                </div>
+                    {/* Path Header: Badge + Name + Role Tag + Tier Count */}
+                    <div className="flex items-start justify-between gap-2 mb-1">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`font-mono-num text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded border shrink-0 ${
+                              isLockedOut
+                                ? 'bg-[var(--sf-surface-3)] border-[var(--sf-border)] text-[var(--sf-text-muted)]'
+                                : pathId === 'A'
+                                  ? 'bg-[var(--sf-warning-soft)] border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
+                                  : 'bg-[var(--sf-secondary-soft)] border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]'
+                            }`}
+                          >
+                            Path {pathId}
+                          </span>
+                          <span className="font-display text-sm font-extrabold text-[var(--sf-text)] leading-tight">
+                            {branch.name}
+                          </span>
+                          <span className="font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] text-[var(--sf-accent-text)]">
+                            {branch.roleTag}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--sf-text-secondary)] leading-snug mt-1">
+                          {branch.playstyleLine}
+                        </p>
+                      </div>
 
-                {/* 3-Pip Perk Bar with Glowing Ghost Pip Extension */}
-                <div className="grid grid-cols-3 gap-1.5 mb-2">
-                  {Array.from({ length: MAX_PERK_TRACK_RANK }).map((_, idx) => {
-                    const isOwned = idx < perkRank;
-                    const isGhostNext =
-                      isPerkPreviewed && Boolean(nextPerkTier) && idx === perkRank;
-                    return (
-                      <div
-                        key={idx}
-                        data-ghost-pip={isGhostNext ? 'true' : undefined}
-                        className={`h-1.5 rounded-full transition-all ${
-                          isOwned
-                            ? 'bg-amber-500'
-                            : isGhostNext
-                              ? 'bg-amber-500/60 ring-1 ring-amber-400 animate-pulse'
-                              : 'bg-[var(--sf-diagram-track)]'
+                      <span
+                        data-testid={`track-rank-${trackId}`}
+                        className={`font-mono-num text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                          isLockedOut
+                            ? 'text-[var(--sf-text-muted)]'
+                            : 'text-[var(--sf-warning-text)]'
                         }`}
-                      />
-                    );
-                  })}
-                </div>
+                      >
+                        {isLockedOut ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Lock className="w-3 h-3" />
+                            LOCKED
+                          </span>
+                        ) : (
+                          <>
+                            T{pathRank}
+                            {isPreviewed && nextTier && <span>→T{pathRank + 1}</span>}
+                            /{MAX_PERK_TRACK_RANK}
+                          </>
+                        )}
+                      </span>
+                    </div>
 
-                {activePerkTier && (
-                  <div className="text-[11px] text-[var(--sf-text-secondary)] leading-snug mb-1">
-                    <span className="text-[var(--sf-text-muted)]">Active: </span>
-                    <span className="font-bold text-[var(--sf-text)]">
-                      {activePerkTier.name}
-                    </span>
-                    <span className="text-[var(--sf-warning-text)] font-medium">
-                      {' '}
-                      · {activePerkTier.shortTag}
-                    </span>
+                    {/* 5-Pip Path Progress Bar */}
+                    <div className="grid grid-cols-5 gap-1 my-2">
+                      {branch.tiers.map((t, idx) => {
+                        const isOwned = isCommittedHere && idx < pathRank;
+                        const isGhostNext =
+                          !isLockedOut && isPreviewed && Boolean(nextTier) && idx === pathRank;
+                        return (
+                          <div
+                            key={t.rank}
+                            data-ghost-pip={isGhostNext ? 'true' : undefined}
+                            className={`h-1.5 rounded-full transition-all ${
+                              isOwned
+                                ? pathId === 'A'
+                                  ? 'bg-[var(--sf-warning-text)]'
+                                  : 'bg-[var(--sf-secondary-text)]'
+                                : isGhostNext
+                                  ? 'bg-[var(--sf-accent)] ring-1 ring-[var(--sf-accent-border)] animate-pulse'
+                                  : 'bg-[var(--sf-diagram-track)]'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    {/* Active Tier + Next Tier or Lock-Out Readout + Buy Action */}
+                    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+                      <div className="flex-1 min-w-[155px] space-y-1">
+                        {isLockedOut ? (
+                          <div
+                            data-testid={`path-locked-notice-${pathId}`}
+                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--sf-text-muted)]"
+                          >
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              LOCKED — {otherPathLabel} active (sell to rebuild on Path {pathId}).
+                            </span>
+                          </div>
+                        ) : (
+                          <>
+                            {activeTier && (
+                              <div className="text-[11px] text-[var(--sf-text-secondary)] leading-snug">
+                                <span className="text-[var(--sf-text-muted)]">Active: </span>
+                                <span className="font-bold text-[var(--sf-text)]">
+                                  T{activeTier.rank} {activeTier.name}
+                                </span>
+                                <span className="text-[var(--sf-warning-text)] font-medium">
+                                  {' '}
+                                  · {activeTier.shortTag}
+                                </span>
+                              </div>
+                            )}
+
+                            {nextTier ? (
+                              <div className="text-[11px] text-[var(--sf-text-secondary)] leading-snug">
+                                <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                                  <span className="font-bold text-[var(--sf-warning-text)]">
+                                    Next T{nextTier.rank}: {nextTier.name}
+                                  </span>
+                                  <span className="font-mono-num text-[10px] font-semibold text-[var(--sf-accent-text)]">
+                                    ({nextTier.shortTag})
+                                  </span>
+                                  {renderMilestoneBadge(nextTier.milestone)}
+                                </div>
+                                <p className="text-[11px] text-[var(--sf-text-secondary)]">
+                                  {nextTier.description}
+                                </p>
+                              </div>
+                            ) : (
+                              <p className="text-[11px] font-semibold text-[var(--sf-warning-text)]">
+                                Apex T5 unlocked — full Path {pathId} rig online.
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      {!isLockedOut && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {!pcSingleClick && isPreviewed && nextTier && (
+                            <button
+                              type="button"
+                              data-testid={`cancel-preview-${trackId}-btn`}
+                              onClick={() => setPreviewTrack(null)}
+                              aria-label={`Cancel Path ${pathId} preview`}
+                              className="w-11 min-h-[48px] rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-text)] flex items-center justify-center"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            data-testid={`upgrade-track-${trackId}-btn`}
+                            disabled={
+                              isPathMaxed ||
+                              !nextTier ||
+                              (pcSingleClick ? !canAfford : isPreviewed && !canAfford)
+                            }
+                            onClick={() =>
+                              handleTrackPrimaryAction(
+                                trackId,
+                                isPathMaxed || !nextTier,
+                                canAfford
+                              )
+                            }
+                            aria-label={
+                              isPathMaxed
+                                ? `Path ${pathId} maxed`
+                                : pcSingleClick
+                                  ? canAfford
+                                    ? `Buy Path ${pathId} ${nextTier?.name} for $${nextCost}`
+                                    : `Insufficient cash for Path ${pathId} ($${nextCost})`
+                                  : isPreviewed
+                                    ? canAfford
+                                      ? `Confirm Path ${pathId} ${nextTier?.name} for $${nextCost}`
+                                      : `Insufficient cash for Path ${pathId} ($${nextCost})`
+                                    : `Preview Path ${pathId} ${nextTier?.name} for $${nextCost}`
+                            }
+                            className={`min-w-[108px] min-h-[48px] px-3 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 transition-colors ${
+                              isPathMaxed
+                                ? 'bg-[var(--sf-surface-3)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] cursor-default'
+                                : pcSingleClick
+                                  ? canAfford
+                                    ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.98] text-[var(--sf-accent-fg)]'
+                                    : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
+                                  : isPreviewed
+                                    ? canAfford
+                                      ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.98] text-[var(--sf-accent-fg)] ring-2 ring-[var(--sf-accent-border)]'
+                                      : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
+                                    : canAfford
+                                      ? 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
+                                      : 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]'
+                            }`}
+                          >
+                            {isPathMaxed ? (
+                              <span>MAX T5</span>
+                            ) : !pcSingleClick && isPreviewed ? (
+                              <>
+                                {canAfford && <Check className="w-3.5 h-3.5 stroke-[2.8]" />}
+                                <span>Confirm (${nextCost?.toLocaleString()})</span>
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                <span>${nextCost?.toLocaleString()}</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Tappable T1-T5 Upcoming Tiers Preview Drawer (always accessible even when locked!) */}
+                    <div className="mt-2 pt-2 border-t border-[var(--sf-border)]">
+                      <button
+                        type="button"
+                        data-testid={`toggle-path-${pathId}-tiers-btn`}
+                        aria-expanded={isExpanded}
+                        onClick={() =>
+                          setExpandedPaths((prev) => ({
+                            ...prev,
+                            [pathId]: !prev[pathId],
+                          }))
+                        }
+                        className="w-full min-h-[48px] px-2.5 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] flex items-center justify-between gap-2 text-[11px] font-bold text-[var(--sf-text-secondary)] transition-colors"
+                      >
+                        <span>
+                          {isExpanded
+                            ? `Hide Path ${pathId} Tiers (T1–T5)`
+                            : `Preview All Path ${pathId} Tiers (T1–T5)`}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 shrink-0" />
+                        )}
+                      </button>
+
+                      {isExpanded && (
+                        <div
+                          data-testid={`path-${pathId}-tiers-list`}
+                          className="mt-2 space-y-1.5"
+                        >
+                          {branch.tiers.map((tier) => {
+                            const owned = isCommittedHere && tier.rank <= pathRank;
+                            const isNext =
+                              !isLockedOut && tier.rank === pathRank + 1;
+                            return (
+                              <div
+                                key={tier.rank}
+                                className={`rounded-lg px-2.5 py-2 border text-[11px] space-y-0.5 ${
+                                  owned
+                                    ? 'bg-[var(--sf-success-soft)] border-[var(--sf-success-border)]'
+                                    : isNext
+                                      ? 'bg-[var(--sf-warning-soft)] border-[var(--sf-warning-border)]'
+                                      : 'bg-[var(--sf-surface)] border-[var(--sf-border)]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-mono-num font-extrabold text-[var(--sf-text)]">
+                                      T{tier.rank} · {tier.name}
+                                    </span>
+                                    {renderMilestoneBadge(tier.milestone)}
+                                  </div>
+                                  <span className="font-mono-num font-bold text-[var(--sf-accent-text)]">
+                                    {owned ? 'OWNED' : `$${tier.cost.toLocaleString()}`}
+                                  </span>
+                                </div>
+                                <div className="font-mono-num text-[10px] font-semibold text-[var(--sf-secondary-text)]">
+                                  {tier.shortTag}
+                                </div>
+                                <p className="text-[11px] text-[var(--sf-text-secondary)] leading-snug">
+                                  {tier.description}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                )}
-
-                {nextPerkTier ? (
-                  <p
-                    className={`text-[11px] text-[var(--sf-text-secondary)] leading-[16px] ${
-                      docked ? 'min-h-[48px]' : ''
-                    }`}
-                  >
-                    <span className="font-bold text-[var(--sf-warning-text)]">
-                      Next ({nextPerkTier.rank}/{MAX_PERK_TRACK_RANK}):{' '}
-                      {nextPerkTier.name}
-                    </span>{' '}
-                    — {nextPerkTier.description}
-                  </p>
-                ) : (
-                  <p
-                    className={`text-[11px] font-semibold text-[var(--sf-warning-text)] flex items-center ${
-                      docked ? 'min-h-[48px]' : ''
-                    }`}
-                  >
-                    All Unique Perk evolutions unlocked.
-                  </p>
-                )}
-              </div>
-
-              <div
-                className="flex items-center gap-1.5 shrink-0"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {!pcSingleClick && isPerkPreviewed && nextPerkTier && (
-                  <button
-                    type="button"
-                    data-testid="cancel-preview-uniquePerk-btn"
-                    onClick={() => setPreviewTrack(null)}
-                    aria-label="Cancel Unique Perk preview"
-                    className="w-11 min-h-[48px] rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-text)] flex items-center justify-center"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  data-testid="upgrade-track-uniquePerk-btn"
-                  disabled={!nextPerkTier || (pcSingleClick ? !canAffordPerk : isPerkPreviewed && !canAffordPerk)}
-                  onClick={() =>
-                    handleTrackPrimaryAction(
-                      'uniquePerk',
-                      !nextPerkTier,
-                      canAffordPerk
-                    )
-                  }
-                  aria-label={
-                    !nextPerkTier
-                      ? `${perkConfig.name} maxed`
-                      : pcSingleClick
-                        ? canAffordPerk
-                          ? `Unlock ${nextPerkTier.name} for $${perkCost}`
-                          : `Insufficient cash for ${nextPerkTier.name} ($${perkCost})`
-                        : isPerkPreviewed
-                          ? canAffordPerk
-                            ? `Confirm unlock ${nextPerkTier.name} for $${perkCost}`
-                            : `Insufficient cash for ${nextPerkTier.name} ($${perkCost})`
-                          : `Preview ${nextPerkTier.name} for $${perkCost}`
-                  }
-                  className={`min-w-[104px] min-h-[48px] px-3 rounded-lg font-mono-num text-xs font-extrabold flex items-center justify-center gap-1 transition-colors ${
-                    !nextPerkTier
-                      ? 'bg-[var(--sf-surface-3)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] cursor-default'
-                      : pcSingleClick
-                        ? canAffordPerk
-                          ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.98] text-[var(--sf-accent-fg)]'
-                          : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
-                        : isPerkPreviewed
-                          ? canAffordPerk
-                            ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] active:scale-[0.98] text-[var(--sf-accent-fg)] ring-2 ring-[var(--sf-accent-border)]'
-                            : 'bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] cursor-not-allowed'
-                          : canAffordPerk
-                            ? 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)]'
-                            : 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-muted)]'
-                  }`}
-                >
-                  {!nextPerkTier ? (
-                    <span>MAXED</span>
-                  ) : !pcSingleClick && isPerkPreviewed ? (
-                    <>
-                      {canAffordPerk && <Check className="w-3.5 h-3.5 stroke-[2.8]" />}
-                      <span>Confirm (${perkCost?.toLocaleString()})</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>${perkCost?.toLocaleString()}</span>
-                    </>
-                  )}
-                </button>
-              </div>
+                );
+              })}
             </div>
           </div>
         </div>

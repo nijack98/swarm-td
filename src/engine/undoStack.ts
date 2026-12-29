@@ -1,4 +1,4 @@
-import { BarricadeBranchId, TowerTrackId } from '../config/types';
+import { BarricadeBranchId, TowerBranchPathId, TowerTrackId } from '../config/types';
 
 /**
  * Maximum number of reversible PC single-click actions held in the Undo stack.
@@ -29,6 +29,7 @@ export type UndoActionEntry =
       cost: number;
       trackId: TowerTrackId;
       prevRank: number;
+      prevPerkPath?: TowerBranchPathId | null;
       prevTotalInvested: number;
     }
   | {

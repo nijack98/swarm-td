@@ -1,14 +1,21 @@
+import { getTowerActiveBarrelCount } from '../config/towers';
 import {
   PlayerModifiers,
+  TowerActivePathId,
+  TowerBranchPathDef,
+  TowerBranchPathId,
   TowerDef,
+  TowerDeliveryMode,
+  TowerHazardZoneSpec,
+  TowerPathTierEffects,
   TowerTrackId,
   TowerTrackRanks,
 } from '../config/types';
 import { computeEffectiveBurnDps } from './combat';
 
 export const MAX_STAT_TRACK_RANK = 5;
-export const MAX_PERK_TRACK_RANK = 3;
-/** 4 upgrades each on A, B, C (12) + 3 tiers on D = 15 total upgrades per combat tower. */
+export const MAX_PERK_TRACK_RANK = 5;
+/** 4 upgrades each on A, B, C (12) + 5 tiers on the chosen specialization path = 17 max upgrades per combat tower. */
 export const MAX_TOTAL_COMBAT_UPGRADES =
   (MAX_STAT_TRACK_RANK - 1) * 3 + MAX_PERK_TRACK_RANK;
 
@@ -20,11 +27,13 @@ export function createDefaultTrackRanks(): TowerTrackRanks {
     fireRate: 1,
     coreStat: 1,
     uniquePerk: 0,
+    perkPath: null,
   };
 }
 
 /**
- * Safely normalizes arbitrary/legacy track ranks into valid bounded integers.
+ * Safely normalizes arbitrary/legacy track ranks into valid bounded integers
+ * and enforces the mutual-exclusion invariant (`uniquePerk === 0 => perkPath === null`).
  */
 export function normalizeTrackRanks(
   ranks?: Partial<TowerTrackRanks> | null
@@ -37,12 +46,43 @@ export function normalizeTrackRanks(
     const n = typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 0;
     return Math.max(0, Math.min(MAX_PERK_TRACK_RANK, n));
   };
+  const uniquePerk = clampPerk(ranks?.uniquePerk);
+  const perkPath: TowerBranchPathId | null =
+    uniquePerk <= 0 ? null : ranks?.perkPath === 'B' ? 'B' : 'A';
+
   return {
     damage: clampStat(ranks?.damage),
     fireRate: clampStat(ranks?.fireRate),
     coreStat: clampStat(ranks?.coreStat),
-    uniquePerk: clampPerk(ranks?.uniquePerk),
+    uniquePerk,
+    perkPath,
   };
+}
+
+export function getActivePathId(
+  ranks?: Partial<TowerTrackRanks> | null
+): TowerActivePathId {
+  const norm = normalizeTrackRanks(ranks);
+  if (norm.uniquePerk <= 0 || !norm.perkPath) return 'none';
+  return norm.perkPath;
+}
+
+export function isBranchPathLockedOut(
+  ranks: Partial<TowerTrackRanks> | null | undefined,
+  pathId: TowerBranchPathId
+): boolean {
+  const norm = normalizeTrackRanks(ranks);
+  return norm.uniquePerk > 0 && norm.perkPath !== null && norm.perkPath !== pathId;
+}
+
+export function getActiveBranchDef(
+  def: TowerDef,
+  ranks?: Partial<TowerTrackRanks> | null
+): TowerBranchPathDef | null {
+  if (!def.tracks || def.archetype === 'barricade') return null;
+  const norm = normalizeTrackRanks(ranks);
+  if (norm.uniquePerk <= 0 || !norm.perkPath) return null;
+  return def.tracks.paths[norm.perkPath] ?? null;
 }
 
 export function getNextTrackUpgradeCost(
@@ -52,13 +92,52 @@ export function getNextTrackUpgradeCost(
 ): number | null {
   if (!def.tracks || def.archetype === 'barricade') return null;
   const norm = normalizeTrackRanks(ranks);
-  if (trackId === 'uniquePerk') {
+
+  if (trackId === 'pathA' || trackId === 'pathB' || trackId === 'uniquePerk') {
+    const targetPath: TowerBranchPathId =
+      trackId === 'pathB'
+        ? 'B'
+        : trackId === 'pathA'
+          ? 'A'
+          : norm.perkPath === 'B'
+            ? 'B'
+            : 'A';
+    if (isBranchPathLockedOut(norm, targetPath)) return null;
     if (norm.uniquePerk >= MAX_PERK_TRACK_RANK) return null;
-    return def.tracks.uniquePerk.tiers[norm.uniquePerk]?.cost ?? null;
+    return def.tracks.paths[targetPath].tiers[norm.uniquePerk]?.cost ?? null;
   }
+
   const current = norm[trackId];
   if (current >= MAX_STAT_TRACK_RANK) return null;
   return def.tracks[trackId].upgradeCosts[current - 1] ?? null;
+}
+
+export function applyTrackUpgradeRank(
+  ranks: TowerTrackRanks,
+  trackId: TowerTrackId
+): TowerTrackRanks {
+  const norm = normalizeTrackRanks(ranks);
+  if (trackId === 'pathA' || trackId === 'pathB' || trackId === 'uniquePerk') {
+    const targetPath: TowerBranchPathId =
+      trackId === 'pathB'
+        ? 'B'
+        : trackId === 'pathA'
+          ? 'A'
+          : norm.perkPath === 'B'
+            ? 'B'
+            : 'A';
+    if (isBranchPathLockedOut(norm, targetPath)) return norm;
+    if (norm.uniquePerk >= MAX_PERK_TRACK_RANK) return norm;
+    return {
+      ...norm,
+      uniquePerk: norm.uniquePerk + 1,
+      perkPath: targetPath,
+    };
+  }
+  return {
+    ...norm,
+    [trackId]: Math.min(MAX_STAT_TRACK_RANK, norm[trackId] + 1),
+  };
 }
 
 export function getCheapestAvailableTrackCost(
@@ -66,7 +145,13 @@ export function getCheapestAvailableTrackCost(
   ranks: TowerTrackRanks
 ): number | null {
   if (!def.tracks || def.archetype === 'barricade') return null;
-  const trackIds: TowerTrackId[] = ['damage', 'fireRate', 'coreStat', 'uniquePerk'];
+  const trackIds: TowerTrackId[] = [
+    'damage',
+    'fireRate',
+    'coreStat',
+    'pathA',
+    'pathB',
+  ];
   let best: number | null = null;
   for (const id of trackIds) {
     const cost = getNextTrackUpgradeCost(def, ranks, id);
@@ -104,7 +189,7 @@ export function computeSellRefund(
 
 /**
  * Computes exact total purchase cost required to clone a combat turret:
- * base build cost + every purchased upgrade cost across Tracks A, B, C, and D.
+ * base build cost + every purchased upgrade cost across Tracks A, B, C, and the committed Path A/B.
  */
 export function computeTowerCloneCost(
   def: TowerDef,
@@ -128,8 +213,12 @@ export function computeTowerCloneCost(
       total += costs[i];
     }
   }
-  for (let i = 0; i < norm.uniquePerk && i < def.tracks.uniquePerk.tiers.length; i++) {
-    total += def.tracks.uniquePerk.tiers[i].cost;
+  if (norm.uniquePerk > 0) {
+    const pathId: TowerBranchPathId = norm.perkPath === 'B' ? 'B' : 'A';
+    const pathTiers = def.tracks.paths[pathId].tiers;
+    for (let i = 0; i < norm.uniquePerk && i < pathTiers.length; i++) {
+      total += pathTiers[i].cost;
+    }
   }
   return total;
 }
@@ -150,11 +239,19 @@ export interface ResolvedTowerCombatStats {
   shredAmount: number;
   armorPierce: number;
   stunDuration: number;
+  bossStunMult: number;
   projectileSpeed: number;
   perkRank: number;
+  activePathId: TowerActivePathId;
+  deliveryMode: TowerDeliveryMode;
+  barrelCount: number;
+  shotsPerCycle: number;
+  ignoresLOS: boolean;
+  ignoresFrontalShield: boolean;
   mortarSalvoCount: number;
   mortarSecondShellMult: number;
   bossHeavyBonusMult: number;
+  condTargetMult: number;
   // Tesla
   chainJumps: number;
   chainJumpRadius: number;
@@ -165,11 +262,47 @@ export interface ResolvedTowerCombatStats {
   acidDuration: number;
   acidVulnBonus: number;
   acidDeathBurst: boolean;
+  acidSplashCap: number;
+  blocksEnemyHealing: boolean;
+  // Bleed & Fire Resist Bypass
+  bleedDps: number;
+  bleedDuration: number;
+  fireResistBypass: number;
+  // Crits, Executes, Cooldown Refunds, Novas & Echoes
+  critEveryN: number;
+  critMult: number;
+  executeHpThreshold: number;
+  killCooldownRefund: number;
+  periodicNovaEveryN: number;
+  periodicNovaRadius: number;
+  periodicNovaMult: number;
+  echoBeamMult: number;
+  // Lane-clamped Displacement & Delayed Aftershocks & Death Bursts
+  lanePushUnits: number;
+  lanePullRadius: number;
+  lanePullUnits: number;
+  aftershockCount: number;
+  aftershockDamageMult: number;
+  deathBurstRadius: number;
+  deathBurstMult: number;
+  deathBurstMaxTargets: number;
+  deathBurstMaxDepth: number;
+  // Persistent Ground Hazard Zone
+  hazardZone: TowerHazardZoneSpec | null;
   // Radar
   radarRangeBonusPct: number;
   radarFireRateBonusPct: number;
   radarDamageBonusPct: number;
   radarArmorPierceBonus: number;
+  radarPaintTargets: number;
+  radarPaintMarkBonus: number;
+  radarUnburrowRadius: number;
+  radarBountyBonusPct: number;
+  radarBountyWaveCap: number;
+  radarSurgeEverySec: number;
+  radarSurgeDuration: number;
+  radarSurgeRofBonusPct: number;
+  radarJammerShieldFrac: number;
   // Flak
   flakMaxRampBonus: number;
   flakRampPerHit: number;
@@ -177,6 +310,7 @@ export interface ResolvedTowerCombatStats {
   marksmanCritBonusPct: number;
   marksmanExecuteMult: number;
   marksmanMarkBonus: number;
+  markDuration: number;
   // Helios Beam
   heliosMaxRampBonus: number;
   heliosRampPerTick: number;
@@ -192,15 +326,19 @@ export interface ResolvedTowerCombatStats {
   torpedoSecondMult: number;
   // Thumper
   thumperAftershock: boolean;
-  // EMP Disruptor
+  // EMP Disruptor & Universal Debuffs
   empSilenceDuration: number;
   empBioShieldMult: number;
   empVulnBonus: number;
   empBreakStunDuration: number;
+  stripsRallyBuff: boolean;
+  vulnBonus: number;
+  markBonus: number;
 }
 
 /**
- * Pure combat stat resolver merging all 4 independent tracks + global Skill Tree modifiers.
+ * Pure combat stat resolver merging Tracks A/B/C + Active Specialization Path (`A` or `B`, `T1..T5`)
+ * + global Skill Tree & Armoury modifiers directly from single-source `TowerPathTierEffects`.
  */
 export function resolveTowerCombatStats(
   def: TowerDef,
@@ -211,6 +349,8 @@ export function resolveTowerCombatStats(
   const t0 = def.tiers[0];
   const tracks = def.tracks;
   const perk = norm.uniquePerk;
+  const activePathId: TowerActivePathId =
+    perk > 0 && norm.perkPath ? norm.perkPath : 'none';
 
   if (!tracks || def.archetype === 'barricade') {
     return {
@@ -229,28 +369,69 @@ export function resolveTowerCombatStats(
       shredAmount: 0,
       armorPierce: 0,
       stunDuration: 0,
+      bossStunMult: 0.4,
       projectileSpeed: 0,
       perkRank: 0,
+      activePathId: 'none',
+      deliveryMode: 'default',
+      barrelCount: 0,
+      shotsPerCycle: 0,
+      ignoresLOS: true,
+      ignoresFrontalShield: false,
       mortarSalvoCount: 1,
       mortarSecondShellMult: 0,
       bossHeavyBonusMult: 1,
+      condTargetMult: 1,
       chainJumps: 0,
       chainJumpRadius: 0,
-      chainFalloff: 0.78,
+      chainFalloff: 0.82,
       chainForkCount: 1,
       acidDps: 0,
       acidDuration: 0,
       acidVulnBonus: 0,
       acidDeathBurst: false,
+      acidSplashCap: ACID_SPLASH_MAX_SECONDARY,
+      blocksEnemyHealing: false,
+      bleedDps: 0,
+      bleedDuration: 0,
+      fireResistBypass: 0,
+      critEveryN: 0,
+      critMult: 1,
+      executeHpThreshold: 0.35,
+      killCooldownRefund: 0,
+      periodicNovaEveryN: 0,
+      periodicNovaRadius: 0,
+      periodicNovaMult: 1,
+      echoBeamMult: 0,
+      lanePushUnits: 0,
+      lanePullRadius: 0,
+      lanePullUnits: 0,
+      aftershockCount: 0,
+      aftershockDamageMult: 0,
+      deathBurstRadius: 0,
+      deathBurstMult: 0,
+      deathBurstMaxTargets: 0,
+      deathBurstMaxDepth: 0,
+      hazardZone: null,
       radarRangeBonusPct: 0,
       radarFireRateBonusPct: 0,
       radarDamageBonusPct: 0,
       radarArmorPierceBonus: 0,
+      radarPaintTargets: 0,
+      radarPaintMarkBonus: 0,
+      radarUnburrowRadius: 0,
+      radarBountyBonusPct: 0,
+      radarBountyWaveCap: 0,
+      radarSurgeEverySec: 0,
+      radarSurgeDuration: 0,
+      radarSurgeRofBonusPct: 0,
+      radarJammerShieldFrac: 0,
       flakMaxRampBonus: 0,
       flakRampPerHit: 0,
       marksmanCritBonusPct: 0,
       marksmanExecuteMult: 1,
       marksmanMarkBonus: 0,
+      markDuration: 0,
       heliosMaxRampBonus: 0,
       heliosRampPerTick: 0,
       heliosSplitBeam: false,
@@ -266,8 +447,18 @@ export function resolveTowerCombatStats(
       empBioShieldMult: 1,
       empVulnBonus: 0,
       empBreakStunDuration: 0,
+      stripsRallyBuff: false,
+      vulnBonus: 0,
+      markBonus: 0,
     };
   }
+
+  const branchDef: TowerBranchPathDef | null =
+    activePathId !== 'none' ? tracks.paths[activePathId] : null;
+  const eff: TowerPathTierEffects | null =
+    branchDef && perk >= 1 ? branchDef.tiers[perk - 1]?.effects ?? null : null;
+  const deliveryMode: TowerDeliveryMode = branchDef?.deliveryMode ?? 'default';
+  const barrelCount = getTowerActiveBarrelCount(def, activePathId, perk);
 
   const dmgIdx = norm.damage - 1;
   const rateIdx = norm.fireRate - 1;
@@ -287,182 +478,254 @@ export function resolveTowerCombatStats(
   let burnDps = 0;
   let burnDuration = 2.6;
   let pierceCount = t0.pierceCount ?? 1;
-  let shredDuration = 0;
+  let shredDuration = 3.5;
   let shredAmount = 0;
   let armorPierce = t0.armorPierce ?? 0;
   let stunDuration = 0;
   let projectileSpeed = t0.projectileSpeed ?? 700;
-  let mortarSalvoCount = 1;
-  let mortarSecondShellMult = 0;
-  let bossHeavyBonusMult = 1;
   let chainJumps = 0;
   let chainJumpRadius = 0;
-  let chainFalloff = 0.78;
+  let chainFalloff = 0.82;
   let chainForkCount = 1;
   let acidDps = 0;
   let acidDuration = 0;
-  let acidVulnBonus = 0;
-  let acidDeathBurst = false;
   let radarRangeBonusPct = 0;
   let radarFireRateBonusPct = 0;
-  let radarDamageBonusPct = 0;
-  let radarArmorPierceBonus = 0;
   let flakMaxRampBonus = 0;
   let flakRampPerHit = 0;
   let marksmanCritBonusPct = 0;
-  let marksmanExecuteMult = 1;
-  let marksmanMarkBonus = 0;
   let heliosMaxRampBonus = 0;
   let heliosRampPerTick = 0;
-  let heliosSplitBeam = false;
   let ripperBounces = 0;
   let ripperBounceRadius = 0;
   let ripperFalloff = 0.85;
-  let ripperTwinBlades = false;
-  let ripperVulnBonus = 0;
-  let torpedoSalvoCount = 1;
-  let torpedoSecondMult = 0;
-  let thumperAftershock = false;
   let empSilenceDuration = 0;
   let empBioShieldMult = 1;
-  let empVulnBonus = 0;
-  let empBreakStunDuration = 0;
+  let isRadialPulse = false;
 
+  // 1. Base Archetype Resolution (Tracks A, B, C)
   if (def.archetype === 'kinetic') {
     range = corePrimary;
-    armorPierce = 0.1 + (perk >= 3 ? 0.35 : perk >= 1 ? 0.2 : 0);
+    armorPierce = 0.1;
     projectileSpeed = 680 + rateIdx * 35;
   } else if (def.archetype === 'flamethrower') {
     const trackADamageScale = baseDamage / Math.max(1, t0.damage);
-    burnDps = corePrimary * trackADamageScale * (perk >= 2 ? 1.35 : 1);
+    const rateBurnScale =
+      1 + (baseFireRate / Math.max(0.1, tracks.fireRate.values[0]) - 1) * 0.55;
+    burnDps = corePrimary * trackADamageScale * rateBurnScale;
     range = coreSecondary > 0 ? coreSecondary : t0.range;
-    coneAngleRad = (0.72 + coreIdx * 0.05) * (perk >= 1 ? 1.3 : 1);
-    burnDuration = (2.6 + coreIdx * 0.3) * (perk >= 2 ? 1.5 : 1);
+    coneAngleRad = 0.72 + coreIdx * 0.05;
+    burnDuration = 2.6 + coreIdx * 0.3;
     armorPierce = 0.2 + coreIdx * 0.04;
+    projectileSpeed = 480 + rateIdx * 24;
   } else if (def.archetype === 'gunboat') {
     range = corePrimary;
-    splashRadius = coreSecondary + (perk >= 3 ? 20 : 0);
-    armorPierce = 0.2 + (perk >= 1 ? 0.2 : 0);
+    splashRadius = coreSecondary;
+    armorPierce = 0.2;
     projectileSpeed = 740 + rateIdx * 35;
   } else if (def.archetype === 'cryo') {
     slowFactor = corePrimary / 100;
     range = coreSecondary > 0 ? coreSecondary : t0.range;
-    splashRadius = range;
-    slowDuration = (2.2 + coreIdx * 0.35) * (perk >= 3 ? 1.65 : 1);
-    shredAmount = perk >= 3 ? 0.28 : perk >= 1 ? 0.15 : 0;
-    shredDuration = perk >= 1 ? slowDuration : 0;
-    stunDuration = perk >= 2 ? 0.35 : 0;
+    slowDuration = 2.2 + coreIdx * 0.35;
+    projectileSpeed = 660 + rateIdx * 32;
+    isRadialPulse = deliveryMode !== 'ice_lance';
   } else if (def.archetype === 'railgun') {
-    pierceCount = corePrimary + (perk >= 3 ? 2 : 0);
+    pierceCount = corePrimary;
     shredDuration = coreSecondary > 0 ? coreSecondary : 4.5;
-    shredAmount = perk >= 3 ? 0.6 : 0.35 + coreIdx * 0.05;
-    range = t0.range * (perk >= 1 ? 1.18 : 1);
-    coneAngleRad = (def.railgunConeAngleRad ?? 0.54) * (perk >= 1 ? 1.2 : 1);
-    armorPierce = perk >= 3 ? 1.0 : Math.min(1, 0.9 + coreIdx * 0.02);
-    bossHeavyBonusMult = perk >= 2 ? 1.3 : 1;
+    shredAmount = 0.35 + coreIdx * 0.05;
+    range = t0.range;
+    coneAngleRad = def.railgunConeAngleRad ?? 0.54;
+    armorPierce = Math.min(1, 0.9 + coreIdx * 0.02);
   } else if (def.archetype === 'mortar') {
-    range = 9999; // Global targetable zone outside minRange
-    scatterRadius = Math.max(8, Math.round(corePrimary * (perk >= 3 ? 0.75 : 1)));
-    splashRadius =
-      (coreSecondary > 0 ? coreSecondary : 68) * (perk >= 1 ? 1.1 : 1);
-    stunDuration = perk >= 3 ? 1.05 : perk >= 2 ? 0.8 : perk >= 1 ? 0.7 : 0.45;
-    mortarSalvoCount = perk >= 2 ? 2 : 1;
-    mortarSecondShellMult = perk >= 3 ? 0.75 : perk >= 2 ? 0.55 : 0;
+    range = 9999;
+    scatterRadius = Math.round(corePrimary);
+    splashRadius = coreSecondary > 0 ? coreSecondary : 68;
+    stunDuration = 0.45;
     armorPierce = 0.35 + coreIdx * 0.05;
     projectileSpeed = 315 + rateIdx * 16;
   } else if (def.archetype === 'tesla') {
     chainJumps = corePrimary;
     pierceCount = corePrimary;
     range = coreSecondary > 0 ? coreSecondary : t0.range;
-    chainJumpRadius = (82 + coreIdx * 6) * (perk >= 1 ? 1.25 : 1);
-    armorPierce = 0.25 + (perk >= 1 ? 0.15 : 0);
-    stunDuration = perk >= 2 ? 0.28 : 0;
-    chainFalloff = perk >= 3 ? 1.0 : 0.82;
-    chainForkCount = perk >= 3 ? 2 : 1;
+    chainJumpRadius = 82 + coreIdx * 6;
+    armorPierce = 0.25;
+    projectileSpeed = 290 + rateIdx * 18;
   } else if (def.archetype === 'acid') {
     shredAmount = corePrimary / 100;
     shredDuration = 4.0 + coreIdx * 0.4;
     splashRadius = coreSecondary > 0 ? coreSecondary : 44;
-    range = t0.range * (perk >= 1 ? 1.2 : 1);
+    range = t0.range;
     acidDps = baseDamage * 0.65;
-    acidDuration = 3.2 * (perk >= 1 ? 1.25 : 1);
-    acidVulnBonus = perk >= 2 ? 0.15 : 0;
-    acidDeathBurst = perk >= 3;
+    acidDuration = 3.2;
     armorPierce = 0.4 + coreIdx * 0.05;
     projectileSpeed = 460 + rateIdx * 24;
   } else if (def.archetype === 'radar') {
     range = corePrimary;
     radarRangeBonusPct = baseDamage;
     radarFireRateBonusPct = baseFireRate;
-    radarDamageBonusPct = perk >= 3 ? 22 : perk >= 1 ? 10 : 0;
-    radarArmorPierceBonus = perk >= 3 ? 0.2 : perk >= 2 ? 0.15 : 0;
   } else if (def.archetype === 'flak') {
     flakMaxRampBonus = corePrimary / 100;
-    flakRampPerHit = perk >= 1 ? 0.14 : 0.08;
+    flakRampPerHit = 0.08;
     range = coreSecondary > 0 ? coreSecondary : t0.range;
-    armorPierce = 0.25 + (perk >= 1 ? 0.25 : 0);
-    bossHeavyBonusMult = perk >= 2 ? 1.3 : 1;
-    shredAmount = perk >= 3 ? 0.25 : 0;
-    shredDuration = perk >= 3 ? 3.5 : 0;
+    armorPierce = 0.25;
     projectileSpeed = 760 + rateIdx * 36;
   } else if (def.archetype === 'marksman') {
     range = corePrimary;
     marksmanCritBonusPct = coreSecondary > 0 ? coreSecondary : 25;
-    armorPierce = perk >= 3 ? 1.0 : 0.45 + (perk >= 1 ? 0.25 : 0);
-    marksmanExecuteMult = perk >= 2 ? 1.4 : 1;
-    marksmanMarkBonus = perk >= 3 ? 0.2 : 0;
+    armorPierce = 0.45;
     projectileSpeed = 980 + rateIdx * 40;
   } else if (def.archetype === 'helios') {
     heliosMaxRampBonus = corePrimary / 100;
-    heliosRampPerTick = perk >= 2 ? 0.18 : 0.09;
+    heliosRampPerTick = 0.09;
     range = coreSecondary > 0 ? coreSecondary : t0.range;
-    armorPierce = 0.35 + (perk >= 1 ? 0.2 : 0);
-    if (perk >= 1) {
-      burnDps = baseDamage * 2.2;
-      burnDuration = 2.6;
-    }
-    heliosSplitBeam = perk >= 3;
+    armorPierce = 0.35;
   } else if (def.archetype === 'ripper') {
     ripperBounces = corePrimary;
     pierceCount = corePrimary;
     range = coreSecondary > 0 ? coreSecondary : t0.range;
-    ripperBounceRadius = (86 + coreIdx * 6) * (perk >= 2 ? 1.35 : 1);
-    ripperFalloff = perk >= 2 ? 1.0 : 0.85;
-    ripperTwinBlades = perk >= 3;
-    ripperVulnBonus = perk >= 1 ? 0.1 : 0;
-    armorPierce = 0.15 + (perk >= 1 ? 0.2 : 0);
+    ripperBounceRadius = 86 + coreIdx * 6;
+    ripperFalloff = 0.85;
+    armorPierce = 0.15;
     projectileSpeed = 540 + rateIdx * 28;
   } else if (def.archetype === 'torpedo_barge') {
     range = corePrimary;
     splashRadius = coreSecondary > 0 ? coreSecondary : 56;
-    shredAmount = perk >= 1 ? 0.22 : 0;
-    shredDuration = perk >= 1 ? 4.0 : 0;
-    torpedoSalvoCount = perk >= 2 ? 2 : 1;
-    torpedoSecondMult = perk >= 2 ? 0.65 : 0;
-    stunDuration = perk >= 3 ? 0.65 : 0;
-    bossHeavyBonusMult = perk >= 3 ? 1.25 : 1;
     armorPierce = 0.35 + coreIdx * 0.05;
     projectileSpeed = 390 + rateIdx * 22;
   } else if (def.archetype === 'thumper') {
     range = corePrimary;
-    splashRadius = corePrimary;
     stunDuration = coreSecondary > 0 ? coreSecondary : 0.35;
-    slowFactor = perk >= 1 ? 0.3 : 0;
-    slowDuration = perk >= 1 ? 2.5 : 0;
-    shredAmount = perk >= 2 ? 0.2 : 0;
-    shredDuration = perk >= 2 ? 4.0 : 0;
-    thumperAftershock = perk >= 3;
     armorPierce = 0.2 + coreIdx * 0.04;
+    isRadialPulse = true;
   } else if (def.archetype === 'emp') {
     empSilenceDuration = corePrimary;
     range = coreSecondary > 0 ? coreSecondary : t0.range;
-    splashRadius = range;
-    empBioShieldMult = perk >= 1 ? 4.5 : 3.5;
-    empVulnBonus = perk >= 2 ? 0.18 : 0;
-    empBreakStunDuration = perk >= 3 ? 0.45 : 0;
+    empBioShieldMult = 3.5;
     armorPierce = 0.35 + coreIdx * 0.05;
+    projectileSpeed = 520 + rateIdx * 26;
+    isRadialPulse = deliveryMode !== 'null_projector';
   }
 
+  // 2. Apply Active Specialization Tier (`eff`) from `paths.A` or `paths.B`
+  let damageScale = eff?.damageMult ?? 1;
+  let fireRateScale = eff?.fireRateMult ?? 1;
+  if (eff) {
+    if (eff.rangeMult !== undefined && def.archetype !== 'mortar') {
+      range *= eff.rangeMult;
+    }
+    if (eff.coneMult !== undefined) {
+      coneAngleRad *= eff.coneMult;
+    }
+    if (eff.splashMult !== undefined) {
+      splashRadius *= eff.splashMult;
+    }
+    if (eff.splashBonusUnits !== undefined) {
+      splashRadius += eff.splashBonusUnits;
+    }
+    if (eff.scatterMult !== undefined) {
+      scatterRadius =
+        eff.scatterMult <= 0.001
+          ? 0
+          : Math.max(0, Math.round(scatterRadius * eff.scatterMult));
+    }
+    if (eff.armorPierceBonus !== undefined) {
+      armorPierce =
+        eff.armorPierceBonus >= 0.99 ? 1.0 : Math.min(1, armorPierce + eff.armorPierceBonus);
+    }
+    if (eff.pierceOverride !== undefined) {
+      pierceCount = eff.pierceOverride;
+    } else if (eff.pierceBonus !== undefined) {
+      pierceCount += eff.pierceBonus;
+    }
+    if (eff.chainBonus !== undefined) {
+      chainJumps += eff.chainBonus;
+      ripperBounces += eff.chainBonus;
+    }
+    if (eff.bounceRangeMult !== undefined) {
+      chainJumpRadius *= eff.bounceRangeMult;
+      ripperBounceRadius *= eff.bounceRangeMult;
+    }
+    if (eff.bounceRetention !== undefined) {
+      chainFalloff = eff.bounceRetention;
+      ripperFalloff = eff.bounceRetention;
+    }
+    if (eff.forkCount !== undefined) {
+      chainForkCount = eff.forkCount;
+    }
+    if (eff.shredAmount !== undefined) {
+      shredAmount = Math.max(shredAmount, eff.shredAmount);
+    }
+    if (eff.shredDuration !== undefined) {
+      shredDuration = Math.max(shredDuration, eff.shredDuration);
+    } else if (eff.shredAmount !== undefined && shredDuration <= 0) {
+      shredDuration = slowDuration > 0 ? slowDuration : 3.5;
+    }
+    if (eff.slowFactor !== undefined) {
+      slowFactor = Math.max(slowFactor, eff.slowFactor);
+    }
+    if (eff.slowDuration !== undefined) {
+      slowDuration = Math.max(slowDuration, eff.slowDuration);
+    }
+    if (eff.slowDurationMult !== undefined) {
+      slowDuration *= eff.slowDurationMult;
+    }
+    if (eff.stunDuration !== undefined) {
+      stunDuration = Math.max(stunDuration, eff.stunDuration);
+    }
+    if (eff.burnDpsMult !== undefined) {
+      burnDps *= eff.burnDpsMult;
+    }
+    if (eff.flatBurnDps !== undefined) {
+      const dmgTrackRatio = baseDamage / Math.max(1, t0.damage);
+      burnDps = Math.max(burnDps, eff.flatBurnDps * Math.sqrt(dmgTrackRatio));
+    }
+    if (eff.burnDurationMult !== undefined) {
+      burnDuration *= eff.burnDurationMult;
+    }
+    if (eff.acidDpsMult !== undefined) {
+      acidDps *= eff.acidDpsMult;
+    }
+    if (eff.acidDurationMult !== undefined) {
+      acidDuration *= eff.acidDurationMult;
+    }
+    if (eff.rampSpeedMult !== undefined) {
+      flakRampPerHit *= eff.rampSpeedMult;
+      heliosRampPerTick *= eff.rampSpeedMult;
+    }
+    if (eff.maxRampMult !== undefined) {
+      flakMaxRampBonus *= eff.maxRampMult;
+      heliosMaxRampBonus *= eff.maxRampMult;
+    }
+    if (eff.bioShieldMult !== undefined) {
+      empBioShieldMult = Math.max(empBioShieldMult, eff.bioShieldMult);
+    }
+    if (eff.silenceDuration !== undefined) {
+      empSilenceDuration = Math.max(empSilenceDuration, eff.silenceDuration);
+    }
+    if (eff.extraCritBonusPct !== undefined) {
+      marksmanCritBonusPct += eff.extraCritBonusPct;
+    }
+  }
+
+  const shotsPerCycle = Math.max(
+    1,
+    eff?.shotsPerCycle ??
+      (def.archetype === 'gunboat' && activePathId === 'none'
+        ? 2
+        : barrelCount > 0 &&
+            (deliveryMode === 'broadside_salvo' ||
+              deliveryMode === 'cluster_mlrs' ||
+              deliveryMode === 'seeker_vls')
+          ? barrelCount
+          : 1)
+  );
+
+  // Preserve Gunboat base T0 twin-shell calibration (2 shells * 0.55x = 1.10x volley)
+  if (def.archetype === 'gunboat' && activePathId === 'none') {
+    damageScale *= 0.55;
+  }
+
+  // 3. Apply Global Skill Tree, Armoury Mastery & Relic Modifiers
   const tb = mods.turretBonuses?.[def.id];
   const tbDmg = tb?.damageMult ?? 1;
   const tbRate = tb?.fireRateMult ?? 1;
@@ -475,75 +738,159 @@ export function resolveTowerCombatStats(
   const tbPierce = tb?.bonusPierce ?? 0;
 
   const isRadar = def.archetype === 'radar';
-  const relicWaterDmg = def.placementType === 'water' ? (mods.relicWaterDmgMult ?? 1) : 1;
-  const relicWaterRange = def.placementType === 'water' ? (mods.relicWaterRangeMult ?? 1) : 1;
+  const relicWaterDmg =
+    def.placementType === 'water' ? (mods.relicWaterDmgMult ?? 1) : 1;
+  const relicWaterRange =
+    def.placementType === 'water' ? (mods.relicWaterRangeMult ?? 1) : 1;
   const relicLongRange =
     def.archetype === 'marksman' || def.archetype === 'railgun'
       ? (mods.relicLongRangeMult ?? 1)
       : 1;
   const relicDotMult = mods.relicBurnAcidDotMult ?? 1;
 
+  const resolvedRange =
+    def.archetype === 'mortar'
+      ? range
+      : range *
+        (1 + (eff?.radarRangeExtraPct ?? 0) / 100) *
+        mods.rangeMult *
+        tbRange *
+        relicWaterRange *
+        relicLongRange;
+
+  // Unify radial pulse towers (Cryo Blizzard, Thumper, EMP Nova) so range ring === hit radius!
+  const resolvedSplash = isRadialPulse
+    ? resolvedRange
+    : splashRadius * mods.aoeRadiusMult * tbSplash;
+
+  const vulnBonus = eff?.vulnBonus ?? 0;
+  const markBonus = eff?.markBonus ?? 0;
+  const bleedScale = mods.damageMult * tbDmg * relicDotMult;
+
   return {
-    damage: isRadar ? 0 : baseDamage * mods.damageMult * tbDmg * relicWaterDmg,
-    fireRate: isRadar ? 0 : baseFireRate * mods.fireRateMult * tbRate,
-    range:
-      def.archetype === 'mortar'
-        ? range
-        : range * mods.rangeMult * tbRange * relicWaterRange * relicLongRange,
-    splashRadius: splashRadius * mods.aoeRadiusMult * tbSplash,
+    damage: isRadar
+      ? 0
+      : baseDamage * damageScale * mods.damageMult * tbDmg * relicWaterDmg,
+    fireRate: isRadar ? 0 : baseFireRate * fireRateScale * mods.fireRateMult * tbRate,
+    range: resolvedRange,
+    splashRadius: resolvedSplash,
     scatterRadius,
     coneAngleRad: coneAngleRad * Math.min(1.3, mods.aoeRadiusMult),
     slowFactor: Math.min(
-      0.8,
+      0.82,
       slowFactor *
         (1 + (mods.statusMasteryMult - 1) * 0.5) *
         (1 + (tbCryo - 1) * 0.35)
     ),
     slowDuration: slowDuration * mods.slowDurationMult * tbCryo,
-    burnDps: burnDps * mods.damageMult * mods.statusMasteryMult * tbDmg * relicDotMult,
+    burnDps:
+      burnDps * mods.damageMult * mods.statusMasteryMult * tbDmg * relicDotMult,
     burnDuration: burnDuration * mods.statusMasteryMult * tbBurnDur,
     pierceCount: pierceCount + tbPierce,
-    shredDuration: shredDuration * mods.statusMasteryMult * tbShredDur,
-    shredAmount: Math.min(0.85, shredAmount + tbShredBonus),
+    shredDuration:
+      shredAmount > 0 ? shredDuration * mods.statusMasteryMult * tbShredDur : 0,
+    shredAmount:
+      shredAmount > 0 ? Math.min(0.85, shredAmount + tbShredBonus) : 0,
     armorPierce: Math.min(1, armorPierce + mods.armorPierceBonus),
     stunDuration,
+    bossStunMult: eff?.bossStunMult ?? 0.4,
     projectileSpeed,
     perkRank: perk,
-    mortarSalvoCount,
-    mortarSecondShellMult,
-    bossHeavyBonusMult,
+    activePathId,
+    deliveryMode,
+    barrelCount,
+    shotsPerCycle,
+    ignoresLOS: Boolean(def.ignoresLOS || eff?.ignoresLOS),
+    ignoresFrontalShield: Boolean(eff?.ignoresFrontalShield),
+    mortarSalvoCount: def.archetype === 'mortar' ? shotsPerCycle : 1,
+    mortarSecondShellMult:
+      def.archetype === 'mortar' && shotsPerCycle > 1 ? 1.0 : 0,
+    bossHeavyBonusMult: eff?.heavyBossMult ?? 1,
+    condTargetMult: eff?.condTargetMult ?? 1,
     chainJumps,
     chainJumpRadius,
     chainFalloff,
     chainForkCount,
-    acidDps: acidDps * mods.damageMult * mods.statusMasteryMult * tbDmg * relicDotMult,
+    acidDps:
+      acidDps * mods.damageMult * mods.statusMasteryMult * tbDmg * relicDotMult,
     acidDuration: acidDuration * mods.statusMasteryMult * tbShredDur,
-    acidVulnBonus,
-    acidDeathBurst,
+    acidVulnBonus: def.archetype === 'acid' ? vulnBonus : 0,
+    acidDeathBurst:
+      def.archetype === 'acid' && (eff?.deathBurstRadius ?? 0) > 0,
+    acidSplashCap: eff?.acidSplashCap ?? ACID_SPLASH_MAX_SECONDARY,
+    blocksEnemyHealing: Boolean(eff?.blocksEnemyHealing),
+    bleedDps: (eff?.bleedDps ?? 0) * bleedScale,
+    bleedDuration: (eff?.bleedDuration ?? 0) * mods.statusMasteryMult,
+    fireResistBypass: Math.max(0, Math.min(1, eff?.fireResistBypass ?? 0)),
+    critEveryN:
+      eff?.critEveryN ?? (def.archetype === 'marksman' ? 3 : 0),
+    critMult:
+      eff?.critMult ??
+      (def.archetype === 'marksman' ? 1 + marksmanCritBonusPct / 100 : 1),
+    executeHpThreshold: eff?.executeHpThreshold ?? 0.35,
+    killCooldownRefund: Math.max(0, Math.min(0.85, eff?.killCooldownRefund ?? 0)),
+    periodicNovaEveryN: eff?.periodicNovaEveryN ?? 0,
+    periodicNovaRadius:
+      (eff?.periodicNovaRadius ?? 0) * mods.aoeRadiusMult,
+    periodicNovaMult: eff?.periodicNovaMult ?? 1,
+    echoBeamMult: eff?.echoBeamMult ?? 0,
+    lanePushUnits: eff?.lanePushUnits ?? 0,
+    lanePullRadius: (eff?.lanePullRadius ?? 0) * mods.aoeRadiusMult,
+    lanePullUnits: eff?.lanePullUnits ?? 0,
+    aftershockCount: eff?.aftershockCount ?? 0,
+    aftershockDamageMult: eff?.aftershockDamageMult ?? 0,
+    deathBurstRadius: (eff?.deathBurstRadius ?? 0) * mods.aoeRadiusMult,
+    deathBurstMult: eff?.deathBurstMult ?? 0,
+    deathBurstMaxTargets: eff?.deathBurstMaxTargets ?? 0,
+    deathBurstMaxDepth: eff?.deathBurstMaxDepth ?? 1,
+    hazardZone: eff?.hazardZone
+      ? {
+          ...eff.hazardZone,
+          radius: Math.round(eff.hazardZone.radius * mods.aoeRadiusMult),
+        }
+      : null,
     radarRangeBonusPct: isRadar ? radarRangeBonusPct * tbDmg : 0,
-    radarFireRateBonusPct: isRadar ? radarFireRateBonusPct * tbRate : 0,
-    radarDamageBonusPct,
-    radarArmorPierceBonus,
+    radarFireRateBonusPct: isRadar
+      ? (radarFireRateBonusPct + (eff?.radarFireRateExtraPct ?? 0)) * tbRate
+      : 0,
+    radarDamageBonusPct: eff?.radarDamageBonusPct ?? 0,
+    radarArmorPierceBonus: eff?.radarPierceBonus ?? 0,
+    radarPaintTargets: eff?.radarPaintTargets ?? 0,
+    radarPaintMarkBonus: eff?.radarPaintMarkBonus ?? 0,
+    radarUnburrowRadius: eff?.radarUnburrowRadius ?? 0,
+    radarBountyBonusPct: eff?.radarBountyBonusPct ?? 0,
+    radarBountyWaveCap: eff?.radarBountyWaveCap ?? 0,
+    radarSurgeEverySec: eff?.radarSurgeEverySec ?? 0,
+    radarSurgeDuration: eff?.radarSurgeDuration ?? 0,
+    radarSurgeRofBonusPct: eff?.radarSurgeRofBonusPct ?? 0,
+    radarJammerShieldFrac: eff?.radarJammerShieldFrac ?? 0,
     flakMaxRampBonus,
     flakRampPerHit,
     marksmanCritBonusPct,
-    marksmanExecuteMult,
-    marksmanMarkBonus,
+    marksmanExecuteMult: eff?.executeMult ?? 1,
+    marksmanMarkBonus: def.archetype === 'marksman' ? markBonus : 0,
+    markDuration: (eff?.markDuration ?? 3.5) * mods.statusMasteryMult,
     heliosMaxRampBonus,
     heliosRampPerTick,
-    heliosSplitBeam,
+    heliosSplitBeam:
+      def.archetype === 'helios' && (eff?.forkCount ?? 1) >= 2,
     ripperBounces,
     ripperBounceRadius,
     ripperFalloff,
-    ripperTwinBlades,
-    ripperVulnBonus,
-    torpedoSalvoCount,
-    torpedoSecondMult,
-    thumperAftershock,
+    ripperTwinBlades: def.archetype === 'ripper' && shotsPerCycle >= 2,
+    ripperVulnBonus: def.archetype === 'ripper' ? vulnBonus : 0,
+    torpedoSalvoCount: def.archetype === 'torpedo_barge' ? shotsPerCycle : 1,
+    torpedoSecondMult:
+      def.archetype === 'torpedo_barge' && shotsPerCycle > 1 ? 1.0 : 0,
+    thumperAftershock: (eff?.aftershockCount ?? 0) > 0,
     empSilenceDuration: empSilenceDuration * mods.statusMasteryMult,
     empBioShieldMult,
-    empVulnBonus,
-    empBreakStunDuration,
+    empVulnBonus: def.archetype === 'emp' ? vulnBonus : 0,
+    empBreakStunDuration:
+      def.archetype === 'emp' ? Math.max(stunDuration, 0) : 0,
+    stripsRallyBuff: Boolean(eff?.stripsRallyBuff),
+    vulnBonus,
+    markBonus,
   };
 }
 
@@ -574,7 +921,6 @@ export function formatTrackStatValue(
     return `${primary.toFixed(2).replace(/\.?0+$/, '')}/s`;
   }
 
-  // Track C — Tower-specific Core Stat formatting
   if (def.archetype === 'kinetic') {
     return `${Math.round(primary)}u`;
   }
@@ -590,7 +936,8 @@ export function formatTrackStatValue(
     return `${Math.round(primary)}% · ${Math.round(secondary ?? 132)}u`;
   }
   if (def.archetype === 'railgun') {
-    return `${Math.round(primary)} Pierce · ${(secondary ?? 4.5).toFixed(1)}s`;
+    const shredPct = 35 + idx * 5;
+    return `${Math.round(primary)} Pierce · ${shredPct}% Shred`;
   }
   if (def.archetype === 'mortar') {
     return `±${Math.round(primary)}u · ${Math.round(secondary ?? 68)}u AoE`;
@@ -645,8 +992,15 @@ export function resolvePyroContactEffect(params: {
   burnDps: number;
   burnDuration: number;
   burnResistance: number;
+  fireResistBypass?: number;
 }): PyroContactEffect {
-  const effectiveBurnDps = computeEffectiveBurnDps(params.burnDps, params.burnResistance);
+  const effResist =
+    Math.max(0, Math.min(1, params.burnResistance)) *
+    (1 - Math.max(0, Math.min(1, params.fireResistBypass ?? 0)));
+  const effectiveBurnDps =
+    params.burnResistance >= 0.99 && (params.fireResistBypass ?? 0) <= 0
+      ? 0
+      : computeEffectiveBurnDps(params.burnDps, effResist);
   if (effectiveBurnDps <= 0) {
     return {
       directDamage: 0,
@@ -663,11 +1017,6 @@ export function resolvePyroContactEffect(params: {
   };
 }
 
-/**
- * Acid Spitter (T-08) splash & chain-reaction balance constants (`v0.12.6-alpha`).
- * Preserves primary corrosive armor-melt support while preventing infinite
- * death-burst chain reactions or uncapped lane-wide DoT propagation.
- */
 export const ACID_SPLASH_MAX_SECONDARY = 4;
 export const ACID_SPLASH_SECONDARY_DMG_MULT = 0.5;
 export const ACID_SPLASH_SECONDARY_DOT_MULT = 0.55;
@@ -690,18 +1039,21 @@ export function canTriggerAcidDeathBurst(params: {
   acidChainDepth: number;
   synergyDepth: number;
   hasPerkLv3: boolean;
+  maxChainDepth?: number;
 }): boolean {
+  const maxDepth = params.maxChainDepth ?? ACID_BURST_MAX_CHAIN_DEPTH;
   return (
     params.hasPerkLv3 &&
     params.acidTimer > 0 &&
-    params.acidChainDepth < ACID_BURST_MAX_CHAIN_DEPTH &&
+    params.acidChainDepth < maxDepth &&
     params.synergyDepth === 0
   );
 }
 
 export function computeAcidBurstPayload(
   sourceAcidDps: number,
-  sourceShredAmount = 0
+  sourceShredAmount = 0,
+  burstDamageMult = ACID_BURST_DMG_DECAY
 ): {
   burstDamage: number;
   secondaryDps: number;
@@ -712,11 +1064,10 @@ export function computeAcidBurstPayload(
   const safeDps = Math.max(0, sourceAcidDps);
   const safeShred = Math.max(0, Math.min(0.85, sourceShredAmount));
   return {
-    burstDamage: safeDps * ACID_BURST_DMG_DECAY,
+    burstDamage: safeDps * burstDamageMult,
     secondaryDps: safeDps * ACID_BURST_DOT_DECAY,
     secondaryDuration: ACID_BURST_DURATION,
     secondaryShredAmount: safeShred * ACID_BURST_SHRED_TRANSFER,
     secondaryShredDuration: ACID_BURST_DURATION,
   };
 }
-

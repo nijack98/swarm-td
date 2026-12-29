@@ -60,6 +60,7 @@ import {
 } from './NotificationDot';
 import { StarGlyph } from './TowerGlyph';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
+import { TurretPathsPreview } from './TurretPathsPreview';
 
 interface TutorialManualPanelProps {
   unlockedTowers: string[];
@@ -333,7 +334,7 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                 Field Manual
               </h2>
               {adminMode && (
-                <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-500/50 text-[var(--sf-admin-text)] font-mono-num text-[11px] font-extrabold uppercase tracking-wider shrink-0">
+                <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border-strong)] text-[var(--sf-admin-text)] font-mono-num text-[11px] font-extrabold uppercase tracking-wider shrink-0">
                   ADMIN
                 </span>
               )}
@@ -780,20 +781,30 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                 </p>
 
                 {tower.tracks && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
-                    <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
-                      {tower.tracks.damage.name}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
-                      {tower.tracks.fireRate.name}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
-                      {tower.tracks.coreStat.name}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] font-bold">
-                      ★ {tower.tracks.uniquePerk.name}
-                    </span>
-                  </div>
+                  <>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num">
+                      <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
+                        {tower.tracks.damage.name}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
+                        {tower.tracks.fireRate.name}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
+                        {tower.tracks.coreStat.name}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[var(--sf-warning-soft)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] font-bold">
+                        Path A: {tower.tracks.paths.A.name}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] font-bold">
+                        Path B: {tower.tracks.paths.B.name}
+                      </span>
+                    </div>
+
+                    <TurretPathsPreview
+                      tower={tower}
+                      testIdPrefix="manual-paths"
+                    />
+                  </>
                 )}
 
                 {/* Barricade 4-Branch Specialization Tree (pulled directly from BARRICADE_BRANCHES) */}

@@ -39,8 +39,12 @@ export interface DamageResolutionInput {
   acidActive?: boolean;
   /** True for continuous Helios Beam hits (bypasses ERA hit cap). */
   bypassesEraCap?: boolean;
-  /** Optional multiplier applied against active Bio-Shields (EMP = 3.5x..4.5x). */
+  /** Optional multiplier applied against active Bio-Shields (EMP = 3.5x..8.5x). */
   bioShieldDamageMult?: number;
+  /** Optional fraction of enemy Fire/Burn resistance bypassed (0..1). */
+  fireResistBypass?: number;
+  /** True when the attack bypasses Riot Shielder frontal block (e.g. Tungsten Sabots / Hydrofluoric Melt). */
+  ignoresFrontalShield?: boolean;
 }
 
 export const BOSS_SLOW_RESISTANCE = 0.5;
@@ -50,18 +54,55 @@ export const REACTIVE_BREACHER_HIT_CAP = 95;
 export const EMP_BASE_BIOSHIELD_MULT = 3.5;
 
 /**
- * Signal Jammer cuts positive external buff bonuses by 50% — never below 0%
- * (so resulting turret stat multipliers never drop beneath 100% base stats).
+ * Signal Jammer cuts positive external buff bonuses by 50% — reduced by Radar Jammer Shield (`0..1`),
+ * and never below 0% so turret multipliers never drop beneath 100% base stats.
  */
 export function applySignalJammerToBuffBonus(
   bonusPct: number,
   isJammed: boolean,
-  penalty: number = SIGNAL_JAMMER_BONUS_PENALTY
+  penalty: number = SIGNAL_JAMMER_BONUS_PENALTY,
+  jammerShieldFrac = 0
 ): number {
   const safe = Math.max(0, bonusPct);
   if (!isJammed) return safe;
-  const clampedPenalty = Math.max(0, Math.min(1, penalty));
+  const shield = Math.max(0, Math.min(1, jammerShieldFrac));
+  const clampedPenalty = Math.max(0, Math.min(1, penalty)) * (1 - shield);
   return safe * (1 - clampedPenalty);
+}
+
+/**
+ * Clamps knockback (`deltaAlongPath < 0` = pushed backward toward spawn) or magnetic pull
+ * strictly within the enemy's active road edge `[0, edgeLength]` so displacement can NEVER
+ * push an enemy off-map, across disconnected edges, or corrupt wave-clear state.
+ *
+ * `edgeForward === 1`: enemy travels `0 -> edgeLength` toward base (`+` progress = toward base).
+ * `edgeForward === 0`: enemy travels `edgeLength -> 0` toward base (`-` progress = toward base).
+ * `signedTowardBaseDelta`: negative = knockback away from base; positive = pull toward base.
+ */
+export function clampDisplacementToEdgeProgress(
+  currentProgress: number,
+  edgeLength: number,
+  edgeForward: number,
+  signedTowardBaseDelta: number,
+  margin = 1.5
+): { nextProgress: number; appliedTowardBaseDelta: number } {
+  const safeLen = Math.max(0, edgeLength);
+  if (safeLen <= margin * 2) {
+    const clamped = Math.max(0, Math.min(safeLen, currentProgress));
+    return { nextProgress: clamped, appliedTowardBaseDelta: 0 };
+  }
+  const minP = margin;
+  const maxP = safeLen - margin;
+  const rawProgressDelta =
+    edgeForward === 1 ? signedTowardBaseDelta : -signedTowardBaseDelta;
+  const nextProgress = Math.max(
+    minP,
+    Math.min(maxP, currentProgress + rawProgressDelta)
+  );
+  const actualProgressDelta = nextProgress - currentProgress;
+  const appliedTowardBaseDelta =
+    edgeForward === 1 ? actualProgressDelta : -actualProgressDelta;
+  return { nextProgress, appliedTowardBaseDelta };
 }
 
 /**
@@ -174,16 +215,21 @@ export function resolveEnemyDamage(
     input.rawDamage * (1 - effArmor) - effFlatScaled
   );
 
-  // 3. Fire / CBRN resistance (Pyro direct flame vs Hazmat / Siege-Walker)
+  // 3. Fire / CBRN resistance (Pyro / Helios vs Hazmat / Siege-Walker, reduced by fireResistBypass)
   if (input.isFireDamage && input.burnResistance > 0) {
-    const fireMitigation = Math.min(0.88, input.burnResistance * 0.8);
-    dmg = Math.max(minDamageFloor, dmg * (1 - fireMitigation));
+    const bypass = Math.max(0, Math.min(1, input.fireResistBypass ?? 0));
+    const effBurnRes = input.burnResistance * (1 - bypass);
+    const fireMitigation = Math.min(0.88, effBurnRes * 0.8);
+    if (fireMitigation > 0) {
+      dmg = Math.max(minDamageFloor, dmg * (1 - fireMitigation));
+    }
   }
 
-  // 4. Riot Shielder frontal reduction (bypassed by AoE, flanking/rear shots, weakened by Shred)
+  // 4. Riot Shielder frontal reduction (bypassed by AoE, ignoresFrontalShield, flanking/rear shots, weakened by Shred)
   let frontalBlocked = false;
   if (
     !input.isAoE &&
+    !input.ignoresFrontalShield &&
     input.frontalReduction > 0 &&
     input.toSourceX !== undefined &&
     input.toSourceY !== undefined &&

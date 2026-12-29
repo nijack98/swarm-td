@@ -4,6 +4,7 @@ import { getThemePalette } from '../config/themes';
 import { TOWER_BY_ID } from '../config/towers';
 import { ThemeId, TowerTrackId, TowerTrackRanks, TurretSpritePackId } from '../config/types';
 import { renderTowerSilhouette } from '../engine/towerRenderer';
+import { applyTrackUpgradeRank } from '../engine/towerTracks';
 
 interface TowerPreviewCanvasProps {
   towerId: string;
@@ -38,12 +39,13 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
   const masteryLevel = ranksMap
     ? (ranksMap[`${towerId}:damage`] ?? 0) +
       (ranksMap[`${towerId}:fireRate`] ?? 0) +
-      (ranksMap[`${towerId}:secondary`] ?? 0)
+      (ranksMap[`${towerId}:special`] ?? ranksMap[`${towerId}:secondary`] ?? 0)
     : 0;
   const dmgRank = trackRanks.damage;
   const rofRank = trackRanks.fireRate;
   const coreRank = trackRanks.coreStat;
   const perkRank = trackRanks.uniquePerk;
+  const perkPath = trackRanks.perkPath ?? null;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -58,7 +60,11 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
       fireRate: rofRank,
       coreStat: coreRank,
       uniquePerk: perkRank,
+      perkPath,
     };
+    const displayRanks: TowerTrackRanks = previewTrack
+      ? applyTrackUpgradeRank(stableRanks, previewTrack)
+      : stableRanks;
 
     const draw = (now: number) => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -118,15 +124,27 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
       ctx.scale(scale, scale);
 
       // Subtle animated sweep when previewing an upgrade so players can inspect all turret angles
+      const isAimedSpecialPath =
+        displayRanks.uniquePerk > 0 &&
+        ((def.archetype === 'cryo' && displayRanks.perkPath === 'A') ||
+          ((def.archetype === 'emp' || def.archetype === 'tesla') &&
+            displayRanks.perkPath === 'B'));
+      const baseAngle =
+        angle === 0 && isAimedSpecialPath ? -Math.PI * 0.18 : angle;
       const displayAngle = previewTrack
-        ? angle + Math.sin(elapsed * 1.45) * 0.42
-        : angle;
+        ? baseAngle + Math.sin(elapsed * 1.45) * 0.42
+        : baseAngle;
 
       renderTowerSilhouette(ctx, {
         x: 0,
         y: 0,
         towerId,
-        trackRanks: stableRanks,
+        trackRanks: displayRanks,
+        pathId:
+          displayRanks.uniquePerk > 0 && displayRanks.perkPath
+            ? displayRanks.perkPath
+            : 'none',
+        perkRank: displayRanks.uniquePerk,
         angle: displayAngle,
         recoil: 0,
         visualTime: elapsed,
@@ -164,6 +182,7 @@ export const TowerPreviewCanvas: React.FC<TowerPreviewCanvasProps> = ({
     rofRank,
     coreRank,
     perkRank,
+    perkPath,
     previewTrack,
     angle,
     size,

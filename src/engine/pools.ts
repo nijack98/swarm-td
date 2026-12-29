@@ -1,9 +1,11 @@
 import { ENEMY_BY_CODE, ENEMY_DEFS } from '../config/enemies';
-import { EnemyArchetype } from '../config/types';
+import { EnemyArchetype, HazardZoneKind } from '../config/types';
 
 export const ENEMY_POOL_CAPACITY = 2600;
 export const PROJECTILE_POOL_CAPACITY = 1400;
 export const PARTICLE_POOL_CAPACITY = 1800;
+export const HAZARD_ZONE_POOL_CAPACITY = 48;
+export const PROJ_VISITED_HISTORY_SLOTS = 8;
 
 export const ENEMY_TYPE_CODE: Record<EnemyArchetype, number> = Object.fromEntries(
   ENEMY_DEFS.map((d) => [d.id, d.code])
@@ -83,6 +85,17 @@ export class EnemyPool {
   readonly acidChainDepth: Uint8Array;
   readonly acidBurstCooldown: Float32Array;
   readonly spikeStaggerCd: Float32Array;
+  // v0.18.0-alpha Bleed, Anti-Heal, DoT Kill Attribution & Scoped Death-Contagion
+  readonly bleedTimer: Float32Array;
+  readonly bleedDps: Float32Array;
+  readonly healBlockTimer: Float32Array;
+  readonly displacementCd: Float32Array;
+  readonly dotSourceTowerId: Int32Array;
+  readonly deathBurstKind: Uint8Array; // 0=none, 1=acid_blight, 2=pyro_fire, 3=cryo_shatter
+  readonly deathBurstRadius: Float32Array;
+  readonly deathBurstMult: Float32Array;
+  readonly deathBurstMaxTargets: Uint8Array;
+  readonly deathBurstMaxDepth: Uint8Array;
 
   // Boss Bio-Shield, Escalation Mechanics & Unit Ability Scheduler
   readonly bioShieldHp: Float32Array;
@@ -153,6 +166,16 @@ export class EnemyPool {
     this.acidChainDepth = new Uint8Array(capacity);
     this.acidBurstCooldown = new Float32Array(capacity);
     this.spikeStaggerCd = new Float32Array(capacity);
+    this.bleedTimer = new Float32Array(capacity);
+    this.bleedDps = new Float32Array(capacity);
+    this.healBlockTimer = new Float32Array(capacity);
+    this.displacementCd = new Float32Array(capacity);
+    this.dotSourceTowerId = new Int32Array(capacity);
+    this.deathBurstKind = new Uint8Array(capacity);
+    this.deathBurstRadius = new Float32Array(capacity);
+    this.deathBurstMult = new Float32Array(capacity);
+    this.deathBurstMaxTargets = new Uint8Array(capacity);
+    this.deathBurstMaxDepth = new Uint8Array(capacity);
 
     this.bioShieldHp = new Float32Array(capacity);
     this.bioShieldMaxHp = new Float32Array(capacity);
@@ -222,6 +245,16 @@ export class EnemyPool {
     this.acidChainDepth[idx] = 0;
     this.acidBurstCooldown[idx] = 0;
     this.spikeStaggerCd[idx] = 0;
+    this.bleedTimer[idx] = 0;
+    this.bleedDps[idx] = 0;
+    this.healBlockTimer[idx] = 0;
+    this.displacementCd[idx] = 0;
+    this.dotSourceTowerId[idx] = -1;
+    this.deathBurstKind[idx] = 0;
+    this.deathBurstRadius[idx] = 0;
+    this.deathBurstMult[idx] = 0;
+    this.deathBurstMaxTargets[idx] = 0;
+    this.deathBurstMaxDepth[idx] = 0;
     this.bioShieldHp[idx] = 0;
     this.bioShieldMaxHp[idx] = 0;
     this.bioShieldTimer[idx] = 0;
@@ -276,6 +309,11 @@ export const PROJ_RIPPER = 10;
 export const PROJ_TORPEDO = 11;
 export const PROJ_THUMPER_RING = 12;
 export const PROJ_EMP_RING = 13;
+export const PROJ_FLECHETTE = 14;
+export const PROJ_THERMOBARIC = 15;
+export const PROJ_ICE_LANCE = 16;
+export const PROJ_PLASMA_ORB = 17;
+export const PROJ_NULL_SPHERE = 18;
 
 export class ProjectilePool {
   readonly capacity: number;
@@ -298,7 +336,12 @@ export class ProjectilePool {
   readonly targetEnemyIdx: Int32Array;
   readonly sourceSlotIdx: Int16Array;
   readonly bouncesLeft: Uint8Array;
+  readonly piercesLeft: Uint8Array;
+  readonly bounceRetention: Float32Array;
   readonly lastHitEnemyIdx: Int32Array;
+  /** Fixed zero-GC per-projectile 8-slot visited enemy history for multi-pierce & multi-bounce dedup. */
+  readonly visitedHistory: Int32Array;
+  readonly visitedCount: Uint8Array;
 
   readonly activeList: Int32Array;
   private readonly posInActive: Int32Array;
@@ -327,7 +370,11 @@ export class ProjectilePool {
     this.targetEnemyIdx = new Int32Array(capacity);
     this.sourceSlotIdx = new Int16Array(capacity);
     this.bouncesLeft = new Uint8Array(capacity);
+    this.piercesLeft = new Uint8Array(capacity);
+    this.bounceRetention = new Float32Array(capacity);
     this.lastHitEnemyIdx = new Int32Array(capacity);
+    this.visitedHistory = new Int32Array(capacity * PROJ_VISITED_HISTORY_SLOTS);
+    this.visitedCount = new Uint8Array(capacity);
 
     this.activeList = new Int32Array(capacity);
     this.posInActive = new Int32Array(capacity);
@@ -352,10 +399,38 @@ export class ProjectilePool {
     this.elapsed[idx] = 0;
     this.stunDuration[idx] = 0;
     this.bouncesLeft[idx] = 0;
+    this.piercesLeft[idx] = 0;
+    this.bounceRetention[idx] = 1;
     this.lastHitEnemyIdx[idx] = -1;
+    this.visitedCount[idx] = 0;
     this.posInActive[idx] = this.activeCount;
     this.activeList[this.activeCount++] = idx;
     return idx;
+  }
+
+  hasVisitedEnemy(projIdx: number, enemyIdx: number): boolean {
+    if (this.lastHitEnemyIdx[projIdx] === enemyIdx) return true;
+    const count = this.visitedCount[projIdx];
+    const base = projIdx * PROJ_VISITED_HISTORY_SLOTS;
+    for (let i = 0; i < count; i++) {
+      if (this.visitedHistory[base + i] === enemyIdx) return true;
+    }
+    return false;
+  }
+
+  recordVisitedEnemy(projIdx: number, enemyIdx: number): void {
+    this.lastHitEnemyIdx[projIdx] = enemyIdx;
+    const count = this.visitedCount[projIdx];
+    const base = projIdx * PROJ_VISITED_HISTORY_SLOTS;
+    if (count < PROJ_VISITED_HISTORY_SLOTS) {
+      this.visitedHistory[base + count] = enemyIdx;
+      this.visitedCount[projIdx] = count + 1;
+    } else {
+      for (let i = 1; i < PROJ_VISITED_HISTORY_SLOTS; i++) {
+        this.visitedHistory[base + i - 1] = this.visitedHistory[base + i];
+      }
+      this.visitedHistory[base + PROJ_VISITED_HISTORY_SLOTS - 1] = enemyIdx;
+    }
   }
 
   release(idx: number): void {
@@ -368,6 +443,164 @@ export class ProjectilePool {
       this.posInActive[lastIdx] = pos;
     }
     this.freeStack[this.freeTop++] = idx;
+  }
+}
+
+export const HAZARD_ZONE_KINDS: readonly HazardZoneKind[] = [
+  'napalm',
+  'caustic_mist',
+  'blizzard',
+  'ion_wake',
+  'gravity_well',
+  'molten_slag',
+  'shrapnel_mine',
+  'static_field',
+  'blight_pool',
+  'grinder_chakram',
+  'maelstrom',
+  'fissure',
+  'null_dome',
+  'shore_mine',
+];
+
+const HAZARD_KIND_TO_CODE: Record<HazardZoneKind, number> = Object.fromEntries(
+  HAZARD_ZONE_KINDS.map((k, idx) => [k, idx])
+) as Record<HazardZoneKind, number>;
+
+/**
+ * Strictly bounded zero-GC ring-buffer pool for persistent ground Hazard Zones
+ * (Napalm, Caustic Mist, Blizzard, Ion Wake, Gravity Well, Molten Slag, Shrapnel Mines,
+ * Static Field, Blight Pool, Hovering Grinder Chakram, Maelstrom Whirlpool, Magma Fissure,
+ * Null-Dome, and Shore Mines). Hard-capped at `HAZARD_ZONE_POOL_CAPACITY = 48` so multiple
+ * T4-T5 apex turrets firing simultaneously never degrade 60 FPS on mobile or desktop.
+ */
+export class HazardZonePool {
+  readonly capacity: number;
+  readonly active: Uint8Array;
+  readonly kindCode: Uint8Array;
+  readonly x: Float32Array;
+  readonly y: Float32Array;
+  readonly radius: Float32Array;
+  readonly remaining: Float32Array;
+  readonly duration: Float32Array;
+  readonly dps: Float32Array;
+  readonly burnDps: Float32Array;
+  readonly slowFactor: Float32Array;
+  readonly shredAmount: Float32Array;
+  readonly vulnBonus: Float32Array;
+  readonly silence: Uint8Array;
+  readonly disablesJammers: Uint8Array;
+  readonly detonateOnContact: Uint8Array;
+  readonly sourceTowerInstanceId: Int32Array;
+  readonly spinPhase: Float32Array;
+  activeCount = 0;
+  private cursor = 0;
+
+  constructor(capacity = HAZARD_ZONE_POOL_CAPACITY) {
+    this.capacity = capacity;
+    this.active = new Uint8Array(capacity);
+    this.kindCode = new Uint8Array(capacity);
+    this.x = new Float32Array(capacity);
+    this.y = new Float32Array(capacity);
+    this.radius = new Float32Array(capacity);
+    this.remaining = new Float32Array(capacity);
+    this.duration = new Float32Array(capacity);
+    this.dps = new Float32Array(capacity);
+    this.burnDps = new Float32Array(capacity);
+    this.slowFactor = new Float32Array(capacity);
+    this.shredAmount = new Float32Array(capacity);
+    this.vulnBonus = new Float32Array(capacity);
+    this.silence = new Uint8Array(capacity);
+    this.disablesJammers = new Uint8Array(capacity);
+    this.detonateOnContact = new Uint8Array(capacity);
+    this.sourceTowerInstanceId = new Int32Array(capacity);
+    this.spinPhase = new Float32Array(capacity);
+    this.reset();
+  }
+
+  reset(): void {
+    this.active.fill(0);
+    this.activeCount = 0;
+    this.cursor = 0;
+  }
+
+  getKind(idx: number): HazardZoneKind {
+    return HAZARD_ZONE_KINDS[this.kindCode[idx]] ?? 'napalm';
+  }
+
+  spawn(params: {
+    kind: HazardZoneKind;
+    x: number;
+    y: number;
+    radius: number;
+    duration: number;
+    dps: number;
+    burnDps?: number;
+    slowFactor?: number;
+    shredAmount?: number;
+    vulnBonus?: number;
+    silence?: boolean;
+    disablesJammers?: boolean;
+    detonateOnContact?: boolean;
+    sourceTowerInstanceId: number;
+  }): number {
+    const code = HAZARD_KIND_TO_CODE[params.kind] ?? 0;
+
+    // Refresh overlapping same-kind zone from the same tower within 22u to prevent visual soup!
+    for (let i = 0; i < this.capacity; i++) {
+      if (
+        this.active[i] === 1 &&
+        this.kindCode[i] === code &&
+        this.sourceTowerInstanceId[i] === params.sourceTowerInstanceId &&
+        !params.detonateOnContact
+      ) {
+        const dx = this.x[i] - params.x;
+        const dy = this.y[i] - params.y;
+        if (dx * dx + dy * dy <= 484) {
+          this.x[i] = (this.x[i] + params.x) * 0.5;
+          this.y[i] = (this.y[i] + params.y) * 0.5;
+          this.radius[i] = Math.max(this.radius[i], params.radius);
+          this.remaining[i] = Math.max(this.remaining[i], params.duration);
+          this.duration[i] = Math.max(this.duration[i], params.duration);
+          this.dps[i] = Math.max(this.dps[i], params.dps);
+          this.burnDps[i] = Math.max(this.burnDps[i], params.burnDps ?? 0);
+          this.slowFactor[i] = Math.max(this.slowFactor[i], params.slowFactor ?? 0);
+          this.shredAmount[i] = Math.max(this.shredAmount[i], params.shredAmount ?? 0);
+          this.vulnBonus[i] = Math.max(this.vulnBonus[i], params.vulnBonus ?? 0);
+          return i;
+        }
+      }
+    }
+
+    const idx = this.cursor;
+    this.cursor = (this.cursor + 1) % this.capacity;
+    if (this.active[idx] === 0) {
+      this.activeCount++;
+    }
+    this.active[idx] = 1;
+    this.kindCode[idx] = code;
+    this.x[idx] = params.x;
+    this.y[idx] = params.y;
+    this.radius[idx] = params.radius;
+    this.remaining[idx] = params.duration;
+    this.duration[idx] = params.duration;
+    this.dps[idx] = params.dps;
+    this.burnDps[idx] = params.burnDps ?? 0;
+    this.slowFactor[idx] = params.slowFactor ?? 0;
+    this.shredAmount[idx] = params.shredAmount ?? 0;
+    this.vulnBonus[idx] = params.vulnBonus ?? 0;
+    this.silence[idx] = params.silence ? 1 : 0;
+    this.disablesJammers[idx] = params.disablesJammers ? 1 : 0;
+    this.detonateOnContact[idx] = params.detonateOnContact ? 1 : 0;
+    this.sourceTowerInstanceId[idx] = params.sourceTowerInstanceId;
+    this.spinPhase[idx] = 0;
+    return idx;
+  }
+
+  release(idx: number): void {
+    if (idx < 0 || idx >= this.capacity || this.active[idx] === 0) return;
+    this.active[idx] = 0;
+    this.activeCount = Math.max(0, this.activeCount - 1);
   }
 }
 
@@ -540,13 +773,11 @@ export class ParticlePool {
       this.rot[i] += this.vRot[i] * dt;
       const k = this.kind[i];
       if (k === PARTICLE_CASING) {
-        // Slight ballistic drop + ground bounce drag on ejected brass casings
         this.vy[i] += 65 * dt;
         this.vx[i] *= 0.91;
         this.vy[i] *= 0.91;
         this.vRot[i] *= 0.94;
       } else if (k === PARTICLE_STEAM) {
-        // Gentle buoyant thermal rise + drift expansion
         this.vy[i] -= 18 * dt;
         this.vx[i] *= 0.96;
       } else if (k !== PARTICLE_FLAME) {
@@ -567,10 +798,6 @@ export const FLOATING_TEXT_COLORS = [
   '#f59e0b', // 4: Armor Shred amber-gold
 ];
 
-/**
- * Zero-GC fixed ring-buffer pool for subtle rising floating pop-ups
- * (Boss bounties, Early-Wave bonuses, and throttled Combined Arms combo callouts).
- */
 export class FloatingTextPool {
   readonly capacity: number;
   readonly active: Uint8Array;
@@ -644,4 +871,3 @@ export class FloatingTextPool {
     return n;
   }
 }
-

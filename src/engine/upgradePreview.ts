@@ -5,9 +5,8 @@ import {
   TowerTrackRanks,
 } from '../config/types';
 import {
-  MAX_PERK_TRACK_RANK,
-  MAX_STAT_TRACK_RANK,
   ResolvedTowerCombatStats,
+  applyTrackUpgradeRank,
   getNextTrackUpgradeCost,
   normalizeTrackRanks,
   resolveTowerCombatStats,
@@ -32,7 +31,8 @@ export interface UpgradePreviewDelta {
 
 /**
  * Returns the hypothetical track ranks if the player upgrades `previewTrack` by +1 tier.
- * Clamps safely at track maximums and never mutates the original ranks object.
+ * Respects mutual exclusion between `'pathA'` and `'pathB'`, clamps at track maximums,
+ * and never mutates the original ranks object.
  */
 export function getPreviewTrackRanks(
   ranks: TowerTrackRanks,
@@ -40,22 +40,14 @@ export function getPreviewTrackRanks(
 ): TowerTrackRanks {
   const norm = normalizeTrackRanks(ranks);
   if (!previewTrack) return norm;
-  if (previewTrack === 'uniquePerk') {
-    return {
-      ...norm,
-      uniquePerk: Math.min(MAX_PERK_TRACK_RANK, norm.uniquePerk + 1),
-    };
-  }
-  return {
-    ...norm,
-    [previewTrack]: Math.min(MAX_STAT_TRACK_RANK, norm[previewTrack] + 1),
-  };
+  return applyTrackUpgradeRank(norm, previewTrack);
 }
 
 /**
- * Computes exact before/after combat stats and ghost-overlay flags for a previewed track.
- * Works cleanly even when cash < cost so players can still inspect next-tier previews
- * while the Confirm button stays disabled.
+ * Computes exact before/after combat stats and ghost-overlay flags for a previewed track
+ * (`'damage' | 'fireRate' | 'coreStat' | 'pathA' | 'pathB' | 'uniquePerk'`).
+ * Works cleanly even when cash < cost so players can inspect next-tier previews while
+ * the buy button stays disabled, and returns null if maxed or locked out by the opposite path.
  */
 export function computeTrackPreviewDelta(
   def: TowerDef,
@@ -72,10 +64,16 @@ export function computeTrackPreviewDelta(
   const previewRanks = getPreviewTrackRanks(currentRanks, previewTrack);
   const currentStats = resolveTowerCombatStats(def, currentRanks, mods);
   const previewStats = resolveTowerCombatStats(def, previewRanks, mods);
+  const nextRank =
+    previewTrack === 'pathA' ||
+    previewTrack === 'pathB' ||
+    previewTrack === 'uniquePerk'
+      ? previewRanks.uniquePerk
+      : previewRanks[previewTrack];
 
   return {
     trackId: previewTrack,
-    nextRank: previewRanks[previewTrack],
+    nextRank,
     cost,
     canAfford: cash >= cost,
     currentRanks,
@@ -83,12 +81,14 @@ export function computeTrackPreviewDelta(
     currentStats,
     previewStats,
     rangeExpanded:
-      def.archetype !== 'mortar' && previewStats.range > currentStats.range + 0.5,
+      def.archetype !== 'mortar' &&
+      previewStats.range > currentStats.range + 0.5,
     coneExpanded: previewStats.coneAngleRad > currentStats.coneAngleRad + 0.005,
     splashExpanded: previewStats.splashRadius > currentStats.splashRadius + 0.5,
     scatterChanged:
       Math.abs(previewStats.scatterRadius - currentStats.scatterRadius) >= 0.5,
     damageChanged: Math.abs(previewStats.damage - currentStats.damage) >= 0.05,
-    fireRateChanged: Math.abs(previewStats.fireRate - currentStats.fireRate) >= 0.01,
+    fireRateChanged:
+      Math.abs(previewStats.fireRate - currentStats.fireRate) >= 0.01,
   };
 }

@@ -282,9 +282,9 @@ export const COMBINED_ARMS_SYNERGIES: readonly CombinedArmsSynergyDef[] = [
     calloutTag: 'RICOCHET',
     mechanicKind: 'tactical_combo',
     requiredTowerIds: ['ripper', 'cryo'],
-    shortSummary: 'Cryo clumps packs for maximum Ripper sawblade bounces.',
+    shortSummary: 'Cryo clumps packs and grants Ripper +20% blade damage.',
     summary:
-      'Slowing dense waves with Cryo pulls Shamblers and Brood Mites tightly together so every Ripper disc chains all its ricochet bounces without missing.',
+      'Slowing dense waves with Cryo pulls squads tightly together for full ricochet chains and triggers Ripper’s +20% bonus damage against slowed enemies.',
     tacticalNote:
       'Overlap Cryo with Ripper on sharp corners to shred rush waves on a tight budget.',
   },

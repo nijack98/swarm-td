@@ -2083,50 +2083,80 @@ test('Independent 4-Track Tower Upgrades (Tracks A/B/C 5-tier + Track D 3-tier U
 
   // Safe defaulting via normalizeTrackRanks
   const defRanks = normalizeTrackRanks(undefined);
-  assert.deepEqual(defRanks, { damage: 1, fireRate: 1, coreStat: 1, uniquePerk: 0 });
+  assert.deepEqual(defRanks, {
+    damage: 1,
+    fireRate: 1,
+    coreStat: 1,
+    uniquePerk: 0,
+    perkPath: null,
+  });
   assert.deepEqual(
     normalizeTrackRanks({ damage: 99, fireRate: -4, coreStat: 3, uniquePerk: 8 }),
-    { damage: 5, fireRate: 1, coreStat: 3, uniquePerk: 3 }
+    { damage: 5, fireRate: 1, coreStat: 3, uniquePerk: 5, perkPath: 'A' }
   );
 
   // Independent progression: upgrading Damage + Core Stat + Unique Perk leaves Fire Rate at Lv 1/5
   const railgun = TOWER_BY_ID.railgun;
   const baseRanks = createDefaultTrackRanks();
   assert.equal(countPurchasedTrackUpgrades(railgun, baseRanks), 0);
-  assert.equal(getMaxTrackUpgrades(railgun), 15); // 4 + 4 + 4 + 3
+  assert.equal(getMaxTrackUpgrades(railgun), 17); // 4 + 4 + 4 + 5
 
-  const customRanks = { damage: 3, fireRate: 1, coreStat: 5, uniquePerk: 2 };
+  const customRanks = { damage: 3, fireRate: 1, coreStat: 5, uniquePerk: 2, perkPath: 'A' as const };
   assert.equal(countPurchasedTrackUpgrades(railgun, customRanks), 8);
   assert.equal(getNextTrackUpgradeCost(railgun, customRanks, 'coreStat'), null);
   assert.ok(getNextTrackUpgradeCost(railgun, customRanks, 'fireRate')! > 0);
   assert.ok(getCheapestAvailableTrackCost(railgun, customRanks)! > 0);
 
-  // Railgun Track C: Pierce 2 -> 6 & Shred duration scales 4.5s -> 8.8s; Perk 2 boosts Boss/Heavy bonus
+  // Railgun Track C: Pierce 2 -> 6 & Shred duration scales 4.5s -> 8.8s; Path A adds column pierce, Path B boosts Boss/Heavy bonus
   const rgBaseStats = resolveTowerCombatStats(railgun, baseRanks, baseMods);
-  const rgMaxCoreStats = resolveTowerCombatStats(railgun, customRanks, baseMods);
+  const rgCoreOnlyStats = resolveTowerCombatStats(
+    railgun,
+    { damage: 3, fireRate: 1, coreStat: 5, uniquePerk: 0, perkPath: null },
+    baseMods
+  );
+  const rgPathAStats = resolveTowerCombatStats(railgun, customRanks, baseMods);
+  const rgPathBStats = resolveTowerCombatStats(
+    railgun,
+    { damage: 3, fireRate: 1, coreStat: 5, uniquePerk: 2, perkPath: 'B' },
+    baseMods
+  );
   assert.equal(rgBaseStats.pierceCount, 2);
-  assert.equal(rgMaxCoreStats.pierceCount, 6);
-  assert.ok(rgMaxCoreStats.shredDuration >= 8.5);
-  assert.ok(rgMaxCoreStats.bossHeavyBonusMult > 1);
+  assert.equal(rgCoreOnlyStats.pierceCount, 6);
+  assert.ok(rgPathAStats.pierceCount > rgCoreOnlyStats.pierceCount);
+  assert.ok(rgPathAStats.shredDuration >= 8.5);
+  assert.ok(rgPathBStats.bossHeavyBonusMult > 1);
   assert.ok(formatTrackStatValue(railgun, 'coreStat', 5).includes('6'));
 
-  // Mortar Track C tightens scatter & expands splash; Track D Rank 2+ unlocks 2-shell Siege Battery salvo
+  // Mortar Track C tightens scatter & expands splash; Path A locks pinpoint 0-scatter while Path B unlocks multi-shell cluster barrage
   const mortar = TOWER_BY_ID.mortar;
   const mortarBase = resolveTowerCombatStats(mortar, baseRanks, baseMods);
-  const mortarUpgraded = resolveTowerCombatStats(
+  const mortarPathA = resolveTowerCombatStats(
     mortar,
     {
       damage: 2,
       fireRate: 1,
       coreStat: 5,
       uniquePerk: 3,
+      perkPath: 'A',
     },
     baseMods
   );
-  assert.ok(mortarUpgraded.scatterRadius < mortarBase.scatterRadius);
-  assert.ok(mortarUpgraded.splashRadius > mortarBase.splashRadius);
+  const mortarPathB = resolveTowerCombatStats(
+    mortar,
+    {
+      damage: 2,
+      fireRate: 1,
+      coreStat: 5,
+      uniquePerk: 3,
+      perkPath: 'B',
+    },
+    baseMods
+  );
+  assert.equal(mortarPathA.scatterRadius, 0);
+  assert.ok(mortarPathA.splashRadius > mortarBase.splashRadius);
   assert.equal(mortarBase.mortarSalvoCount, 1);
-  assert.equal(mortarUpgraded.mortarSalvoCount, 2);
+  assert.equal(mortarPathA.mortarSalvoCount, 1);
+  assert.ok(mortarPathB.mortarSalvoCount >= 4);
 
   // 70% sell refund reflects base cost + all invested independent tracks
   const dmgCost = getNextTrackUpgradeCost(mortar, baseRanks, 'damage')!;
@@ -2336,7 +2366,10 @@ test('2-Stage Upgrade Preview computes accurate stat deltas, ghost flags, and in
   assert.equal(baseRanks.coreStat, 1);
   assert.equal(vulcanPreviewCore.coreStat, 2);
   assert.equal(getPreviewTrackRanks({ ...baseRanks, damage: 5 }, 'damage').damage, 5);
-  assert.equal(getPreviewTrackRanks({ ...baseRanks, uniquePerk: 3 }, 'uniquePerk').uniquePerk, 3);
+  assert.equal(
+    getPreviewTrackRanks({ ...baseRanks, uniquePerk: 5, perkPath: 'A' }, 'uniquePerk').uniquePerk,
+    5
+  );
 
   // Vulcan Track C expands circular range ghost ring; preview works even with insufficient funds (canAfford=false)
   const vulcan = TOWER_BY_ID.vulcan;
@@ -2897,14 +2930,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.17.3-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.17.3-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.0-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.0-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 86);
+  assert.equal(CHANGELOG.length, 87);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.0-alpha',
       'v0.17.3-alpha',
       'v0.17.2-alpha',
       'v0.17.1-alpha',
@@ -4110,10 +4144,10 @@ test('v0.9.9-alpha 4 New Turrets (Tesla, Acid Spitter, Radar, Flak) & Armored Ta
     const def = TOWER_BY_ID[id];
     assert.ok(def, `Missing tower ${id}`);
     assert.ok(def.tracks, `${id} must have 4-track config`);
-    assert.equal(def.tracks!.uniquePerk.tiers.length, 3);
+    assert.equal(def.tracks!.uniquePerk.tiers.length, 5);
 
     // Hitbox-clamped visual evolution bounds across all perk tiers
-    for (let perk = 0; perk <= 3; perk++) {
+    for (let perk = 0; perk <= 5; perk++) {
       const bounds = getTowerVisualBoundsRadius(def.archetype, perk, 5);
       assert.ok(
         bounds <= def.footprintRadius,
@@ -6953,10 +6987,10 @@ test('v0.12.6-alpha Acid Spitter Chain-Reaction Nerf & Trap Blueprint Ghost Setu
   assert.equal(pool.acidChainDepth[eReused], 0);
   assert.equal(pool.acidBurstCooldown[eReused], 0);
 
-  // 5. Acid Spitter perk text stays auto-synced in central data
-  const perk3 = TOWER_BY_ID.acid.tracks!.uniquePerk.tiers[2];
-  assert.ok(perk3.description.includes('45u'));
-  assert.ok(perk3.description.includes('max 3'));
+  // 5. Acid Spitter Path A T3 perk text stays auto-synced directly from config effects
+  const perk3 = TOWER_BY_ID.acid.tracks!.paths.A.tiers[2];
+  assert.ok(perk3.description.includes('58u'));
+  assert.ok(perk3.description.includes('max 5'));
 
   // 6. Trap Blueprint summary clearly communicates ghost non-blocking state
   const ghostSummary = formatBarricadeSummaryLine(null, 0, true);
@@ -11235,9 +11269,8 @@ test('v0.17.3-alpha Pass 2 Visual Overhaul: Pluggable EnemySpritePack, 2.5D Enem
   }
 
   // 9. Version & Changelog Verification (`v0.17.3-alpha`: `Enemies`, `Graphics`, `Themes`, `Performance`)
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.17.3-alpha');
-  const v173 = changelogMod.CHANGELOG[0];
-  assert.equal(v173.version, 'v0.17.3-alpha');
+  const v173 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.17.3-alpha');
+  assert.ok(v173);
   const segs173 = v173.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
@@ -11248,6 +11281,527 @@ test('v0.17.3-alpha Pass 2 Visual Overhaul: Pluggable EnemySpritePack, 2.5D Enem
     assert.equal(highlighted173.has(kw), true, `Expected highlight on "${kw}"`);
   }
 });
+
+test('v0.18.0-alpha Dual Mutually Exclusive 5-Tier Paths, Single-Source Tooltips, 1-to-1 Muzzle Parity & Bounded Combat Primitives', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(process.cwd());
+  const changelogMod = await import('../config/changelog');
+  const towersMod = await import('../config/towers');
+  const towerPathsMod = await import('../config/towerPaths');
+  const tracksMod = await import('./towerTracks');
+  const previewMod = await import('./upgradePreview');
+  const poolsMod = await import('./pools');
+  const combatMod = await import('./combat');
+  const towerRendererMod = await import('./towerRenderer');
+  const progressionMod = await import('./progression');
+
+  const combatTowers = towersMod.TOWER_DEFS.filter((t) => t.archetype !== 'barricade');
+  assert.equal(combatTowers.length, 16);
+  const baseMods = progressionMod.computePlayerModifiers(progressionMod.createDefaultSave());
+
+  // 1. Dual-Path Mutual Exclusion Lock-Out, Undo Reset, Clone Cost & 100%/70% Sell Refund
+  for (const def of combatTowers) {
+    let ranksA = tracksMod.createDefaultTrackRanks();
+    assert.equal(tracksMod.isBranchPathLockedOut(ranksA, 'A'), false);
+    assert.equal(tracksMod.isBranchPathLockedOut(ranksA, 'B'), false);
+    assert.equal(
+      tracksMod.computeSellRefund(def.buildCost, false),
+      def.buildCost,
+      `${def.id} un-upgraded sell refund must be 100%`
+    );
+
+    // Commit to Path A at T1 -> locks out Path B immediately
+    const costAT1 = tracksMod.getNextTrackUpgradeCost(def, ranksA, 'pathA');
+    const costBT1 = tracksMod.getNextTrackUpgradeCost(def, ranksA, 'pathB');
+    assert.ok(costAT1 !== null && costAT1 > 0);
+    assert.ok(costBT1 !== null && costBT1 > 0);
+
+    ranksA = tracksMod.applyTrackUpgradeRank(ranksA, 'pathA');
+    assert.equal(ranksA.uniquePerk, 1);
+    assert.equal(ranksA.perkPath, 'A');
+    assert.equal(tracksMod.isBranchPathLockedOut(ranksA, 'B'), true);
+    assert.equal(tracksMod.isBranchPathLockedOut(ranksA, 'A'), false);
+    assert.equal(tracksMod.getNextTrackUpgradeCost(def, ranksA, 'pathB'), null);
+    assert.equal(previewMod.computeTrackPreviewDelta(def, ranksA, 'pathB', 99999, baseMods), null);
+
+    // 70% sell refund once branched upgrade T1 is purchased
+    const investedAT1 = def.buildCost + costAT1!;
+    assert.equal(
+      tracksMod.computeSellRefund(investedAT1, true),
+      Math.round(investedAT1 * 0.7),
+      `${def.id} upgraded sell refund must be 70%`
+    );
+
+    // Undo T1 -> T0 unlocks both paths cleanly
+    const undone = tracksMod.normalizeTrackRanks({
+      ...ranksA,
+      uniquePerk: 0,
+      perkPath: null,
+    });
+    assert.equal(undone.perkPath, null);
+    assert.equal(tracksMod.isBranchPathLockedOut(undone, 'A'), false);
+    assert.equal(tracksMod.isBranchPathLockedOut(undone, 'B'), false);
+    assert.equal(tracksMod.getNextTrackUpgradeCost(def, undone, 'pathB'), costBT1);
+
+    // Advance Path A all the way to T5, then verify null at max
+    let sumACosts = costAT1!;
+    for (let t = 2; t <= 5; t++) {
+      const stepCost = tracksMod.getNextTrackUpgradeCost(def, ranksA, 'pathA');
+      assert.ok(stepCost !== null && stepCost > 0, `${def.id} Path A T${t} cost missing`);
+      sumACosts += stepCost!;
+      ranksA = tracksMod.applyTrackUpgradeRank(ranksA, 'pathA');
+      assert.equal(ranksA.uniquePerk, t);
+      assert.equal(ranksA.perkPath, 'A');
+      assert.equal(tracksMod.getNextTrackUpgradeCost(def, ranksA, 'pathB'), null);
+    }
+    assert.equal(tracksMod.getNextTrackUpgradeCost(def, ranksA, 'pathA'), null);
+    assert.equal(tracksMod.computeTowerCloneCost(def, ranksA), def.buildCost + sumACosts);
+
+    // Commit to Path B at T1 -> locks out Path A immediately and sums Path B clone cost
+    let ranksB = tracksMod.applyTrackUpgradeRank(tracksMod.createDefaultTrackRanks(), 'pathB');
+    assert.equal(ranksB.uniquePerk, 1);
+    assert.equal(ranksB.perkPath, 'B');
+    assert.equal(tracksMod.isBranchPathLockedOut(ranksB, 'A'), true);
+    assert.equal(tracksMod.getNextTrackUpgradeCost(def, ranksB, 'pathA'), null);
+    let sumBCosts = costBT1!;
+    for (let t = 2; t <= 5; t++) {
+      const stepCost = tracksMod.getNextTrackUpgradeCost(def, ranksB, 'pathB')!;
+      sumBCosts += stepCost;
+      ranksB = tracksMod.applyTrackUpgradeRank(ranksB, 'pathB');
+    }
+    assert.equal(ranksB.uniquePerk, 5);
+    assert.equal(tracksMod.getNextTrackUpgradeCost(def, ranksB, 'pathB'), null);
+    assert.equal(tracksMod.computeTowerCloneCost(def, ranksB), def.buildCost + sumBCosts);
+  }
+
+  // 2. Anti-Reskin Gate, Cost-Curve Monotonicity & Single-Source Tooltip Generation (160 Tiers)
+  for (const def of combatTowers) {
+    assert.ok(def.tracks?.paths, `${def.id} missing dual paths`);
+    const pathA = def.tracks!.paths.A;
+    const pathB = def.tracks!.paths.B;
+
+    // Distinct machine identities across all 4 divergence axes
+    assert.notEqual(pathA.name, pathB.name, `${def.id} Path A/B names must differ`);
+    assert.notEqual(pathA.roleTag, pathB.roleTag, `${def.id} Path A/B role tags must differ`);
+    assert.notEqual(
+      pathA.deliveryMode,
+      pathB.deliveryMode,
+      `${def.id} Path A/B delivery modes must differ`
+    );
+    for (const axis of ['delivery', 'role', 'synergy', 'silhouette'] as const) {
+      assert.ok(pathA.divergenceAxes[axis].trim().length >= 12);
+      assert.ok(pathB.divergenceAxes[axis].trim().length >= 12);
+      assert.notEqual(
+        pathA.divergenceAxes[axis],
+        pathB.divergenceAxes[axis],
+        `${def.id} divergence axis "${axis}" must differ between Path A and Path B`
+      );
+    }
+
+    const baseBarrels = def.baseBarrelCount ?? 1;
+    for (const branch of [pathA, pathB]) {
+      assert.equal(branch.tiers.length, 5);
+      const expectedMilestones = ['core', 'core', 'late_wave', 'endless_apex', 'endless_apex'];
+      for (let i = 0; i < 5; i++) {
+        const tier = branch.tiers[i];
+        const prevEffects = i > 0 ? branch.tiers[i - 1].effects : null;
+        assert.equal(tier.rank, i + 1);
+        assert.equal(tier.milestone, expectedMilestones[i]);
+
+        // Strict cost monotonicity T1 < T2 < T3 < T4 < T5
+        if (i > 0) {
+          assert.ok(
+            tier.cost > branch.tiers[i - 1].cost,
+            `${def.id} Path ${branch.id} T${i + 1} cost (${tier.cost}) must exceed T${i} (${branch.tiers[i - 1].cost})`
+          );
+        }
+
+        // Single source of truth: tooltips match config generator output 1-to-1
+        const expectedTag = towerPathsMod.generatePathTierShortTag(
+          branch.deliveryMode,
+          tier.effects,
+          prevEffects,
+          baseBarrels
+        );
+        const expectedDesc = towerPathsMod.generatePathTierDescription(
+          branch.deliveryMode,
+          tier.effects,
+          prevEffects,
+          baseBarrels
+        );
+        assert.equal(tier.shortTag, expectedTag, `${def.id} ${branch.id} T${i + 1} shortTag drift`);
+        assert.equal(
+          tier.description,
+          expectedDesc,
+          `${def.id} ${branch.id} T${i + 1} description drift`
+        );
+        assert.ok(
+          tier.description.length <= 105,
+          `${def.id} ${branch.id} T${i + 1} description exceeds 105 chars (${tier.description.length})`
+        );
+      }
+
+      // Wave-income pacing bands: T3 late normal wave, T4-T5 Endless/Hardcore apex
+      assert.ok(
+        branch.tiers[2].cost >= 700 && branch.tiers[2].cost <= 1500,
+        `${def.id} ${branch.id} T3 cost (${branch.tiers[2].cost}) out of Late-Wave band`
+      );
+      assert.ok(
+        branch.tiers[3].cost >= 1500 && branch.tiers[4].cost >= 2800,
+        `${def.id} ${branch.id} T4/T5 costs (${branch.tiers[3].cost}/${branch.tiers[4].cost}) out of Endless/Hardcore band`
+      );
+    }
+  }
+
+  // 3. Exact 1-to-1 Barrel, Shot & Physical Muzzle Parity + Offscreen Stamp Cache Keying
+  for (const def of combatTowers) {
+    for (const pathId of ['none', 'A', 'B'] as const) {
+      const tiers = pathId === 'none' ? [0] : [1, 2, 3, 4, 5];
+      for (const tier of tiers) {
+        const expectedBarrels = towerPathsMod.getTowerActiveBarrelCount(def, pathId, tier);
+        const localMuzzles = towerRendererMod.getTowerMuzzleLocalOffsets(def.id, pathId, tier);
+        const worldMuzzles = towerRendererMod.getTowerMuzzleWorldPositions(
+          def.id,
+          120,
+          240,
+          Math.PI / 3,
+          pathId,
+          tier
+        );
+        assert.equal(
+          localMuzzles.length,
+          expectedBarrels,
+          `${def.id} path=${pathId} T${tier} local muzzle count (${localMuzzles.length}) !== barrelCount (${expectedBarrels})`
+        );
+        assert.equal(
+          worldMuzzles.length,
+          expectedBarrels,
+          `${def.id} path=${pathId} T${tier} world muzzle count (${worldMuzzles.length}) !== barrelCount (${expectedBarrels})`
+        );
+
+        // Verify world transform rotation matches local offset at 60 deg
+        if (localMuzzles.length > 0) {
+          const cos = Math.cos(Math.PI / 3);
+          const sin = Math.sin(Math.PI / 3);
+          const expX = 120 + localMuzzles[0].forward * cos - localMuzzles[0].lateral * sin;
+          const expY = 240 + localMuzzles[0].forward * sin + localMuzzles[0].lateral * cos;
+          assert.ok(Math.abs(worldMuzzles[0].x - expX) < 1e-4);
+          assert.ok(Math.abs(worldMuzzles[0].y - expY) < 1e-4);
+        }
+
+        // Visual bounds stay within footprint across all 5 tiers
+        const bounds = towerRendererMod.getTowerVisualBoundsRadius(def.archetype, tier, 5);
+        assert.ok(
+          bounds <= def.footprintRadius,
+          `${def.id} path=${pathId} T${tier} visual bounds (${bounds}) exceed footprint (${def.footprintRadius})`
+        );
+
+        // Combat stats barrelCount & deliveryMode stay 1-to-1 with active path
+        if (pathId !== 'none') {
+          const resolved = tracksMod.resolveTowerCombatStats(
+            def,
+            {
+              damage: 1,
+              fireRate: 1,
+              coreStat: 1,
+              uniquePerk: tier,
+              perkPath: pathId,
+            },
+            baseMods
+          );
+          assert.equal(resolved.activePathId, pathId);
+          assert.equal(resolved.barrelCount, expectedBarrels);
+          assert.equal(resolved.deliveryMode, def.tracks!.paths[pathId].deliveryMode);
+        }
+      }
+    }
+
+    // Offscreen static 2.5D base stamp cache key invalidates cleanly on pathId & pathTier change
+    const keyBase = towerRendererMod.buildTowerBaseStampCacheKey({
+      spritePackId: 'standard-25d',
+      turretId: def.id,
+      pathId: 'none',
+      pathTier: 0,
+      colourSetId: 'theme-adaptive',
+      themeId: 'command-dark',
+      dprBucket: 2,
+    });
+    const keyPathAT1 = towerRendererMod.buildTowerBaseStampCacheKey({
+      spritePackId: 'standard-25d',
+      turretId: def.id,
+      pathId: 'A',
+      pathTier: 1,
+      colourSetId: 'theme-adaptive',
+      themeId: 'command-dark',
+      dprBucket: 2,
+    });
+    const keyPathBT1 = towerRendererMod.buildTowerBaseStampCacheKey({
+      spritePackId: 'standard-25d',
+      turretId: def.id,
+      pathId: 'B',
+      pathTier: 1,
+      colourSetId: 'theme-adaptive',
+      themeId: 'command-dark',
+      dprBucket: 2,
+    });
+    const keyPathAT5 = towerRendererMod.buildTowerBaseStampCacheKey({
+      spritePackId: 'standard-25d',
+      turretId: def.id,
+      pathId: 'A',
+      pathTier: 5,
+      colourSetId: 'theme-adaptive',
+      themeId: 'command-dark',
+      dprBucket: 2,
+    });
+    assert.notEqual(keyBase, keyPathAT1);
+    assert.notEqual(keyPathAT1, keyPathBT1);
+    assert.notEqual(keyPathAT1, keyPathAT5);
+  }
+
+  // 4. Bounded Combat Primitives: HazardZonePool Cap, 8-Slot Visited Dedup, Lane-Clamped Push/Pull, Contagion Depth & Resistance Bypass
+  const hzPool = new poolsMod.HazardZonePool();
+  for (let i = 0; i < 120; i++) {
+    hzPool.spawn({
+      kind: 'napalm',
+      x: i * 50,
+      y: 100,
+      radius: 60,
+      duration: 3 + (i % 4),
+      dps: 30,
+      sourceTowerInstanceId: 7,
+    });
+  }
+  assert.equal(
+    hzPool.activeCount,
+    poolsMod.HAZARD_ZONE_POOL_CAPACITY,
+    'HazardZonePool must never exceed HAZARD_ZONE_POOL_CAPACITY (48)'
+  );
+  // Spawning within 22u of an active zone from the same tower refreshes in-place instead of allocating a duplicate
+  const overlapTargetIdx = 0;
+  const refreshedIdx = hzPool.spawn({
+    kind: 'napalm',
+    x: hzPool.x[overlapTargetIdx] + 10,
+    y: hzPool.y[overlapTargetIdx] + 8,
+    radius: 75,
+    duration: 6,
+    dps: 45,
+    sourceTowerInstanceId: 7,
+  });
+  assert.equal(refreshedIdx, overlapTargetIdx);
+  assert.equal(hzPool.radius[overlapTargetIdx], 75);
+
+  // Zero-GC 8-slot visited-enemy deduplication on ProjectilePool
+  const projPool = new poolsMod.ProjectilePool(8);
+  const p0 = projPool.allocate();
+  const visitedTargets = [3, 14, 27, 42, 55, 68, 79, 91];
+  for (const eId of visitedTargets) {
+    assert.equal(projPool.hasVisitedEnemy(p0, eId), false);
+    projPool.recordVisitedEnemy(p0, eId);
+    assert.equal(projPool.hasVisitedEnemy(p0, eId), true);
+  }
+  assert.equal(projPool.hasVisitedEnemy(p0, 99), false);
+  projPool.release(p0);
+  const pReused = projPool.allocate();
+  for (const eId of visitedTargets) {
+    assert.equal(projPool.hasVisitedEnemy(pReused, eId), false);
+  }
+
+  // Lane-clamped knockback/pull never pushes enemies off-edge (< 1.5 or > edgeLength - 1.5)
+  assert.equal(combatMod.clampDisplacementToEdgeProgress(20, 120, 1, -9999).nextProgress, 1.5);
+  assert.equal(combatMod.clampDisplacementToEdgeProgress(20, 120, 1, 9999).nextProgress, 118.5);
+  assert.equal(combatMod.clampDisplacementToEdgeProgress(100, 120, 0, -9999).nextProgress, 118.5);
+  assert.equal(combatMod.clampDisplacementToEdgeProgress(100, 120, 0, 9999).nextProgress, 1.5);
+
+  // Flak Math.ceil spool-stack bugfix: max stacks ALWAYS reach flakMaxRampBonus across all ranks/tiers
+  const flakDef = towersMod.TOWER_BY_ID.flak;
+  for (let coreRank = 1; coreRank <= 5; coreRank++) {
+    for (let perkTier = 0; perkTier <= 5; perkTier++) {
+      const fStats = tracksMod.resolveTowerCombatStats(
+        flakDef,
+        {
+          damage: 1,
+          fireRate: 1,
+          coreStat: coreRank,
+          uniquePerk: perkTier,
+          perkPath: perkTier > 0 ? 'A' : null,
+        },
+        baseMods
+      );
+      const maxStacks = Math.max(
+        1,
+        Math.ceil(fStats.flakMaxRampBonus / Math.max(0.01, fStats.flakRampPerHit))
+      );
+      assert.ok(
+        maxStacks * fStats.flakRampPerHit >= fStats.flakMaxRampBonus - 1e-9,
+        `Flak core=${coreRank} T${perkTier} maxStacks (${maxStacks}) failed to reach maxRampBonus (${fStats.flakMaxRampBonus})`
+      );
+    }
+  }
+
+  // Contagion anti-recursion depth cap (depth 0 & 1 allowed when maxChainDepth=2; depth 2 blocked)
+  assert.equal(
+    tracksMod.canTriggerAcidDeathBurst({
+      acidTimer: 2.0,
+      acidChainDepth: 1,
+      synergyDepth: 0,
+      hasPerkLv3: true,
+      maxChainDepth: 2,
+    }),
+    true
+  );
+  assert.equal(
+    tracksMod.canTriggerAcidDeathBurst({
+      acidTimer: 2.0,
+      acidChainDepth: 2,
+      synergyDepth: 0,
+      hasPerkLv3: true,
+      maxChainDepth: 2,
+    }),
+    false
+  );
+
+  // Fire-resistance bypass (Helios / Pyro Path B) & Riot-Shield frontal bypass
+  const hazmatNormalFire = combatMod.resolveEnemyDamage({
+    rawDamage: 100,
+    armor: 0.2,
+    flatArmor: 0,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: 0,
+    burnResistance: 0.92,
+    isFireDamage: true,
+    isAoE: false,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+    fireResistBypass: 0,
+  });
+  const hazmatBypassedFire = combatMod.resolveEnemyDamage({
+    rawDamage: 100,
+    armor: 0.2,
+    flatArmor: 0,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: 0,
+    burnResistance: 0.92,
+    isFireDamage: true,
+    isAoE: false,
+    enemyAngle: 0,
+    bioShieldHp: 0,
+    fireResistBypass: 1.0,
+  });
+  assert.ok(Math.abs(hazmatBypassedFire.totalDamage - 80) < 1e-6);
+  assert.ok(hazmatBypassedFire.totalDamage > hazmatNormalFire.totalDamage * 3.5);
+
+  const shieldBlocked = combatMod.resolveEnemyDamage({
+    rawDamage: 100,
+    armor: 0.3,
+    flatArmor: 0,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: 0.65,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    toSourceX: 100,
+    toSourceY: 0,
+    bioShieldHp: 0,
+    ignoresFrontalShield: false,
+  });
+  const shieldBypassed = combatMod.resolveEnemyDamage({
+    rawDamage: 100,
+    armor: 0.3,
+    flatArmor: 0,
+    armorPierce: 0,
+    shredAmount: 0,
+    frontalReduction: 0.65,
+    burnResistance: 0,
+    isFireDamage: false,
+    isAoE: false,
+    enemyAngle: 0,
+    toSourceX: 100,
+    toSourceY: 0,
+    bioShieldHp: 0,
+    ignoresFrontalShield: true,
+  });
+  assert.ok(shieldBypassed.totalDamage > shieldBlocked.totalDamage * 2.0);
+
+  // 5. Parity & UI Token Guard: Acid Path B monotonic splash cap, Marksman kill-reset tooltip, Flak max-spool crit phrasing, zero ctx.shadowBlur & --sf-* tokens
+  const acidDef = towersMod.TOWER_BY_ID.acid;
+  let prevAcidCap = 4;
+  for (let t = 1; t <= 5; t++) {
+    const aResolved = tracksMod.resolveTowerCombatStats(
+      acidDef,
+      { damage: 1, fireRate: 1, coreStat: 1, uniquePerk: t, perkPath: 'B' },
+      baseMods
+    );
+    assert.ok(
+      aResolved.acidSplashCap > prevAcidCap,
+      `Acid Path B T${t} acidSplashCap (${aResolved.acidSplashCap}) must increase over T${t - 1} (${prevAcidCap})`
+    );
+    prevAcidCap = aResolved.acidSplashCap;
+  }
+  for (const tIdx of [2, 3, 4]) {
+    assert.ok(
+      towersMod.TOWER_BY_ID.marksman.tracks!.paths.A.tiers[tIdx].description
+        .toLowerCase()
+        .includes('reload on kill'),
+      `Marksman Path A T${tIdx + 1} tooltip must expose kill cooldown refund`
+    );
+  }
+  assert.ok(
+    towersMod.TOWER_BY_ID.flak.tracks!.paths.A.tiers[2].description.includes('max spool'),
+    'Flak Path A T3 tooltip must state max-spool crit condition'
+  );
+
+  for (const relPath of [
+    'src/engine/towerRenderer.ts',
+    'src/engine/turretVfxRenderer.ts',
+    'src/engine/SwarmEngine.ts',
+    'src/components/TowerUpgradeSheetModal.tsx',
+    'src/components/TurretPathsPreview.tsx',
+  ]) {
+    const src = fs.readFileSync(path.join(root, relPath), 'utf8');
+    assert.equal(
+      /\.shadowBlur\s*=\s*[1-9]/.test(src),
+      false,
+      `${relPath} must not set non-zero ctx.shadowBlur`
+    );
+  }
+  for (const uiRel of [
+    'src/components/TowerUpgradeSheetModal.tsx',
+    'src/components/TurretPathsPreview.tsx',
+    'src/components/ArmoryModal.tsx',
+    'src/components/TutorialManualPanel.tsx',
+  ]) {
+    const uiSrc = fs.readFileSync(path.join(root, uiRel), 'utf8');
+    assert.equal(uiSrc.includes('var(--sf-'), true);
+    assert.equal(uiSrc.includes('bg-emerald-600'), false, `${uiRel} must use --sf-* tokens`);
+    assert.equal(uiSrc.includes('bg-fuchsia-500'), false, `${uiRel} must use --sf-* tokens`);
+  }
+
+  // 6. SF1: Save Compatibility & v0.18.0-alpha Changelog Highlight Check
+  const save = progressionMod.createDefaultSave();
+  const sf1Code = progressionMod.exportSaveCode(save);
+  assert.ok(sf1Code.startsWith('SF1:'));
+  const roundTrip = progressionMod.importSaveCode(sf1Code);
+  assert.equal(roundTrip.ok, true);
+
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.18.0-alpha');
+  const v180 = changelogMod.CHANGELOG[0];
+  assert.equal(v180.version, 'v0.18.0-alpha');
+  const segs180 = v180.changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  const highlighted180 = new Set(
+    segs180.filter((s) => s.tone !== 'plain').map((s) => s.text)
+  );
+  for (const kw of ['Turrets', 'Upgrades', 'Graphics', 'UI', 'Balance']) {
+    assert.equal(highlighted180.has(kw), true, `Expected highlight on "${kw}"`);
+  }
+});
+
 
 
 

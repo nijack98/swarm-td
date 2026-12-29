@@ -2,12 +2,17 @@ import {
   PROJ_ACID,
   PROJ_BULLET,
   PROJ_FLAK,
+  PROJ_FLECHETTE,
   PROJ_HELIOS_BEAM,
+  PROJ_ICE_LANCE,
   PROJ_MORTAR,
   PROJ_NAVAL_BULLET,
+  PROJ_NULL_SPHERE,
+  PROJ_PLASMA_ORB,
   PROJ_RAIL,
   PROJ_RIPPER,
   PROJ_SNIPER,
+  PROJ_THERMOBARIC,
   PROJ_TORPEDO,
 } from './pools';
 
@@ -99,6 +104,16 @@ export function getProjectileVisualRadius(kind: number): number {
       return 4.0;
     case PROJ_TORPEDO:
       return 4.2;
+    case PROJ_FLECHETTE:
+      return 3.0;
+    case PROJ_ICE_LANCE:
+      return 3.6;
+    case PROJ_THERMOBARIC:
+      return 4.8;
+    case PROJ_PLASMA_ORB:
+      return 8.5;
+    case PROJ_NULL_SPHERE:
+      return 5.4;
     default:
       return 2.2;
   }

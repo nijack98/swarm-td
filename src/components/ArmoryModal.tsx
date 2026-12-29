@@ -29,6 +29,7 @@ import {
   TowerDef,
 } from '../config/types';
 import { BlackMarketPanel } from './BlackMarketPanel';
+import { TurretPathsPreview } from './TurretPathsPreview';
 import {
   SOFT_CAP_LEVEL,
   TURRET_UPGRADES_BY_TOWER,
@@ -523,7 +524,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                         getSharedHaptics().upgradeConfirm();
                         onUnlockTrapBranch?.(branch.id);
                       }}
-                      className={`inline-flex items-center gap-1 min-h-[40px] px-2.5 rounded-lg border font-mono-num text-[11px] font-extrabold shrink-0 transition-colors ${
+                      className={`inline-flex items-center gap-1 min-h-[48px] px-2.5 rounded-lg border font-mono-num text-[11px] font-extrabold shrink-0 transition-colors ${
                         canUnlock
                           ? 'bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-warning-border)] text-[var(--sf-star-text)]'
                           : 'bg-[var(--sf-surface-3)] border-[var(--sf-border)] text-[var(--sf-text-dim)] cursor-not-allowed'
@@ -670,6 +671,10 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
             })}
           </div>
         )}
+
+        {unlocked && tower.tracks && (
+          <TurretPathsPreview tower={tower} testIdPrefix="armory-paths" />
+        )}
       </div>
     );
   };
@@ -741,7 +746,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                 disabled={!canRespec}
                 onClick={onRespec}
                 title="Refund 100% of Biomass spent across all turret upgrades and global skills"
-                className={`inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[48px] rounded-xl text-xs font-bold border transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 min-h-[48px] rounded-xl text-xs font-bold border transition-colors ${
                   canRespec
                     ? 'bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border-strong)] text-[var(--sf-text)]'
                     : 'bg-[var(--sf-surface-3)] border-[var(--sf-border)] text-[var(--sf-text-dim)] opacity-60 cursor-not-allowed'

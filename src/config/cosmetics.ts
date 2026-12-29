@@ -5,7 +5,9 @@ import {
   EnemyArchetype,
   EnemySpritePackId,
   EquippedCosmetics,
+  TowerActivePathId,
   TowerArchetype,
+  TowerDeliveryMode,
   TowerTrackRanks,
   TurretSpritePackId,
 } from './types';
@@ -213,6 +215,7 @@ export function resolveColourSetPalette(
 // =============================================================================
 
 export type TurretLodTier = 'low' | 'high';
+export type TurretInRunTier = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface TurretUpgradeVisualSpec {
   armorPlateCount: number;
@@ -235,7 +238,11 @@ export interface TurretRenderState {
   barrelHeat: number;
   muzzleFlash: number;
   firing: boolean;
-  inRunTier: 0 | 1 | 2 | 3;
+  inRunTier: 0 | 1 | 2 | 3 | 4 | 5;
+  pathId: TowerActivePathId;
+  pathTier: 0 | 1 | 2 | 3 | 4 | 5;
+  barrelCount: number;
+  deliveryMode: TowerDeliveryMode;
   trackRanks: TowerTrackRanks;
   masteryLevel: number;
   lod: TurretLodTier;
@@ -287,7 +294,7 @@ export interface TurretSpritePack {
   };
   getUpgradeVisuals: (
     towerId: string,
-    inRunTier: 0 | 1 | 2 | 3,
+    inRunTier: 0 | 1 | 2 | 3 | 4 | 5,
     masteryLevel: number,
     trackRanks?: TowerTrackRanks
   ) => TurretUpgradeVisualSpec;
@@ -302,7 +309,8 @@ export interface TurretSpritePack {
       | 'masteryLevel'
       | 'colourSet'
       | 'canvasTheme'
-    >
+    > &
+      Partial<Pick<TurretRenderState, 'pathId' | 'pathTier' | 'deliveryMode'>>
   ) => void;
   drawDynamicTurret: (
     ctx: CanvasRenderingContext2D,

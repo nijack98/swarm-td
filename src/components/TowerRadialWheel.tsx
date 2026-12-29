@@ -73,6 +73,7 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
   if (!def) return null;
 
   const spriteTier = (inspected.trackRanks?.uniquePerk ?? 0) + 1;
+  const spritePathId = inspected.trackRanks?.perkPath ?? 'none';
 
   // Spotlight Cone Re-Aim Bar (48px+ mobile-first touch targets)
   if (inspected.reaimingSpotlight) {
@@ -169,7 +170,12 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
         >
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] flex items-center justify-center shrink-0">
-              <TowerSpriteCanvas towerId={def.id} tier={spriteTier} size={26} />
+              <TowerSpriteCanvas
+                towerId={def.id}
+                tier={spriteTier}
+                pathId={spritePathId}
+                size={26}
+              />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -292,7 +298,12 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
 
       {/* Compact Tower Identity Tag above center */}
       <div className="pointer-events-auto absolute -translate-x-1/2 -translate-y-[90px] flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--sf-surface)]/95 border border-[var(--sf-border-strong)] shadow-xl whitespace-nowrap">
-        <TowerSpriteCanvas towerId={def.id} tier={spriteTier} size={18} />
+        <TowerSpriteCanvas
+          towerId={def.id}
+          tier={spriteTier}
+          pathId={spritePathId}
+          size={18}
+        />
         <span className="font-display text-[11px] font-extrabold text-[var(--sf-text)]">
           {identityTitle}
         </span>

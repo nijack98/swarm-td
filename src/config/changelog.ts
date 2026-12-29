@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.17.3-alpha';
+export const CURRENT_VERSION = 'v0.18.0-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -291,6 +291,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Thumper',
   'EMP Disruptor',
   'Bio-Shields',
+  'Balance',
   'TP',
 ];
 
@@ -300,6 +301,7 @@ export const COMBAT_HIGHLIGHT_KEYWORDS: readonly string[] = [
  */
 export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Supply Crates',
+  'Upgrades',
   'Relics',
   'Turrets',
   'Economy',
@@ -452,6 +454,19 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.0-alpha',
+    stage: 'Alpha',
+    title: 'Dual 5-Tier Branching Turret Specializations, Combat/Sprite Parity & Upgrade Path Previews',
+    type: 'Major',
+    changes: [
+      'Turrets: Added two mutually exclusive 5-tier weapon specialization paths (Path A vs Path B, T1–T5) for all 16 combat turrets.',
+      'Upgrades: Fixed every pre-edit stat, barrel-count, spool, scatter, and death-burst mismatch with single-source tooltips.',
+      'Graphics: Built distinct 2.5D weapon rigs, T4–T5 apex armor conduits, exact multi-muzzle spawns, and 14 pooled ground hazard zones.',
+      'UI: Added upcoming T1–T5 path previews with Late Wave and Endless/Hardcore badges in the inspector, Armory, and Manual.',
+      'Balance: Calibrated T1–T2 early identity, T3 late-wave capstones, and T4–T5 Endless/Hardcore apex costs to live Sector cashflow.',
+    ],
+  },
   {
     version: 'v0.17.3-alpha',
     stage: 'Alpha',

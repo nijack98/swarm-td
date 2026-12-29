@@ -1,12 +1,45 @@
-import { TowerDef } from './types';
+import {
+  TOWER_BASE_BARREL_COUNTS,
+  TOWER_DUAL_PATHS,
+  computePathStepCosts,
+  extractTierEffectClauses,
+  generatePathTierDescription,
+  generatePathTierShortTag,
+  getTowerActiveBarrelCount,
+} from './towerPaths';
+import { TowerDef, TowerTracksConfig } from './types';
+
+export {
+  TOWER_BASE_BARREL_COUNTS,
+  TOWER_DUAL_PATHS,
+  computePathStepCosts,
+  extractTierEffectClauses,
+  generatePathTierDescription,
+  generatePathTierShortTag,
+  getTowerActiveBarrelCount,
+};
+
+function withDualPaths(
+  towerId: string,
+  statTracks: Pick<TowerTracksConfig, 'damage' | 'fireRate' | 'coreStat'>
+): TowerTracksConfig {
+  const paths = TOWER_DUAL_PATHS[towerId];
+  return {
+    ...statTracks,
+    paths,
+    uniquePerk: {
+      name: 'Special Upgrades',
+      tiers: paths.A.tiers,
+    },
+  };
+}
 
 /**
- * Data-driven Tower Registry.
- * Every combat tower defines 4 independent upgrade tracks:
- * - Track A: Damage (5 tiers, steep exponential cost)
- * - Track B: Fire Rate (5 tiers, steep exponential cost)
- * - Track C: Tower-Specific Core Stat (5 tiers, steep exponential cost)
- * - Track D: Unique Perk (3 capped tiers driving signature mechanics & visual evolution)
+ * Data-driven Tower Registry (`v0.18.0-alpha`).
+ * Every combat tower defines:
+ * - Tracks A, B, C: 5-rank core stat upgrades (Damage, Attack Speed, Core Stat)
+ * - Dual Mutually Exclusive 5-Tier (`T1->T5`) Specialization Paths (`paths.A` vs `paths.B`),
+ *   diverging across Delivery Mechanic, Combat Role, Synergy Loop, and 2.5D Silhouette.
  */
 export const TOWER_DEFS: TowerDef[] = [
   {
@@ -17,6 +50,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'High-cadence twin rotary autocannon. Compact footprint packs tightly along bends.',
     archetype: 'kinetic',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.vulcan,
     footprintRadius: 16,
     ignoresLOS: false,
     unlockedByDefault: true,
@@ -51,7 +85,7 @@ export const TOWER_DEFS: TowerDef[] = [
         armorPierce: 0.22,
       },
     ],
-    tracks: {
+    tracks: withDualPaths('vulcan', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -73,40 +107,14 @@ export const TOWER_DEFS: TowerDef[] = [
         values: [145, 165, 188, 214, 242],
         upgradeCosts: [50, 130, 330, 820],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Armor Pierce',
-            shortTag: '+20% Armor Pierce',
-            description: 'Shots ignore +20% of enemy armor.',
-            cost: 120,
-          },
-          {
-            rank: 2,
-            name: 'Extra Shot Burst',
-            shortTag: '4th-Shot Double',
-            description: 'Fires an extra shot on every 4th attack.',
-            cost: 340,
-          },
-          {
-            rank: 3,
-            name: 'Pierce & Splash',
-            shortTag: '+35% Pierce · Splash',
-            description: 'Adds +35% armor pierce and splash damage every 3rd shot.',
-            cost: 860,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        "Pack tightly around inner lane bends where its compact r=16 footprint maximizes time-on-target.",
+        'Pack tightly around inner lane bends where its compact r=16 footprint maximizes time-on-target.',
       strength:
-        "High-cadence kinetic DPS that shreds fast Sprinters and finishes weakened packs cheaply.",
+        'High-cadence kinetic DPS that branches into a 6-barrel armor-shredding hose or piercing bleed cannon.',
       weakness:
-        "Reduced output against heavy armor until armor-piercing rounds or shred support are online.",
+        'Reduced base output against heavy armor until specialized into shredder rounds or sabot darts.',
     },
   },
   {
@@ -117,6 +125,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'Short-range thermal projector that incinerates dense packs inside chokepoints.',
     archetype: 'flamethrower',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.pyro,
     footprintRadius: 18,
     ignoresLOS: false,
     unlockedByDefault: true,
@@ -151,7 +160,7 @@ export const TOWER_DEFS: TowerDef[] = [
         armorPierce: 0.35,
       },
     ],
-    tracks: {
+    tracks: withDualPaths('pyro', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -174,40 +183,14 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [115, 128, 142, 156, 172],
         upgradeCosts: [65, 170, 430, 1080],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Wider Flame Cone',
-            shortTag: '+30% Cone Width',
-            description: 'Makes the flame cone 30% wider to hit more enemies.',
-            cost: 145,
-          },
-          {
-            rank: 2,
-            name: 'Stronger Longer Burn',
-            shortTag: '+50% Dur · +35% Burn',
-            description: 'Increases burn duration by 50% and burn damage by 35%.',
-            cost: 410,
-          },
-          {
-            rank: 3,
-            name: 'Burn Slow & Death Splash',
-            shortTag: '20% Slow · Fire Splash',
-            description: 'Slows burning enemies by 20% and splashes fire on kill.',
-            cost: 980,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        "Anchor directly at lane mouths or sharp U-turns so every zombie walks into the flame cone.",
+        'Anchor directly at lane mouths or sharp U-turns so every enemy walks into the thermal cone or flare zone.',
       strength:
-        "Ignites packs in its cone and refreshes lingering Burn DoT; upgrading Track A scales Burn DPS.",
+        'Ignites packs with scaling Burn DoT; branches into lingering Napalm tar pools or long-range Burn-detonating rockets.',
       weakness:
-        "Short reach requires forward positioning and clear line-of-sight past tall cover.",
+        'Base cone reach requires forward positioning and clear line-of-sight past tall cover.',
     },
   },
   {
@@ -218,6 +201,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'Water-only patrol corvette with medium-range twin rapid-fire naval cannons.',
     archetype: 'gunboat',
     placementType: 'water',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.gunboat,
     footprintRadius: 22,
     ignoresLOS: false,
     unlockedByDefault: true,
@@ -252,7 +236,7 @@ export const TOWER_DEFS: TowerDef[] = [
         armorPierce: 0.38,
       },
     ],
-    tracks: {
+    tracks: withDualPaths('gunboat', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -275,40 +259,14 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [0, 18, 28, 38, 48],
         upgradeCosts: [75, 195, 490, 1200],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Armor Pierce',
-            shortTag: '+20% Armor Pierce',
-            description: 'Every shot ignores +20% of enemy armor.',
-            cost: 160,
-          },
-          {
-            rank: 2,
-            name: 'Triple Shot',
-            shortTag: '3-Barrel Volley',
-            description: 'Adds a 3rd barrel to fire 3 shells per volley.',
-            cost: 440,
-          },
-          {
-            rank: 3,
-            name: 'Splash & Slow',
-            shortTag: '+20u Splash · 25% Slow',
-            description: 'Adds +20u splash radius and slows hit enemies by 25%.',
-            cost: 1050,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        "Deploy inside blue Water basins along river crossings to add firepower without using land space.",
+        'Deploy inside Water basins along river crossings to project naval firepower without using land tiles.',
       strength:
-        "Strong mid-range twin naval cannons with solid armor pierce and upgradeable shockwave splash.",
+        'Branches into a 6-gun chill-spray corvette or a cover-arcing dreadnought siege howitzer that plants shore mines.',
       weakness:
-        "Strictly restricted to Water tiles and blocked by tall cover between shore and road.",
+        'Restricted to Water tiles (base twin guns require clear LOS unless upgraded into Siege Destroyer).',
     },
   },
   {
@@ -319,6 +277,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'Built directly from empty BP Trap Slots on the map—no loadout slot needed. Tap a slot to build a Barricade Wall or trap branch.',
     archetype: 'barricade',
     placementType: 'barricade',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.barricade,
     footprintRadius: 18,
     ignoresLOS: true,
     unlockedByDefault: true,
@@ -334,11 +293,11 @@ export const TOWER_DEFS: TowerDef[] = [
     ],
     manual: {
       placementTip:
-        "Tap any empty BP Trap Slot directly on the map to build a solid Barricade Wall or specialize into Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon—no loadout slot required.",
+        'Tap any empty BP Trap Slot directly on the map to build a solid Barricade Wall or specialize into Spike Strip, Slime Strip, Turret Platform, or Spotlight Beacon—no loadout slot required.',
       strength:
-        "100% indestructible! Blueprints never block paths until activated, and Spike/Slime traps stay open with optional Lure upgrades to pull enemies in.",
+        '100% indestructible! Blueprints never block paths until activated, and Spike/Slime traps stay open with optional Lure upgrades to pull enemies in.',
       weakness:
-        "Cannot seal 100% of routes — at least one open path from every spawn to the base must remain when sealing a lane.",
+        'Cannot seal 100% of routes — at least one open path from every spawn to the base must remain when sealing a lane.',
     },
   },
   {
@@ -349,6 +308,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'Emits radial cryogenic shockwaves that chill and clump enemies together for AoE kills.',
     archetype: 'cryo',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.cryo,
     footprintRadius: 16,
     ignoresLOS: false,
     unlockedByDefault: false,
@@ -386,7 +346,7 @@ export const TOWER_DEFS: TowerDef[] = [
         slowDuration: 3.4,
       },
     ],
-    tracks: {
+    tracks: withDualPaths('cryo', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -409,40 +369,14 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [132, 146, 162, 178, 196],
         upgradeCosts: [70, 185, 465, 1150],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Armor Shred',
-            shortTag: '+15% Armor Shred',
-            description: 'Slowed enemies lose 15% of their armor.',
-            cost: 135,
-          },
-          {
-            rank: 2,
-            name: 'Freeze Stun',
-            shortTag: '0.35s Stun',
-            description: 'Each pulse stuns non-boss enemies for 0.35s.',
-            cost: 375,
-          },
-          {
-            rank: 3,
-            name: 'Longer Slow & Shred',
-            shortTag: '+28% Shred · +65% Dur',
-            description: 'Makes the slow last 65% longer and boosts armor shred to 28%.',
-            cost: 920,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        "Center near lane junctions so each radial pulse chills multiple intersecting routes at once.",
+        'Center near lane junctions for Blizzard storm fields or align down long straightaways for piercing Brittle Lances.',
       strength:
-        "Heavy AoE slow clumps runners and brutes tightly together, multiplying every area weapon nearby.",
+        'Branches into piercing Ice Lances that mark foes Brittle (+42% ally DMG) or a 360° Blizzard Spire with Gale pushback.',
       weakness:
-        "Modest direct pulse damage — needs kinetic or explosive follow-up to secure kills.",
+        'Modest base pulse damage — shines brightest when paired with kinetic, saw, or artillery finishers.',
     },
   },
   {
@@ -453,6 +387,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'Long-range electromagnetic lance aimed along a locked firing cone. Pierces armor & shreds plating (needs clear LOS).',
     archetype: 'railgun',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.railgun,
     footprintRadius: 20,
     ignoresLOS: false,
     railgunConeAngleRad: 0.54,
@@ -488,7 +423,7 @@ export const TOWER_DEFS: TowerDef[] = [
         pierceCount: 6,
       },
     ],
-    tracks: {
+    tracks: withDualPaths('railgun', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -511,40 +446,14 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [4.5, 5.4, 6.4, 7.6, 8.8],
         upgradeCosts: [90, 235, 590, 1460],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Range & Wider Cone',
-            shortTag: '+18% Range · +20% Cone',
-            description: 'Increases range by 18% and widens the aiming cone by 20%.',
-            cost: 195,
-          },
-          {
-            rank: 2,
-            name: 'Bonus Heavy Damage',
-            shortTag: '+30% vs Armored & Boss',
-            description: 'Deals +30% extra damage to Armored Brutes and Bosses.',
-            cost: 520,
-          },
-          {
-            rank: 3,
-            name: 'Max Pierce & Shred',
-            shortTag: '+2 Pierce · 100% Ignore',
-            description: 'Pierces 2 extra enemies, ignores 100% armor, and applies 60% shred.',
-            cost: 1240,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        "Lock its firing cone straight down the longest unobstructed road lane for maximum multi-target pierce.",
+        'Lock its firing cone straight down the longest unobstructed road lane for column pierce or boss implosions.',
       strength:
-        "Massive single-line armor pierce that cleaves Armored Brutes, Shielders, and Bosses.",
+        'Branches into a 20-pierce Ion-Wake column cutter or a Gravity-Implosion siege cannon that pulls packs inward.',
       weakness:
-        "Slow capacitor reload and locked cone angle require deliberate Stage-2 aiming with clear LOS.",
+        'Deliberate capacitor reload and locked cone angle require smart Stage-2 aiming with clear LOS.',
     },
   },
   {
@@ -552,9 +461,10 @@ export const TOWER_DEFS: TowerDef[] = [
     name: 'Mortar',
     shortRole: 'Targetable Artillery',
     description:
-      'Manual-target high-arc artillery that bombards any chosen map zone over Tall Obstacles with distance-scaled scatter (tight up close, wider at long range).',
+      'Manual-target high-arc artillery that bombards any chosen map zone over Tall Obstacles with distance-scaled scatter.',
     archetype: 'mortar',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.mortar,
     footprintRadius: 26,
     ignoresLOS: true,
     minRange: 72,
@@ -594,7 +504,7 @@ export const TOWER_DEFS: TowerDef[] = [
         armorPierce: 0.55,
       },
     ],
-    tracks: {
+    tracks: withDualPaths('mortar', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -617,40 +527,14 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [68, 76, 86, 98, 114],
         upgradeCosts: [85, 215, 540, 1340],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Bigger Splash & Stun',
-            shortTag: '+10% Splash · 0.70s Stun',
-            description: 'Increases splash radius by 10% and stuns hit enemies for 0.70s.',
-            cost: 175,
-          },
-          {
-            rank: 2,
-            name: 'Double Shell Volley',
-            shortTag: '2 Shells · 0.80s Stun',
-            description: 'Fires a 2nd shell at 55% damage and stuns for 0.80s.',
-            cost: 465,
-          },
-          {
-            rank: 3,
-            name: 'Better Accuracy & 2nd Shell',
-            shortTag: '-25% Scatter · 75% 2nd',
-            description: 'Reduces scatter by 25%, boosts 2nd shell to 75% damage, and stuns 1.05s.',
-            cost: 1120,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        "Tuck safely behind tall cover outside the 72u minimum range and lock aim onto key choke intersections.",
+        'Tuck safely behind tall cover outside the 72u minimum range and lock aim onto key choke intersections.',
       strength:
-        "Global map reach that arcs cleanly over tall cover with concussion stun and shrinking scatter.",
+        'Global cover-ignoring reach; branches into a 0-scatter Thermite Bunker-Buster or a 6-cell MLRS Minefield pod.',
       weakness:
-        "Slow shell travel time struggles against lone sprinters unless slowed or funneled first.",
+        'Shell flight time benefits greatly from Cryo, Blizzard, or Singularity clumps inside the target zone.',
     },
   },
   {
@@ -661,6 +545,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'High-voltage arc coil that chains lightning across tightly packed swarm enemies.',
     archetype: 'tesla',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.tesla,
     footprintRadius: 18,
     ignoresLOS: false,
     unlockedByDefault: false,
@@ -676,7 +561,7 @@ export const TOWER_DEFS: TowerDef[] = [
         fireRate: 1.35,
         upgradeCost: 110,
         armorPierce: 0.25,
-        pierceCount: 3,
+        pierceCount: 2,
       },
       {
         damage: 36,
@@ -695,7 +580,7 @@ export const TOWER_DEFS: TowerDef[] = [
         pierceCount: 6,
       },
     ],
-    tracks: {
+    tracks: withDualPaths('tesla', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -713,45 +598,19 @@ export const TOWER_DEFS: TowerDef[] = [
       coreStat: {
         id: 'coreStat',
         letter: 'C',
-        name: 'Chain Count & Range',
-        values: [3, 4, 4, 5, 6],
+        name: 'Chain Jumps & Range',
+        values: [2, 3, 4, 5, 6],
         secondaryValues: [150, 166, 182, 200, 220],
         upgradeCosts: [80, 205, 510, 1250],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Chain Reach & Pierce',
-            shortTag: '+25% Jump Reach · +15% Pierce',
-            description: 'Chain jumps reach 25% farther and ignore +15% armor.',
-            cost: 165,
-          },
-          {
-            rank: 2,
-            name: 'Chain Stun',
-            shortTag: '0.28s Stun',
-            description: 'Stuns the main target and first jump for 0.28s (non-boss).',
-            cost: 440,
-          },
-          {
-            rank: 3,
-            name: 'Double Chain · Full Damage',
-            shortTag: '2 Chains · No Falloff',
-            description: 'Fires 2 chains at once with no damage drop per jump.',
-            cost: 1060,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        "Place beside dense bends or choke hazards so lightning jumps cleanly across tightly packed swarms.",
+        'Place beside dense bends for multi-fork lightning chains or straight down roads for drifting Ball-Lightning orbs.',
       strength:
-        "High-voltage arcs bounce instantly between clustered enemies with zero travel time and late-tier stun.",
+        'Branches into a 3-fork zero-falloff Storm Chain Spire or a Ball-Lightning Pylon spawning Static Fields.',
       weakness:
-        "Loses efficiency against lone isolated targets without nearby enemies to chain into.",
+        'Chain-lightning branch prefers grouped squads, whereas Ball-Lightning prefers straight corridors.',
     },
   },
   {
@@ -762,6 +621,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'Pressurized bio-acid launcher that spits corrosive globs to melt heavy armor and damage clusters over time.',
     archetype: 'acid',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.acid,
     footprintRadius: 18,
     ignoresLOS: false,
     unlockedByDefault: false,
@@ -799,7 +659,7 @@ export const TOWER_DEFS: TowerDef[] = [
         armorPierce: 0.6,
       },
     ],
-    tracks: {
+    tracks: withDualPaths('acid', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -822,41 +682,14 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [44, 52, 60, 70, 80],
         upgradeCosts: [75, 195, 485, 1190],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Range & Acid Duration',
-            shortTag: '+20% Range · +25% Dur',
-            description: 'Increases range by 20% and acid damage duration by 25%.',
-            cost: 155,
-          },
-          {
-            rank: 2,
-            name: 'Bonus Damage Mark',
-            shortTag: '+15% Damage Taken',
-            description: 'Enemies hit take +15% more damage from all turrets.',
-            cost: 420,
-          },
-          {
-            rank: 3,
-            name: 'Death Acid Splash',
-            shortTag: '45u Splash · Max 3',
-            description:
-              'Primary acid targets burst once on death in a 45u radius (max 3 enemies, reduced acid & shred).',
-            cost: 1020,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        "Cover heavy-armor lanes to melt Brutes, Riot Shielders, and Bosses with corrosive splash.",
+        'Position near the front of heavy-armor lanes so every enemy gets shredded before hitting kinetic killzones.',
       strength:
-        "Armor-melting splash applies ongoing corrosive damage, Armor Shred, and bonus damage vulnerability.",
+        'Disables ERA caps; branches into healing-blocking Blight Death Ruptures or uncapped 68%-shred Caustic Mist Clouds.',
       weakness:
-        "Moderate projectile speed — performs best against slowed groups and chunky fronts.",
+        'Moderate glob flight speed — pairs best with slowing zones and direct-damage finishers.',
     },
   },
   {
@@ -867,6 +700,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'Non-damaging tactical relay that amplifies range and fire rate of every nearby allied turret.',
     archetype: 'radar',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.radar,
     footprintRadius: 18,
     ignoresLOS: true,
     unlockedByDefault: false,
@@ -880,7 +714,7 @@ export const TOWER_DEFS: TowerDef[] = [
       { damage: 0, range: 175, fireRate: 0, upgradeCost: 165 },
       { damage: 0, range: 215, fireRate: 0, upgradeCost: 240 },
     ],
-    tracks: {
+    tracks: withDualPaths('radar', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -902,40 +736,14 @@ export const TOWER_DEFS: TowerDef[] = [
         values: [140, 168, 198, 232, 270],
         upgradeCosts: [75, 195, 485, 1180],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Buff Damage',
-            shortTag: '+10% Allied Damage',
-            description: 'Nearby turrets deal +10% more damage.',
-            cost: 180,
-          },
-          {
-            rank: 2,
-            name: 'Buff Armor Pierce',
-            shortTag: '+15% Allied Pierce',
-            description: 'Nearby turrets ignore +15% more armor.',
-            cost: 470,
-          },
-          {
-            rank: 3,
-            name: 'Stronger Buffs',
-            shortTag: '+22% Damage · +20% Pierce',
-            description: 'Nearby turrets gain +22% damage and +20% armor pierce.',
-            cost: 1120,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        "Centralize inside your main turret cluster so its aura links to as many damage dealers as possible.",
+        'Centralize inside your main turret cluster so its non-stacking aura links to as many turrets as possible.',
       strength:
-        "Amplifies range, fire rate, and (with upgrades) damage and armor pierce of every nearby turret.",
+        'Branches into a Laser Target-Painter (+40% mark DMG & unburrow) or an Overclock & Salvage Relay (+ROF surges & kill cash).',
       weakness:
-        "Deals zero damage on its own — only worth building when surrounded by active combat turrets.",
+        'Deals zero direct damage — always surround with active combat turrets.',
     },
   },
   {
@@ -943,9 +751,10 @@ export const TOWER_DEFS: TowerDef[] = [
     name: 'Flak',
     shortRole: 'Boss Shredder',
     description:
-      'Heavy rapid-fire shredder autocannon that locks onto single targets and ramps up damage against heavy enemies and bosses.',
+      'Heavy rapid-fire shredder autocannon that locks onto targets and ramps up ferocious sustained firepower.',
     archetype: 'flak',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.flak,
     footprintRadius: 20,
     ignoresLOS: false,
     unlockedByDefault: false,
@@ -980,7 +789,7 @@ export const TOWER_DEFS: TowerDef[] = [
         armorPierce: 0.45,
       },
     ],
-    tracks: {
+    tracks: withDualPaths('flak', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -1003,44 +812,18 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [175, 192, 210, 230, 252],
         upgradeCosts: [85, 220, 545, 1350],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Armor Pierce & Faster Ramp',
-            shortTag: '+25% Pierce · Faster Ramp',
-            description: 'Ignores +25% armor and ramps up damage faster on consecutive hits.',
-            cost: 185,
-          },
-          {
-            rank: 2,
-            name: 'Bonus Boss Damage',
-            shortTag: '+30% vs Armored & Boss',
-            description: 'Deals +30% extra damage to armored enemies and bosses.',
-            cost: 490,
-          },
-          {
-            rank: 3,
-            name: 'Crit & Armor Shred',
-            shortTag: '5th-Shot Crit · 25% Shred',
-            description: 'At max ramp, every 5th shot deals +50% damage and shreds 25% armor.',
-            cost: 1180,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        "Set priority to Armored or Strongest and give it long sightlines on boss and Brute lanes.",
+        'Set priority to Armored/Strongest for Autocannon Executioner, or First/Densest for Shrapnel Barrage.',
       strength:
-        "Single-target rapid-fire ramp-up shreds tough enemies and bosses faster the longer it stays locked on.",
+        'Branches into a hyper-spooling Boss Executioner Gatling or a 6-barrel Shrapnel Shotgun wall that knocks packs back.',
       weakness:
-        "Resets its damage ramp when switching targets — pair with swarm-clearing weapons for trash waves.",
+        'Executioner branch resets ramp when switching targets; Shrapnel branch trades boss crits for wide crowd pushback.',
     },
   },
   // -------------------------------------------------------------------------
-  // 6 ESCALATION TURRETS (v0.15.0-alpha)
+  // 6 ESCALATION TURRETS
   // -------------------------------------------------------------------------
   {
     id: 'marksman',
@@ -1050,6 +833,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'Long-range designated marksman rifle built to pick off Signal Jammers, Field Medics, and weakened elites.',
     archetype: 'marksman',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.marksman,
     footprintRadius: 18,
     ignoresLOS: false,
     unlockedByDefault: false,
@@ -1063,7 +847,7 @@ export const TOWER_DEFS: TowerDef[] = [
       { damage: 146, range: 318, fireRate: 0.85, upgradeCost: 150, projectileSpeed: 1060, armorPierce: 0.55 },
       { damage: 232, range: 348, fireRate: 1.0, upgradeCost: 220, projectileSpeed: 1140, armorPierce: 0.65 },
     ],
-    tracks: {
+    tracks: withDualPaths('marksman', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -1081,45 +865,19 @@ export const TOWER_DEFS: TowerDef[] = [
       coreStat: {
         id: 'coreStat',
         letter: 'C',
-        name: 'Range & Crit Bonus',
+        name: 'Range & 3rd-Shot Crit',
         values: [290, 318, 348, 378, 410],
         secondaryValues: [25, 35, 45, 55, 70],
         upgradeCosts: [75, 195, 490, 1200],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Armor Pierce',
-            shortTag: '+25% Armor Pierce',
-            description: 'High-velocity rounds ignore +25% more armor.',
-            cost: 165,
-          },
-          {
-            rank: 2,
-            name: 'Priority Execute',
-            shortTag: '+40% Supports & <35% HP',
-            description: 'Deals +40% bonus damage to supports and low-HP targets.',
-            cost: 440,
-          },
-          {
-            rank: 3,
-            name: 'Headshot Mark',
-            shortTag: '+20% Mark · 100% Pierce',
-            description: 'Ignores all armor and marks targets for +20% incoming damage.',
-            cost: 1080,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        'Anchor on elevated back-row tiles with long sightlines to snipe supports before they reach your kill zone.',
+        'Anchor on elevated back-row tiles with long sightlines to snipe or silence enemy supports early.',
       strength:
-        'Extreme single-target range and 3rd-shot crits eliminate Field Medics, Signal Jammers, and low-HP threats.',
+        'Branches into a Deadeye Assassin with kill-reload resets or an 8-bounce Ricochet Bola Carbine that cripples & silences.',
       weakness:
-        'Slow reload struggles against dense swarms and can be blunted by Reactive Breacher ERA without Shred or Acid.',
+        'Needs clear line-of-sight and benefits from Armor Shred or Acid against Reactive Breacher ERA plating.',
     },
   },
   {
@@ -1130,6 +888,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'Continuous solar-thermal laser that ramps damage over time and bypasses Reactive Breacher ERA hit caps.',
     archetype: 'helios',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.helios,
     footprintRadius: 20,
     ignoresLOS: false,
     unlockedByDefault: false,
@@ -1143,7 +902,7 @@ export const TOWER_DEFS: TowerDef[] = [
       { damage: 21, range: 204, fireRate: 6.8, upgradeCost: 175, armorPierce: 0.45 },
       { damage: 33, range: 224, fireRate: 7.7, upgradeCost: 255, armorPierce: 0.55 },
     ],
-    tracks: {
+    tracks: withDualPaths('helios', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -1166,40 +925,14 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [185, 204, 224, 246, 270],
         upgradeCosts: [90, 230, 575, 1420],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Solar Melt',
-            shortTag: '+20% Pierce · Burn',
-            description: 'Ignores +20% armor and ignites beam targets with Burn.',
-            cost: 190,
-          },
-          {
-            rank: 2,
-            name: 'Fast Focus',
-            shortTag: '2x Ramp Speed',
-            description: 'Reaches maximum thermal beam output twice as fast.',
-            cost: 500,
-          },
-          {
-            rank: 3,
-            name: 'Prismatic Split',
-            shortTag: '2nd Beam (55% DMG)',
-            description: 'Splits a secondary thermal beam at 55% damage onto a nearby foe.',
-            cost: 1200,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        'Place beside slow zones or straight kill corridors so its continuous laser stays locked without resetting heat.',
+        'Place beside slow zones or straight kill corridors so its continuous solar laser stays locked onto targets.',
       strength:
-        'Continuous beam ticks bypass Reactive Breacher ERA hit caps and ramp aggressively against Bosses and heavies.',
+        'Bypasses ERA caps; branches into a fire-resist-piercing Solar Flare Lance or a 6-beam Dazzle Prismatic Refractor.',
       weakness:
-        'Resets heat ramp when switching targets — pair with Cryo or Thumper to hold tough targets in sight.',
+        'Solar Lance resets heat ramp when switching targets — pair with Cryo or Thumper to hold bosses in view.',
     },
   },
   {
@@ -1207,9 +940,10 @@ export const TOWER_DEFS: TowerDef[] = [
     name: 'Ripper',
     shortRole: 'Ricochet Saw',
     description:
-      'Industrial sawblade launcher whose spinning discs ricochet up to 3+ times between tightly packed swarm enemies.',
+      'Industrial sawblade launcher whose spinning discs ricochet across tightly packed swarm enemies (+20% DMG vs slowed).',
     archetype: 'ripper',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.ripper,
     footprintRadius: 18,
     ignoresLOS: false,
     unlockedByDefault: false,
@@ -1223,7 +957,7 @@ export const TOWER_DEFS: TowerDef[] = [
       { damage: 44, range: 172, fireRate: 1.75, upgradeCost: 130, projectileSpeed: 580, armorPierce: 0.25, pierceCount: 4 },
       { damage: 68, range: 190, fireRate: 2.1, upgradeCost: 195, projectileSpeed: 620, armorPierce: 0.35, pierceCount: 5 },
     ],
-    tracks: {
+    tracks: withDualPaths('ripper', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -1242,44 +976,18 @@ export const TOWER_DEFS: TowerDef[] = [
         id: 'coreStat',
         letter: 'C',
         name: 'Bounces & Range',
-        values: [3, 4, 4, 5, 6],
+        values: [3, 4, 5, 6, 7],
         secondaryValues: [155, 172, 190, 210, 232],
         upgradeCosts: [75, 190, 480, 1180],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Serrated Bleed',
-            shortTag: '+20% Pierce · +10% Vuln',
-            description: 'Blades ignore +20% armor and make hit enemies take +10% damage.',
-            cost: 145,
-          },
-          {
-            rank: 2,
-            name: 'Wide Ricochet',
-            shortTag: '+35% Bounce · No Drop',
-            description: 'Bounces reach 35% farther and deal full damage on every hit.',
-            cost: 395,
-          },
-          {
-            rank: 3,
-            name: 'Twin Sawblades',
-            shortTag: '2 Blades per Volley',
-            description: 'Launches two spinning sawblades per attack at nearby packs.',
-            cost: 960,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        'Position at tight bends and behind Slime Strips so every launched sawblade chains cleanly through dense squads.',
+        'Position at tight bends and behind Slime Strips or Cryo zones to trigger its bonus damage against slowed enemies.',
       strength:
-        'Cheap mid-game ricochet damage that shreds Brood Mites, Shamblers, and clustered light units.',
+        'Branches into a 4-blade bleeding Pinball Buzzsaw or hovering Vortex Grinder Chakrams that shred choke-point armor.',
       weakness:
-        'Drops efficiency against a lone isolated heavy target without nearby enemies to bounce into.',
+        'Pinball branch thrives on multi-target packs, while Vortex Grinder excels at stationary choke points.',
     },
   },
   {
@@ -1287,9 +995,10 @@ export const TOWER_DEFS: TowerDef[] = [
     name: 'Torpedo Barge',
     shortRole: 'Heavy Naval AoE',
     description:
-      'Water-only heavy artillery barge that fires high-explosive torpedo salvos with armor-cracking splash.',
+      'Water-only heavy artillery barge that fires high-explosive naval warheads with armor-cracking splash.',
     archetype: 'torpedo_barge',
     placementType: 'water',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.torpedo_barge,
     footprintRadius: 24,
     ignoresLOS: false,
     unlockedByDefault: false,
@@ -1303,7 +1012,7 @@ export const TOWER_DEFS: TowerDef[] = [
       { damage: 124, range: 250, fireRate: 1.02, upgradeCost: 165, splashRadius: 66, projectileSpeed: 420, armorPierce: 0.45 },
       { damage: 196, range: 276, fireRate: 1.22, upgradeCost: 235, splashRadius: 76, projectileSpeed: 455, armorPierce: 0.55 },
     ],
-    tracks: {
+    tracks: withDualPaths('torpedo_barge', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -1326,40 +1035,14 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [56, 66, 76, 88, 102],
         upgradeCosts: [80, 210, 525, 1300],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Armor Shred Warhead',
-            shortTag: '+22% Armor Shred',
-            description: 'Blast hits strip 22% armor for 4.0s to soften heavy waves.',
-            cost: 175,
-          },
-          {
-            rank: 2,
-            name: 'Twin Torpedo Salvo',
-            shortTag: '2 Torpedoes (65% 2nd)',
-            description: 'Fires a second torpedo dealing 65% splash damage.',
-            cost: 465,
-          },
-          {
-            rank: 3,
-            name: 'Depth-Charge Stun',
-            shortTag: '0.65s Stun · +25% Heavy',
-            description: 'Stuns non-bosses for 0.65s and deals +25% to Armored & Bosses.',
-            cost: 1120,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        'Deploy inside canals and coastal basins to rain heavy AoE shells along shoreline choke points.',
+        'Deploy inside canals and coastal basins to rain homing VLS missiles or Whirlpool depth-charges onto shore lanes.',
       strength:
-        'High-impact water-based splash with upgradeable Armor Shred that saves valuable land placement tiles.',
+        'Branches into a 6-cell Seeker Missile Cruiser or a Maelstrom Depth-Miner creating whirlpools with tidal pull-back.',
       weakness:
-        'Restricted strictly to Water tiles and blocked by tall cover between shore and road.',
+        'Restricted strictly to Water tiles and requires clear line-of-sight past tall shore cover.',
     },
   },
   {
@@ -1370,6 +1053,7 @@ export const TOWER_DEFS: TowerDef[] = [
       'Seismic pile-driver emitting radial ground tremors that unburrow Tunnel Burrowers and stun nearby squads.',
     archetype: 'thumper',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.thumper,
     footprintRadius: 20,
     ignoresLOS: true,
     unlockedByDefault: false,
@@ -1383,7 +1067,7 @@ export const TOWER_DEFS: TowerDef[] = [
       { damage: 54, range: 162, fireRate: 0.92, upgradeCost: 145, splashRadius: 162, armorPierce: 0.28 },
       { damage: 86, range: 180, fireRate: 1.08, upgradeCost: 210, splashRadius: 180, armorPierce: 0.36 },
     ],
-    tracks: {
+    tracks: withDualPaths('thumper', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -1406,40 +1090,14 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [0.35, 0.45, 0.55, 0.68, 0.82],
         upgradeCosts: [80, 205, 510, 1260],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Tremor Slow',
-            shortTag: '30% Slow · 2.5s',
-            description: 'Ground shockwaves slow hit enemies by 30% for 2.5s.',
-            cost: 155,
-          },
-          {
-            rank: 2,
-            name: 'Fault-Line Fracture',
-            shortTag: '+20% Armor Shred',
-            description: 'Tremors crack enemy plating for 20% Armor Shred.',
-            cost: 415,
-          },
-          {
-            rank: 3,
-            name: 'Aftershock Slam',
-            shortTag: '2nd Pulse (60% DMG)',
-            description: 'Triggers an echoing aftershock dealing 60% extra damage.',
-            cost: 1000,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
         'Center near lane junctions where Tunnel Burrowers dive underground so tremors yank them straight back up.',
       strength:
-        'Unburrows stealth Tunnel Burrowers with a long stun, ignores cover LOS, and slams entire crowds at once.',
+        'Ignores cover LOS; branches into delayed Tectonic Aftershocks with knockback or persistent Magma-Fissure road zones.',
       weakness:
-        'Slow cycle speed and moderate direct damage — pair with Vulcan or Ripper to finish stunned targets.',
+        'Radial range requires forward placement close to active road bends.',
     },
   },
   {
@@ -1447,9 +1105,10 @@ export const TOWER_DEFS: TowerDef[] = [
     name: 'EMP Disruptor',
     shortRole: 'Shield & Silence',
     description:
-      'Pulse emitter dealing 3.5x damage to Bio-Shields while silencing Signal Jammers, Medics, and Siphon Leeches.',
+      'Pulse emitter dealing 3.5x damage to Bio-Shields while silencing Signal Jammers, Medics, Leeches, and Boss abilities.',
     archetype: 'emp',
     placementType: 'land',
+    baseBarrelCount: TOWER_BASE_BARREL_COUNTS.emp,
     footprintRadius: 18,
     ignoresLOS: true,
     unlockedByDefault: false,
@@ -1463,7 +1122,7 @@ export const TOWER_DEFS: TowerDef[] = [
       { damage: 42, range: 182, fireRate: 1.0, upgradeCost: 170, splashRadius: 182, armorPierce: 0.45 },
       { damage: 66, range: 200, fireRate: 1.18, upgradeCost: 245, splashRadius: 200, armorPierce: 0.55 },
     ],
-    tracks: {
+    tracks: withDualPaths('emp', {
       damage: {
         id: 'damage',
         letter: 'A',
@@ -1486,40 +1145,14 @@ export const TOWER_DEFS: TowerDef[] = [
         secondaryValues: [165, 182, 200, 220, 242],
         upgradeCosts: [85, 225, 560, 1380],
       },
-      uniquePerk: {
-        name: 'Special Upgrades',
-        tiers: [
-          {
-            rank: 1,
-            name: 'Shield Breaker',
-            shortTag: '4.5x vs Bio-Shields',
-            description: 'EMP pulses deal 4.5x bonus damage to active Bio-Shields.',
-            cost: 180,
-          },
-          {
-            rank: 2,
-            name: 'System Overload',
-            shortTag: '+18% Damage Taken',
-            description: 'Silenced enemies take +18% more damage from all turrets.',
-            cost: 480,
-          },
-          {
-            rank: 3,
-            name: 'Arc Discharge',
-            shortTag: '0.45s Shield-Break Stun',
-            description: 'Shattering a Bio-Shield stuns the target for 0.45s.',
-            cost: 1160,
-          },
-        ],
-      },
-    },
+    }),
     manual: {
       placementTip:
-        'Cover your main Radar cluster and boss lane so EMP bursts disable Signal Jammers and strip Bio-Shields early.',
+        'Cover your main turret cluster and boss lane to silence enemy abilities and shatter Bio-Shields instantly.',
       strength:
-        'Deals 3.5x damage to Bio-Shields and silences enemy active abilities across a wide cover-ignoring radius.',
+        'Branches into an 8.5x Shield-Breaker Stun Nova with 16 chain arcs or long-range Stasis Domes that disable Jammers.',
       weakness:
-        'Lower raw DPS against unshielded swarms — rely on damage dealers to finish silenced targets.',
+        'Focused on control, shield break, and vulnerability — pair with high-DPS turrets to capitalize on silenced packs.',
     },
   },
 ];

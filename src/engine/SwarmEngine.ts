@@ -78,6 +78,7 @@ import {
   GLOBAL_BUFF_STACK_CAP,
   SIGNAL_JAMMER_BONUS_PENALTY,
   applySignalJammerToBuffBonus,
+  clampDisplacementToEdgeProgress,
   clampExternalBuffMultipliers,
   computeBroodCarrierMiteCount,
   computeEffectiveBurnDps,
@@ -145,6 +146,7 @@ import {
   EnemyPool,
   FLOATING_TEXT_COLORS,
   FloatingTextPool,
+  HazardZonePool,
   PARTICLE_CASING,
   PARTICLE_CHIP,
   PARTICLE_FLAME,
@@ -158,13 +160,18 @@ import {
   PROJ_CRYO_RING,
   PROJ_EMP_RING,
   PROJ_FLAK,
+  PROJ_FLECHETTE,
   PROJ_HELIOS_BEAM,
+  PROJ_ICE_LANCE,
   PROJ_LIGHTNING,
   PROJ_MORTAR,
   PROJ_NAVAL_BULLET,
+  PROJ_NULL_SPHERE,
+  PROJ_PLASMA_ORB,
   PROJ_RAIL,
   PROJ_RIPPER,
   PROJ_SNIPER,
+  PROJ_THERMOBARIC,
   PROJ_THUMPER_RING,
   PROJ_TORPEDO,
   ParticlePool,
@@ -227,11 +234,13 @@ import {
   validateMortarTargetPoint,
 } from './towerAiming';
 import {
+  TurretMuzzlePoint,
   TurretVisualRuntime,
   clearTowerStampCache,
   createDefaultTurretVisualRuntime,
   getRegisteredTurretSpritePack,
   getTowerMuzzleTipDist,
+  getTowerMuzzleWorldPositions,
   quantizeDprBucket,
   renderEmptyTrapPad25D,
   renderLaneSlimeStrip25D,
@@ -240,11 +249,6 @@ import {
   stepTurretVisualState,
 } from './towerRenderer';
 import {
-  computeSellRefund,
-  computeTowerCloneCost,
-  countPurchasedTrackUpgrades,
-  createDefaultTrackRanks,
-  getCheapestAvailableTrackCost,
   ACID_BURST_MAX_CHAIN_DEPTH,
   ACID_BURST_MAX_TARGETS,
   ACID_BURST_RADIUS,
@@ -256,8 +260,16 @@ import {
   ACID_SPLASH_SECONDARY_SHRED_DUR_MULT,
   ACID_SPLASH_SECONDARY_SHRED_MULT,
   ACID_SPLASH_SECONDARY_VULN_MULT,
+  ResolvedTowerCombatStats,
+  applyTrackUpgradeRank,
   canTriggerAcidDeathBurst,
   computeAcidBurstPayload,
+  computeSellRefund,
+  computeTowerCloneCost,
+  countPurchasedTrackUpgrades,
+  createDefaultTrackRanks,
+  getActivePathId,
+  getCheapestAvailableTrackCost,
   getMaxTrackUpgrades,
   getNextTrackUpgradeCost,
   normalizeTrackRanks,
@@ -265,6 +277,10 @@ import {
   resolveTowerCombatStats,
 } from './towerTracks';
 import { applyTrayDragThumbOffset } from './trayGesture';
+import {
+  drawHazardZone,
+  drawMultiBarrelMuzzleFlashes,
+} from './turretVfxRenderer';
 import {
   UndoActionEntry,
   popUndoAction,
@@ -316,6 +332,25 @@ interface PlacedTower {
   visual?: TurretVisualRuntime;
   /** Tracks last processed shotCounter for visual recoil/heat/casing triggers. */
   lastVisualShotCounter?: number;
+  /** Bitmask of physical muzzles fired on the most recent shot (0xffff = full volley). */
+  activeMuzzleMask?: number;
+  /** Scheduled real delayed seismic aftershocks (Thumper Path A & Mortar Path A T5). */
+  aftershocksRemaining?: number;
+  aftershockTimer?: number;
+  aftershockDamage?: number;
+  aftershockRadius?: number;
+  aftershockX?: number;
+  aftershockY?: number;
+  /** Scheduled Twin-Pulse Echo Beam (Railgun Path A T4-T5). */
+  echoTimer?: number;
+  echoAngle?: number;
+  echoDamage?: number;
+  /** Radar Support Relay active scan, overclock surge & bounded wave-bounty tracking. */
+  radarScanTimer?: number;
+  radarSurgeCycleTimer?: number;
+  radarSurgeActiveTimer?: number;
+  radarWaveBountyEarned?: number;
+  radarBountyWaveIdx?: number;
 }
 
 interface ActiveSpawnStream {
@@ -421,10 +456,13 @@ export class SwarmEngine {
   // Pre-allocated zero-GC simulation pools & spatial hash
   private readonly enemies = new EnemyPool(ENEMY_POOL_CAPACITY);
   private readonly projectiles = new ProjectilePool();
+  private readonly hazardZones = new HazardZonePool();
   private readonly particles = new ParticlePool();
   private readonly floatingTexts = new FloatingTextPool();
   private readonly spatialGrid = new SpatialHashGrid(ENEMY_POOL_CAPACITY, 50);
   private readonly queryBuf = new Int32Array(512);
+  private readonly muzzleBuf: TurretMuzzlePoint[] = [];
+  private readonly chainVisitedBuf = new Int32Array(32);
 
   // Offscreen static terrain cache + 1:1 viewport backdrop cache (background + grid + terrain)
   private terrainCache: HTMLCanvasElement | null = null;
@@ -473,9 +511,9 @@ export class SwarmEngine {
   private blockedEdgeIds = new Set<string>();
   private placedTowers: PlacedTower[] = [];
   private nextTowerInstanceId = 1;
-  // Zero-GC scratch buffers for ordered near-to-far Railgun pierce resolution
-  private readonly railHitIdx = new Int32Array(16);
-  private readonly railHitProj = new Float32Array(16);
+  // Zero-GC scratch buffers for ordered near-to-far Railgun pierce resolution (up to 32 column hits)
+  private readonly railHitIdx = new Int32Array(32);
+  private readonly railHitProj = new Float32Array(32);
 
   // Economy, wave, and Biomass state
   private cash = 220;
@@ -771,6 +809,7 @@ export class SwarmEngine {
     this.blockedEdgeIds.clear();
     this.enemies.reset();
     this.projectiles.reset();
+    this.hazardZones.reset();
     this.particles.reset();
     this.floatingTexts.reset();
     this.spatialGrid.clear();
@@ -2313,8 +2352,25 @@ export class SwarmEngine {
         const st = this.findTowerByInstanceId(entry.towerInstanceId);
         if (!st) continue; // Sold/removed — skip safely
         st.trackRanks = normalizeTrackRanks(st.trackRanks);
-        if (st.trackRanks[entry.trackId] <= entry.prevRank) continue;
-        st.trackRanks[entry.trackId] = entry.prevRank;
+        const trackId = entry.trackId;
+        const isPathUpgrade =
+          trackId === 'pathA' ||
+          trackId === 'pathB' ||
+          trackId === 'uniquePerk';
+        if (isPathUpgrade) {
+          if (st.trackRanks.uniquePerk <= entry.prevRank) continue;
+          st.trackRanks = normalizeTrackRanks({
+            ...st.trackRanks,
+            uniquePerk: entry.prevRank,
+            perkPath:
+              entry.prevRank <= 0
+                ? null
+                : entry.prevPerkPath ?? st.trackRanks.perkPath ?? 'A',
+          });
+        } else {
+          if (st.trackRanks[trackId] <= entry.prevRank) continue;
+          st.trackRanks[trackId] = entry.prevRank;
+        }
         st.totalInvested = Math.max(0, st.totalInvested - entry.cost);
         this.cash += entry.cost;
         this.previewUpgradeTrack = null;
@@ -3504,10 +3560,15 @@ export class SwarmEngine {
       return false;
     }
 
-    const prevRank = st.trackRanks[trackId];
+    const isPathUpgrade =
+      trackId === 'pathA' || trackId === 'pathB' || trackId === 'uniquePerk';
+    const prevRank = isPathUpgrade
+      ? st.trackRanks.uniquePerk
+      : st.trackRanks[trackId];
+    const prevPerkPath = st.trackRanks.perkPath ?? null;
     const prevTotalInvested = st.totalInvested;
     this.cash -= cost;
-    st.trackRanks[trackId] += 1;
+    st.trackRanks = applyTrackUpgradeRank(st.trackRanks, trackId);
     st.totalInvested += cost;
     this.recordUndoAction({
       kind: 'upgrade_track',
@@ -3516,10 +3577,11 @@ export class SwarmEngine {
       cost,
       trackId,
       prevRank,
+      prevPerkPath,
       prevTotalInvested,
     });
     this.previewUpgradeTrack = null;
-    this.spawnBuildSparks(st.x, st.y, trackId === 'uniquePerk' ? 0 : 6, 14);
+    this.spawnBuildSparks(st.x, st.y, isPathUpgrade ? 0 : 6, 14);
     this.audio.unlockFromGesture();
     this.audio.playUpgrade();
     this.haptics.upgradeConfirm();
@@ -4110,6 +4172,25 @@ export class SwarmEngine {
       const idx = pool.activeList[k];
       if (pool.koTimer[idx] > 0 || pool.type[idx] !== jamCode) continue;
       if (pool.stunTimer[idx] > 0 || pool.empSilenceTimer[idx] > 0) continue;
+      // EMP Path B Null-Dome shuts down Signal Jammers trapped inside the dome
+      let domeDisabled = false;
+      if (this.hazardZones.activeCount > 0) {
+        for (let z = 0; z < this.hazardZones.capacity; z++) {
+          if (
+            this.hazardZones.active[z] === 1 &&
+            this.hazardZones.disablesJammers[z] === 1
+          ) {
+            const zdx = pool.x[idx] - this.hazardZones.x[z];
+            const zdy = pool.y[idx] - this.hazardZones.y[z];
+            const zr = this.hazardZones.radius[z];
+            if (zdx * zdx + zdy * zdy <= zr * zr) {
+              domeDisabled = true;
+              break;
+            }
+          }
+        }
+      }
+      if (domeDisabled) continue;
       const def = ENEMY_BY_CODE[jamCode];
       const jamR = def?.jamRadius ?? 135;
       const dx = x - pool.x[idx];
@@ -4158,6 +4239,7 @@ export class SwarmEngine {
     let bestRadarRof = 0;
     let bestRadarDmg = 0;
     let bestRadarPierce = 0;
+    let bestJammerShield = 0;
     for (let i = 0; i < this.placedTowers.length; i++) {
       const other = this.placedTowers[i];
       if (other.instanceId === excludeInstanceId || other.barricadeSlotId !== null) continue;
@@ -4168,10 +4250,18 @@ export class SwarmEngine {
       const dy = y - other.y;
       if (dx * dx + dy * dy <= oStats.range * oStats.range) {
         radarLinked = true;
+        const surgeRof =
+          (other.radarSurgeActiveTimer ?? 0) > 0
+            ? oStats.radarSurgeRofBonusPct
+            : 0;
+        const totalRadarRof = oStats.radarFireRateBonusPct + surgeRof;
         if (oStats.radarRangeBonusPct > bestRadarRange) bestRadarRange = oStats.radarRangeBonusPct;
-        if (oStats.radarFireRateBonusPct > bestRadarRof) bestRadarRof = oStats.radarFireRateBonusPct;
+        if (totalRadarRof > bestRadarRof) bestRadarRof = totalRadarRof;
         if (oStats.radarDamageBonusPct > bestRadarDmg) bestRadarDmg = oStats.radarDamageBonusPct;
         if (oStats.radarArmorPierceBonus > bestRadarPierce) bestRadarPierce = oStats.radarArmorPierceBonus;
+        if (oStats.radarJammerShieldFrac > bestJammerShield) {
+          bestJammerShield = oStats.radarJammerShieldFrac;
+        }
       }
     }
 
@@ -4180,14 +4270,24 @@ export class SwarmEngine {
     damagePct += bestRadarDmg;
     armorPierceBonus += bestRadarPierce;
 
-    const signalJammed = (rangePct > 0 || fireRatePct > 0 || damagePct > 0 || armorPierceBonus > 0)
-      ? this.isPositionSignalJammed(x, y)
-      : false;
+    const signalJammed =
+      rangePct > 0 || fireRatePct > 0 || damagePct > 0 || armorPierceBonus > 0
+        ? this.isPositionSignalJammed(x, y)
+        : false;
     const jamPenalty = this.modifiers.relicJammerPenalty ?? SIGNAL_JAMMER_BONUS_PENALTY;
-    const rawRangeMult = 1 + applySignalJammerToBuffBonus(rangePct, signalJammed, jamPenalty) / 100;
-    const rawDmgMult = 1 + applySignalJammerToBuffBonus(damagePct, signalJammed, jamPenalty) / 100;
-    const rawRofMult = 1 + applySignalJammerToBuffBonus(fireRatePct, signalJammed, jamPenalty) / 100;
-    const effArmorPierce = signalJammed ? armorPierceBonus * (1 - jamPenalty) : armorPierceBonus;
+    const rawRangeMult =
+      1 +
+      applySignalJammerToBuffBonus(rangePct, signalJammed, jamPenalty, bestJammerShield) / 100;
+    const rawDmgMult =
+      1 +
+      applySignalJammerToBuffBonus(damagePct, signalJammed, jamPenalty, bestJammerShield) / 100;
+    const rawRofMult =
+      1 +
+      applySignalJammerToBuffBonus(fireRatePct, signalJammed, jamPenalty, bestJammerShield) / 100;
+    const effPenalty = jamPenalty * (1 - Math.max(0, Math.min(1, bestJammerShield)));
+    const effArmorPierce = signalJammed
+      ? armorPierceBonus * (1 - effPenalty)
+      : armorPierceBonus;
 
     const buffCap =
       towerId && this.modifiers.relicOverwatchTowerId === towerId
@@ -4276,6 +4376,7 @@ export class SwarmEngine {
     const { width: mapW, height: mapH } = getLevelDimensions(level);
     this.enemies.reset();
     this.projectiles.reset();
+    this.hazardZones.reset();
     this.particles.reset();
     this.floatingTexts.reset();
     this.spatialGrid.resize(mapW, mapH);
@@ -4928,6 +5029,7 @@ export class SwarmEngine {
     this.stepTurrets(dt);
     this.stepTurretVisuals(dt);
     this.stepProjectiles(dt);
+    this.stepHazardZones(dt);
     this.stepParticles(dt);
 
     if (this.enemies.aliveCount > this.peakSwarm) {
@@ -5229,7 +5331,11 @@ export class SwarmEngine {
           pool.burnDps[idx] = 0;
         }
         if (dps > 0 && burnDt > 0) {
-          this.applyDamageToEnemy(idx, dps * burnDt, 1, null, {
+          const burnSrc =
+            pool.dotSourceTowerId[idx] > 0
+              ? this.findTowerByInstanceId(pool.dotSourceTowerId[idx])
+              : null;
+          this.applyDamageToEnemy(idx, dps * burnDt, 1, burnSrc, {
             isBurnTick: true,
             isFireDamage: true,
             isAoE: true,
@@ -5266,6 +5372,12 @@ export class SwarmEngine {
 
       if (pool.empSilenceTimer[idx] > 0) {
         pool.empSilenceTimer[idx] = Math.max(0, pool.empSilenceTimer[idx] - dt);
+      }
+      if (pool.healBlockTimer[idx] > 0) {
+        pool.healBlockTimer[idx] = Math.max(0, pool.healBlockTimer[idx] - dt);
+      }
+      if (pool.displacementCd[idx] > 0) {
+        pool.displacementCd[idx] = Math.max(0, pool.displacementCd[idx] - dt);
       }
 
       if (pool.type[idx] === ENEMY_TYPE_CODE.tunnel_burrower && pool.stunTimer[idx] <= 0 && pool.empSilenceTimer[idx] <= 0) {
@@ -5329,6 +5441,30 @@ export class SwarmEngine {
         pool.acidBurstCooldown[idx] = Math.max(0, pool.acidBurstCooldown[idx] - dt);
       }
 
+      if (pool.bleedTimer[idx] > 0) {
+        const bleedDt = Math.min(dt, pool.bleedTimer[idx]);
+        pool.bleedTimer[idx] -= dt;
+        const bDps = pool.bleedDps[idx];
+        if (pool.bleedTimer[idx] <= 0) {
+          pool.bleedTimer[idx] = 0;
+          pool.bleedDps[idx] = 0;
+        }
+        if (bDps > 0 && bleedDt > 0) {
+          const bleedSrc =
+            pool.dotSourceTowerId[idx] > 0
+              ? this.findTowerByInstanceId(pool.dotSourceTowerId[idx])
+              : null;
+          this.applyDamageToEnemy(idx, bDps * bleedDt, 0.85, bleedSrc, {
+            isBurnTick: true,
+            isAoE: false,
+            tickDt: bleedDt,
+          });
+          if (pool.active[idx] === 0 || pool.koTimer[idx] > 0) {
+            continue;
+          }
+        }
+      }
+
       if (pool.acidTimer[idx] > 0) {
         const acidDt = Math.min(dt, pool.acidTimer[idx]);
         pool.acidTimer[idx] -= dt;
@@ -5340,7 +5476,11 @@ export class SwarmEngine {
           pool.acidChainDepth[idx] = 0;
         }
         if (aDps > 0 && acidDt > 0) {
-          this.applyDamageToEnemy(idx, aDps * acidDt, 0.85, null, {
+          const acidSrc =
+            pool.dotSourceTowerId[idx] > 0
+              ? this.findTowerByInstanceId(pool.dotSourceTowerId[idx])
+              : null;
+          this.applyDamageToEnemy(idx, aDps * acidDt, 0.85, acidSrc, {
             isBurnTick: true,
             isAoE: true,
             sourceArchetype: 'acid',
@@ -5554,7 +5694,7 @@ export class SwarmEngine {
           let healedAny = false;
           for (let i = 0; i < nearbyCount; i++) {
             const ally = this.queryBuf[i];
-            if (pool.hp[ally] < pool.maxHp[ally]) {
+            if (pool.healBlockTimer[ally] <= 0 && pool.hp[ally] < pool.maxHp[ally]) {
               pool.hp[ally] = Math.min(pool.maxHp[ally], pool.hp[ally] + def.healAmount);
               healedAny = true;
             }
@@ -5645,12 +5785,14 @@ export class SwarmEngine {
           }
         }
       } else if (code === siphonCode && def.siphonInterval && def.siphonHealAmount) {
-        // Siphon Leech: Periodic Bio-Shield recharge + self-heal
+        // Siphon Leech: Periodic Bio-Shield recharge + self-heal (blocked by Acid Path A Anti-Heal)
         pool.abilityTimer[idx] -= dt;
         if (pool.abilityTimer[idx] <= 0) {
           pool.abilityTimer[idx] = def.siphonInterval;
           const scaleRatio = Math.max(1, pool.maxHp[idx] / def.hp);
-          pool.hp[idx] = Math.min(pool.maxHp[idx], pool.hp[idx] + def.siphonHealAmount * scaleRatio);
+          if (pool.healBlockTimer[idx] <= 0) {
+            pool.hp[idx] = Math.min(pool.maxHp[idx], pool.hp[idx] + def.siphonHealAmount * scaleRatio);
+          }
           if (pool.bioShieldHp[idx] <= 0) {
             const shieldAmt = (def.siphonShieldAmount ?? 85) * scaleRatio;
             pool.bioShieldHp[idx] = shieldAmt;
@@ -5661,6 +5803,388 @@ export class SwarmEngine {
         }
       }
     }
+  }
+
+  /**
+   * Displaces a non-boss enemy strictly along its current active graph edge using
+   * `clampDisplacementToEdgeProgress` (`[1.5, edge.length - 1.5]`).
+   * Guarantees knockback/pull NEVER pushes enemies off-map, onto blocked edges, or corrupts waves.
+   */
+  private displaceEnemyAlongLane(eIdx: number, signedTowardBaseDelta: number): void {
+    const pool = this.enemies;
+    if (
+      pool.active[eIdx] === 0 ||
+      pool.koTimer[eIdx] > 0 ||
+      pool.isBoss[eIdx] === 1 ||
+      Math.abs(signedTowardBaseDelta) < 0.5
+    ) {
+      return;
+    }
+    if (pool.displacementCd[eIdx] > 0) return;
+    pool.displacementCd[eIdx] = signedTowardBaseDelta < 0 ? 0.42 : 0.18;
+
+    const edge = this.graph.edges[pool.edgeIdx[eIdx]];
+    if (!edge || edge.length <= 4) return;
+    const forward = pool.edgeForward[eIdx] === 1;
+    const clamped = clampDisplacementToEdgeProgress(
+      pool.edgeProgress[eIdx],
+      edge.length,
+      pool.edgeForward[eIdx],
+      signedTowardBaseDelta,
+      1.5
+    );
+    pool.edgeProgress[eIdx] = clamped.nextProgress;
+    const t = clamped.nextProgress / edge.length;
+    const baseX = forward
+      ? edge.ax + (edge.bx - edge.ax) * t
+      : edge.bx + (edge.ax - edge.bx) * t;
+    const baseY = forward
+      ? edge.ay + (edge.by - edge.ay) * t
+      : edge.by + (edge.ay - edge.by) * t;
+    const offset = pool.laneOffset[eIdx];
+    pool.x[eIdx] = baseX + edge.nx * offset;
+    pool.y[eIdx] = baseY + edge.ny * offset;
+    const targetNodeIdx = forward ? edge.toIdx : edge.fromIdx;
+    pool.distToBase[eIdx] =
+      this.routeTable.distToBase[targetNodeIdx] + (edge.length - clamped.nextProgress);
+  }
+
+  /**
+   * Magnetically pulls nearby non-boss enemies along their active road edge toward `(cx, cy)`.
+   */
+  private pullEnemiesTowardPoint(
+    cx: number,
+    cy: number,
+    radius: number,
+    pullUnits: number
+  ): void {
+    if (pullUnits <= 0 || radius <= 4) return;
+    const pool = this.enemies;
+    const count = this.spatialGrid.queryRadius(
+      cx,
+      cy,
+      radius,
+      pool,
+      this.synergyQueryBuf
+    );
+    for (let i = 0; i < count; i++) {
+      const eIdx = this.synergyQueryBuf[i];
+      if (pool.active[eIdx] === 0 || pool.koTimer[eIdx] > 0 || pool.isBoss[eIdx] === 1) {
+        continue;
+      }
+      const dx = cx - pool.x[eIdx];
+      const dy = cy - pool.y[eIdx];
+      if (dx * dx + dy * dy < 16) continue;
+      const fx = Math.cos(pool.angle[eIdx]);
+      const fy = Math.sin(pool.angle[eIdx]);
+      const proj = dx * fx + dy * fy;
+      if (Math.abs(proj) < 1) continue;
+      const signedDelta =
+        (proj >= 0 ? 1 : -1) * Math.min(pullUnits, Math.abs(proj));
+      this.displaceEnemyAlongLane(eIdx, signedDelta);
+    }
+  }
+
+  private tagEnemyDeathBurst(
+    eIdx: number,
+    kind: 1 | 2 | 3,
+    stats: ResolvedTowerCombatStats,
+    sourceTowerId: number
+  ): void {
+    if (stats.deathBurstRadius <= 0 || stats.deathBurstMult <= 0) return;
+    const pool = this.enemies;
+    pool.deathBurstKind[eIdx] = kind;
+    pool.deathBurstRadius[eIdx] = Math.max(
+      pool.deathBurstRadius[eIdx],
+      stats.deathBurstRadius
+    );
+    pool.deathBurstMult[eIdx] = Math.max(
+      pool.deathBurstMult[eIdx],
+      stats.deathBurstMult
+    );
+    pool.deathBurstMaxTargets[eIdx] = Math.max(
+      pool.deathBurstMaxTargets[eIdx],
+      stats.deathBurstMaxTargets || 5
+    );
+    pool.deathBurstMaxDepth[eIdx] = Math.max(
+      pool.deathBurstMaxDepth[eIdx],
+      stats.deathBurstMaxDepth || 1
+    );
+    if (sourceTowerId > 0) {
+      pool.dotSourceTowerId[eIdx] = sourceTowerId;
+    }
+  }
+
+  private spawnTowerHazardZone(
+    st: PlacedTower | null,
+    stats: ResolvedTowerCombatStats | null,
+    x: number,
+    y: number,
+    refDps: number,
+    forceSpawn = false
+  ): void {
+    if (!st || !stats || !stats.hazardZone) return;
+    const hz = stats.hazardZone;
+    const every = Math.max(1, hz.spawnEveryNShots ?? 1);
+    if (!forceSpawn && st.shotCounter % every !== 0) return;
+
+    this.hazardZones.spawn({
+      kind: hz.kind,
+      x,
+      y,
+      radius: hz.radius,
+      duration: hz.duration,
+      dps: Math.max(4, refDps * hz.dpsFactor),
+      burnDps: hz.burnDps ? hz.burnDps * this.modifiers.damageMult : 0,
+      slowFactor: hz.slowFactor ?? 0,
+      shredAmount: hz.shredAmount ?? 0,
+      vulnBonus: hz.vulnBonus ?? 0,
+      silence: Boolean(hz.silence),
+      disablesJammers: Boolean(hz.disablesJammers),
+      detonateOnContact: Boolean(hz.detonateOnContact),
+      sourceTowerInstanceId: st.instanceId,
+    });
+
+    if ((hz.pullUnitsOnSpawn ?? 0) > 0) {
+      const pullR = stats.lanePullRadius > 0 ? stats.lanePullRadius : hz.radius * 1.12;
+      this.pullEnemiesTowardPoint(x, y, pullR, hz.pullUnitsOnSpawn!);
+    }
+  }
+
+  private stepHazardZones(dt: number): void {
+    const hz = this.hazardZones;
+    if (hz.activeCount <= 0) return;
+    const pool = this.enemies;
+
+    for (let z = 0; z < hz.capacity; z++) {
+      if (hz.active[z] === 0) continue;
+      hz.remaining[z] -= dt;
+      hz.spinPhase[z] += dt * 2.2;
+      if (hz.remaining[z] <= 0) {
+        hz.release(z);
+        continue;
+      }
+
+      const zx = hz.x[z];
+      const zy = hz.y[z];
+      const zr = hz.radius[z];
+      const srcId = hz.sourceTowerInstanceId[z];
+      const srcTower = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+      const kind = hz.getKind(z);
+
+      // Naval Shore Mine: detonates on enemy proximity contact
+      if (hz.detonateOnContact[z] === 1) {
+        const near = this.spatialGrid.queryRadius(
+          zx,
+          zy,
+          zr * 0.72,
+          pool,
+          this.queryBuf
+        );
+        if (near > 0) {
+          const blast = this.spatialGrid.queryRadius(
+            zx,
+            zy,
+            zr,
+            pool,
+            this.queryBuf
+          );
+          for (let i = 0; i < blast; i++) {
+            const eIdx = this.queryBuf[i];
+            if (pool.active[eIdx] === 0 || pool.koTimer[eIdx] > 0) continue;
+            pool.stunTimer[eIdx] = Math.max(
+              pool.stunTimer[eIdx],
+              pool.isBoss[eIdx] === 1 ? 0.22 : 0.48
+            );
+            this.applyDamageToEnemy(eIdx, hz.dps[z], 0.6, srcTower, {
+              isAoE: true,
+              sourceArchetype: 'gunboat',
+            });
+          }
+          this.particles.spawn(PARTICLE_RING, zx, zy, 0, 0, 0.28, zr, 2);
+          for (let s = 0; s < 4; s++) {
+            const a = (s / 4) * Math.PI * 2 + 0.3;
+            this.particles.spawn(
+              PARTICLE_SPARK,
+              zx,
+              zy,
+              Math.cos(a) * 68,
+              Math.sin(a) * 68,
+              0.2,
+              2.8,
+              1
+            );
+          }
+          hz.release(z);
+        }
+        continue;
+      }
+
+      // Persistent continuous ground hazard field
+      const includeBurrowed = kind === 'fissure';
+      const count = this.spatialGrid.queryRadius(
+        zx,
+        zy,
+        zr,
+        pool,
+        this.queryBuf,
+        includeBurrowed
+      );
+      if (count === 0) continue;
+
+      const zSlow = hz.slowFactor[z];
+      const zShred = hz.shredAmount[z];
+      const zVuln = hz.vulnBonus[z];
+      const zSilence = hz.silence[z] === 1;
+      const zBurn = hz.burnDps[z];
+      const zDps = hz.dps[z];
+      const isFireZone = kind === 'napalm' || kind === 'molten_slag' || kind === 'fissure';
+      const bypassEra = kind === 'grinder_chakram' || kind === 'ion_wake';
+      const zonePierce =
+        kind === 'caustic_mist' || kind === 'ion_wake' || kind === 'null_dome'
+          ? 0.75
+          : 0.45;
+
+      for (let i = 0; i < count; i++) {
+        const eIdx = this.queryBuf[i];
+        if (pool.active[eIdx] === 0 || pool.koTimer[eIdx] > 0) continue;
+
+        if (includeBurrowed && pool.burrowed[eIdx] === 1) {
+          pool.burrowed[eIdx] = 0;
+          pool.burrowTimer[eIdx] = 3.0;
+        }
+        if (zSlow > 0) {
+          pool.slowTimer[eIdx] = Math.max(pool.slowTimer[eIdx], 0.45);
+          pool.slowFactor[eIdx] = Math.max(pool.slowFactor[eIdx], zSlow);
+        }
+        if (zShred > 0) {
+          pool.shredTimer[eIdx] = Math.max(pool.shredTimer[eIdx], 1.2);
+          pool.shredAmount[eIdx] = Math.max(pool.shredAmount[eIdx], zShred);
+        }
+        if (zVuln > 0) {
+          pool.vulnTimer[eIdx] = Math.max(pool.vulnTimer[eIdx], 0.65);
+          pool.vulnBonus[eIdx] = Math.max(pool.vulnBonus[eIdx], zVuln);
+        }
+        if (zSilence) {
+          pool.empSilenceTimer[eIdx] = Math.max(pool.empSilenceTimer[eIdx], 0.65);
+        }
+        if (zBurn > 0) {
+          const effBurn = computeEffectiveBurnDps(zBurn, pool.burnResistance[eIdx]);
+          if (effBurn > 0) {
+            pool.burnTimer[eIdx] = Math.max(pool.burnTimer[eIdx], 1.8);
+            pool.burnDps[eIdx] = Math.max(pool.burnDps[eIdx], effBurn);
+            if (srcId > 0) pool.dotSourceTowerId[eIdx] = srcId;
+          }
+        }
+        if (zDps > 0) {
+          this.applyDamageToEnemy(eIdx, zDps * dt, zonePierce, srcTower, {
+            isBurnTick: true,
+            isFireDamage: isFireZone,
+            isAoE: true,
+            bypassesEraCap: bypassEra,
+            tickDt: dt,
+          });
+        }
+      }
+    }
+  }
+
+  private fireScheduledRailEchoBeam(
+    st: PlacedTower,
+    stats: ResolvedTowerCombatStats,
+    effRange: number,
+    effPierce: number,
+    fireAngle: number,
+    echoDamage: number
+  ): void {
+    const sx = st.x;
+    const sy = st.y;
+    const dirX = Math.cos(fireAngle);
+    const dirY = Math.sin(fireAngle);
+    const needsLos = !stats.ignoresLOS && this.tallObstacles.length > 0;
+    const beamLen = needsLos
+      ? clipRayToTallObstacles(sx, sy, dirX, dirY, effRange, this.tallObstacles)
+      : effRange;
+    const endX = sx + dirX * beamLen;
+    const endY = sy + dirY * beamLen;
+    const ex = this.enemies.x;
+    const ey = this.enemies.y;
+
+    const beamCand = this.spatialGrid.queryRadius(
+      sx + dirX * (beamLen * 0.5),
+      sy + dirY * (beamLen * 0.5),
+      beamLen * 0.55,
+      this.enemies,
+      this.queryBuf
+    );
+    const maxHits = Math.min(stats.pierceCount, this.railHitIdx.length);
+    const railCoreHalfW = getProjectileCollisionRadius(PROJ_RAIL);
+    let hitCount = 0;
+    for (let i = 0; i < beamCand; i++) {
+      const eIdx = this.queryBuf[i];
+      const px = ex[eIdx] - sx;
+      const py = ey[eIdx] - sy;
+      const proj = px * dirX + py * dirY;
+      if (proj < 0 || proj > beamLen) continue;
+      const perpDist = Math.abs(px * -dirY + py * dirX);
+      const enemyCoreR = getEnemyCombatHitboxRadius(this.enemies.radius[eIdx]);
+      if (perpDist > enemyCoreR + railCoreHalfW) continue;
+      if (hitCount < maxHits) {
+        let pos = hitCount++;
+        while (pos > 0 && this.railHitProj[pos - 1] > proj) {
+          this.railHitProj[pos] = this.railHitProj[pos - 1];
+          this.railHitIdx[pos] = this.railHitIdx[pos - 1];
+          pos--;
+        }
+        this.railHitProj[pos] = proj;
+        this.railHitIdx[pos] = eIdx;
+      }
+    }
+
+    for (let i = 0; i < hitCount; i++) {
+      const eIdx = this.railHitIdx[i];
+      if (stats.shredAmount > 0) {
+        this.enemies.shredTimer[eIdx] = Math.max(
+          this.enemies.shredTimer[eIdx],
+          Math.max(ARMOR_SHRED_MIN_DURATION, stats.shredDuration)
+        );
+        this.enemies.shredAmount[eIdx] = Math.max(
+          this.enemies.shredAmount[eIdx],
+          stats.shredAmount
+        );
+      }
+      this.applyDamageToEnemy(eIdx, echoDamage, effPierce, st, {
+        toSourceX: sx - ex[eIdx],
+        toSourceY: sy - ey[eIdx],
+        sourceArchetype: 'railgun',
+        synergyDepth: 1,
+      });
+    }
+
+    const muzzles = getTowerMuzzleWorldPositions(
+      st.towerId,
+      sx,
+      sy,
+      fireAngle,
+      stats.activePathId,
+      stats.perkRank,
+      this.muzzleBuf
+    );
+    const mx = muzzles[0]?.x ?? sx + dirX * 16;
+    const my = muzzles[0]?.y ?? sy + dirY * 16;
+    const pIdx = this.projectiles.allocate();
+    if (pIdx !== -1) {
+      this.projectiles.kind[pIdx] = PROJ_RAIL;
+      this.projectiles.startX[pIdx] = mx;
+      this.projectiles.startY[pIdx] = my;
+      this.projectiles.targetX[pIdx] = endX;
+      this.projectiles.targetY[pIdx] = endY;
+      this.projectiles.vx[pIdx] = sx;
+      this.projectiles.vy[pIdx] = sy;
+      this.projectiles.splashRadius[pIdx] = effRange;
+      this.projectiles.duration[pIdx] = 0.24;
+    }
+    st.recoil = Math.max(st.recoil, 0.72);
   }
 
   private stepTurrets(dt: number): void {
@@ -5757,6 +6281,91 @@ export class SwarmEngine {
 
       if (def.archetype === 'radar') {
         st.angle += dt * 1.4;
+        const rStats = resolveTowerCombatStats(def, st.trackRanks, mods);
+
+        // Path B (Overclock & Salvage): periodic high-frequency ROF surges
+        if ((st.radarSurgeActiveTimer ?? 0) > 0) {
+          st.radarSurgeActiveTimer = Math.max(0, (st.radarSurgeActiveTimer ?? 0) - dt);
+        }
+        if (rStats.radarSurgeEverySec > 0) {
+          st.radarSurgeCycleTimer =
+            (st.radarSurgeCycleTimer ?? rStats.radarSurgeEverySec * 0.45) - dt;
+          if (st.radarSurgeCycleTimer <= 0) {
+            st.radarSurgeCycleTimer = rStats.radarSurgeEverySec;
+            st.radarSurgeActiveTimer = rStats.radarSurgeDuration;
+            for (let j = 0; j < this.placedTowers.length; j++) {
+              const ally = this.placedTowers[j];
+              if (ally.instanceId === st.instanceId || ally.barricadeSlotId !== null) {
+                continue;
+              }
+              const dx = ally.x - st.x;
+              const dy = ally.y - st.y;
+              if (dx * dx + dy * dy <= rStats.range * rStats.range && ally.cooldown > 0) {
+                ally.cooldown *= 0.76;
+              }
+            }
+            this.particles.spawn(PARTICLE_RING, st.x, st.y, 0, 0, 0.36, rStats.range * 0.55, 13);
+          }
+        }
+
+        // Path A (Targeting Uplink): active laser target painting & subterranean burrower reveal
+        if (rStats.radarPaintTargets > 0 || rStats.radarUnburrowRadius > 0) {
+          st.radarScanTimer = (st.radarScanTimer ?? 0.3) - dt;
+          if (st.radarScanTimer <= 0) {
+            st.radarScanTimer = 0.95;
+            if (rStats.radarUnburrowRadius > 0) {
+              const uCount = this.spatialGrid.queryRadius(
+                st.x,
+                st.y,
+                rStats.radarUnburrowRadius,
+                this.enemies,
+                this.queryBuf,
+                true
+              );
+              for (let ui = 0; ui < uCount; ui++) {
+                const eIdx = this.queryBuf[ui];
+                if (this.enemies.burrowed[eIdx] === 1) {
+                  this.enemies.burrowed[eIdx] = 0;
+                  this.enemies.burrowTimer[eIdx] = 3.5;
+                  this.particles.spawn(PARTICLE_SPARK, ex[eIdx], ey[eIdx], 0, -36, 0.24, 2.8, 13);
+                }
+              }
+            }
+            if (rStats.radarPaintTargets > 0) {
+              const jammed = this.isPositionSignalJammed(st.x, st.y);
+              const jamPenalty = mods.relicJammerPenalty ?? SIGNAL_JAMMER_BONUS_PENALTY;
+              const effPaint =
+                applySignalJammerToBuffBonus(
+                  rStats.radarPaintMarkBonus * 100,
+                  jammed,
+                  jamPenalty,
+                  rStats.radarJammerShieldFrac
+                ) / 100;
+              const pCount = this.spatialGrid.queryRadius(
+                st.x,
+                st.y,
+                rStats.range,
+                this.enemies,
+                this.queryBuf
+              );
+              let painted = 0;
+              // Pass 1: Bosses & Elites first, Pass 2: remaining frontline targets
+              for (let pass = 0; pass < 2 && painted < rStats.radarPaintTargets; pass++) {
+                for (let pi = 0; pi < pCount && painted < rStats.radarPaintTargets; pi++) {
+                  const eIdx = this.queryBuf[pi];
+                  const isPriority = isEliteOrBossEnemy(
+                    this.enemies.type[eIdx],
+                    this.enemies.isBoss[eIdx]
+                  );
+                  if ((pass === 0) !== isPriority) continue;
+                  this.enemies.markTimer[eIdx] = Math.max(this.enemies.markTimer[eIdx], 3.5);
+                  this.enemies.markBonus[eIdx] = Math.max(this.enemies.markBonus[eIdx], effPaint);
+                  painted++;
+                }
+              }
+            }
+          }
+        }
         continue;
       }
 
@@ -5769,6 +6378,92 @@ export class SwarmEngine {
           st.rampTargetIdx = -1;
         }
       }
+
+      // Scheduled genuine delayed seismic aftershocks (Thumper Path A T2-T5 & Mortar Path A T5)
+      if ((st.aftershocksRemaining ?? 0) > 0) {
+        st.aftershockTimer = (st.aftershockTimer ?? 0.26) - dt;
+        if (st.aftershockTimer <= 0) {
+          const ax = st.aftershockX ?? st.x;
+          const ay = st.aftershockY ?? st.y;
+          const ar = st.aftershockRadius ?? 90;
+          const ad = st.aftershockDamage ?? 25;
+          const aStats = resolveTowerCombatStats(def, st.trackRanks, mods);
+          const aCount = this.spatialGrid.queryRadius(
+            ax,
+            ay,
+            ar,
+            this.enemies,
+            this.queryBuf,
+            true
+          );
+          for (let ai = 0; ai < aCount; ai++) {
+            const eIdx = this.queryBuf[ai];
+            if (this.enemies.burrowed[eIdx] === 1) {
+              this.enemies.burrowed[eIdx] = 0;
+              this.enemies.burrowTimer[eIdx] = 3.0;
+            }
+            if (this.enemies.isBoss[eIdx] === 0) {
+              this.enemies.stunTimer[eIdx] = Math.max(this.enemies.stunTimer[eIdx], 0.22);
+            }
+            if (aStats.slowFactor > 0) {
+              this.enemies.slowTimer[eIdx] = Math.max(
+                this.enemies.slowTimer[eIdx],
+                aStats.slowDuration
+              );
+              this.enemies.slowFactor[eIdx] = Math.max(
+                this.enemies.slowFactor[eIdx],
+                aStats.slowFactor
+              );
+            }
+            if (aStats.shredAmount > 0) {
+              this.enemies.shredTimer[eIdx] = Math.max(
+                this.enemies.shredTimer[eIdx],
+                aStats.shredDuration || 3.5
+              );
+              this.enemies.shredAmount[eIdx] = Math.max(
+                this.enemies.shredAmount[eIdx],
+                aStats.shredAmount
+              );
+            }
+            this.applyDamageToEnemy(eIdx, ad, aStats.armorPierce, st, {
+              isAoE: true,
+              sourceArchetype: def.archetype,
+              synergyDepth: 1,
+            });
+          }
+          const pIdx = this.projectiles.allocate();
+          if (pIdx !== -1) {
+            this.projectiles.kind[pIdx] = PROJ_THUMPER_RING;
+            this.projectiles.x[pIdx] = ax;
+            this.projectiles.y[pIdx] = ay;
+            this.projectiles.splashRadius[pIdx] = ar;
+            this.projectiles.duration[pIdx] = 0.3;
+          }
+          st.aftershocksRemaining = Math.max(0, (st.aftershocksRemaining ?? 1) - 1);
+          if (st.aftershocksRemaining > 0) {
+            st.aftershockTimer = 0.26;
+          }
+        }
+      }
+
+      // Scheduled Twin-Pulse Echo Beam (Railgun Path A T4-T5)
+      if ((st.echoTimer ?? 0) > 0) {
+        st.echoTimer! -= dt;
+        if (st.echoTimer! <= 0) {
+          st.echoTimer = 0;
+          const eStats = resolveTowerCombatStats(def, st.trackRanks, mods);
+          const eBuff = this.getTowerExternalBuffs(st);
+          this.fireScheduledRailEchoBeam(
+            st,
+            eStats,
+            eStats.range * eBuff.rangeMult,
+            Math.min(1, eStats.armorPierce + eBuff.armorPierceBonus),
+            st.echoAngle ?? st.angle,
+            st.echoDamage ?? 50
+          );
+        }
+      }
+
       if (st.cooldown > 0) st.cooldown -= dt;
 
       // High-performance gate: NEVER run spatial or LOS queries until ready to fire!
@@ -5781,12 +6476,67 @@ export class SwarmEngine {
       const effDamage = stats.damage * extBuff.damageMult;
       const effSplash = Math.max(20, stats.splashRadius);
       const effPierce = Math.min(1, stats.armorPierce + extBuff.armorPierceBonus);
-      const needsLos = !def.ignoresLOS && tallObs.length > 0;
+      const needsLos = !stats.ignoresLOS && tallObs.length > 0;
       const sx = st.x;
       const sy = st.y;
 
-      // Cryo turret pulses radially whenever any visible enemy enters range
+      // Cryo Emitter: Path A = Aimed Piercing Ice-Lances; Base/Path B = 360° Blizzard Pulse + Gale Pushback
       if (def.archetype === 'cryo') {
+        if (stats.deliveryMode === 'ice_lance') {
+          const lanceTarget = this.spatialGrid.findBestTarget(
+            sx,
+            sy,
+            effRange,
+            st.targetPriority,
+            this.enemies,
+            24,
+            needsLos ? tallObs : undefined
+          );
+          if (lanceTarget === -1) continue;
+          const pSpeed = stats.projectileSpeed || 680;
+          const aimPt = this.computePredictedTargetPoint(lanceTarget, sx, sy, pSpeed);
+          st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
+          st.cooldown = 1 / effFireRate;
+          st.recoil = 1;
+          st.shotCounter += 1;
+          st.activeMuzzleMask = 0xffff;
+
+          const muzzles = getTowerMuzzleWorldPositions(
+            st.towerId,
+            sx,
+            sy,
+            st.angle,
+            stats.activePathId,
+            stats.perkRank,
+            this.muzzleBuf
+          );
+          const shots = stats.shotsPerCycle;
+          for (let i = 0; i < shots; i++) {
+            const pIdx = this.projectiles.allocate();
+            if (pIdx === -1) break;
+            const m = muzzles[i % Math.max(1, muzzles.length)];
+            const mx = m ? m.x : sx;
+            const my = m ? m.y : sy;
+            const fan = shots >= 3 ? (i - (shots - 1) * 0.5) * 0.048 : 0;
+            const sAng = st.angle + fan;
+            this.projectiles.kind[pIdx] = PROJ_ICE_LANCE;
+            this.projectiles.x[pIdx] = mx;
+            this.projectiles.y[pIdx] = my;
+            this.projectiles.startX[pIdx] = mx;
+            this.projectiles.startY[pIdx] = my;
+            this.projectiles.vx[pIdx] = Math.cos(sAng) * pSpeed;
+            this.projectiles.vy[pIdx] = Math.sin(sAng) * pSpeed;
+            this.projectiles.damage[pIdx] = effDamage;
+            this.projectiles.armorPierce[pIdx] = effPierce;
+            this.projectiles.piercesLeft[pIdx] = Math.max(1, stats.pierceCount);
+            this.projectiles.duration[pIdx] = Math.min(0.65, (effRange * 1.05) / pSpeed + 0.08);
+            this.projectiles.targetEnemyIdx[pIdx] = lanceTarget;
+            this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+          }
+          this.audio.playShot('cryo');
+          continue;
+        }
+
         const cryoRadius = Math.max(20, stats.splashRadius * extBuff.rangeMult);
         const hitCount = this.spatialGrid.queryRadius(
           sx,
@@ -5797,10 +6547,19 @@ export class SwarmEngine {
         );
         if (hitCount > 0) {
           let affected = 0;
+          let zoneX = sx;
+          let zoneY = sy;
+          let bestDistSq = Infinity;
           for (let i = 0; i < hitCount; i++) {
             const eIdx = this.queryBuf[i];
             if (needsLos && !hasLineOfSight(sx, sy, ex[eIdx], ey[eIdx], tallObs)) {
               continue;
+            }
+            const dSq = (ex[eIdx] - sx) ** 2 + (ey[eIdx] - sy) ** 2;
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              zoneX = ex[eIdx];
+              zoneY = ey[eIdx];
             }
             this.enemies.slowTimer[eIdx] = Math.max(
               this.enemies.slowTimer[eIdx],
@@ -5820,11 +6579,22 @@ export class SwarmEngine {
                 stats.shredAmount
               );
             }
-            if (stats.stunDuration > 0 && this.enemies.isBoss[eIdx] !== 1) {
-              this.enemies.stunTimer[eIdx] = Math.max(
-                this.enemies.stunTimer[eIdx],
-                stats.stunDuration
-              );
+            if (stats.stunDuration > 0) {
+              const effStun =
+                this.enemies.isBoss[eIdx] === 1
+                  ? stats.perkRank >= 5
+                    ? stats.stunDuration * stats.bossStunMult
+                    : 0
+                  : stats.stunDuration;
+              if (effStun > 0) {
+                this.enemies.stunTimer[eIdx] = Math.max(
+                  this.enemies.stunTimer[eIdx],
+                  effStun
+                );
+              }
+            }
+            if (stats.lanePushUnits > 0) {
+              this.displaceEnemyAlongLane(eIdx, -stats.lanePushUnits);
             }
             this.applyDamageToEnemy(eIdx, effDamage, effPierce, st, { isAoE: true });
             affected++;
@@ -5841,13 +6611,15 @@ export class SwarmEngine {
             st.cooldown = 1 / effFireRate;
             st.recoil = 1;
             st.shotCounter += 1;
+            st.activeMuzzleMask = 0xffff;
+            this.spawnTowerHazardZone(st, stats, zoneX, zoneY, effDamage * effFireRate);
             this.audio.playShot('cryo');
           }
         }
         continue;
       }
 
-      // Thumper emits a cover-ignoring seismic slam that unburrows underground Tunnel Burrowers
+      // Thumper: cover-ignoring seismic slam + real scheduled Aftershocks (Path A) or Magma Fissures (Path B)
       if (def.archetype === 'thumper') {
         const thumperR = Math.max(20, stats.splashRadius * extBuff.rangeMult);
         const hitCount = this.spatialGrid.queryRadius(
@@ -5859,21 +6631,34 @@ export class SwarmEngine {
           true
         );
         if (hitCount > 0) {
+          let zoneX = sx;
+          let zoneY = sy;
+          let bestDistSq = Infinity;
           for (let hi = 0; hi < hitCount; hi++) {
             const eIdx = this.queryBuf[hi];
+            const dSq = (ex[eIdx] - sx) ** 2 + (ey[eIdx] - sy) ** 2;
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              zoneX = ex[eIdx];
+              zoneY = ey[eIdx];
+            }
             const wasBurrowed = this.enemies.burrowed[eIdx] === 1;
             if (wasBurrowed) {
               this.enemies.burrowed[eIdx] = 0;
               this.enemies.burrowTimer[eIdx] = 3.2;
               this.particles.spawn(PARTICLE_SPARK, ex[eIdx], ey[eIdx], 0, -45, 0.28, 3.2, 19);
             }
-            if (stats.stunDuration > 0 && (this.enemies.isBoss[eIdx] === 0 || wasBurrowed)) {
+            if (stats.stunDuration > 0) {
               const stunDur = wasBurrowed
                 ? stats.stunDuration + 0.35 + (this.modifiers.relicThumperUnburrowStunBonus ?? 0)
                 : this.enemies.isBoss[eIdx] === 1
-                  ? stats.stunDuration * 0.45
+                  ? stats.perkRank >= 5
+                    ? stats.stunDuration * stats.bossStunMult
+                    : 0
                   : stats.stunDuration;
-              this.enemies.stunTimer[eIdx] = Math.max(this.enemies.stunTimer[eIdx], stunDur);
+              if (stunDur > 0) {
+                this.enemies.stunTimer[eIdx] = Math.max(this.enemies.stunTimer[eIdx], stunDur);
+              }
             }
             if (stats.slowFactor > 0 && stats.slowDuration > 0) {
               this.enemies.slowTimer[eIdx] = Math.max(this.enemies.slowTimer[eIdx], stats.slowDuration);
@@ -5883,8 +6668,25 @@ export class SwarmEngine {
               this.enemies.shredTimer[eIdx] = Math.max(this.enemies.shredTimer[eIdx], stats.shredDuration);
               this.enemies.shredAmount[eIdx] = Math.max(this.enemies.shredAmount[eIdx], stats.shredAmount);
             }
-            const pulseDmg =
-              effDamage * (wasBurrowed ? 1.45 : 1) * (stats.thumperAftershock ? 1.6 : 1);
+            if (stats.vulnBonus > 0) {
+              this.enemies.vulnTimer[eIdx] = Math.max(this.enemies.vulnTimer[eIdx], 3.2);
+              this.enemies.vulnBonus[eIdx] = Math.max(this.enemies.vulnBonus[eIdx], stats.vulnBonus);
+            }
+            if (stats.burnDps > 0) {
+              const effBurn = computeEffectiveBurnDps(
+                stats.burnDps * extBuff.damageMult,
+                this.enemies.burnResistance[eIdx]
+              );
+              if (effBurn > 0) {
+                this.enemies.burnTimer[eIdx] = Math.max(this.enemies.burnTimer[eIdx], 2.4);
+                this.enemies.burnDps[eIdx] = Math.max(this.enemies.burnDps[eIdx], effBurn);
+                this.enemies.dotSourceTowerId[eIdx] = st.instanceId;
+              }
+            }
+            if (stats.lanePushUnits > 0) {
+              this.displaceEnemyAlongLane(eIdx, -stats.lanePushUnits);
+            }
+            const pulseDmg = effDamage * (wasBurrowed ? 1.45 : 1);
             this.applyDamageToEnemy(eIdx, pulseDmg, effPierce, st, {
               isAoE: true,
               sourceArchetype: 'thumper',
@@ -5901,13 +6703,84 @@ export class SwarmEngine {
           st.cooldown = 1 / effFireRate;
           st.recoil = 1;
           st.shotCounter += 1;
+          st.activeMuzzleMask = 0xffff;
+          if (stats.aftershockCount > 0) {
+            st.aftershocksRemaining = stats.aftershockCount;
+            st.aftershockTimer = 0.26;
+            st.aftershockDamage = effDamage * stats.aftershockDamageMult;
+            st.aftershockRadius = thumperR;
+            st.aftershockX = sx;
+            st.aftershockY = sy;
+          }
+          this.spawnTowerHazardZone(st, stats, zoneX, zoneY, effDamage * effFireRate);
           this.audio.playShot('thumper');
         }
         continue;
       }
 
-      // EMP Disruptor pulses radially to silence abilities and shatter Bio-Shields (leaves burrowed enemies to Thumper)
+      // EMP Disruptor: Base/Path A = 360° Shield-Breaker Nova + Chain Arcs; Path B = Directed Null-Dome Spheres
       if (def.archetype === 'emp') {
+        if (stats.deliveryMode === 'null_projector') {
+          const empTarget = this.spatialGrid.findBestTarget(
+            sx,
+            sy,
+            effRange,
+            st.targetPriority,
+            this.enemies,
+            64,
+            needsLos ? tallObs : undefined
+          );
+          if (empTarget === -1) continue;
+          const pSpeed = stats.projectileSpeed || 520;
+          const aimPt = this.computePredictedTargetPoint(empTarget, sx, sy, pSpeed);
+          st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
+          st.cooldown = 1 / effFireRate;
+          st.recoil = 1;
+          st.shotCounter += 1;
+          st.activeMuzzleMask = 0xffff;
+
+          const muzzles = getTowerMuzzleWorldPositions(
+            st.towerId,
+            sx,
+            sy,
+            st.angle,
+            stats.activePathId,
+            stats.perkRank,
+            this.muzzleBuf
+          );
+          const shots = stats.shotsPerCycle;
+          for (let i = 0; i < shots; i++) {
+            const pIdx = this.projectiles.allocate();
+            if (pIdx === -1) break;
+            const m = muzzles[i % Math.max(1, muzzles.length)];
+            const mx = m ? m.x : sx;
+            const my = m ? m.y : sy;
+            const spreadOff = shots > 1 ? (i === 0 ? -18 : 18) : 0;
+            const perpX = -Math.sin(st.angle) * spreadOff;
+            const perpY = Math.cos(st.angle) * spreadOff;
+            const txN = aimPt.x + perpX;
+            const tyN = aimPt.y + perpY;
+            const dist = Math.hypot(txN - mx, tyN - my) || 1;
+            this.projectiles.kind[pIdx] = PROJ_NULL_SPHERE;
+            this.projectiles.x[pIdx] = mx;
+            this.projectiles.y[pIdx] = my;
+            this.projectiles.startX[pIdx] = mx;
+            this.projectiles.startY[pIdx] = my;
+            this.projectiles.targetX[pIdx] = txN;
+            this.projectiles.targetY[pIdx] = tyN;
+            this.projectiles.vx[pIdx] = ((txN - mx) / dist) * pSpeed;
+            this.projectiles.vy[pIdx] = ((tyN - my) / dist) * pSpeed;
+            this.projectiles.damage[pIdx] = effDamage;
+            this.projectiles.armorPierce[pIdx] = effPierce;
+            this.projectiles.splashRadius[pIdx] = stats.hazardZone?.radius ?? 68;
+            this.projectiles.duration[pIdx] = Math.min(0.95, dist / pSpeed);
+            this.projectiles.targetEnemyIdx[pIdx] = empTarget;
+            this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+          }
+          this.audio.playShot('emp');
+          continue;
+        }
+
         const empR = Math.max(20, stats.splashRadius * extBuff.rangeMult);
         const hitCount = this.spatialGrid.queryRadius(
           sx,
@@ -5920,33 +6793,61 @@ export class SwarmEngine {
         if (hitCount > 0) {
           const silenceDur = stats.empSilenceDuration || 3.5;
           const shieldMult = stats.empBioShieldMult || 3.5;
+          const arcTargets = stats.chainJumps;
+          let arcsFired = 0;
           for (let hi = 0; hi < hitCount; hi++) {
             const eIdx = this.queryBuf[hi];
             this.enemies.empSilenceTimer[eIdx] = Math.max(
               this.enemies.empSilenceTimer[eIdx],
               silenceDur
             );
+            if (stats.stripsRallyBuff) {
+              this.enemies.rallyTimer[eIdx] = 0;
+              this.enemies.rallyMult[eIdx] = 1;
+            }
             if (stats.empVulnBonus > 0) {
               this.enemies.vulnTimer[eIdx] = Math.max(this.enemies.vulnTimer[eIdx], silenceDur);
               this.enemies.vulnBonus[eIdx] = Math.max(this.enemies.vulnBonus[eIdx], stats.empVulnBonus);
             }
             const hadShield = this.enemies.bioShieldHp[eIdx] > 0;
-            this.applyDamageToEnemy(eIdx, effDamage, effPierce, st, {
+            const bonusArc = arcsFired < arcTargets;
+            const totalEmpDmg = bonusArc ? effDamage * 1.45 : effDamage;
+            if (bonusArc) {
+              arcsFired++;
+              const lIdx = this.projectiles.allocate();
+              if (lIdx !== -1) {
+                this.projectiles.kind[lIdx] = PROJ_LIGHTNING;
+                this.projectiles.startX[lIdx] = sx;
+                this.projectiles.startY[lIdx] = sy;
+                this.projectiles.targetX[lIdx] = ex[eIdx];
+                this.projectiles.targetY[lIdx] = ey[eIdx];
+                this.projectiles.duration[lIdx] = 0.17;
+              }
+            }
+            this.applyDamageToEnemy(eIdx, totalEmpDmg, effPierce, st, {
               isAoE: true,
               bioShieldDamageMult: shieldMult,
               sourceArchetype: 'emp',
             });
             if (
-              hadShield &&
-              this.enemies.bioShieldHp[eIdx] <= 0 &&
-              stats.empBreakStunDuration > 0 &&
               this.enemies.active[eIdx] === 1 &&
-              this.enemies.koTimer[eIdx] <= 0
+              this.enemies.koTimer[eIdx] <= 0 &&
+              stats.stunDuration > 0
             ) {
-              this.enemies.stunTimer[eIdx] = Math.max(
-                this.enemies.stunTimer[eIdx],
-                stats.empBreakStunDuration
-              );
+              const brokeShield = hadShield && this.enemies.bioShieldHp[eIdx] <= 0;
+              const baseStun =
+                this.enemies.isBoss[eIdx] === 1
+                  ? stats.perkRank >= 5
+                    ? stats.stunDuration * stats.bossStunMult
+                    : 0
+                  : stats.stunDuration;
+              const finalStun = brokeShield ? Math.max(baseStun, stats.stunDuration * 1.35) : baseStun;
+              if (finalStun > 0) {
+                this.enemies.stunTimer[eIdx] = Math.max(
+                  this.enemies.stunTimer[eIdx],
+                  finalStun
+                );
+              }
             }
           }
           const pIdx = this.projectiles.allocate();
@@ -5960,12 +6861,13 @@ export class SwarmEngine {
           st.cooldown = 1 / effFireRate;
           st.recoil = 1;
           st.shotCounter += 1;
+          st.activeMuzzleMask = 0xffff;
           this.audio.playShot('emp');
         }
         continue;
       }
 
-      // Mortar fires globally onto its manually targeted blast zone (with shrinking scatter)
+      // Mortar: Path A = 0u Pinpoint Bunker-Buster + Molten Slag; Path B = 2-to-6 Cell Cluster MLRS + Mines
       if (def.archetype === 'mortar') {
         const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
         const { width: mapW, height: mapH } = getLevelDimensions(this.level);
@@ -5994,15 +6896,25 @@ export class SwarmEngine {
         st.cooldown = 1 / effFireRate;
         st.recoil = 1;
         st.shotCounter += 1;
+        st.activeMuzzleMask = 0xffff;
 
-        const mortarMuzzleDist = getTowerMuzzleTipDist('mortar', st.footprintRadius);
-        const mortarMuzzleX = sx + Math.cos(st.angle) * mortarMuzzleDist;
-        const mortarMuzzleY = sy + Math.sin(st.angle) * mortarMuzzleDist;
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
 
         const salvoCount = stats.mortarSalvoCount;
         for (let shell = 0; shell < salvoCount; shell++) {
           const pIdx = this.projectiles.allocate();
           if (pIdx === -1) break;
+          const m = muzzles[shell % Math.max(1, muzzles.length)];
+          const mortarMuzzleX = m ? m.x : sx;
+          const mortarMuzzleY = m ? m.y : sy;
           const impact = sampleMortarImpactPoint(
             targetX,
             targetY,
@@ -6017,8 +6929,6 @@ export class SwarmEngine {
             0.35,
             Math.min(1.2, dist / Math.max(220, stats.projectileSpeed))
           );
-          const shellDamage =
-            shell === 0 ? effDamage : effDamage * stats.mortarSecondShellMult;
 
           this.projectiles.kind[pIdx] = PROJ_MORTAR;
           this.projectiles.startX[pIdx] = mortarMuzzleX;
@@ -6027,18 +6937,18 @@ export class SwarmEngine {
           this.projectiles.y[pIdx] = mortarMuzzleY;
           this.projectiles.targetX[pIdx] = impact.x;
           this.projectiles.targetY[pIdx] = impact.y;
-          this.projectiles.damage[pIdx] = shellDamage;
+          this.projectiles.damage[pIdx] = effDamage;
           this.projectiles.armorPierce[pIdx] = effPierce;
           this.projectiles.splashRadius[pIdx] = effSplash;
           this.projectiles.stunDuration[pIdx] = stats.stunDuration;
-          this.projectiles.duration[pIdx] = flightTime + shell * 0.12;
+          this.projectiles.duration[pIdx] = flightTime + shell * 0.08;
           this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
         }
         this.audio.playShot('mortar');
         continue;
       }
 
-      // Railgun acquires targets ONLY within its locked 80% full-damage core cone & clear LOS
+      // Railgun: Path A = 20-Pierce Ion-Wake Hyper-Lance + Echo Beam; Path B = Gravity-Pull Singularity Cannon
       if (def.archetype === 'railgun') {
         const lockedAngle = st.railgunAimAngle ?? st.angle;
         const coneWidth = stats.coneAngleRad;
@@ -6088,15 +6998,15 @@ export class SwarmEngine {
         st.cooldown = 1 / effFireRate;
         st.recoil = 1;
         st.shotCounter += 1;
+        st.activeMuzzleMask = 0xffff;
 
         const dirX = Math.cos(fireAngle);
         const dirY = Math.sin(fireAngle);
+        const isSingularity = stats.deliveryMode === 'singularity_cannon';
         const maxBeamLen = effRange;
         const beamLen = needsLos
           ? clipRayToTallObstacles(sx, sy, dirX, dirY, maxBeamLen, tallObs)
           : maxBeamLen;
-        const endX = sx + dirX * beamLen;
-        const endY = sy + dirY * beamLen;
 
         const beamCand = this.spatialGrid.queryRadius(
           sx + dirX * (beamLen * 0.5),
@@ -6106,46 +7016,67 @@ export class SwarmEngine {
           this.queryBuf
         );
         // Zero-GC near-to-far insertion sort of up to pierceCount enemies along the ray
-        const maxHits = Math.min(stats.pierceCount, this.railHitIdx.length);
+        const maxHits = isSingularity
+          ? 1
+          : Math.min(stats.pierceCount, this.railHitIdx.length);
         const railCoreHalfW = getProjectileCollisionRadius(PROJ_RAIL);
         let hitCount = 0;
-        for (let i = 0; i < beamCand; i++) {
-          const eIdx = this.queryBuf[i];
-          const px = ex[eIdx] - sx;
-          const py = ey[eIdx] - sy;
-          const proj = px * dirX + py * dirY;
-          if (proj < 0 || proj > beamLen) continue;
-          const perpDist = Math.abs(px * -dirY + py * dirX);
-          const enemyCoreR = getEnemyCombatHitboxRadius(this.enemies.radius[eIdx]);
-          if (perpDist > enemyCoreR + railCoreHalfW) continue;
+        if (isSingularity) {
+          this.railHitIdx[0] = bestIdx;
+          this.railHitProj[0] = Math.hypot(tx - sx, ty - sy);
+          hitCount = 1;
+        } else {
+          for (let i = 0; i < beamCand; i++) {
+            const eIdx = this.queryBuf[i];
+            const px = ex[eIdx] - sx;
+            const py = ey[eIdx] - sy;
+            const proj = px * dirX + py * dirY;
+            if (proj < 0 || proj > beamLen) continue;
+            const perpDist = Math.abs(px * -dirY + py * dirX);
+            const enemyCoreR = getEnemyCombatHitboxRadius(this.enemies.radius[eIdx]);
+            if (perpDist > enemyCoreR + railCoreHalfW) continue;
 
-          if (hitCount < maxHits) {
-            let pos = hitCount++;
-            while (pos > 0 && this.railHitProj[pos - 1] > proj) {
-              this.railHitProj[pos] = this.railHitProj[pos - 1];
-              this.railHitIdx[pos] = this.railHitIdx[pos - 1];
-              pos--;
+            if (hitCount < maxHits) {
+              let pos = hitCount++;
+              while (pos > 0 && this.railHitProj[pos - 1] > proj) {
+                this.railHitProj[pos] = this.railHitProj[pos - 1];
+                this.railHitIdx[pos] = this.railHitIdx[pos - 1];
+                pos--;
+              }
+              this.railHitProj[pos] = proj;
+              this.railHitIdx[pos] = eIdx;
+            } else if (proj < this.railHitProj[maxHits - 1]) {
+              let pos = maxHits - 1;
+              while (pos > 0 && this.railHitProj[pos - 1] > proj) {
+                this.railHitProj[pos] = this.railHitProj[pos - 1];
+                this.railHitIdx[pos] = this.railHitIdx[pos - 1];
+                pos--;
+              }
+              this.railHitProj[pos] = proj;
+              this.railHitIdx[pos] = eIdx;
             }
-            this.railHitProj[pos] = proj;
-            this.railHitIdx[pos] = eIdx;
-          } else if (proj < this.railHitProj[maxHits - 1]) {
-            let pos = maxHits - 1;
-            while (pos > 0 && this.railHitProj[pos - 1] > proj) {
-              this.railHitProj[pos] = this.railHitProj[pos - 1];
-              this.railHitIdx[pos] = this.railHitIdx[pos - 1];
-              pos--;
-            }
-            this.railHitProj[pos] = proj;
-            this.railHitIdx[pos] = eIdx;
           }
         }
 
         let railThermalCount = 0;
+        let wakeX = tx;
+        let wakeY = ty;
         for (let i = 0; i < hitCount; i++) {
           const eIdx = this.railHitIdx[i];
           const proj = this.railHitProj[i];
-          const falloffMult = getRailgunDamageFalloffMultiplier(proj, effRange);
+          const rawFalloff = getRailgunDamageFalloffMultiplier(proj, effRange);
+          const falloffMult =
+            stats.deliveryMode === 'hyper_rail'
+              ? stats.perkRank >= 3
+                ? 1.0
+                : Math.max(0.75, rawFalloff)
+              : rawFalloff;
           if (falloffMult <= 0) continue;
+
+          if (i === 0) {
+            wakeX = ex[eIdx];
+            wakeY = ey[eIdx];
+          }
 
           const wasShredded = this.enemies.shredTimer[eIdx] > 0;
           const shredDur = Math.max(ARMOR_SHRED_MIN_DURATION, stats.shredDuration);
@@ -6158,17 +7089,16 @@ export class SwarmEngine {
             stats.shredAmount
           );
 
-          // Combined Arms: Armor Shred metallic sparks, audio, and Elite/Boss callout
           if (!wasShredded) {
-            const tx = ex[eIdx];
-            const ty = ey[eIdx];
+            const htx = ex[eIdx];
+            const hty = ey[eIdx];
             for (let s = 0; s < 3; s++) {
               const sa = Math.random() * Math.PI * 2;
               const sp = 45 + Math.random() * 65;
               this.particles.spawn(
                 PARTICLE_SPARK,
-                tx,
-                ty,
+                htx,
+                hty,
                 Math.cos(sa) * sp,
                 Math.sin(sa) * sp,
                 0.19,
@@ -6189,8 +7119,8 @@ export class SwarmEngine {
                 if (nowMs - this.lastShredLabelMs >= 420) {
                   this.lastShredLabelMs = nowMs;
                   this.floatingTexts.spawn(
-                    tx,
-                    ty - this.enemies.radius[eIdx] - 8,
+                    htx,
+                    hty - this.enemies.radius[eIdx] - 8,
                     'SHRED',
                     4,
                     0.85,
@@ -6219,6 +7149,7 @@ export class SwarmEngine {
             toSourceX: sx - hitX,
             toSourceY: sy - hitY,
             sourceArchetype: 'railgun',
+            bioShieldDamageMult: stats.empBioShieldMult,
             synergyDepth: 0,
           });
           if (canDetonate) {
@@ -6227,14 +7158,87 @@ export class SwarmEngine {
           }
         }
 
-        const railMuzzleDist = getTowerMuzzleTipDist('railgun', st.footprintRadius);
+        // Path B Singularity Cannon: AoE magnetic implosion + inward lane pull + Gravity Well
+        if (isSingularity) {
+          if (stats.lanePullUnits > 0) {
+            this.pullEnemiesTowardPoint(
+              wakeX,
+              wakeY,
+              stats.lanePullRadius || 74,
+              stats.lanePullUnits
+            );
+          }
+          if (stats.splashRadius > 24) {
+            const gCount = this.spatialGrid.queryRadius(
+              wakeX,
+              wakeY,
+              stats.splashRadius,
+              this.enemies,
+              this.queryBuf
+            );
+            for (let gi = 0; gi < gCount; gi++) {
+              const gIdx = this.queryBuf[gi];
+              if (this.enemies.active[gIdx] === 0 || this.enemies.koTimer[gIdx] > 0) {
+                continue;
+              }
+              if (stats.stunDuration > 0) {
+                const effStun =
+                  this.enemies.isBoss[gIdx] === 1
+                    ? stats.stunDuration * stats.bossStunMult
+                    : stats.stunDuration;
+                this.enemies.stunTimer[gIdx] = Math.max(
+                  this.enemies.stunTimer[gIdx],
+                  effStun
+                );
+              }
+              if (gIdx !== bestIdx) {
+                this.enemies.shredTimer[gIdx] = Math.max(
+                  this.enemies.shredTimer[gIdx],
+                  Math.max(ARMOR_SHRED_MIN_DURATION, stats.shredDuration)
+                );
+                this.enemies.shredAmount[gIdx] = Math.max(
+                  this.enemies.shredAmount[gIdx],
+                  stats.shredAmount
+                );
+                this.applyDamageToEnemy(gIdx, effDamage * 0.72, effPierce, st, {
+                  isAoE: true,
+                  sourceArchetype: 'railgun',
+                  bioShieldDamageMult: stats.empBioShieldMult,
+                  synergyDepth: 1,
+                });
+              }
+            }
+            this.particles.spawn(PARTICLE_RING, wakeX, wakeY, 0, 0, 0.34, stats.splashRadius, 20);
+          }
+        }
+
+        this.spawnTowerHazardZone(st, stats, wakeX, wakeY, effDamage * effFireRate);
+        if (stats.echoBeamMult > 0) {
+          st.echoTimer = 0.16;
+          st.echoAngle = fireAngle;
+          st.echoDamage = effDamage * stats.echoBeamMult;
+        }
+
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          fireAngle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const railMuzzleX = muzzles[0]?.x ?? sx + dirX * 16;
+        const railMuzzleY = muzzles[0]?.y ?? sy + dirY * 16;
+        const beamEndX = isSingularity ? wakeX : sx + dirX * beamLen;
+        const beamEndY = isSingularity ? wakeY : sy + dirY * beamLen;
         const pIdx = this.projectiles.allocate();
         if (pIdx !== -1) {
           this.projectiles.kind[pIdx] = PROJ_RAIL;
-          this.projectiles.startX[pIdx] = sx + dirX * railMuzzleDist;
-          this.projectiles.startY[pIdx] = sy + dirY * railMuzzleDist;
-          this.projectiles.targetX[pIdx] = endX;
-          this.projectiles.targetY[pIdx] = endY;
+          this.projectiles.startX[pIdx] = railMuzzleX;
+          this.projectiles.startY[pIdx] = railMuzzleY;
+          this.projectiles.targetX[pIdx] = beamEndX;
+          this.projectiles.targetY[pIdx] = beamEndY;
           this.projectiles.vx[pIdx] = sx;
           this.projectiles.vy[pIdx] = sy;
           this.projectiles.splashRadius[pIdx] = effRange;
@@ -6266,78 +7270,167 @@ export class SwarmEngine {
         const pSpeed = stats.projectileSpeed || 700;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
         st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
-        const dx = aimPt.x - sx;
-        const dy = aimPt.y - sy;
-        const dist = Math.hypot(dx, dy) || 1;
-        const ux = dx / dist;
-        const uy = dy / dist;
-        const nx = -uy;
-        const ny = ux;
-        const twinBurst = stats.perkRank >= 2 && st.shotCounter % 4 === 0;
-        const shrapnelShot = stats.perkRank >= 3 && st.shotCounter % 3 === 0;
-        const barrels = twinBurst ? [-3.5, 3.5] : [0];
-        const muzzleDist = getTowerMuzzleTipDist('kinetic', st.footprintRadius);
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const mCount = Math.max(1, muzzles.length);
+        const shots = stats.shotsPerCycle;
+        const isFlechette = stats.deliveryMode === 'piercing_flechette';
+        const isCrit = stats.critEveryN > 0 && st.shotCounter % stats.critEveryN === 0;
+        const shotDmg = effDamage * (isCrit ? stats.critMult : 1);
+        const dist = Math.hypot(aimPt.x - sx, aimPt.y - sy) || 1;
+        let mask = 0;
 
-        for (const offset of barrels) {
+        for (let i = 0; i < shots; i++) {
           const pIdx = this.projectiles.allocate();
-          if (pIdx === -1) continue;
-          const muzzleX = sx + ux * muzzleDist + nx * offset;
-          const muzzleY = sy + uy * muzzleDist + ny * offset;
-          this.projectiles.kind[pIdx] = PROJ_BULLET;
+          if (pIdx === -1) break;
+          const mIdx = shots >= mCount ? i % mCount : (st.shotCounter + i) % mCount;
+          mask |= 1 << mIdx;
+          const m = muzzles[mIdx];
+          const muzzleX = m ? m.x : sx;
+          const muzzleY = m ? m.y : sy;
+          const spread =
+            !isFlechette && shots > 1 ? (i - (shots - 1) * 0.5) * 0.018 : 0;
+          const sAng = st.angle + spread;
+          const ux = Math.cos(sAng);
+          const uy = Math.sin(sAng);
+
+          this.projectiles.kind[pIdx] = isFlechette ? PROJ_FLECHETTE : PROJ_BULLET;
           this.projectiles.x[pIdx] = muzzleX;
           this.projectiles.y[pIdx] = muzzleY;
           this.projectiles.startX[pIdx] = muzzleX;
           this.projectiles.startY[pIdx] = muzzleY;
           this.projectiles.vx[pIdx] = ux * pSpeed;
           this.projectiles.vy[pIdx] = uy * pSpeed;
-          this.projectiles.damage[pIdx] = effDamage;
+          this.projectiles.damage[pIdx] = shotDmg;
           this.projectiles.armorPierce[pIdx] = effPierce;
-          this.projectiles.splashRadius[pIdx] = shrapnelShot ? 34 * mods.aoeRadiusMult : 0;
-          this.projectiles.duration[pIdx] = Math.min(0.55, dist / pSpeed + 0.08);
+          this.projectiles.splashRadius[pIdx] = isFlechette ? 0 : stats.splashRadius;
+          this.projectiles.piercesLeft[pIdx] = isFlechette
+            ? Math.max(1, stats.pierceCount)
+            : 1;
+          this.projectiles.duration[pIdx] = isFlechette
+            ? Math.min(0.62, (effRange * 1.05) / pSpeed + 0.08)
+            : Math.min(0.55, dist / pSpeed + 0.08);
           this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
           this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
         }
+        st.activeMuzzleMask = mask || 0xffff;
         this.audio.playShot('kinetic');
       } else if (def.archetype === 'gunboat') {
         const pSpeed = stats.projectileSpeed || 760;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
         st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
-        const dx = aimPt.x - sx;
-        const dy = aimPt.y - sy;
-        const dist = Math.hypot(dx, dy) || 1;
-        const ux = dx / dist;
-        const uy = dy / dist;
-        const nx = -uy;
-        const ny = ux;
-        const offsets = stats.perkRank >= 2 ? [-5.5, 0, 5.5] : [-4.5, 4.5];
-        const perShellDmg =
-          stats.perkRank >= 2 ? effDamage * 0.48 : effDamage * 0.55;
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const mCount = Math.max(1, muzzles.length);
+        const shots = stats.shotsPerCycle;
         const navalSplash = stats.splashRadius > 0 ? stats.splashRadius : 0;
-        const muzzleDist = getTowerMuzzleTipDist('gunboat', st.footprintRadius);
+        const dist = Math.hypot(aimPt.x - sx, aimPt.y - sy) || 1;
+        const triggersNova =
+          stats.periodicNovaEveryN > 0 && st.shotCounter % stats.periodicNovaEveryN === 0;
+        const hzEvery = Math.max(1, stats.hazardZone?.spawnEveryNShots ?? 1);
+        const plantsZone = Boolean(stats.hazardZone) && st.shotCounter % hzEvery === 0;
+        const leadVolleyFlags = (triggersNova ? 1 : 0) | (plantsZone ? 2 : 0);
+        let mask = 0;
 
-        for (const b of offsets) {
+        for (let i = 0; i < shots; i++) {
           const pIdx = this.projectiles.allocate();
-          if (pIdx === -1) continue;
-          const muzzleX = sx + ux * muzzleDist + nx * b;
-          const muzzleY = sy + uy * muzzleDist + ny * b;
+          if (pIdx === -1) break;
+          const mIdx = i % mCount;
+          mask |= 1 << mIdx;
+          const m = muzzles[mIdx];
+          const muzzleX = m ? m.x : sx;
+          const muzzleY = m ? m.y : sy;
+          const spread =
+            stats.deliveryMode === 'broadside_salvo' && shots > 2
+              ? (i - (shots - 1) * 0.5) * 0.022
+              : 0;
+          const sAng = st.angle + spread;
           this.projectiles.kind[pIdx] = PROJ_NAVAL_BULLET;
           this.projectiles.x[pIdx] = muzzleX;
           this.projectiles.y[pIdx] = muzzleY;
           this.projectiles.startX[pIdx] = muzzleX;
           this.projectiles.startY[pIdx] = muzzleY;
-          this.projectiles.vx[pIdx] = ux * pSpeed;
-          this.projectiles.vy[pIdx] = uy * pSpeed;
-          this.projectiles.damage[pIdx] = perShellDmg;
+          this.projectiles.vx[pIdx] = Math.cos(sAng) * pSpeed;
+          this.projectiles.vy[pIdx] = Math.sin(sAng) * pSpeed;
+          this.projectiles.damage[pIdx] = effDamage;
           this.projectiles.armorPierce[pIdx] = effPierce;
           this.projectiles.splashRadius[pIdx] = navalSplash;
-          this.projectiles.stunDuration[pIdx] = stats.perkRank >= 3 ? 0.25 : 0;
-          this.projectiles.duration[pIdx] = Math.min(0.6, dist / pSpeed + 0.09);
+          this.projectiles.stunDuration[pIdx] = stats.stunDuration;
+          this.projectiles.duration[pIdx] = Math.min(0.68, dist / pSpeed + 0.1);
           this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
           this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+          this.projectiles.bouncesLeft[pIdx] = i === 0 ? leadVolleyFlags : 0;
         }
+        st.activeMuzzleMask = mask || 0xffff;
         this.audio.playShot('gunboat');
       } else if (def.archetype === 'flamethrower') {
+        // Path B (Thermobaric Launcher): long-range flare canister rockets that detonate Burn stacks
+        if (stats.deliveryMode === 'thermobaric_rocket') {
+          const pSpeed = stats.projectileSpeed || 500;
+          const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
+          st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
+          const muzzles = getTowerMuzzleWorldPositions(
+            st.towerId,
+            sx,
+            sy,
+            st.angle,
+            stats.activePathId,
+            stats.perkRank,
+            this.muzzleBuf
+          );
+          const mCount = Math.max(1, muzzles.length);
+          const shots = stats.shotsPerCycle;
+          let mask = 0;
+          for (let i = 0; i < shots; i++) {
+            const pIdx = this.projectiles.allocate();
+            if (pIdx === -1) break;
+            const mIdx = i % mCount;
+            mask |= 1 << mIdx;
+            const m = muzzles[mIdx];
+            const mx = m ? m.x : sx;
+            const my = m ? m.y : sy;
+            const latSpread = shots > 1 ? (i - (shots - 1) * 0.5) * 18 : 0;
+            const txR = aimPt.x - Math.sin(st.angle) * latSpread;
+            const tyR = aimPt.y + Math.cos(st.angle) * latSpread;
+            const dist = Math.hypot(txR - mx, tyR - my) || 1;
+            this.projectiles.kind[pIdx] = PROJ_THERMOBARIC;
+            this.projectiles.x[pIdx] = mx;
+            this.projectiles.y[pIdx] = my;
+            this.projectiles.startX[pIdx] = mx;
+            this.projectiles.startY[pIdx] = my;
+            this.projectiles.targetX[pIdx] = txR;
+            this.projectiles.targetY[pIdx] = tyR;
+            this.projectiles.vx[pIdx] = ((txR - mx) / dist) * pSpeed;
+            this.projectiles.vy[pIdx] = ((tyR - my) / dist) * pSpeed;
+            this.projectiles.damage[pIdx] = effDamage;
+            this.projectiles.armorPierce[pIdx] = effPierce;
+            this.projectiles.splashRadius[pIdx] = Math.max(46, stats.splashRadius);
+            this.projectiles.stunDuration[pIdx] = stats.stunDuration;
+            this.projectiles.duration[pIdx] = Math.min(0.85, dist / pSpeed + 0.04);
+            this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
+            this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+          }
+          st.activeMuzzleMask = mask || 0xffff;
+          this.audio.playShot('flamethrower');
+          continue;
+        }
+
         st.flameVisualTimer = 0.22;
+        st.activeMuzzleMask = 0xffff;
         const coneRange = effRange * mods.aoeRadiusMult;
         const halfCone = stats.coneAngleRad * 0.5;
         const dirX = Math.cos(st.angle);
@@ -6368,6 +7461,7 @@ export class SwarmEngine {
               burnDps: stats.burnDps * extBuff.damageMult,
               burnDuration: stats.burnDuration,
               burnResistance: this.enemies.burnResistance[eIdx],
+              fireResistBypass: stats.fireResistBypass,
             });
             if (contact.applyBurn) {
               this.enemies.burnTimer[eIdx] = Math.max(
@@ -6378,30 +7472,50 @@ export class SwarmEngine {
                 this.enemies.burnDps[eIdx],
                 contact.effectiveBurnDps
               );
-              if (stats.perkRank >= 3) {
-                this.enemies.slowTimer[eIdx] = Math.max(
-                  this.enemies.slowTimer[eIdx],
-                  1.4
+              this.enemies.dotSourceTowerId[eIdx] = st.instanceId;
+              if (stats.shredAmount > 0 && stats.shredDuration > 0) {
+                this.enemies.shredTimer[eIdx] = Math.max(
+                  this.enemies.shredTimer[eIdx],
+                  stats.shredDuration
                 );
-                this.enemies.slowFactor[eIdx] = Math.max(
-                  this.enemies.slowFactor[eIdx],
-                  0.2
+                this.enemies.shredAmount[eIdx] = Math.max(
+                  this.enemies.shredAmount[eIdx],
+                  stats.shredAmount
                 );
+              }
+              if (stats.deathBurstRadius > 0) {
+                this.tagEnemyDeathBurst(eIdx, 2, stats, st.instanceId);
               }
             }
             if (contact.directDamage > 0) {
               this.applyDamageToEnemy(eIdx, contact.directDamage, effPierce, st, {
                 isFireDamage: true,
                 isAoE: true,
+                fireResistBypass: stats.fireResistBypass,
               });
             }
           }
         }
+
+        // Spawn Napalm Tar Ground Pool on road at target (Path A T2-T5)
+        this.spawnTowerHazardZone(st, stats, tx, ty, stats.burnDps * extBuff.damageMult);
+
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const mCount = Math.max(1, muzzles.length);
         const nozzleDist = getTowerMuzzleTipDist('flamethrower', st.footprintRadius);
         for (let f = 0; f < 7; f++) {
+          const m = muzzles[f % mCount];
           const laneFrac = (f + 0.5) / 7 - 0.5;
-          const jitter = (Math.random() - 0.5) * (halfCone * 0.3);
-          const spread = st.angle + laneFrac * halfCone * 1.88 + jitter;
+          const jitter = (Math.random() - 0.5) * (halfCone * 0.28);
+          const spread = (m ? m.angle : st.angle) + laneFrac * halfCone * 1.72 + jitter;
           const fx = Math.cos(spread);
           const fy = Math.sin(spread);
           const maxRay = needsLos
@@ -6410,14 +7524,15 @@ export class SwarmEngine {
           const targetReach = maxRay * (0.95 + Math.random() * 0.05);
           if (targetReach <= nozzleDist + 4) continue;
           const staggerOffset = (f % 3) * (targetReach - nozzleDist) * 0.14;
-          const spawnDist = Math.min(targetReach - 4, nozzleDist + staggerOffset);
-          const travelDist = Math.max(4, targetReach - spawnDist);
+          const originX = m ? m.x : sx + fx * nozzleDist;
+          const originY = m ? m.y : sy + fy * nozzleDist;
           const spd = Math.max(250, (coneRange / 0.28) * (0.86 + Math.random() * 0.28));
+          const travelDist = Math.max(4, targetReach - nozzleDist - staggerOffset);
           const life = Math.min(0.42, Math.max(0.05, travelDist / spd));
           this.particles.spawn(
             PARTICLE_FLAME,
-            sx + fx * spawnDist,
-            sy + fy * spawnDist,
+            originX + fx * staggerOffset,
+            originY + fy * staggerOffset,
             fx * spd,
             fy * spd,
             life,
@@ -6427,23 +7542,86 @@ export class SwarmEngine {
         }
         this.audio.playShot('flamethrower');
       } else if (def.archetype === 'tesla') {
-        const forks = stats.chainForkCount;
-        const maxJumps = Math.max(1, stats.chainJumps);
-        const jumpR = Math.max(48, stats.chainJumpRadius);
-        const visited = new Set<number>();
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const mCount = Math.max(1, muzzles.length);
+        st.activeMuzzleMask = 0xffff;
 
-        const fireChain = (firstIdx: number) => {
+        // Path B (Ball-Lightning Pylon): slow-drifting piercing Plasma Orbs + Static Fields
+        if (stats.deliveryMode === 'ball_lightning') {
+          const pSpeed = Math.min(340, stats.projectileSpeed || 280);
+          const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
+          st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
+          const shots = stats.shotsPerCycle;
+          for (let i = 0; i < shots; i++) {
+            const pIdx = this.projectiles.allocate();
+            if (pIdx === -1) break;
+            const m = muzzles[i % mCount];
+            const mx = m ? m.x : sx;
+            const my = m ? m.y : sy;
+            const fan = shots > 1 ? (i - (shots - 1) * 0.5) * 0.065 : 0;
+            const sAng = st.angle + fan;
+            this.projectiles.kind[pIdx] = PROJ_PLASMA_ORB;
+            this.projectiles.x[pIdx] = mx;
+            this.projectiles.y[pIdx] = my;
+            this.projectiles.startX[pIdx] = mx;
+            this.projectiles.startY[pIdx] = my;
+            this.projectiles.vx[pIdx] = Math.cos(sAng) * pSpeed;
+            this.projectiles.vy[pIdx] = Math.sin(sAng) * pSpeed;
+            this.projectiles.damage[pIdx] = effDamage;
+            this.projectiles.armorPierce[pIdx] = effPierce;
+            this.projectiles.splashRadius[pIdx] = stats.hazardZone?.radius ?? 56;
+            this.projectiles.piercesLeft[pIdx] = Math.max(1, stats.pierceCount);
+            this.projectiles.duration[pIdx] = Math.min(0.85, (effRange * 1.1) / pSpeed + 0.1);
+            this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
+            this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+          }
+          this.audio.playShot('tesla');
+          continue;
+        }
+
+        // Base & Path A (Storm Chain Spire): zero-GC visited buffer + exact (1 + chainJumps) targets
+        const forks = Math.max(1, stats.chainForkCount);
+        const maxChainTargets = Math.min(
+          this.chainVisitedBuf.length,
+          1 + Math.max(1, stats.chainJumps)
+        );
+        const jumpR = Math.max(48, stats.chainJumpRadius);
+        let visitedCount = 0;
+        const isChainVisited = (cand: number): boolean => {
+          for (let v = 0; v < visitedCount; v++) {
+            if (this.chainVisitedBuf[v] === cand) return true;
+          }
+          return false;
+        };
+
+        const fireChain = (
+          firstIdx: number,
+          originX: number,
+          originY: number,
+          dmgScale = 1.0,
+          allowRehitFirst = false
+        ) => {
           let curIdx = firstIdx;
-          let fromX = sx;
-          let fromY = sy;
-          let chainDmg = effDamage;
-          for (let j = 0; j < maxJumps; j++) {
-            if (curIdx === -1 || visited.has(curIdx)) break;
-            visited.add(curIdx);
+          let fromX = originX;
+          let fromY = originY;
+          let chainDmg = effDamage * dmgScale;
+          for (let j = 0; j < maxChainTargets; j++) {
+            if (curIdx === -1) break;
+            if (!(j === 0 && allowRehitFirst) && isChainVisited(curIdx)) break;
+            if (visitedCount < this.chainVisitedBuf.length && !isChainVisited(curIdx)) {
+              this.chainVisitedBuf[visitedCount++] = curIdx;
+            }
             const txJ = ex[curIdx];
             const tyJ = ey[curIdx];
 
-            // Visual lightning arc segment
             const pIdx = this.projectiles.allocate();
             if (pIdx !== -1) {
               this.projectiles.kind[pIdx] = PROJ_LIGHTNING;
@@ -6454,18 +7632,23 @@ export class SwarmEngine {
               this.projectiles.duration[pIdx] = 0.18;
             }
 
-            if (stats.stunDuration > 0 && j < 2 && this.enemies.isBoss[curIdx] !== 1) {
+            if (stats.stunDuration > 0 && j < 3 && this.enemies.isBoss[curIdx] !== 1) {
               this.enemies.stunTimer[curIdx] = Math.max(
                 this.enemies.stunTimer[curIdx],
                 stats.stunDuration
               );
             }
 
-            const surgeDmg = computeConductiveSurgeDamage(
-              chainDmg,
-              this.enemies.slowTimer[curIdx]
-            );
-            this.applyDamageToEnemy(curIdx, surgeDmg, effPierce, st, {
+            const isDebuffed =
+              this.enemies.slowTimer[curIdx] > 0 ||
+              this.enemies.burnTimer[curIdx] > 0 ||
+              this.enemies.stunTimer[curIdx] > 0 ||
+              this.enemies.markTimer[curIdx] > 0;
+            const effChainDmg =
+              isDebuffed && stats.condTargetMult > 1
+                ? chainDmg * Math.max(1.2, stats.condTargetMult)
+                : computeConductiveSurgeDamage(chainDmg, this.enemies.slowTimer[curIdx]);
+            this.applyDamageToEnemy(curIdx, effChainDmg, effPierce, st, {
               isAoE: j > 0,
               sourceArchetype: 'tesla',
               synergyDepth: 0,
@@ -6485,7 +7668,6 @@ export class SwarmEngine {
             fromY = tyJ;
             chainDmg *= stats.chainFalloff;
 
-            // Find closest unvisited neighbor within jump reach
             const nCount = this.spatialGrid.queryRadius(
               fromX,
               fromY,
@@ -6497,7 +7679,7 @@ export class SwarmEngine {
             let bestDistSq = Infinity;
             for (let ni = 0; ni < nCount; ni++) {
               const cand = this.queryBuf[ni];
-              if (visited.has(cand)) continue;
+              if (isChainVisited(cand)) continue;
               const dx = ex[cand] - fromX;
               const dy = ey[cand] - fromY;
               const dSq = dx * dx + dy * dy;
@@ -6510,9 +7692,12 @@ export class SwarmEngine {
           }
         };
 
-        fireChain(targetIdx);
-        if (forks > 1) {
-          // Secondary forked bolt targets a nearby unvisited enemy in range
+        const m0 = muzzles[0];
+        fireChain(targetIdx, m0 ? m0.x : sx, m0 ? m0.y : sy, 1.0, false);
+        for (let f = 1; f < forks; f++) {
+          const mf = muzzles[f % mCount];
+          const ox = mf ? mf.x : sx;
+          const oy = mf ? mf.y : sy;
           const altCount = this.spatialGrid.queryRadius(
             sx,
             sy,
@@ -6524,7 +7709,7 @@ export class SwarmEngine {
           let altDist = Infinity;
           for (let ai = 0; ai < altCount; ai++) {
             const cand = this.queryBuf[ai];
-            if (visited.has(cand)) continue;
+            if (isChainVisited(cand)) continue;
             if (needsLos && !hasLineOfSight(sx, sy, ex[cand], ey[cand], tallObs)) continue;
             const dSq = (ex[cand] - sx) * (ex[cand] - sx) + (ey[cand] - sy) * (ey[cand] - sy);
             if (dSq < altDist) {
@@ -6532,23 +7717,65 @@ export class SwarmEngine {
               altIdx = cand;
             }
           }
-          if (altIdx !== -1) fireChain(altIdx);
+          if (altIdx !== -1) {
+            fireChain(altIdx, ox, oy, 1.0, false);
+          } else if (
+            this.enemies.active[targetIdx] === 1 &&
+            this.enemies.koTimer[targetIdx] <= 0
+          ) {
+            // Lone-Boss convergence: secondary forks focus onto primary target at 60% overload DMG
+            fireChain(targetIdx, ox, oy, 0.6, true);
+          }
+        }
+
+        // Path A T5 Tempest Overload Nova
+        if (
+          stats.periodicNovaEveryN > 0 &&
+          st.shotCounter % stats.periodicNovaEveryN === 0
+        ) {
+          const nr = Math.max(40, stats.periodicNovaRadius);
+          const nCount = this.spatialGrid.queryRadius(tx, ty, nr, this.enemies, this.queryBuf);
+          for (let ni = 0; ni < nCount; ni++) {
+            const eIdx = this.queryBuf[ni];
+            this.applyDamageToEnemy(
+              eIdx,
+              effDamage * stats.periodicNovaMult,
+              effPierce,
+              st,
+              { isAoE: true, sourceArchetype: 'tesla', synergyDepth: 1 }
+            );
+          }
+          this.particles.spawn(PARTICLE_RING, tx, ty, 0, 0, 0.28, nr, 11);
         }
         this.audio.playShot('tesla');
       } else if (def.archetype === 'acid') {
         const pSpeed = stats.projectileSpeed || 480;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
         st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
-        const dx = aimPt.x - sx;
-        const dy = aimPt.y - sy;
-        const dist = Math.hypot(dx, dy) || 1;
-        const ux = dx / dist;
-        const uy = dy / dist;
-        const acidMuzzleDist = getTowerMuzzleTipDist('acid', st.footprintRadius);
-        const pIdx = this.projectiles.allocate();
-        if (pIdx !== -1) {
-          const muzzleX = sx + ux * acidMuzzleDist;
-          const muzzleY = sy + uy * acidMuzzleDist;
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const mCount = Math.max(1, muzzles.length);
+        const shots = stats.shotsPerCycle;
+        const dist = Math.hypot(aimPt.x - sx, aimPt.y - sy) || 1;
+        let mask = 0;
+
+        for (let i = 0; i < shots; i++) {
+          const pIdx = this.projectiles.allocate();
+          if (pIdx === -1) break;
+          const mIdx = i % mCount;
+          mask |= 1 << mIdx;
+          const m = muzzles[mIdx];
+          const muzzleX = m ? m.x : sx;
+          const muzzleY = m ? m.y : sy;
+          const spread = shots > 1 ? (i - (shots - 1) * 0.5) * 0.08 : 0;
+          const sAng = st.angle + spread;
           this.projectiles.kind[pIdx] = PROJ_ACID;
           this.projectiles.x[pIdx] = muzzleX;
           this.projectiles.y[pIdx] = muzzleY;
@@ -6556,8 +7783,8 @@ export class SwarmEngine {
           this.projectiles.startY[pIdx] = muzzleY;
           this.projectiles.targetX[pIdx] = aimPt.x;
           this.projectiles.targetY[pIdx] = aimPt.y;
-          this.projectiles.vx[pIdx] = ux * pSpeed;
-          this.projectiles.vy[pIdx] = uy * pSpeed;
+          this.projectiles.vx[pIdx] = Math.cos(sAng) * pSpeed;
+          this.projectiles.vy[pIdx] = Math.sin(sAng) * pSpeed;
           this.projectiles.damage[pIdx] = effDamage;
           this.projectiles.armorPierce[pIdx] = effPierce;
           this.projectiles.splashRadius[pIdx] = stats.splashRadius;
@@ -6565,12 +7792,13 @@ export class SwarmEngine {
           this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
           this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
         }
+        st.activeMuzzleMask = mask || 0xffff;
         this.audio.playShot('acid');
       } else if (def.archetype === 'flak') {
         if (st.rampTargetIdx === targetIdx) {
           const maxStacks = Math.max(
             1,
-            Math.round(stats.flakMaxRampBonus / Math.max(0.01, stats.flakRampPerHit))
+            Math.ceil(stats.flakMaxRampBonus / Math.max(0.01, stats.flakRampPerHit))
           );
           st.rampStacks = Math.min(maxStacks, st.rampStacks + 1);
         } else {
@@ -6585,70 +7813,242 @@ export class SwarmEngine {
         );
         const isHeavy =
           this.enemies.isBoss[targetIdx] === 1 || this.enemies.armor[targetIdx] >= 0.25;
-        const maxSpool = rampBonus >= stats.flakMaxRampBonus - 0.01;
-        const critShot = stats.perkRank >= 3 && maxSpool && st.shotCounter % 5 === 0;
+        const maxSpool = rampBonus >= stats.flakMaxRampBonus - 0.005;
+        const isBarrage = stats.deliveryMode === 'shrapnel_barrage';
+        const critShot =
+          !isBarrage &&
+          stats.critEveryN > 0 &&
+          maxSpool &&
+          st.shotCounter % stats.critEveryN === 0;
         const shotDmg =
           effDamage *
           (1 + rampBonus) *
           (isHeavy ? stats.bossHeavyBonusMult : 1) *
-          (critShot ? 1.5 : 1);
+          (critShot ? stats.critMult : 1);
 
         const pSpeed = stats.projectileSpeed || 760;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
         st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
-        const dx = aimPt.x - sx;
-        const dy = aimPt.y - sy;
-        const dist = Math.hypot(dx, dy) || 1;
-        const ux = dx / dist;
-        const uy = dy / dist;
-        const nx = -uy;
-        const ny = ux;
-        const flakMuzzleDist = getTowerMuzzleTipDist('flak', st.footprintRadius);
-        const barrelLat = [-4.6, 0, 4.6][st.shotCounter % 3];
-        const pIdx = this.projectiles.allocate();
-        if (pIdx !== -1) {
-          const muzzleX = sx + ux * flakMuzzleDist + nx * barrelLat;
-          const muzzleY = sy + uy * flakMuzzleDist + ny * barrelLat;
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const mCount = Math.max(1, muzzles.length);
+        const shots = stats.shotsPerCycle;
+        const dist = Math.hypot(aimPt.x - sx, aimPt.y - sy) || 1;
+        let mask = 0;
+
+        for (let i = 0; i < shots; i++) {
+          const pIdx = this.projectiles.allocate();
+          if (pIdx === -1) break;
+          const mIdx = shots >= mCount ? i % mCount : (st.shotCounter + i) % mCount;
+          mask |= 1 << mIdx;
+          const m = muzzles[mIdx];
+          const muzzleX = m ? m.x : sx;
+          const muzzleY = m ? m.y : sy;
+          const spread = isBarrage
+            ? (i - (shots - 1) * 0.5) * 0.048
+            : shots > 1
+              ? (i - (shots - 1) * 0.5) * 0.016
+              : 0;
+          const sAng = st.angle + spread;
           this.projectiles.kind[pIdx] = PROJ_FLAK;
           this.projectiles.x[pIdx] = muzzleX;
           this.projectiles.y[pIdx] = muzzleY;
           this.projectiles.startX[pIdx] = muzzleX;
           this.projectiles.startY[pIdx] = muzzleY;
-          this.projectiles.vx[pIdx] = ux * pSpeed;
-          this.projectiles.vy[pIdx] = uy * pSpeed;
+          this.projectiles.vx[pIdx] = Math.cos(sAng) * pSpeed;
+          this.projectiles.vy[pIdx] = Math.sin(sAng) * pSpeed;
           this.projectiles.damage[pIdx] = shotDmg;
           this.projectiles.armorPierce[pIdx] = effPierce;
-          this.projectiles.splashRadius[pIdx] = 0;
-          this.projectiles.stunDuration[pIdx] = critShot ? stats.shredAmount : 0;
+          this.projectiles.splashRadius[pIdx] = isBarrage ? stats.splashRadius : 0;
+          this.projectiles.stunDuration[pIdx] =
+            critShot || (isBarrage && stats.shredAmount > 0) ? stats.shredAmount : 0;
           this.projectiles.duration[pIdx] = Math.min(0.55, dist / pSpeed + 0.08);
           this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
           this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
         }
+        st.activeMuzzleMask = mask || 0xffff;
         this.audio.playShot('flak');
       } else if (def.archetype === 'marksman') {
         const aimX = ex[targetIdx];
         const aimY = ey[targetIdx];
         st.angle = Math.atan2(aimY - sy, aimX - sx);
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const mCount = Math.max(1, muzzles.length);
+
+        // Path B (Ricochet Bola Carbine): up to 8-target smart-bouncing pinning & silencing bolas
+        if (stats.deliveryMode === 'ricochet_bola') {
+          const shots = stats.shotsPerCycle;
+          const maxBolaTargets = Math.min(
+            this.chainVisitedBuf.length,
+            1 + Math.max(1, stats.chainJumps)
+          );
+          const bounceR = Math.max(115, stats.chainJumpRadius || 125);
+          let visitedCount = 0;
+          let mask = 0;
+          const isVisited = (cand: number): boolean => {
+            for (let v = 0; v < visitedCount; v++) {
+              if (this.chainVisitedBuf[v] === cand) return true;
+            }
+            return false;
+          };
+
+          const fireBolaChain = (startEnemy: number, originX: number, originY: number) => {
+            let cur = startEnemy;
+            let fxB = originX;
+            let fyB = originY;
+            let bolaDmg = effDamage;
+            for (let b = 0; b < maxBolaTargets; b++) {
+              if (cur === -1 || (b > 0 && isVisited(cur))) break;
+              if (visitedCount < this.chainVisitedBuf.length && !isVisited(cur)) {
+                this.chainVisitedBuf[visitedCount++] = cur;
+              }
+              const cx = ex[cur];
+              const cy = ey[cur];
+              const pIdx = this.projectiles.allocate();
+              if (pIdx !== -1) {
+                this.projectiles.kind[pIdx] = PROJ_SNIPER;
+                this.projectiles.startX[pIdx] = fxB;
+                this.projectiles.startY[pIdx] = fyB;
+                this.projectiles.targetX[pIdx] = cx;
+                this.projectiles.targetY[pIdx] = cy;
+                this.projectiles.duration[pIdx] = 0.2;
+              }
+
+              const cd = Math.hypot(cx - fxB, cy - fyB) || 1;
+              this.applyDamageToEnemy(cur, bolaDmg, effPierce, st, {
+                toSourceX: (fxB - cx) / cd,
+                toSourceY: (fyB - cy) / cd,
+                isAoE: b > 0,
+                sourceArchetype: 'marksman',
+              });
+              if (this.enemies.active[cur] === 1 && this.enemies.koTimer[cur] <= 0) {
+                if (stats.slowFactor > 0) {
+                  this.enemies.slowTimer[cur] = Math.max(
+                    this.enemies.slowTimer[cur],
+                    stats.slowDuration
+                  );
+                  this.enemies.slowFactor[cur] = Math.max(
+                    this.enemies.slowFactor[cur],
+                    stats.slowFactor
+                  );
+                }
+                if (stats.empSilenceDuration > 0) {
+                  this.enemies.empSilenceTimer[cur] = Math.max(
+                    this.enemies.empSilenceTimer[cur],
+                    stats.empSilenceDuration
+                  );
+                }
+                if (stats.vulnBonus > 0) {
+                  this.enemies.vulnTimer[cur] = Math.max(this.enemies.vulnTimer[cur], 3.2);
+                  this.enemies.vulnBonus[cur] = Math.max(
+                    this.enemies.vulnBonus[cur],
+                    stats.vulnBonus
+                  );
+                }
+                if (stats.stunDuration > 0 && this.enemies.isBoss[cur] === 0) {
+                  this.enemies.stunTimer[cur] = Math.max(
+                    this.enemies.stunTimer[cur],
+                    stats.stunDuration
+                  );
+                }
+              }
+
+              fxB = cx;
+              fyB = cy;
+              bolaDmg *= stats.chainFalloff;
+
+              const nCount = this.spatialGrid.queryRadius(
+                fxB,
+                fyB,
+                bounceR,
+                this.enemies,
+                this.queryBuf
+              );
+              let next = -1;
+              let bestSq = Infinity;
+              for (let ni = 0; ni < nCount; ni++) {
+                const cand = this.queryBuf[ni];
+                if (isVisited(cand)) continue;
+                const dSq = (ex[cand] - fxB) ** 2 + (ey[cand] - fyB) ** 2;
+                if (dSq < bestSq) {
+                  bestSq = dSq;
+                  next = cand;
+                }
+              }
+              cur = next;
+            }
+          };
+
+          for (let i = 0; i < shots; i++) {
+            const mIdx = shots >= mCount ? i % mCount : (st.shotCounter + i) % mCount;
+            mask |= 1 << mIdx;
+            const m = muzzles[mIdx];
+            const ox = m ? m.x : sx;
+            const oy = m ? m.y : sy;
+            let firstEnemy = targetIdx;
+            if (i > 0) {
+              const altCount = this.spatialGrid.queryRadius(
+                sx,
+                sy,
+                effRange,
+                this.enemies,
+                this.queryBuf
+              );
+              for (let ai = 0; ai < altCount; ai++) {
+                const cand = this.queryBuf[ai];
+                if (!isVisited(cand)) {
+                  firstEnemy = cand;
+                  break;
+                }
+              }
+            }
+            fireBolaChain(firstEnemy, ox, oy);
+          }
+          st.activeMuzzleMask = mask || 0xffff;
+          this.audio.playShot('marksman');
+          continue;
+        }
+
+        // Base & Path A (Deadeye Assassin): Weakpoint Headshots, Support/Brood-Carrier Execute & Kill Reset
+        st.activeMuzzleMask = 0xffff;
         const dx = aimX - sx;
         const dy = aimY - sy;
         const dist = Math.hypot(dx, dy) || 1;
         const ux = dx / dist;
         const uy = dy / dist;
-        const muzzleDist = getTowerMuzzleTipDist('marksman', st.footprintRadius);
-        const muzzleX = sx + ux * muzzleDist;
-        const muzzleY = sy + uy * muzzleDist;
+        const m0 = muzzles[0];
+        const muzzleX = m0 ? m0.x : sx + ux * 16;
+        const muzzleY = m0 ? m0.y : sy + uy * 16;
         const isMarked = this.enemies.markTimer[targetIdx] > 0;
-        const isCrit = st.shotCounter % 3 === 0;
+        const isCrit =
+          stats.critEveryN > 0 && st.shotCounter % stats.critEveryN === 0;
         const eCode = this.enemies.type[targetIdx];
         const isSupportOrLow =
           eCode === 5 ||
           eCode === 9 ||
           eCode === 12 ||
-          this.enemies.hp[targetIdx] / Math.max(1, this.enemies.maxHp[targetIdx]) < 0.35;
+          eCode === ENEMY_TYPE_CODE.brood_carrier ||
+          this.enemies.hp[targetIdx] / Math.max(1, this.enemies.maxHp[targetIdx]) <
+            stats.executeHpThreshold;
         const shotDmg =
           effDamage *
           (isMarked ? 1.25 : 1) *
-          (isCrit ? 1 + stats.marksmanCritBonusPct / 100 : 1) *
+          (isCrit ? stats.critMult : 1) *
           (isSupportOrLow ? stats.marksmanExecuteMult : 1);
         this.applyDamageToEnemy(targetIdx, shotDmg, effPierce, st, {
           toSourceX: -ux,
@@ -6657,18 +8057,30 @@ export class SwarmEngine {
         });
         if (this.enemies.active[targetIdx] === 1 && this.enemies.koTimer[targetIdx] <= 0) {
           if (stats.marksmanMarkBonus > 0) {
-            this.enemies.markTimer[targetIdx] = Math.max(this.enemies.markTimer[targetIdx], 3.5);
+            this.enemies.markTimer[targetIdx] = Math.max(
+              this.enemies.markTimer[targetIdx],
+              stats.markDuration
+            );
             this.enemies.markBonus[targetIdx] = Math.max(
               this.enemies.markBonus[targetIdx],
               stats.marksmanMarkBonus
             );
           }
           if (stats.shredAmount > 0 && stats.shredDuration > 0) {
-            this.enemies.shredTimer[targetIdx] = Math.max(this.enemies.shredTimer[targetIdx], stats.shredDuration);
-            this.enemies.shredAmount[targetIdx] = Math.max(this.enemies.shredAmount[targetIdx], stats.shredAmount);
+            this.enemies.shredTimer[targetIdx] = Math.max(
+              this.enemies.shredTimer[targetIdx],
+              stats.shredDuration
+            );
+            this.enemies.shredAmount[targetIdx] = Math.max(
+              this.enemies.shredAmount[targetIdx],
+              stats.shredAmount
+            );
           }
           if (stats.stunDuration > 0 && this.enemies.isBoss[targetIdx] === 0) {
-            this.enemies.stunTimer[targetIdx] = Math.max(this.enemies.stunTimer[targetIdx], stats.stunDuration);
+            this.enemies.stunTimer[targetIdx] = Math.max(
+              this.enemies.stunTimer[targetIdx],
+              stats.stunDuration
+            );
           }
         }
         const pIdx = this.projectiles.allocate();
@@ -6686,18 +8098,22 @@ export class SwarmEngine {
         const aimX = ex[targetIdx];
         const aimY = ey[targetIdx];
         st.angle = Math.atan2(aimY - sy, aimX - sx);
-        const dx = aimX - sx;
-        const dy = aimY - sy;
-        const dist = Math.hypot(dx, dy) || 1;
-        const ux = dx / dist;
-        const uy = dy / dist;
-        const muzzleDist = getTowerMuzzleTipDist('helios', st.footprintRadius);
-        const muzzleX = sx + ux * muzzleDist;
-        const muzzleY = sy + uy * muzzleDist;
-        // Ramp beam intensity on sustained lock-on
+        st.flameVisualTimer = 0.16;
+        st.activeMuzzleMask = 0xffff;
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const mCount = Math.max(1, muzzles.length);
+
         const maxStacks = Math.max(
           1,
-          Math.round(stats.heliosMaxRampBonus / Math.max(0.01, stats.heliosRampPerTick))
+          Math.ceil(stats.heliosMaxRampBonus / Math.max(0.01, stats.heliosRampPerTick))
         );
         if (st.rampTargetIdx === targetIdx) {
           st.rampStacks = Math.min(maxStacks, st.rampStacks + 1);
@@ -6706,66 +8122,163 @@ export class SwarmEngine {
           st.rampStacks = 0;
         }
         st.rampDecayTimer = 0.65;
-        const rampMult = 1 + Math.min(stats.heliosMaxRampBonus, st.rampStacks * stats.heliosRampPerTick);
+        const rampMult =
+          1 + Math.min(stats.heliosMaxRampBonus, st.rampStacks * stats.heliosRampPerTick);
         const shotDmg = effDamage * rampMult;
-        // Helios continuous beam bypasses Reactive Breacher ERA hit cap
-        this.applyDamageToEnemy(targetIdx, shotDmg, effPierce, st, {
-          toSourceX: -ux,
-          toSourceY: -uy,
-          isFireDamage: true,
-          bypassesEraCap: true,
-          sourceArchetype: 'helios',
-        });
-        if (this.enemies.active[targetIdx] === 1 && this.enemies.koTimer[targetIdx] <= 0 && stats.burnDps > 0) {
-          const effBurn = computeEffectiveBurnDps(stats.burnDps, this.enemies.burnResistance[targetIdx]);
-          this.enemies.burnTimer[targetIdx] = Math.max(this.enemies.burnTimer[targetIdx], stats.burnDuration || 2.0);
-          this.enemies.burnDps[targetIdx] = Math.max(this.enemies.burnDps[targetIdx], effBurn);
-        }
-        const pIdx = this.projectiles.allocate();
-        if (pIdx !== -1) {
-          this.projectiles.kind[pIdx] = PROJ_HELIOS_BEAM;
-          this.projectiles.startX[pIdx] = muzzleX;
-          this.projectiles.startY[pIdx] = muzzleY;
-          this.projectiles.targetX[pIdx] = aimX;
-          this.projectiles.targetY[pIdx] = aimY;
-          this.projectiles.duration[pIdx] = 0.14;
-        }
-        // Perk Lv 3: Prismatic Split secondary beam at 55% damage
-        if (stats.heliosSplitBeam) {
-          const altCount = this.spatialGrid.queryRadius(sx, sy, effRange, this.enemies, this.queryBuf);
-          let altIdx = -1;
-          let altDistSq = Infinity;
-          for (let ai = 0; ai < altCount; ai++) {
+        const scaledBurnDps = stats.burnDps * extBuff.damageMult;
+
+        const applyHeliosRayToEnemy = (
+          eIdx: number,
+          mx: number,
+          my: number,
+          dmg: number
+        ) => {
+          const hx = ex[eIdx];
+          const hy = ey[eIdx];
+          const hd = Math.hypot(hx - sx, hy - sy) || 1;
+          this.applyDamageToEnemy(eIdx, dmg, effPierce, st, {
+            toSourceX: -(hx - sx) / hd,
+            toSourceY: -(hy - sy) / hd,
+            isFireDamage: true,
+            fireResistBypass: stats.fireResistBypass,
+            bioShieldDamageMult: stats.empBioShieldMult,
+            bypassesEraCap: true,
+            sourceArchetype: 'helios',
+          });
+          if (this.enemies.active[eIdx] === 1 && this.enemies.koTimer[eIdx] <= 0) {
+            if (scaledBurnDps > 0) {
+              const effRes =
+                this.enemies.burnResistance[eIdx] * (1 - stats.fireResistBypass);
+              const effBurn = computeEffectiveBurnDps(scaledBurnDps, effRes);
+              if (effBurn > 0) {
+                this.enemies.burnTimer[eIdx] = Math.max(
+                  this.enemies.burnTimer[eIdx],
+                  stats.burnDuration || 2.0
+                );
+                this.enemies.burnDps[eIdx] = Math.max(
+                  this.enemies.burnDps[eIdx],
+                  effBurn
+                );
+                this.enemies.dotSourceTowerId[eIdx] = st.instanceId;
+              }
+            }
+            if (stats.shredAmount > 0 && stats.shredDuration > 0) {
+              this.enemies.shredTimer[eIdx] = Math.max(
+                this.enemies.shredTimer[eIdx],
+                stats.shredDuration
+              );
+              this.enemies.shredAmount[eIdx] = Math.max(
+                this.enemies.shredAmount[eIdx],
+                stats.shredAmount
+              );
+            }
+            if (stats.slowFactor > 0 && stats.slowDuration > 0) {
+              this.enemies.slowTimer[eIdx] = Math.max(
+                this.enemies.slowTimer[eIdx],
+                stats.slowDuration
+              );
+              this.enemies.slowFactor[eIdx] = Math.max(
+                this.enemies.slowFactor[eIdx],
+                stats.slowFactor
+              );
+            }
+            if (stats.vulnBonus > 0) {
+              this.enemies.vulnTimer[eIdx] = Math.max(this.enemies.vulnTimer[eIdx], 2.5);
+              this.enemies.vulnBonus[eIdx] = Math.max(
+                this.enemies.vulnBonus[eIdx],
+                stats.vulnBonus
+              );
+            }
+          }
+          const pBeam = this.projectiles.allocate();
+          if (pBeam !== -1) {
+            this.projectiles.kind[pBeam] = PROJ_HELIOS_BEAM;
+            this.projectiles.startX[pBeam] = mx;
+            this.projectiles.startY[pBeam] = my;
+            this.projectiles.targetX[pBeam] = hx;
+            this.projectiles.targetY[pBeam] = hy;
+            this.projectiles.duration[pBeam] = 0.14;
+          }
+        };
+
+        const m0 = muzzles[0];
+        applyHeliosRayToEnemy(targetIdx, m0 ? m0.x : sx, m0 ? m0.y : sy, shotDmg);
+
+        // Path B (Prismatic Refractor): up to 6 simultaneous crystal facet beams
+        if (stats.deliveryMode === 'prismatic_split' && stats.chainForkCount >= 2) {
+          const beamLimit = Math.min(this.chainVisitedBuf.length, stats.chainForkCount);
+          this.chainVisitedBuf[0] = targetIdx;
+          let struckCount = 1;
+          const altCount = this.spatialGrid.queryRadius(
+            sx,
+            sy,
+            effRange,
+            this.enemies,
+            this.queryBuf
+          );
+          for (let ai = 0; ai < altCount && struckCount < beamLimit; ai++) {
             const cand = this.queryBuf[ai];
-            if (cand === targetIdx) continue;
+            let seen = false;
+            for (let v = 0; v < struckCount; v++) {
+              if (this.chainVisitedBuf[v] === cand) {
+                seen = true;
+                break;
+              }
+            }
+            if (seen) continue;
             if (needsLos && !hasLineOfSight(sx, sy, ex[cand], ey[cand], tallObs)) continue;
-            const dSq = (ex[cand] - sx) * (ex[cand] - sx) + (ey[cand] - sy) * (ey[cand] - sy);
-            if (dSq < altDistSq) {
-              altDistSq = dSq;
-              altIdx = cand;
-            }
+            const mf = muzzles[struckCount % mCount];
+            this.chainVisitedBuf[struckCount++] = cand;
+            applyHeliosRayToEnemy(cand, mf ? mf.x : sx, mf ? mf.y : sy, shotDmg);
           }
-          if (altIdx !== -1) {
-            const ax = ex[altIdx];
-            const ay = ey[altIdx];
-            const ad = Math.hypot(ax - sx, ay - sy) || 1;
-            this.applyDamageToEnemy(altIdx, shotDmg * 0.55, effPierce, st, {
-              toSourceX: -(ax - sx) / ad,
-              toSourceY: -(ay - sy) / ad,
-              isFireDamage: true,
-              bypassesEraCap: true,
-              sourceArchetype: 'helios',
-            });
-            const p2 = this.projectiles.allocate();
-            if (p2 !== -1) {
-              this.projectiles.kind[p2] = PROJ_HELIOS_BEAM;
-              this.projectiles.startX[p2] = muzzleX;
-              this.projectiles.startY[p2] = muzzleY;
-              this.projectiles.targetX[p2] = ax;
-              this.projectiles.targetY[p2] = ay;
-              this.projectiles.duration[p2] = 0.14;
-            }
+          // Focus up to 1 extra crystal facet onto a lone Boss so Prism tiers stay effective solo
+          if (
+            struckCount === 1 &&
+            this.enemies.active[targetIdx] === 1 &&
+            this.enemies.koTimer[targetIdx] <= 0
+          ) {
+            const mf = muzzles[1 % mCount];
+            applyHeliosRayToEnemy(targetIdx, mf ? mf.x : sx, mf ? mf.y : sy, shotDmg * 0.45);
           }
+        }
+
+        // Path A T3-T5 Solar Corona Flare Burst
+        if (
+          stats.periodicNovaEveryN > 0 &&
+          st.shotCounter % stats.periodicNovaEveryN === 0
+        ) {
+          const flareR = Math.max(40, stats.periodicNovaRadius);
+          const fCount = this.spatialGrid.queryRadius(
+            aimX,
+            aimY,
+            flareR,
+            this.enemies,
+            this.queryBuf
+          );
+          for (let fi = 0; fi < fCount; fi++) {
+            const eIdx = this.queryBuf[fi];
+            if (stats.stunDuration > 0 && this.enemies.isBoss[eIdx] === 0) {
+              this.enemies.stunTimer[eIdx] = Math.max(
+                this.enemies.stunTimer[eIdx],
+                stats.stunDuration
+              );
+            }
+            this.applyDamageToEnemy(
+              eIdx,
+              effDamage * stats.periodicNovaMult,
+              effPierce,
+              st,
+              {
+                isFireDamage: true,
+                fireResistBypass: stats.fireResistBypass,
+                isAoE: true,
+                bypassesEraCap: true,
+                sourceArchetype: 'helios',
+                synergyDepth: 1,
+              }
+            );
+          }
+          this.particles.spawn(PARTICLE_RING, aimX, aimY, 0, 0, 0.26, flareR, 16);
         }
         this.audio.playShot('helios');
       } else if (def.archetype === 'ripper') {
@@ -6773,70 +8286,161 @@ export class SwarmEngine {
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
         const baseAngle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
         st.angle = baseAngle;
-        const bladeCount = stats.ripperTwinBlades ? 2 : 1;
-        const muzzleDist = getTowerMuzzleTipDist('ripper', st.footprintRadius);
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const mCount = Math.max(1, muzzles.length);
+        const bladeCount = stats.shotsPerCycle;
+        const isGrinder = stats.deliveryMode === 'grinder_chakram';
+        let altCount = 0;
+        if (bladeCount > 1) {
+          altCount = this.spatialGrid.queryRadius(
+            sx,
+            sy,
+            effRange,
+            this.enemies,
+            this.queryBuf
+          );
+        }
+        let altCursor = 0;
+        let mask = 0;
+
         for (let bi = 0; bi < bladeCount; bi++) {
-          const spread = bladeCount === 2 ? (bi === 0 ? -0.14 : 0.14) : 0;
-          const bAng = baseAngle + spread;
+          const pIdx = this.projectiles.allocate();
+          if (pIdx === -1) break;
+          const mIdx = bi % mCount;
+          mask |= 1 << mIdx;
+          const m = muzzles[mIdx];
+          const muzzleX = m ? m.x : sx;
+          const muzzleY = m ? m.y : sy;
+
+          let bladeTarget = targetIdx;
+          if (bi > 0 && altCount > 1) {
+            while (altCursor < altCount) {
+              const cand = this.queryBuf[altCursor++];
+              if (
+                cand !== targetIdx &&
+                (!needsLos || hasLineOfSight(sx, sy, ex[cand], ey[cand], tallObs))
+              ) {
+                bladeTarget = cand;
+                break;
+              }
+            }
+          }
+          const tPt =
+            bladeTarget === targetIdx
+              ? aimPt
+              : this.computePredictedTargetPoint(bladeTarget, muzzleX, muzzleY, pSpeed);
+          const bAng = Math.atan2(tPt.y - muzzleY, tPt.x - muzzleX);
           const ux = Math.cos(bAng);
           const uy = Math.sin(bAng);
-          const pIdx = this.projectiles.allocate();
-          if (pIdx !== -1) {
-            const muzzleX = sx + ux * muzzleDist;
-            const muzzleY = sy + uy * muzzleDist;
-            this.projectiles.kind[pIdx] = PROJ_RIPPER;
-            this.projectiles.x[pIdx] = muzzleX;
-            this.projectiles.y[pIdx] = muzzleY;
-            this.projectiles.startX[pIdx] = muzzleX;
-            this.projectiles.startY[pIdx] = muzzleY;
-            this.projectiles.vx[pIdx] = ux * pSpeed;
-            this.projectiles.vy[pIdx] = uy * pSpeed;
-            this.projectiles.damage[pIdx] = effDamage;
-            this.projectiles.armorPierce[pIdx] = effPierce;
-            this.projectiles.splashRadius[pIdx] = stats.ripperBounceRadius || 105;
-            this.projectiles.bouncesLeft[pIdx] = Math.max(0, stats.ripperBounces || 3);
-            this.projectiles.lastHitEnemyIdx[pIdx] = -1;
-            this.projectiles.duration[pIdx] = 1.1;
-            this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
-            this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
-          }
+
+          this.projectiles.kind[pIdx] = PROJ_RIPPER;
+          this.projectiles.x[pIdx] = muzzleX;
+          this.projectiles.y[pIdx] = muzzleY;
+          this.projectiles.startX[pIdx] = muzzleX;
+          this.projectiles.startY[pIdx] = muzzleY;
+          this.projectiles.targetX[pIdx] = tPt.x;
+          this.projectiles.targetY[pIdx] = tPt.y;
+          this.projectiles.vx[pIdx] = ux * pSpeed;
+          this.projectiles.vy[pIdx] = uy * pSpeed;
+          this.projectiles.damage[pIdx] = effDamage;
+          this.projectiles.armorPierce[pIdx] = effPierce;
+          this.projectiles.splashRadius[pIdx] = stats.ripperBounceRadius || 105;
+          this.projectiles.bouncesLeft[pIdx] = isGrinder
+            ? 0
+            : Math.max(0, stats.ripperBounces || 3);
+          this.projectiles.bounceRetention[pIdx] = stats.ripperFalloff;
+          this.projectiles.lastHitEnemyIdx[pIdx] = -1;
+          this.projectiles.duration[pIdx] = isGrinder
+            ? Math.min(0.65, Math.hypot(tPt.x - muzzleX, tPt.y - muzzleY) / pSpeed + 0.04)
+            : 1.15;
+          this.projectiles.targetEnemyIdx[pIdx] = bladeTarget;
+          this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
         }
+        st.activeMuzzleMask = mask || 0xffff;
         this.audio.playShot('ripper');
       } else if (def.archetype === 'torpedo_barge') {
         const pSpeed = stats.projectileSpeed || 390;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
         const baseAngle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
         st.angle = baseAngle;
-        const dist = Math.hypot(aimPt.x - sx, aimPt.y - sy) || 1;
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          sx,
+          sy,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const mCount = Math.max(1, muzzles.length);
         const salvoCount = stats.torpedoSalvoCount || 1;
-        const muzzleDist = getTowerMuzzleTipDist('torpedo_barge', st.footprintRadius);
-        for (let si = 0; si < salvoCount; si++) {
-          const spread = salvoCount === 2 ? (si === 0 ? -0.09 : 0.09) : 0;
-          const sAng = baseAngle + spread;
-          const ux = Math.cos(sAng);
-          const uy = Math.sin(sAng);
-          const pIdx = this.projectiles.allocate();
-          if (pIdx !== -1) {
-            const muzzleX = sx + ux * muzzleDist;
-            const muzzleY = sy + uy * muzzleDist;
-            this.projectiles.kind[pIdx] = PROJ_TORPEDO;
-            this.projectiles.x[pIdx] = muzzleX;
-            this.projectiles.y[pIdx] = muzzleY;
-            this.projectiles.startX[pIdx] = muzzleX;
-            this.projectiles.startY[pIdx] = muzzleY;
-            this.projectiles.targetX[pIdx] = aimPt.x;
-            this.projectiles.targetY[pIdx] = aimPt.y;
-            this.projectiles.vx[pIdx] = ux * pSpeed;
-            this.projectiles.vy[pIdx] = uy * pSpeed;
-            this.projectiles.damage[pIdx] =
-              si === 0 ? effDamage : effDamage * (stats.torpedoSecondMult || 0.65);
-            this.projectiles.armorPierce[pIdx] = effPierce;
-            this.projectiles.splashRadius[pIdx] = stats.splashRadius || 56;
-            this.projectiles.duration[pIdx] = Math.min(0.95, dist / pSpeed + 0.12);
-            this.projectiles.targetEnemyIdx[pIdx] = targetIdx;
-            this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
-          }
+        let altCount = 0;
+        if (salvoCount > 1) {
+          altCount = this.spatialGrid.queryRadius(
+            sx,
+            sy,
+            effRange,
+            this.enemies,
+            this.queryBuf
+          );
         }
+        let altCursor = 0;
+        let mask = 0;
+
+        for (let si = 0; si < salvoCount; si++) {
+          const pIdx = this.projectiles.allocate();
+          if (pIdx === -1) break;
+          const mIdx = si % mCount;
+          mask |= 1 << mIdx;
+          const m = muzzles[mIdx];
+          const muzzleX = m ? m.x : sx;
+          const muzzleY = m ? m.y : sy;
+
+          let seekerTarget = targetIdx;
+          if (si > 0 && altCount > 1 && this.enemies.isBoss[targetIdx] === 0) {
+            while (altCursor < altCount) {
+              const cand = this.queryBuf[altCursor++];
+              if (
+                cand !== targetIdx &&
+                (!needsLos || hasLineOfSight(sx, sy, ex[cand], ey[cand], tallObs))
+              ) {
+                seekerTarget = cand;
+                break;
+              }
+            }
+          }
+          const tPt =
+            seekerTarget === targetIdx
+              ? aimPt
+              : this.computePredictedTargetPoint(seekerTarget, muzzleX, muzzleY, pSpeed);
+          const dist = Math.hypot(tPt.x - muzzleX, tPt.y - muzzleY) || 1;
+          const sAng = Math.atan2(tPt.y - muzzleY, tPt.x - muzzleX);
+
+          this.projectiles.kind[pIdx] = PROJ_TORPEDO;
+          this.projectiles.x[pIdx] = muzzleX;
+          this.projectiles.y[pIdx] = muzzleY;
+          this.projectiles.startX[pIdx] = muzzleX;
+          this.projectiles.startY[pIdx] = muzzleY;
+          this.projectiles.targetX[pIdx] = tPt.x;
+          this.projectiles.targetY[pIdx] = tPt.y;
+          this.projectiles.vx[pIdx] = Math.cos(sAng) * pSpeed;
+          this.projectiles.vy[pIdx] = Math.sin(sAng) * pSpeed;
+          this.projectiles.damage[pIdx] = effDamage;
+          this.projectiles.armorPierce[pIdx] = effPierce;
+          this.projectiles.splashRadius[pIdx] = stats.splashRadius || 56;
+          this.projectiles.duration[pIdx] = Math.min(1.1, dist / pSpeed + 0.16);
+          this.projectiles.targetEnemyIdx[pIdx] = seekerTarget;
+          this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
+        }
+        st.activeMuzzleMask = mask || 0xffff;
         this.audio.playShot('torpedo_barge');
       }
     }
@@ -6914,6 +8518,421 @@ export class SwarmEngine {
         continue;
       }
 
+      // Straight-line multi-piercing specialization projectiles (Flechette, Ice Lance, Ball-Lightning Plasma Orb)
+      if (
+        kind === PROJ_FLECHETTE ||
+        kind === PROJ_ICE_LANCE ||
+        kind === PROJ_PLASMA_ORB
+      ) {
+        const prevX = p.x[idx];
+        const prevY = p.y[idx];
+        const nextX = prevX + p.vx[idx] * dt;
+        const nextY = prevY + p.vy[idx] * dt;
+        p.x[idx] = nextX;
+        p.y[idx] = nextY;
+
+        const projCoreR = getProjectileCollisionRadius(kind);
+        const segHalfLen = Math.hypot(nextX - prevX, nextY - prevY) * 0.5;
+        const hitCount = this.spatialGrid.queryRadius(
+          (prevX + nextX) * 0.5,
+          (prevY + nextY) * 0.5,
+          maxEnemyCoreR + projCoreR + segHalfLen,
+          this.enemies,
+          this.queryBuf
+        );
+
+        if (hitCount > 0 && p.piercesLeft[idx] > 0) {
+          const srcId = p.sourceSlotIdx[idx];
+          const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+          const sDef = st ? TOWER_BY_ID[st.towerId] : null;
+          const sStats =
+            st && sDef ? resolveTowerCombatStats(sDef, st.trackRanks, this.modifiers) : null;
+
+          for (let i = 0; i < hitCount && p.piercesLeft[idx] > 0; i++) {
+            const eIdx = this.queryBuf[i];
+            if (p.hasVisitedEnemy(idx, eIdx)) continue;
+            const contactR =
+              getEnemyCombatHitboxRadius(this.enemies.radius[eIdx]) + projCoreR;
+            const dSq = distSqPointToSegment(
+              this.enemies.x[eIdx],
+              this.enemies.y[eIdx],
+              prevX,
+              prevY,
+              nextX,
+              nextY
+            );
+            if (dSq > contactR * contactR) continue;
+
+            p.recordVisitedEnemy(idx, eIdx);
+            p.piercesLeft[idx] = Math.max(0, p.piercesLeft[idx] - 1);
+            const hx = this.enemies.x[eIdx];
+            const hy = this.enemies.y[eIdx];
+
+            if (kind === PROJ_FLECHETTE) {
+              if (sStats) {
+                if (sStats.bleedDps > 0 && sStats.bleedDuration > 0) {
+                  this.enemies.bleedTimer[eIdx] = Math.max(
+                    this.enemies.bleedTimer[eIdx],
+                    sStats.bleedDuration
+                  );
+                  this.enemies.bleedDps[eIdx] = Math.max(
+                    this.enemies.bleedDps[eIdx],
+                    sStats.bleedDps
+                  );
+                  if (st) this.enemies.dotSourceTowerId[eIdx] = st.instanceId;
+                }
+                if (sStats.markBonus > 0) {
+                  this.enemies.markTimer[eIdx] = Math.max(
+                    this.enemies.markTimer[eIdx],
+                    sStats.markDuration
+                  );
+                  this.enemies.markBonus[eIdx] = Math.max(
+                    this.enemies.markBonus[eIdx],
+                    sStats.markBonus
+                  );
+                }
+              }
+              this.applyDamageToEnemy(eIdx, p.damage[idx], p.armorPierce[idx], st, {
+                toSourceX: prevX - hx,
+                toSourceY: prevY - hy,
+                ignoresFrontalShield: sStats?.ignoresFrontalShield,
+                sourceArchetype: 'kinetic',
+              });
+              this.particles.spawn(PARTICLE_SPARK, hx, hy, 0, 0, 0.14, 2.5, 0);
+            } else if (kind === PROJ_ICE_LANCE) {
+              const wasDebuffed =
+                this.enemies.slowTimer[eIdx] > 0 ||
+                this.enemies.burnTimer[eIdx] > 0 ||
+                this.enemies.stunTimer[eIdx] > 0 ||
+                this.enemies.markTimer[eIdx] > 0;
+              const comboMult =
+                wasDebuffed && sStats ? Math.max(1, sStats.condTargetMult) : 1;
+              if (sStats) {
+                if (sStats.slowFactor > 0) {
+                  this.enemies.slowTimer[eIdx] = Math.max(
+                    this.enemies.slowTimer[eIdx],
+                    sStats.slowDuration
+                  );
+                  this.enemies.slowFactor[eIdx] = Math.max(
+                    this.enemies.slowFactor[eIdx],
+                    sStats.slowFactor
+                  );
+                }
+                if (sStats.markBonus > 0) {
+                  this.enemies.markTimer[eIdx] = Math.max(
+                    this.enemies.markTimer[eIdx],
+                    sStats.markDuration
+                  );
+                  this.enemies.markBonus[eIdx] = Math.max(
+                    this.enemies.markBonus[eIdx],
+                    sStats.markBonus
+                  );
+                }
+                if (sStats.shredAmount > 0) {
+                  this.enemies.shredTimer[eIdx] = Math.max(
+                    this.enemies.shredTimer[eIdx],
+                    sStats.shredDuration || 3.5
+                  );
+                  this.enemies.shredAmount[eIdx] = Math.max(
+                    this.enemies.shredAmount[eIdx],
+                    sStats.shredAmount
+                  );
+                }
+                if (sStats.stunDuration > 0 && this.enemies.isBoss[eIdx] === 0) {
+                  this.enemies.stunTimer[eIdx] = Math.max(
+                    this.enemies.stunTimer[eIdx],
+                    sStats.stunDuration
+                  );
+                }
+                if (sStats.deathBurstRadius > 0) {
+                  this.tagEnemyDeathBurst(eIdx, 3, sStats, st?.instanceId ?? -1);
+                }
+              }
+              this.applyDamageToEnemy(
+                eIdx,
+                p.damage[idx] * comboMult,
+                p.armorPierce[idx],
+                st,
+                {
+                  toSourceX: prevX - hx,
+                  toSourceY: prevY - hy,
+                  sourceArchetype: 'cryo',
+                }
+              );
+              this.particles.spawn(PARTICLE_ICE, hx, hy, 0, -25, 0.18, 3.4, 3);
+            } else {
+              // PROJ_PLASMA_ORB (Tesla Path B Ball-Lightning)
+              if (sStats) {
+                if (sStats.vulnBonus > 0) {
+                  this.enemies.vulnTimer[eIdx] = Math.max(this.enemies.vulnTimer[eIdx], 3.2);
+                  this.enemies.vulnBonus[eIdx] = Math.max(
+                    this.enemies.vulnBonus[eIdx],
+                    sStats.vulnBonus
+                  );
+                }
+                if (sStats.shredAmount > 0) {
+                  this.enemies.shredTimer[eIdx] = Math.max(
+                    this.enemies.shredTimer[eIdx],
+                    sStats.shredDuration || 3.5
+                  );
+                  this.enemies.shredAmount[eIdx] = Math.max(
+                    this.enemies.shredAmount[eIdx],
+                    sStats.shredAmount
+                  );
+                }
+                if (sStats.empSilenceDuration > 0) {
+                  this.enemies.empSilenceTimer[eIdx] = Math.max(
+                    this.enemies.empSilenceTimer[eIdx],
+                    sStats.empSilenceDuration
+                  );
+                }
+                if (sStats.stunDuration > 0 && this.enemies.isBoss[eIdx] === 0) {
+                  this.enemies.stunTimer[eIdx] = Math.max(
+                    this.enemies.stunTimer[eIdx],
+                    sStats.stunDuration
+                  );
+                }
+                if (p.bouncesLeft[idx] === 0 && sStats.hazardZone) {
+                  p.bouncesLeft[idx] = 1;
+                  this.spawnTowerHazardZone(
+                    st,
+                    sStats,
+                    hx,
+                    hy,
+                    p.damage[idx] * Math.max(0.5, sStats.fireRate),
+                    true
+                  );
+                }
+              }
+              this.applyDamageToEnemy(eIdx, p.damage[idx], p.armorPierce[idx], st, {
+                isAoE: true,
+                bioShieldDamageMult: sStats?.empBioShieldMult,
+                sourceArchetype: 'tesla',
+              });
+              this.particles.spawn(PARTICLE_SPARK, hx, hy, 0, 0, 0.16, 2.8, 11);
+            }
+          }
+        }
+
+        if (p.piercesLeft[idx] === 0 || p.elapsed[idx] >= p.duration[idx]) {
+          if (kind === PROJ_PLASMA_ORB && p.bouncesLeft[idx] === 0) {
+            const srcId = p.sourceSlotIdx[idx];
+            const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+            const sDef = st ? TOWER_BY_ID[st.towerId] : null;
+            const sStats =
+              st && sDef
+                ? resolveTowerCombatStats(sDef, st.trackRanks, this.modifiers)
+                : null;
+            this.spawnTowerHazardZone(
+              st,
+              sStats,
+              nextX,
+              nextY,
+              p.damage[idx] * Math.max(0.5, sStats?.fireRate ?? 1),
+              true
+            );
+          }
+          p.release(idx);
+        }
+        continue;
+      }
+
+      // Area-detonating specialization canisters (Thermobaric Flare Rocket & Null-Dome Sphere)
+      if (kind === PROJ_THERMOBARIC || kind === PROJ_NULL_SPHERE) {
+        const prevX = p.x[idx];
+        const prevY = p.y[idx];
+        const nextX = prevX + p.vx[idx] * dt;
+        const nextY = prevY + p.vy[idx] * dt;
+        p.x[idx] = nextX;
+        p.y[idx] = nextY;
+
+        const projCoreR = getProjectileCollisionRadius(kind);
+        const segHalfLen = Math.hypot(nextX - prevX, nextY - prevY) * 0.5;
+        const hitCount = this.spatialGrid.queryRadius(
+          (prevX + nextX) * 0.5,
+          (prevY + nextY) * 0.5,
+          maxEnemyCoreR + projCoreR + segHalfLen,
+          this.enemies,
+          this.queryBuf
+        );
+        let hitEnemy = -1;
+        let bestSq = Infinity;
+        for (let i = 0; i < hitCount; i++) {
+          const eIdx = this.queryBuf[i];
+          const contactR =
+            getEnemyCombatHitboxRadius(this.enemies.radius[eIdx]) + projCoreR;
+          const dSq = distSqPointToSegment(
+            this.enemies.x[eIdx],
+            this.enemies.y[eIdx],
+            prevX,
+            prevY,
+            nextX,
+            nextY
+          );
+          if (dSq <= contactR * contactR && dSq < bestSq) {
+            bestSq = dSq;
+            hitEnemy = eIdx;
+          }
+        }
+
+        if (hitEnemy !== -1 || p.elapsed[idx] >= p.duration[idx]) {
+          const ix = hitEnemy !== -1 ? this.enemies.x[hitEnemy] : nextX;
+          const iy = hitEnemy !== -1 ? this.enemies.y[hitEnemy] : nextY;
+          const splash = Math.max(44, p.splashRadius[idx]);
+          const srcId = p.sourceSlotIdx[idx];
+          const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+          const sDef = st ? TOWER_BY_ID[st.towerId] : null;
+          const sStats =
+            st && sDef ? resolveTowerCombatStats(sDef, st.trackRanks, this.modifiers) : null;
+          const aCount = this.spatialGrid.queryRadius(
+            ix,
+            iy,
+            splash,
+            this.enemies,
+            this.queryBuf
+          );
+
+          if (kind === PROJ_THERMOBARIC) {
+            for (let i = 0; i < aCount; i++) {
+              const eIdx = this.queryBuf[i];
+              if (this.enemies.active[eIdx] === 0 || this.enemies.koTimer[eIdx] > 0) {
+                continue;
+              }
+              const wasDebuffed =
+                this.enemies.burnTimer[eIdx] > 0 ||
+                this.enemies.slowTimer[eIdx] > 0 ||
+                this.enemies.stunTimer[eIdx] > 0 ||
+                this.enemies.markTimer[eIdx] > 0;
+              const flashoverMult =
+                wasDebuffed && sStats ? Math.max(1, sStats.condTargetMult) : 1;
+              if (sStats) {
+                if (sStats.burnDps > 0) {
+                  const effBurn = computeEffectiveBurnDps(
+                    sStats.burnDps,
+                    this.enemies.burnResistance[eIdx]
+                  );
+                  if (effBurn > 0) {
+                    this.enemies.burnTimer[eIdx] = Math.max(
+                      this.enemies.burnTimer[eIdx],
+                      sStats.burnDuration
+                    );
+                    this.enemies.burnDps[eIdx] = Math.max(
+                      this.enemies.burnDps[eIdx],
+                      effBurn
+                    );
+                    if (st) this.enemies.dotSourceTowerId[eIdx] = st.instanceId;
+                  }
+                }
+                if (sStats.shredAmount > 0) {
+                  this.enemies.shredTimer[eIdx] = Math.max(
+                    this.enemies.shredTimer[eIdx],
+                    sStats.shredDuration || 3.5
+                  );
+                  this.enemies.shredAmount[eIdx] = Math.max(
+                    this.enemies.shredAmount[eIdx],
+                    sStats.shredAmount
+                  );
+                }
+                if (sStats.stunDuration > 0 && this.enemies.isBoss[eIdx] === 0) {
+                  this.enemies.stunTimer[eIdx] = Math.max(
+                    this.enemies.stunTimer[eIdx],
+                    sStats.stunDuration
+                  );
+                }
+                if (sStats.lanePushUnits > 0) {
+                  this.displaceEnemyAlongLane(eIdx, -sStats.lanePushUnits);
+                }
+                if (sStats.deathBurstRadius > 0) {
+                  this.tagEnemyDeathBurst(eIdx, 2, sStats, st?.instanceId ?? -1);
+                }
+              }
+              this.applyDamageToEnemy(
+                eIdx,
+                p.damage[idx] * flashoverMult,
+                p.armorPierce[idx],
+                st,
+                {
+                  isFireDamage: true,
+                  isAoE: true,
+                  sourceArchetype: 'flamethrower',
+                }
+              );
+            }
+            this.particles.spawn(PARTICLE_RING, ix, iy, 0, 0, 0.28, splash, 1);
+            for (let s = 0; s < 5; s++) {
+              const a = (s / 5) * Math.PI * 2 + 0.2;
+              this.particles.spawn(
+                PARTICLE_SPARK,
+                ix,
+                iy,
+                Math.cos(a) * 72,
+                Math.sin(a) * 72,
+                0.22,
+                3.0,
+                s % 2 === 0 ? 1 : 0
+              );
+            }
+          } else {
+            // PROJ_NULL_SPHERE (EMP Path B Stasis Dome Deployment)
+            for (let i = 0; i < aCount; i++) {
+              const eIdx = this.queryBuf[i];
+              if (this.enemies.active[eIdx] === 0 || this.enemies.koTimer[eIdx] > 0) {
+                continue;
+              }
+              if (sStats) {
+                this.enemies.empSilenceTimer[eIdx] = Math.max(
+                  this.enemies.empSilenceTimer[eIdx],
+                  sStats.empSilenceDuration || 3.5
+                );
+                if (sStats.vulnBonus > 0) {
+                  this.enemies.vulnTimer[eIdx] = Math.max(
+                    this.enemies.vulnTimer[eIdx],
+                    sStats.empSilenceDuration || 3.5
+                  );
+                  this.enemies.vulnBonus[eIdx] = Math.max(
+                    this.enemies.vulnBonus[eIdx],
+                    sStats.vulnBonus
+                  );
+                }
+                if (sStats.shredAmount > 0) {
+                  this.enemies.shredTimer[eIdx] = Math.max(
+                    this.enemies.shredTimer[eIdx],
+                    sStats.shredDuration || 4.0
+                  );
+                  this.enemies.shredAmount[eIdx] = Math.max(
+                    this.enemies.shredAmount[eIdx],
+                    sStats.shredAmount
+                  );
+                }
+                if (sStats.stunDuration > 0 && this.enemies.isBoss[eIdx] === 0) {
+                  this.enemies.stunTimer[eIdx] = Math.max(
+                    this.enemies.stunTimer[eIdx],
+                    sStats.stunDuration
+                  );
+                }
+              }
+              this.applyDamageToEnemy(eIdx, p.damage[idx], p.armorPierce[idx], st, {
+                isAoE: true,
+                bioShieldDamageMult: sStats?.empBioShieldMult,
+                sourceArchetype: 'emp',
+              });
+            }
+            this.spawnTowerHazardZone(
+              st,
+              sStats,
+              ix,
+              iy,
+              p.damage[idx] * Math.max(0.4, sStats?.fireRate ?? 0.6),
+              true
+            );
+            this.particles.spawn(PARTICLE_RING, ix, iy, 0, 0, 0.3, splash, 20);
+          }
+
+          p.release(idx);
+        }
+        continue;
+      }
+
       if (kind === PROJ_ACID) {
         const prevX = p.x[idx];
         const prevY = p.y[idx];
@@ -6959,8 +8978,8 @@ export class SwarmEngine {
           const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
           const aDef = st ? TOWER_BY_ID[st.towerId] : null;
           const aStats = st && aDef ? resolveTowerCombatStats(aDef, st.trackRanks, this.modifiers) : null;
+          const maxSecondary = aStats ? aStats.acidSplashCap : ACID_SPLASH_MAX_SECONDARY;
           const aCount = this.spatialGrid.queryRadius(ix, iy, splash, this.enemies, this.queryBuf);
-          // Collect up to ACID_SPLASH_MAX_SECONDARY closest secondary targets.
           const secondaryTargets: { idx: number; distSq: number }[] = [];
           for (let i = 0; i < aCount; i++) {
             const eIdx = this.queryBuf[i];
@@ -6969,16 +8988,27 @@ export class SwarmEngine {
             const dy = this.enemies.y[eIdx] - iy;
             secondaryTargets.push({ idx: eIdx, distSq: dx * dx + dy * dy });
           }
-          if (secondaryTargets.length > ACID_SPLASH_MAX_SECONDARY) {
+          if (secondaryTargets.length > maxSecondary) {
             secondaryTargets.sort((a, b) => a.distSq - b.distSq);
-            secondaryTargets.length = ACID_SPLASH_MAX_SECONDARY;
+            secondaryTargets.length = maxSecondary;
           }
 
           if (hitEnemy !== -1 && this.enemies.active[hitEnemy] === 1) {
+            let primaryMult = 1;
             if (aStats) {
               this.enemies.acidTimer[hitEnemy] = Math.max(this.enemies.acidTimer[hitEnemy], aStats.acidDuration);
               this.enemies.acidDps[hitEnemy] = Math.max(this.enemies.acidDps[hitEnemy], aStats.acidDps);
               this.enemies.acidChainDepth[hitEnemy] = 0;
+              if (st) this.enemies.dotSourceTowerId[hitEnemy] = st.instanceId;
+              if (aStats.blocksEnemyHealing) {
+                this.enemies.healBlockTimer[hitEnemy] = Math.max(
+                  this.enemies.healBlockTimer[hitEnemy],
+                  aStats.acidDuration + 1.0
+                );
+              }
+              if (aStats.acidDeathBurst) {
+                this.tagEnemyDeathBurst(hitEnemy, 1, aStats, st?.instanceId ?? -1);
+              }
               if (aStats.shredAmount > 0 && aStats.shredDuration > 0) {
                 this.enemies.shredTimer[hitEnemy] = Math.max(this.enemies.shredTimer[hitEnemy], aStats.shredDuration);
                 this.enemies.shredAmount[hitEnemy] = Math.max(this.enemies.shredAmount[hitEnemy], aStats.shredAmount);
@@ -6987,12 +9017,33 @@ export class SwarmEngine {
                 this.enemies.vulnTimer[hitEnemy] = Math.max(this.enemies.vulnTimer[hitEnemy], aStats.acidDuration);
                 this.enemies.vulnBonus[hitEnemy] = Math.max(this.enemies.vulnBonus[hitEnemy], aStats.acidVulnBonus);
               }
+              if (aStats.marksmanExecuteMult > 1) {
+                const eCode = this.enemies.type[hitEnemy];
+                const isSupportEnemy =
+                  eCode === 5 ||
+                  eCode === 9 ||
+                  eCode === 12 ||
+                  eCode === ENEMY_TYPE_CODE.brood_carrier;
+                const isLowHp =
+                  this.enemies.hp[hitEnemy] / Math.max(1, this.enemies.maxHp[hitEnemy]) <
+                  aStats.executeHpThreshold;
+                if (isSupportEnemy || isLowHp) {
+                  primaryMult = aStats.marksmanExecuteMult;
+                }
+              }
             }
-            this.applyDamageToEnemy(hitEnemy, p.damage[idx], p.armorPierce[idx], st, {
-              isAoE: false,
-              sourceArchetype: 'acid',
-              synergyDepth: 0,
-            });
+            this.applyDamageToEnemy(
+              hitEnemy,
+              p.damage[idx] * primaryMult,
+              p.armorPierce[idx],
+              st,
+              {
+                isAoE: false,
+                ignoresFrontalShield: aStats?.ignoresFrontalShield,
+                sourceArchetype: 'acid',
+                synergyDepth: 0,
+              }
+            );
           }
 
           for (let i = 0; i < secondaryTargets.length; i++) {
@@ -7004,6 +9055,16 @@ export class SwarmEngine {
               const hadAcid = this.enemies.acidTimer[eIdx] > 0;
               this.enemies.acidTimer[eIdx] = Math.max(this.enemies.acidTimer[eIdx], secDur);
               this.enemies.acidDps[eIdx] = Math.max(this.enemies.acidDps[eIdx], secDps);
+              if (st) this.enemies.dotSourceTowerId[eIdx] = st.instanceId;
+              if (aStats.blocksEnemyHealing) {
+                this.enemies.healBlockTimer[eIdx] = Math.max(
+                  this.enemies.healBlockTimer[eIdx],
+                  secDur + 0.8
+                );
+              }
+              if (aStats.acidDeathBurst) {
+                this.tagEnemyDeathBurst(eIdx, 1, aStats, st?.instanceId ?? -1);
+              }
               if (!hadAcid) {
                 this.enemies.acidChainDepth[eIdx] = Math.max(
                   this.enemies.acidChainDepth[eIdx],
@@ -7035,11 +9096,19 @@ export class SwarmEngine {
               st,
               {
                 isAoE: true,
+                ignoresFrontalShield: aStats?.ignoresFrontalShield,
                 sourceArchetype: 'acid',
                 synergyDepth: 1,
               }
             );
           }
+          this.spawnTowerHazardZone(
+            st,
+            aStats,
+            ix,
+            iy,
+            aStats ? aStats.acidDps : p.damage[idx]
+          );
           this.particles.spawn(PARTICLE_RING, ix, iy, 0, 0, 0.24, splash, 12);
           for (let s = 0; s < 4; s++) {
             const a = Math.random() * Math.PI * 2;
@@ -7071,7 +9140,7 @@ export class SwarmEngine {
         let bestSq = Infinity;
         for (let i = 0; i < hitCount; i++) {
           const eIdx = this.queryBuf[i];
-          if (eIdx === p.lastHitEnemyIdx[idx]) continue;
+          if (p.hasVisitedEnemy(idx, eIdx)) continue;
           const contactR = getEnemyCombatHitboxRadius(this.enemies.radius[eIdx]) + projCoreR;
           const dSq = distSqPointToSegment(this.enemies.x[eIdx], this.enemies.y[eIdx], prevX, prevY, nextX, nextY);
           if (dSq <= contactR * contactR && dSq < bestSq) {
@@ -7087,19 +9156,61 @@ export class SwarmEngine {
           const ix = this.enemies.x[hitEnemy];
           const iy = this.enemies.y[hitEnemy];
           const isSlowed = this.enemies.slowTimer[hitEnemy] > 0;
-          if (rStats && rStats.ripperVulnBonus > 0) {
-            this.enemies.vulnTimer[hitEnemy] = Math.max(this.enemies.vulnTimer[hitEnemy], 3.0);
-            this.enemies.vulnBonus[hitEnemy] = Math.max(
-              this.enemies.vulnBonus[hitEnemy],
-              rStats.ripperVulnBonus
-            );
+          const isDebuffed =
+            isSlowed ||
+            this.enemies.burnTimer[hitEnemy] > 0 ||
+            this.enemies.stunTimer[hitEnemy] > 0 ||
+            this.enemies.markTimer[hitEnemy] > 0;
+          const shatterMult = isSlowed
+            ? Math.max(1.2, rStats?.condTargetMult ?? 1.2)
+            : isDebuffed && (rStats?.condTargetMult ?? 1) > 1
+              ? rStats!.condTargetMult
+              : 1;
+          if (rStats) {
+            if (rStats.ripperVulnBonus > 0) {
+              this.enemies.vulnTimer[hitEnemy] = Math.max(this.enemies.vulnTimer[hitEnemy], 3.0);
+              this.enemies.vulnBonus[hitEnemy] = Math.max(
+                this.enemies.vulnBonus[hitEnemy],
+                rStats.ripperVulnBonus
+              );
+            }
+            if (rStats.bleedDps > 0 && rStats.bleedDuration > 0) {
+              this.enemies.bleedTimer[hitEnemy] = Math.max(
+                this.enemies.bleedTimer[hitEnemy],
+                rStats.bleedDuration
+              );
+              this.enemies.bleedDps[hitEnemy] = Math.max(
+                this.enemies.bleedDps[hitEnemy],
+                rStats.bleedDps
+              );
+              if (st) this.enemies.dotSourceTowerId[hitEnemy] = st.instanceId;
+            }
+            if (rStats.shredAmount > 0 && rStats.shredDuration > 0) {
+              this.enemies.shredTimer[hitEnemy] = Math.max(
+                this.enemies.shredTimer[hitEnemy],
+                rStats.shredDuration
+              );
+              this.enemies.shredAmount[hitEnemy] = Math.max(
+                this.enemies.shredAmount[hitEnemy],
+                rStats.shredAmount
+              );
+            }
           }
-          this.applyDamageToEnemy(hitEnemy, p.damage[idx] * (isSlowed ? 1.2 : 1), p.armorPierce[idx], st, {
+          this.applyDamageToEnemy(hitEnemy, p.damage[idx] * shatterMult, p.armorPierce[idx], st, {
             toSourceX: prevX - ix,
             toSourceY: prevY - iy,
             sourceArchetype: 'ripper',
           });
           this.particles.spawn(PARTICLE_SPARK, ix, iy, (Math.random() - 0.5) * 95, (Math.random() - 0.5) * 95, 0.14, 2.6, 17);
+
+          // Path B (Vortex Grinder): disc lodges in place on impact as a high-RPM spinning Chakram zone
+          if (rStats?.deliveryMode === 'grinder_chakram') {
+            this.spawnTowerHazardZone(st, rStats, ix, iy, p.damage[idx], true);
+            p.release(idx);
+            continue;
+          }
+
+          p.recordVisitedEnemy(idx, hitEnemy);
           if (p.bouncesLeft[idx] > 0) {
             const searchR = p.splashRadius[idx] || 105;
             const nCount = this.spatialGrid.queryRadius(ix, iy, searchR, this.enemies, this.queryBuf);
@@ -7107,7 +9218,7 @@ export class SwarmEngine {
             let bestDist = Infinity;
             for (let ni = 0; ni < nCount; ni++) {
               const cand = this.queryBuf[ni];
-              if (cand === hitEnemy || cand === p.lastHitEnemyIdx[idx]) continue;
+              if (cand === hitEnemy || p.hasVisitedEnemy(idx, cand)) continue;
               const dSq = (this.enemies.x[cand] - ix) ** 2 + (this.enemies.y[cand] - iy) ** 2;
               if (dSq < bestDist) {
                 bestDist = dSq;
@@ -7123,9 +9234,8 @@ export class SwarmEngine {
               p.y[idx] = iy;
               p.vx[idx] = (dx / d) * sp;
               p.vy[idx] = (dy / d) * sp;
-              p.lastHitEnemyIdx[idx] = hitEnemy;
               p.bouncesLeft[idx] -= 1;
-              p.damage[idx] *= rStats?.ripperFalloff ?? 0.85;
+              p.damage[idx] *= p.bounceRetention[idx] || rStats?.ripperFalloff || 0.85;
               p.duration[idx] = p.elapsed[idx] + 0.55;
               continue;
             }
@@ -7134,12 +9244,42 @@ export class SwarmEngine {
           continue;
         }
         if (p.elapsed[idx] >= p.duration[idx]) {
+          const srcId = p.sourceSlotIdx[idx];
+          const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+          const rDef = st ? TOWER_BY_ID[st.towerId] : null;
+          const rStats =
+            st && rDef ? resolveTowerCombatStats(rDef, st.trackRanks, this.modifiers) : null;
+          if (rStats?.deliveryMode === 'grinder_chakram') {
+            this.spawnTowerHazardZone(st, rStats, nextX, nextY, p.damage[idx], true);
+          }
           p.release(idx);
         }
         continue;
       }
 
       if (kind === PROJ_TORPEDO) {
+        // Gentle seeker homing so multi-cell VLS salvos converge cleanly on moving targets & lone Bosses
+        const seekIdx = p.targetEnemyIdx[idx];
+        if (
+          seekIdx >= 0 &&
+          this.enemies.active[seekIdx] === 1 &&
+          this.enemies.koTimer[seekIdx] <= 0
+        ) {
+          const sp = Math.hypot(p.vx[idx], p.vy[idx]) || 390;
+          const curAng = Math.atan2(p.vy[idx], p.vx[idx]);
+          const desAng = Math.atan2(
+            this.enemies.y[seekIdx] - p.y[idx],
+            this.enemies.x[seekIdx] - p.x[idx]
+          );
+          const turn = Math.max(
+            -dt * 5.4,
+            Math.min(dt * 5.4, normalizeAngleDelta(desAng, curAng))
+          );
+          const nextAng = curAng + turn;
+          p.vx[idx] = Math.cos(nextAng) * sp;
+          p.vy[idx] = Math.sin(nextAng) * sp;
+        }
+
         const prevX = p.x[idx];
         const prevY = p.y[idx];
         const nextX = prevX + p.vx[idx] * dt;
@@ -7181,27 +9321,54 @@ export class SwarmEngine {
             const dmgMult =
               (eIdx === hitEnemy ? 1 : 0.72) *
               (isHeavy && tStats ? tStats.bossHeavyBonusMult : 1);
-            if (tStats && tStats.shredAmount > 0 && tStats.shredDuration > 0) {
-              this.enemies.shredTimer[eIdx] = Math.max(
-                this.enemies.shredTimer[eIdx],
-                tStats.shredDuration
-              );
-              this.enemies.shredAmount[eIdx] = Math.max(
-                this.enemies.shredAmount[eIdx],
-                tStats.shredAmount
-              );
-            }
-            if (tStats && tStats.stunDuration > 0 && this.enemies.isBoss[eIdx] === 0) {
-              this.enemies.stunTimer[eIdx] = Math.max(
-                this.enemies.stunTimer[eIdx],
-                tStats.stunDuration
-              );
+            if (tStats) {
+              if (tStats.shredAmount > 0 && tStats.shredDuration > 0) {
+                this.enemies.shredTimer[eIdx] = Math.max(
+                  this.enemies.shredTimer[eIdx],
+                  tStats.shredDuration
+                );
+                this.enemies.shredAmount[eIdx] = Math.max(
+                  this.enemies.shredAmount[eIdx],
+                  tStats.shredAmount
+                );
+              }
+              if (tStats.vulnBonus > 0) {
+                this.enemies.vulnTimer[eIdx] = Math.max(this.enemies.vulnTimer[eIdx], 3.5);
+                this.enemies.vulnBonus[eIdx] = Math.max(
+                  this.enemies.vulnBonus[eIdx],
+                  tStats.vulnBonus
+                );
+              }
+              if (tStats.stunDuration > 0) {
+                const effStun =
+                  this.enemies.isBoss[eIdx] === 1
+                    ? tStats.perkRank >= 5
+                      ? tStats.stunDuration * tStats.bossStunMult
+                      : 0
+                    : tStats.stunDuration;
+                if (effStun > 0) {
+                  this.enemies.stunTimer[eIdx] = Math.max(
+                    this.enemies.stunTimer[eIdx],
+                    effStun
+                  );
+                }
+              }
+              if (tStats.lanePushUnits > 0) {
+                this.displaceEnemyAlongLane(eIdx, -tStats.lanePushUnits);
+              }
             }
             this.applyDamageToEnemy(eIdx, p.damage[idx] * dmgMult, p.armorPierce[idx], st, {
               isAoE: eIdx !== hitEnemy,
               sourceArchetype: 'torpedo_barge',
             });
           }
+          this.spawnTowerHazardZone(
+            st,
+            tStats,
+            ix,
+            iy,
+            p.damage[idx] * Math.max(0.5, tStats?.fireRate ?? 0.7)
+          );
           this.particles.spawn(PARTICLE_RING, ix, iy, 0, 0, 0.28, splash, 18);
           for (let s = 0; s < 5; s++) {
             const a = Math.random() * Math.PI * 2;
@@ -7221,7 +9388,6 @@ export class SwarmEngine {
         p.x[idx] = nextX;
         p.y[idx] = nextY;
 
-        // Swept segment-vs-circle hit query using tightened 78% enemy & projectile core hitboxes
         const projCoreR = getProjectileCollisionRadius(kind);
         const segHalfLen = Math.hypot(nextX - prevX, nextY - prevY) * 0.5;
         const midX = (prevX + nextX) * 0.5;
@@ -7257,6 +9423,9 @@ export class SwarmEngine {
         if (targetIdx !== -1) {
           const srcId = p.sourceSlotIdx[idx];
           const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+          const bDef = st ? TOWER_BY_ID[st.towerId] : null;
+          const bStats =
+            st && bDef ? resolveTowerCombatStats(bDef, st.trackRanks, this.modifiers) : null;
           const hitX = this.enemies.x[targetIdx];
           const hitY = this.enemies.y[targetIdx];
           const projArchetype: TowerArchetype =
@@ -7265,37 +9434,77 @@ export class SwarmEngine {
               : kind === PROJ_FLAK
                 ? 'flak'
                 : 'kinetic';
+          const isHeavyTarget =
+            this.enemies.isBoss[targetIdx] === 1 || this.enemies.armor[targetIdx] >= 0.25;
+          const heavyMult =
+            kind === PROJ_NAVAL_BULLET && isHeavyTarget && bStats
+              ? bStats.bossHeavyBonusMult
+              : 1;
           const res = this.applyDamageToEnemy(
             targetIdx,
-            p.damage[idx],
+            p.damage[idx] * heavyMult,
             p.armorPierce[idx],
             st,
             {
               toSourceX: p.startX[idx] - hitX,
               toSourceY: p.startY[idx] - hitY,
+              ignoresFrontalShield: bStats?.ignoresFrontalShield,
               sourceArchetype: projArchetype,
               synergyDepth: 0,
             }
           );
-          if (
-            kind === PROJ_FLAK &&
-            p.stunDuration[idx] > 0 &&
-            this.enemies.active[targetIdx] === 1 &&
-            this.enemies.koTimer[targetIdx] <= 0
-          ) {
-            this.enemies.shredTimer[targetIdx] = Math.max(this.enemies.shredTimer[targetIdx], 3.5);
-            this.enemies.shredAmount[targetIdx] = Math.max(
-              this.enemies.shredAmount[targetIdx],
-              p.stunDuration[idx]
-            );
-          }
-          // Optional splash & concussive slow from Gunboat Track C / Destroyer Retrofit or Vulcan Shrapnel
+
+          const applyBulletDebuffs = (eIdx: number) => {
+            if (this.enemies.active[eIdx] !== 1 || this.enemies.koTimer[eIdx] > 0) return;
+            const flakShred = kind === PROJ_FLAK ? p.stunDuration[idx] : 0;
+            const effShred = Math.max(flakShred, kind !== PROJ_FLAK ? bStats?.shredAmount ?? 0 : 0);
+            if (effShred > 0) {
+              this.enemies.shredTimer[eIdx] = Math.max(
+                this.enemies.shredTimer[eIdx],
+                bStats?.shredDuration || 3.5
+              );
+              this.enemies.shredAmount[eIdx] = Math.max(
+                this.enemies.shredAmount[eIdx],
+                effShred
+              );
+            }
+            if (bStats) {
+              if (bStats.slowFactor > 0 && bStats.slowDuration > 0) {
+                this.enemies.slowTimer[eIdx] = Math.max(
+                  this.enemies.slowTimer[eIdx],
+                  bStats.slowDuration
+                );
+                this.enemies.slowFactor[eIdx] = Math.max(
+                  this.enemies.slowFactor[eIdx],
+                  bStats.slowFactor
+                );
+              }
+              if (bStats.vulnBonus > 0) {
+                this.enemies.vulnTimer[eIdx] = Math.max(this.enemies.vulnTimer[eIdx], 2.8);
+                this.enemies.vulnBonus[eIdx] = Math.max(
+                  this.enemies.vulnBonus[eIdx],
+                  bStats.vulnBonus
+                );
+              }
+              if (
+                kind === PROJ_NAVAL_BULLET &&
+                bStats.stunDuration > 0 &&
+                this.enemies.isBoss[eIdx] === 0
+              ) {
+                this.enemies.stunTimer[eIdx] = Math.max(
+                  this.enemies.stunTimer[eIdx],
+                  bStats.stunDuration
+                );
+              }
+              if (bStats.lanePushUnits > 0) {
+                this.displaceEnemyAlongLane(eIdx, -bStats.lanePushUnits);
+              }
+            }
+          };
+
+          applyBulletDebuffs(targetIdx);
+
           const bulletSplash = p.splashRadius[idx];
-          const bulletSlow = kind === PROJ_NAVAL_BULLET ? p.stunDuration[idx] : 0;
-          if (bulletSlow > 0 && this.enemies.active[targetIdx] === 1 && this.enemies.koTimer[targetIdx] <= 0) {
-            this.enemies.slowTimer[targetIdx] = Math.max(this.enemies.slowTimer[targetIdx], 1.2);
-            this.enemies.slowFactor[targetIdx] = Math.max(this.enemies.slowFactor[targetIdx], bulletSlow);
-          }
           if (bulletSplash > 0) {
             const splashCount = this.spatialGrid.queryRadius(
               hitX,
@@ -7309,11 +9518,9 @@ export class SwarmEngine {
               if (eIdx === targetIdx) continue;
               this.applyDamageToEnemy(eIdx, p.damage[idx] * 0.55, p.armorPierce[idx], st, {
                 isAoE: true,
+                sourceArchetype: projArchetype,
               });
-              if (bulletSlow > 0 && this.enemies.active[eIdx] === 1 && this.enemies.koTimer[eIdx] <= 0) {
-                this.enemies.slowTimer[eIdx] = Math.max(this.enemies.slowTimer[eIdx], 1.1);
-                this.enemies.slowFactor[eIdx] = Math.max(this.enemies.slowFactor[eIdx], bulletSlow);
-              }
+              applyBulletDebuffs(eIdx);
             }
             this.particles.spawn(
               PARTICLE_RING,
@@ -7323,9 +9530,37 @@ export class SwarmEngine {
               0,
               0.2,
               bulletSplash,
-              kind === PROJ_NAVAL_BULLET ? 3 : 0
+              kind === PROJ_NAVAL_BULLET ? 3 : kind === PROJ_FLAK ? 14 : 0
             );
           }
+
+          if (kind === PROJ_NAVAL_BULLET && bStats && st) {
+            const volleyFlags = p.bouncesLeft[idx];
+            if ((volleyFlags & 2) !== 0) {
+              this.spawnTowerHazardZone(st, bStats, hitX, hitY, p.damage[idx], true);
+            }
+            if ((volleyFlags & 1) !== 0 && bStats.periodicNovaEveryN > 0) {
+              const nr = Math.max(44, bStats.periodicNovaRadius);
+              const nCount = this.spatialGrid.queryRadius(
+                hitX,
+                hitY,
+                nr,
+                this.enemies,
+                this.queryBuf
+              );
+              for (let ni = 0; ni < nCount; ni++) {
+                this.applyDamageToEnemy(
+                  this.queryBuf[ni],
+                  p.damage[idx] * bStats.periodicNovaMult,
+                  p.armorPierce[idx],
+                  st,
+                  { isAoE: true, sourceArchetype: 'gunboat', synergyDepth: 1 }
+                );
+              }
+              this.particles.spawn(PARTICLE_RING, hitX, hitY, 0, 0, 0.28, nr, 3);
+            }
+          }
+
           this.particles.spawn(
             PARTICLE_SPARK,
             hitX,
@@ -7365,6 +9600,10 @@ export class SwarmEngine {
           );
           const srcId = p.sourceSlotIdx[idx];
           const st = srcId > 0 ? this.findTowerByInstanceId(srcId) : null;
+          const mDef = st ? TOWER_BY_ID[st.towerId] : null;
+          const mStats =
+            st && mDef ? resolveTowerCombatStats(mDef, st.trackRanks, this.modifiers) : null;
+          const bossStunMult = mStats?.bossStunMult ?? 0.4;
           let mortarThermalCount = 0;
           for (let i = 0; i < hitCount; i++) {
             const eIdx = this.queryBuf[i];
@@ -7372,7 +9611,10 @@ export class SwarmEngine {
             const ty = this.enemies.y[eIdx];
             const dist = Math.hypot(tx - ex, ty - ey);
             const falloff = Math.max(0.45, 1 - (dist / splash) * 0.5);
-            const hitDmg = p.damage[idx] * falloff;
+            const isHeavy =
+              this.enemies.isBoss[eIdx] === 1 || this.enemies.armor[eIdx] >= 0.25;
+            const heavyMult = isHeavy && mStats ? mStats.bossHeavyBonusMult : 1;
+            const hitDmg = p.damage[idx] * falloff * heavyMult;
             const canDetonate =
               mortarThermalCount < THERMAL_BLAST_MAX_PER_IMPACT &&
               canTriggerThermalDetonation({
@@ -7391,20 +9633,35 @@ export class SwarmEngine {
               mortarThermalCount++;
               this.triggerThermalDetonation(tx, ty, hitDmg, st);
             }
-            // Concussion Stun in inner blast zone (Bosses resist 60% of stun duration)
             if (
               stunBase > 0 &&
-              dist <= splash * 0.8 &&
+              dist <= splash * 0.82 &&
               this.enemies.active[eIdx] === 1 &&
               this.enemies.koTimer[eIdx] <= 0
             ) {
               const effStun =
-                this.enemies.isBoss[eIdx] === 1 ? stunBase * 0.4 : stunBase;
+                this.enemies.isBoss[eIdx] === 1 ? stunBase * bossStunMult : stunBase;
               this.enemies.stunTimer[eIdx] = Math.max(
                 this.enemies.stunTimer[eIdx],
                 effStun
               );
             }
+          }
+
+          this.spawnTowerHazardZone(
+            st,
+            mStats,
+            ex,
+            ey,
+            p.damage[idx] * Math.max(0.45, mStats?.fireRate ?? 0.55)
+          );
+          if (mStats && mStats.aftershockCount > 0 && st) {
+            st.aftershocksRemaining = mStats.aftershockCount;
+            st.aftershockTimer = 0.28;
+            st.aftershockDamage = p.damage[idx] * mStats.aftershockDamageMult;
+            st.aftershockRadius = splash;
+            st.aftershockX = ex;
+            st.aftershockY = ey;
           }
 
           this.particles.spawn(PARTICLE_RING, ex, ey, 0, 0, 0.32, splash, 5);
@@ -7576,6 +9833,8 @@ export class SwarmEngine {
       tickDt?: number;
       bypassesEraCap?: boolean;
       bioShieldDamageMult?: number;
+      fireResistBypass?: number;
+      ignoresFrontalShield?: boolean;
     }
   ): { frontalBlocked: boolean; shieldAbsorbed: number } {
     const pool = this.enemies;
@@ -7605,6 +9864,8 @@ export class SwarmEngine {
       bypassesEraCap: Boolean(opts?.bypassesEraCap),
       bioShieldDamageMult: opts?.bioShieldDamageMult,
       isFireDamage: Boolean(opts?.isFireDamage),
+      fireResistBypass: opts?.fireResistBypass,
+      ignoresFrontalShield: Boolean(opts?.ignoresFrontalShield),
       burnResistance: opts?.isBurnTick ? 0 : pool.burnResistance[eIdx],
       isAoE: Boolean(opts?.isAoE),
       frontalReduction: pool.frontalReduction[eIdx],
@@ -7677,11 +9938,17 @@ export class SwarmEngine {
       const isHeavy = isBoss || code === 3 || code === 4;
       const slowAtKill = pool.slowTimer[eIdx];
       const burnAtKill = pool.burnTimer[eIdx];
+      const burnDpsAtKill = pool.burnDps[eIdx];
       const acidAtKill = pool.acidTimer[eIdx];
       const acidDpsAtKill = pool.acidDps[eIdx];
       const acidDepthAtKill = pool.acidChainDepth[eIdx];
       const shredAtKill = pool.shredAmount[eIdx];
       const maxHpAtKill = pool.maxHp[eIdx];
+      const burstKindAtKill = pool.deathBurstKind[eIdx];
+      const burstRadiusAtKill = pool.deathBurstRadius[eIdx];
+      const burstMultAtKill = pool.deathBurstMult[eIdx];
+      const burstMaxTargetsAtKill = pool.deathBurstMaxTargets[eIdx];
+      const burstMaxDepthAtKill = pool.deathBurstMaxDepth[eIdx];
       const ex = pool.x[eIdx];
       const ey = pool.y[eIdx];
 
@@ -7698,7 +9965,26 @@ export class SwarmEngine {
       pool.markKo(eIdx, isHeavy ? 0.24 : 0.16);
       this.totalKills++;
       if (isBoss) this.bossKillsThisRun++;
-      if (sourceTower) sourceTower.kills++;
+      if (sourceTower) {
+        sourceTower.kills++;
+        // Marksman Path A (Deadeye Assassin): refund reload cooldown on kill
+        if ((opts?.synergyDepth ?? 0) === 0 && sourceTower.cooldown > 0) {
+          const sDef = TOWER_BY_ID[sourceTower.towerId];
+          if (sDef) {
+            const kStats = resolveTowerCombatStats(
+              sDef,
+              sourceTower.trackRanks,
+              this.modifiers
+            );
+            if (kStats.killCooldownRefund > 0) {
+              sourceTower.cooldown = Math.max(
+                0.05,
+                sourceTower.cooldown * (1 - kStats.killCooldownRefund)
+              );
+            }
+          }
+        }
+      }
 
       // Brood Carrier death spawn (3x Brood Mites, or 2x if burning/acid-melted)
       if (code === ENEMY_TYPE_CODE.brood_carrier) {
@@ -7724,8 +10010,40 @@ export class SwarmEngine {
       let awardedBounty = 0;
       if (!this.attractMode) {
         const bounty = Math.max(0.5, pool.bounty[eIdx] * this.modifiers.bountyMult);
-        awardedBounty = bounty;
-        this.cash += bounty;
+        let radarSalvageBonus = 0;
+        for (let ri = 0; ri < this.placedTowers.length; ri++) {
+          const rTower = this.placedTowers[ri];
+          if (rTower.barricadeSlotId !== null || rTower.towerId !== 'radar') continue;
+          const rDef = TOWER_BY_ID.radar;
+          if (!rDef) continue;
+          const rStats = resolveTowerCombatStats(rDef, rTower.trackRanks, this.modifiers);
+          if (rStats.radarBountyBonusPct <= 0 || rStats.radarBountyWaveCap <= 0) continue;
+          const inEnemyAura =
+            (ex - rTower.x) ** 2 + (ey - rTower.y) ** 2 <= rStats.range * rStats.range;
+          const inTowerAura =
+            sourceTower !== null &&
+            (sourceTower.x - rTower.x) ** 2 + (sourceTower.y - rTower.y) ** 2 <=
+              rStats.range * rStats.range;
+          if (!inEnemyAura && !inTowerAura) continue;
+
+          if (rTower.radarBountyWaveIdx !== this.currentWaveIdx) {
+            rTower.radarBountyWaveIdx = this.currentWaveIdx;
+            rTower.radarWaveBountyEarned = 0;
+          }
+          const earned = rTower.radarWaveBountyEarned ?? 0;
+          const remainingCap = Math.max(0, rStats.radarBountyWaveCap - earned);
+          if (remainingCap <= 0) continue;
+          const bonus = Math.min(
+            remainingCap,
+            bounty * (rStats.radarBountyBonusPct / 100)
+          );
+          if (bonus > radarSalvageBonus) {
+            radarSalvageBonus = bonus;
+            rTower.radarWaveBountyEarned = earned + bonus;
+          }
+        }
+        awardedBounty = bounty + radarSalvageBonus;
+        this.cash += awardedBounty;
 
         const baseBiomass = ENEMY_STATS[code]?.biomassValue ?? 10;
         this.biomassEarned +=
@@ -7768,18 +10086,19 @@ export class SwarmEngine {
         this.triggerCryoShatter(eIdx, ex, ey, rawDamage, maxHpAtKill, sourceTower);
       }
 
-      // Acid Spitter Lv 3 (Bio-Acid Surge): capped single-bounce rupture with decay & per-target cooldown
+      // Scoped Per-Enemy Specialization Death Bursts (1 = Acid Blight, 2 = Pyro Hellfire, 3 = Cryo Brittle Shatter)
       if (
+        burstKindAtKill === 1 &&
         canTriggerAcidDeathBurst({
           acidTimer: acidAtKill,
           acidChainDepth: acidDepthAtKill,
           synergyDepth: opts?.synergyDepth ?? 0,
-          hasPerkLv3: this.placedTowers.some(
-            (t) => t.towerId === 'acid' && t.trackRanks.uniquePerk >= 3
-          ),
+          hasPerkLv3: true,
+          maxChainDepth: burstMaxDepthAtKill || ACID_BURST_MAX_CHAIN_DEPTH,
         })
       ) {
-        const burstR = ACID_BURST_RADIUS;
+        const burstR = burstRadiusAtKill || ACID_BURST_RADIUS;
+        const maxTargets = burstMaxTargetsAtKill || ACID_BURST_MAX_TARGETS;
         const burstCount = this.spatialGrid.queryRadius(
           ex,
           ey,
@@ -7797,12 +10116,16 @@ export class SwarmEngine {
           const dy = pool.y[bIdx] - ey;
           candidates.push({ idx: bIdx, distSq: dx * dx + dy * dy });
         }
-        if (candidates.length > ACID_BURST_MAX_TARGETS) {
+        if (candidates.length > maxTargets) {
           candidates.sort((a, b) => a.distSq - b.distSq);
-          candidates.length = ACID_BURST_MAX_TARGETS;
+          candidates.length = maxTargets;
         }
         if (candidates.length > 0) {
-          const payload = computeAcidBurstPayload(acidDpsAtKill, shredAtKill);
+          const payload = computeAcidBurstPayload(
+            acidDpsAtKill,
+            shredAtKill,
+            Math.max(0.45, (burstMultAtKill || 1.5) * 0.35)
+          );
           for (let ci = 0; ci < candidates.length; ci++) {
             const bIdx = candidates[ci].idx;
             pool.acidTimer[bIdx] = Math.max(pool.acidTimer[bIdx], payload.secondaryDuration);
@@ -7812,6 +10135,16 @@ export class SwarmEngine {
               acidDepthAtKill + 1
             );
             pool.acidBurstCooldown[bIdx] = ACID_BURST_TARGET_COOLDOWN;
+            if (acidDepthAtKill + 1 < (burstMaxDepthAtKill || 1)) {
+              pool.deathBurstKind[bIdx] = 1;
+              pool.deathBurstRadius[bIdx] = Math.max(pool.deathBurstRadius[bIdx], burstR);
+              pool.deathBurstMult[bIdx] = Math.max(
+                pool.deathBurstMult[bIdx],
+                burstMultAtKill || 1.5
+              );
+              pool.deathBurstMaxTargets[bIdx] = maxTargets;
+              pool.deathBurstMaxDepth[bIdx] = burstMaxDepthAtKill || 1;
+            }
             if (payload.secondaryShredAmount > 0) {
               pool.shredTimer[bIdx] = Math.max(
                 pool.shredTimer[bIdx],
@@ -7830,6 +10163,49 @@ export class SwarmEngine {
           }
           this.particles.spawn(PARTICLE_RING, ex, ey, 0, 0, 0.28, burstR, 12);
         }
+      } else if (
+        (burstKindAtKill === 2 || burstKindAtKill === 3) &&
+        (opts?.synergyDepth ?? 0) === 0
+      ) {
+        const burstR = Math.max(48, burstRadiusAtKill || 64);
+        const maxTargets = Math.max(3, burstMaxTargetsAtKill || 6);
+        const bCount = this.spatialGrid.queryRadius(
+          ex,
+          ey,
+          burstR,
+          this.enemies,
+          this.synergyQueryBuf
+        );
+        const isFireBurst = burstKindAtKill === 2;
+        const burstDmg = isFireBurst
+          ? Math.max(28, burnDpsAtKill || 42) * (burstMultAtKill || 1.8)
+          : Math.max(26, rawDamage * 0.45) * (burstMultAtKill || 1.5);
+        let hitB = 0;
+        for (let bi = 0; bi < bCount && hitB < maxTargets; bi++) {
+          const bIdx = this.synergyQueryBuf[bi];
+          if (bIdx === eIdx || pool.active[bIdx] !== 1 || pool.koTimer[bIdx] > 0) continue;
+          hitB++;
+          if (!isFireBurst) {
+            pool.slowTimer[bIdx] = Math.max(pool.slowTimer[bIdx], 2.0);
+            pool.slowFactor[bIdx] = Math.max(pool.slowFactor[bIdx], 0.35);
+          }
+          this.applyDamageToEnemy(bIdx, burstDmg, 0.45, sourceTower, {
+            isFireDamage: isFireBurst,
+            isCryoShatter: !isFireBurst,
+            isAoE: true,
+            synergyDepth: 1,
+          });
+        }
+        this.particles.spawn(
+          PARTICLE_RING,
+          ex,
+          ey,
+          0,
+          0,
+          0.26,
+          burstR,
+          isFireBurst ? 1 : 3
+        );
       }
 
       spawnEnemyDeathBurst(this.particles, {
@@ -7934,9 +10310,14 @@ export class SwarmEngine {
       const firingContinuous =
         (def.archetype === 'flamethrower' || def.archetype === 'helios') &&
         st.flameVisualTimer > 0;
+      const resolvedRate = resolveTowerCombatStats(
+        def,
+        st.trackRanks,
+        this.modifiers
+      ).fireRate;
       const fireInterval = Math.max(
         0.08,
-        1 / Math.max(0.25, def.tiers[0].fireRate * this.modifiers.fireRateMult)
+        1 / Math.max(0.25, resolvedRate || def.tiers[0].fireRate)
       );
       const stepRes = stepTurretVisualState(vis, {
         archetype: def.archetype,
@@ -8307,8 +10688,9 @@ export class SwarmEngine {
     // 3. Animated directional chevrons along open BFS routes
     this.renderOpenRouteChevrons(ctx);
 
-    // 3b. Active 2.5D Spike/Slime lane hazards, Radar auras & Spotlight vision cones
+    // 3b. Active 2.5D Spike/Slime lane hazards, Radar auras, Spotlight vision cones & specialization Hazard Zones
     this.renderLaneHazardsAndAuras(ctx);
+    this.renderHazardZones(ctx);
 
     // 4. Range & LOS dead-zone overlay for inspected tower OR pending ghost (under towers so footprints stay crisp)
     this.renderRangeAndLosOverlays(ctx);
@@ -8651,13 +11033,55 @@ export class SwarmEngine {
     }
   }
 
+  private readonly hazardZoneRenderSnap: {
+    kind: import('../config/types').HazardZoneKind;
+    x: number;
+    y: number;
+    radius: number;
+    remaining: number;
+    duration: number;
+    spinPhase: number;
+  } = {
+    kind: 'napalm',
+    x: 0,
+    y: 0,
+    radius: 0,
+    remaining: 0,
+    duration: 1,
+    spinPhase: 0,
+  };
+
+  private renderHazardZones(ctx: CanvasRenderingContext2D): void {
+    const hz = this.hazardZones;
+    if (hz.activeCount <= 0) return;
+    const isLight = this.themePalette.isLight;
+    const zoomScale = this.camera.zoom * this.dpr;
+    const lod: 'low' | 'high' =
+      zoomScale >= 0.85 && this.enemies.aliveCount <= 80 && hz.activeCount <= 20
+        ? 'high'
+        : 'low';
+    const snap = this.hazardZoneRenderSnap;
+
+    for (let z = 0; z < hz.capacity; z++) {
+      if (hz.active[z] === 0) continue;
+      snap.kind = hz.getKind(z);
+      snap.x = hz.x[z];
+      snap.y = hz.y[z];
+      snap.radius = hz.radius[z];
+      snap.remaining = hz.remaining[z];
+      snap.duration = hz.duration[z];
+      snap.spinPhase = hz.spinPhase[z];
+      drawHazardZone(ctx, snap, this.visualTime, isLight, lod);
+    }
+  }
+
   private getTowerMasteryLevel(towerId: string): number {
     const ranks = this.saveSnapshot?.turretUpgradeRanks;
     if (!ranks) return 0;
     return (
       (ranks[`${towerId}:damage`] ?? 0) +
       (ranks[`${towerId}:fireRate`] ?? 0) +
-      (ranks[`${towerId}:secondary`] ?? 0)
+      (ranks[`${towerId}:special`] ?? ranks[`${towerId}:secondary`] ?? 0)
     );
   }
 
@@ -8710,28 +11134,29 @@ export class SwarmEngine {
         lod,
         dprBucket
       );
-      // Shooting muzzle flash animation tinted by equipped EffectSet (barrel turrets only)
-      const tipDist = def ? getTowerMuzzleTipDist(def.archetype, st.footprintRadius) : 0;
+      // Shooting muzzle flashes drawn at exact physical barrel/tube/VLS/lens tips
+      const activePathId = getActivePathId(displayRanks);
+      const isContinuousFlameCone =
+        def?.archetype === 'flamethrower' && activePathId !== 'B';
       if (
         flashAmt > 0 &&
         def &&
-        tipDist > 0 &&
-        def.archetype !== 'flamethrower'
+        def.archetype !== 'radar' &&
+        !isContinuousFlameCone
       ) {
-        const fx = st.x + Math.cos(st.angle) * tipDist;
-        const fy = st.y + Math.sin(st.angle) * tipDist;
-        const flashR = 3.2 + flashAmt * 5.2;
-        ctx.save();
-        ctx.globalAlpha = 0.45 + flashAmt * 0.45;
-        ctx.fillStyle = this.effectSet.muzzleFlash.glowColor;
-        ctx.beginPath();
-        ctx.arc(fx, fy, flashR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = this.effectSet.muzzleFlash.coreColor;
-        ctx.beginPath();
-        ctx.arc(fx, fy, flashR * 0.42, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        drawMultiBarrelMuzzleFlashes(
+          ctx,
+          st.towerId,
+          st.x,
+          st.y,
+          st.angle,
+          activePathId,
+          displayRanks.uniquePerk,
+          flashAmt,
+          st.activeMuzzleMask ?? 0xffff,
+          this.effectSet.muzzleFlash.glowColor,
+          this.effectSet.muzzleFlash.coreColor
+        );
       }
       if (showAllFootprints || isSelected) {
         ctx.save();
@@ -9024,13 +11449,37 @@ export class SwarmEngine {
             activeTx !== null && activeTy !== null
               ? validateMortarTargetPoint(x, y, activeTx, activeTy, minR).valid
               : true;
+          const effScatter =
+            activeTx !== null && activeTy !== null
+              ? computeMortarDistanceScatterRadius(
+                  stats.scatterRadius,
+                  x,
+                  y,
+                  activeTx,
+                  activeTy,
+                  minR
+                )
+              : stats.scatterRadius;
+          const effPreviewScatter =
+            previewStats !== null
+              ? activeTx !== null && activeTy !== null
+                ? computeMortarDistanceScatterRadius(
+                    previewStats.scatterRadius,
+                    x,
+                    y,
+                    activeTx,
+                    activeTy,
+                    minR
+                  )
+                : previewStats.scatterRadius
+              : null;
           mortarOverlay = {
             minRange: minR,
             targetX: activeTx,
             targetY: activeTy,
-            scatterRadius: stats.scatterRadius,
+            scatterRadius: effScatter,
             splashRadius: stats.splashRadius,
-            previewScatterRadius: previewStats ? previewStats.scatterRadius : null,
+            previewScatterRadius: effPreviewScatter,
             previewSplashRadius: previewStats ? previewStats.splashRadius : null,
             targetValid,
           };
@@ -9051,7 +11500,7 @@ export class SwarmEngine {
           range = stats.range * extBuff.rangeMult;
           buffSource = resolveBuffSource(extBuff);
           previewRange = previewStats ? previewStats.range * extBuff.rangeMult : null;
-          ignoresLOS = Boolean(def.ignoresLOS);
+          ignoresLOS = stats.ignoresLOS;
         }
       }
     } else {
@@ -10327,6 +12776,104 @@ export class SwarmEngine {
         ctx.beginPath();
         ctx.arc(p.x[idx], p.y[idx] - arcLift, 2.2, 0, Math.PI * 2);
         ctx.fill();
+      } else if (kind === PROJ_FLECHETTE) {
+        const x = p.x[idx];
+        const y = p.y[idx];
+        const ang = Math.atan2(p.vy[idx], p.vx[idx]);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(ang);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(-11, 0);
+        ctx.lineTo(5, 0);
+        ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.moveTo(8, 0);
+        ctx.lineTo(-4, -2.1);
+        ctx.lineTo(-4, 2.1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else if (kind === PROJ_ICE_LANCE) {
+        const x = p.x[idx];
+        const y = p.y[idx];
+        const ang = Math.atan2(p.vy[idx], p.vx[idx]);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#38bdf8';
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(9.5, 0);
+        ctx.lineTo(-2, -3.4);
+        ctx.lineTo(-8.5, 0);
+        ctx.lineTo(-2, 3.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else if (kind === PROJ_THERMOBARIC) {
+        const x = p.x[idx];
+        const y = p.y[idx];
+        const ang = Math.atan2(p.vy[idx], p.vx[idx]);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#f97316';
+        ctx.strokeStyle = '#7c2d12';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(-6.5, -3.2, 13, 6.4, 2.8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(-6.8, 0, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (kind === PROJ_PLASMA_ORB) {
+        const x = p.x[idx];
+        const y = p.y[idx];
+        const pulse = 1 + 0.12 * Math.sin(p.elapsed[idx] * 24);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.34)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 9.2 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#60a5fa';
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.4 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (kind === PROJ_NULL_SPHERE) {
+        const x = p.x[idx];
+        const y = p.y[idx];
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.fillStyle = 'rgba(168, 85, 247, 0.32)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#3b0764';
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       }
     }
   }
@@ -11650,7 +14197,7 @@ export class SwarmEngine {
       ).valid;
     })();
 
-    const inspectorSig = `${st.instanceId}|${Math.round(screenPt.x)},${Math.round(screenPt.y)}|${normRanks.damage},${normRanks.fireRate},${normRanks.coreStat},${normRanks.uniquePerk}|${minUpgradeCost ?? -1}|${st.targetPriority}|${st.kills}|${totalInvestedWithMounted}|${st.barricadeBranch ?? ''}|${st.barricadeTier}|${Boolean(st.barricadeIsBlueprint)}|${Boolean(st.barricadeLurePurchased)}|${wouldBlockAllPaths}|${st.mountedTowerId ?? -1}|${this.retargetingMortar}|${retargetDraftX ?? ''},${retargetDraftY ?? ''}|${this.reaimingSpotlight}|${st.spotlightLockedAngle ?? ''}`;
+    const inspectorSig = `${st.instanceId}|${Math.round(screenPt.x)},${Math.round(screenPt.y)}|${normRanks.damage},${normRanks.fireRate},${normRanks.coreStat},${normRanks.uniquePerk},${normRanks.perkPath ?? ''}|${minUpgradeCost ?? -1}|${st.targetPriority}|${st.kills}|${totalInvestedWithMounted}|${st.barricadeBranch ?? ''}|${st.barricadeTier}|${Boolean(st.barricadeIsBlueprint)}|${Boolean(st.barricadeLurePurchased)}|${wouldBlockAllPaths}|${st.mountedTowerId ?? -1}|${this.retargetingMortar}|${retargetDraftX ?? ''},${retargetDraftY ?? ''}|${this.reaimingSpotlight}|${st.spotlightLockedAngle ?? ''}`;
     if (periodic && inspectorSig === this.lastEmittedInspectorSignature) {
       return;
     }

@@ -21,7 +21,18 @@ export type TowerPlacementType = 'land' | 'water' | 'amphibious' | 'barricade';
 
 export type TargetPriority = 'first' | 'closest' | 'strongest' | 'densest' | 'armored';
 
-export type TowerTrackId = 'damage' | 'fireRate' | 'coreStat' | 'uniquePerk';
+export type TowerBranchPathId = 'A' | 'B';
+export type TowerActivePathId = 'none' | 'A' | 'B';
+export type TowerPathTierRank = 1 | 2 | 3 | 4 | 5;
+export type TowerPathTierMilestone = 'core' | 'late_wave' | 'endless_apex';
+
+export type TowerTrackId =
+  | 'damage'
+  | 'fireRate'
+  | 'coreStat'
+  | 'uniquePerk'
+  | 'pathA'
+  | 'pathB';
 
 export interface TowerTrackRanks {
   /** Track A — Damage (1..5) */
@@ -30,8 +41,10 @@ export interface TowerTrackRanks {
   fireRate: number;
   /** Track C — Tower-Specific Core Stat (1..5) */
   coreStat: number;
-  /** Track D — Unique Perk & Visual Evolution (0..3) */
+  /** Active Specialization Tier (0..5) */
   uniquePerk: number;
+  /** Committed Specialization Branch ('A' | 'B' when uniquePerk >= 1, null when 0). */
+  perkPath?: TowerBranchPathId | null;
 }
 
 export interface TowerStatTrackDef {
@@ -46,21 +59,258 @@ export interface TowerStatTrackDef {
   upgradeCosts: [number, number, number, number];
 }
 
+export type HazardZoneKind =
+  | 'napalm'
+  | 'caustic_mist'
+  | 'blizzard'
+  | 'ion_wake'
+  | 'gravity_well'
+  | 'molten_slag'
+  | 'shrapnel_mine'
+  | 'static_field'
+  | 'blight_pool'
+  | 'grinder_chakram'
+  | 'maelstrom'
+  | 'fissure'
+  | 'null_dome'
+  | 'shore_mine';
+
+export type TowerDeliveryMode =
+  | 'default'
+  | 'rotary_volley'
+  | 'piercing_flechette'
+  | 'flame_cone'
+  | 'thermobaric_rocket'
+  | 'broadside_salvo'
+  | 'siege_howitzer'
+  | 'ice_lance'
+  | 'blizzard_pulse'
+  | 'hyper_rail'
+  | 'singularity_cannon'
+  | 'pinpoint_howitzer'
+  | 'cluster_mlrs'
+  | 'storm_chain'
+  | 'ball_lightning'
+  | 'blight_vial'
+  | 'caustic_sprayer'
+  | 'targeting_uplink'
+  | 'overclock_relay'
+  | 'rotary_executioner'
+  | 'shrapnel_barrage'
+  | 'deadeye_sniper'
+  | 'ricochet_bola'
+  | 'solar_lance'
+  | 'prismatic_split'
+  | 'ricochet_buzzsaw'
+  | 'grinder_chakram'
+  | 'seeker_vls'
+  | 'maelstrom_mortar'
+  | 'tectonic_crusher'
+  | 'fissure_resonator'
+  | 'shield_nova'
+  | 'null_projector';
+
+export interface TowerHazardZoneSpec {
+  kind: HazardZoneKind;
+  radius: number;
+  duration: number;
+  /** Fraction of turret resolved damage (or DoT DPS) dealt per second inside the zone. */
+  dpsFactor: number;
+  slowFactor?: number;
+  shredAmount?: number;
+  vulnBonus?: number;
+  burnDps?: number;
+  silence?: boolean;
+  disablesJammers?: boolean;
+  pullUnitsOnSpawn?: number;
+  detonateOnContact?: boolean;
+  spawnEveryNShots?: number;
+}
+
+/**
+ * Single-source structured combat & visual config for a specialization tier (`T1..T5`).
+ * Drives runtime combat execution, 2.5D barrel/muzzle counts, AND generated tooltips/tags
+ * with zero hand-typed stat drift.
+ */
+export interface TowerPathTierEffects {
+  /** Exact active physical barrels / nozzles / tubes / prism facets / VLS cells drawn & fired (0..6). */
+  barrelCount: number;
+  /** Projectiles / beams / shells fired per attack cycle (defaults to barrelCount or 1). */
+  shotsPerCycle?: number;
+  /** Per-shot damage multiplier (default 1.0). */
+  damageMult?: number;
+  /** Attack speed multiplier (default 1.0). */
+  fireRateMult?: number;
+  /** Range / pulse radius multiplier (default 1.0). */
+  rangeMult?: number;
+  /** Cone angle multiplier (Pyro / Railgun). */
+  coneMult?: number;
+  /** Flat splash / AoE radius bonus in world units. */
+  splashBonusUnits?: number;
+  /** Splash / AoE radius multiplier. */
+  splashMult?: number;
+  /** Scatter multiplier for Mortar (`0` = 0u pinpoint GPS accuracy). */
+  scatterMult?: number;
+  /** If true, attacks arc over or ignore tall LOS obstacles. */
+  ignoresLOS?: boolean;
+  /** If true, bypasses Riot Shielder frontal block. */
+  ignoresFrontalShield?: boolean;
+  /** Flat armor pierce bonus (0..1; `>= 1` ignores 100% armor). */
+  armorPierceBonus?: number;
+  /** Line pierce target count bonus (`+N`) or override (`pierceOverride`). */
+  pierceBonus?: number;
+  pierceOverride?: number;
+  /** Chain jump / ricochet bounce target bonus (`+N`). */
+  chainBonus?: number;
+  /** Chain/ricochet jump reach multiplier. */
+  bounceRangeMult?: number;
+  /** Chain/ricochet per-hop damage retention (`1.0` = zero falloff, `>1.0` = ramps per bounce). */
+  bounceRetention?: number;
+  /** Simultaneous lightning forks or prismatic laser beams. */
+  forkCount?: number;
+  /** Armor Shred flat fraction (0..0.75) & duration (s). */
+  shredAmount?: number;
+  shredDuration?: number;
+  /** Movement slow fraction (0..0.82) & duration (s) or duration multiplier. */
+  slowFactor?: number;
+  slowDuration?: number;
+  slowDurationMult?: number;
+  /** Stun duration (s) on hit / pulse / crit. */
+  stunDuration?: number;
+  /** Boss stun fraction override (default 0.4). */
+  bossStunMult?: number;
+  /** Burn DoT multiplier or flat base DPS (scaled by global damage/DoT mods). */
+  burnDpsMult?: number;
+  flatBurnDps?: number;
+  burnDurationMult?: number;
+  /** Fraction of enemy Fire Resistance bypassed (0..1). */
+  fireResistBypass?: number;
+  /** Acid / Blight DoT multiplier & duration multiplier. */
+  acidDpsMult?: number;
+  acidDurationMult?: number;
+  acidSplashCap?: number;
+  blocksEnemyHealing?: boolean;
+  /** True physical Rending Bleed DPS & duration (s). */
+  bleedDps?: number;
+  bleedDuration?: number;
+  /** Incoming ally damage debuff (`vulnBonus`) & stacked target-paint mark (`markBonus`). */
+  vulnBonus?: number;
+  markBonus?: number;
+  markDuration?: number;
+  /** Bonus damage multiplier vs Armored (25%+ armor) & Bosses (`1.35` = +35%). */
+  heavyBossMult?: number;
+  /** Bonus damage multiplier vs Slowed / Stunned / Burning / Marked foes (`1.40` = +40%). */
+  condTargetMult?: number;
+  /** Bio-Shield damage multiplier (`5.0` = 5.0x vs Bio-Shields). */
+  bioShieldMult?: number;
+  /** Ability silence duration (s) & whether it strips active Rally speed buffs. */
+  silenceDuration?: number;
+  stripsRallyBuff?: boolean;
+  /** Every-Nth-shot crit cadence (`1` = every shot) & crit multiplier (`1.8` = 1.8x). */
+  critEveryN?: number;
+  critMult?: number;
+  /** Extra flat crit bonus % for Marksman. */
+  extraCritBonusPct?: number;
+  /** Execute HP threshold (`0.35` = <35% HP) & execute damage multiplier (`1.45` = +45%). */
+  executeHpThreshold?: number;
+  executeMult?: number;
+  /** Reload / cooldown refund fraction on kill (`0.40` = 40% refund). */
+  killCooldownRefund?: number;
+  /** Spool / heat ramp speed multiplier & max ramp ceiling multiplier (Flak / Helios). */
+  rampSpeedMult?: number;
+  maxRampMult?: number;
+  /** Periodic flare / overload / saturation burst every N attacks (`radius`, `damageMult`, `extraShots`). */
+  periodicNovaEveryN?: number;
+  periodicNovaRadius?: number;
+  periodicNovaMult?: number;
+  /** Rapid twin echo beam / pulse delay & damage fraction (Railgun Path A). */
+  echoBeamMult?: number;
+  /** Lane-clamped displacement: knockback backward along lane (`lanePushUnits`) or pull toward impact (`lanePullUnits` within `lanePullRadius`). */
+  lanePushUnits?: number;
+  lanePullRadius?: number;
+  lanePullUnits?: number;
+  /** Real delayed seismic aftershock pulses (`1` or `2`) & damage fraction (`0.60..0.95`). */
+  aftershockCount?: number;
+  aftershockDamageMult?: number;
+  /** On-death explosion / contagion (`radius`, `damageMult`, `maxTargets`, `maxDepth`). */
+  deathBurstRadius?: number;
+  deathBurstMult?: number;
+  deathBurstMaxTargets?: number;
+  deathBurstMaxDepth?: number;
+  /** Persistent Ground Hazard Zone spawned on impact / pulse / lane. */
+  hazardZone?: TowerHazardZoneSpec;
+  /** Radar Support Relay specific fields: */
+  radarDamageBonusPct?: number;
+  radarFireRateExtraPct?: number;
+  radarRangeExtraPct?: number;
+  radarPierceBonus?: number;
+  radarPaintTargets?: number;
+  radarPaintMarkBonus?: number;
+  radarUnburrowRadius?: number;
+  radarBountyBonusPct?: number;
+  radarBountyWaveCap?: number;
+  radarSurgeEverySec?: number;
+  radarSurgeDuration?: number;
+  radarSurgeRofBonusPct?: number;
+  radarJammerShieldFrac?: number;
+}
+
 export interface TowerPerkTierDef {
-  rank: 1 | 2 | 3;
+  rank: TowerPathTierRank;
   name: string;
+  /** Generated straight from `effects` (single source of truth). */
   shortTag: string;
+  /** Generated straight from `effects` (single source of truth). */
   description: string;
   cost: number;
+  milestone: TowerPathTierMilestone;
+  effects: TowerPathTierEffects;
+}
+
+export interface TowerBranchPathDef {
+  id: TowerBranchPathId;
+  name: string;
+  /** Short crisp uppercase role tag (e.g. `BULLET HOSE · SHRED`). */
+  roleTag: string;
+  /** 1-line playstyle contrast summary shown before committing at T1. */
+  playstyleLine: string;
+  /** Distinct combat delivery mechanic & 2.5D visual archetype key. */
+  deliveryMode: TowerDeliveryMode;
+  /** 4 divergence axes tags for UI/Manual & audit verification. */
+  divergenceAxes: {
+    delivery: string;
+    role: string;
+    synergy: string;
+    silhouette: string;
+  };
+  tiers: [
+    TowerPerkTierDef,
+    TowerPerkTierDef,
+    TowerPerkTierDef,
+    TowerPerkTierDef,
+    TowerPerkTierDef,
+  ];
 }
 
 export interface TowerTracksConfig {
   damage: TowerStatTrackDef;
   fireRate: TowerStatTrackDef;
   coreStat: TowerStatTrackDef;
+  /** Dual mutually exclusive 5-tier specialization paths (`Path A` vs `Path B`). */
+  paths: {
+    A: TowerBranchPathDef;
+    B: TowerBranchPathDef;
+  };
+  /** Backwards-compatible alias pointing to Path A tiers for legacy callers. */
   uniquePerk: {
     name: string;
-    tiers: [TowerPerkTierDef, TowerPerkTierDef, TowerPerkTierDef];
+    tiers: [
+      TowerPerkTierDef,
+      TowerPerkTierDef,
+      TowerPerkTierDef,
+      TowerPerkTierDef,
+      TowerPerkTierDef,
+    ];
   };
 }
 
@@ -203,6 +453,8 @@ export interface TowerDef {
   description: string;
   archetype: TowerArchetype;
   placementType: TowerPlacementType;
+  /** Exact physical barrels / nozzles / tubes drawn & fired at un-upgraded base T0. */
+  baseBarrelCount?: number;
   /** Exact collision footprint radius in world units (zero hidden padding). */
   footprintRadius: number;
   /** If true, turret shoots over Tall Obstacles (e.g. Mortar artillery). */
