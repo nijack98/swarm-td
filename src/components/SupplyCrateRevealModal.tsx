@@ -536,6 +536,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
     // Fast ~80ms smooth ramp to 0 before stopping so SKIP >> never clicks or pops
     audio.stopAllCrateAudio(CRATE_REEL_AUDIO_SKIP_FADE_MS);
     audio.clearMediaSessionState();
+    audio.setCrateAudioDucking(false);
     audio.playSelect();
     getSharedHaptics().uiTap();
     setReelVisible(false);
@@ -1338,6 +1339,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
             ),
           });
           stage = 'revealed';
+          audio.setCrateAudioDucking(false);
           setPhase('revealed');
           return;
         }
@@ -1412,6 +1414,7 @@ export const SupplyCrateRevealModal: React.FC<SupplyCrateRevealModalProps> = ({
         if (!revealStageDispatched && detAgeMs >= hitStopMs + REVEAL_STAGE_DELAY_MS) {
           revealStageDispatched = true;
           stage = 'revealed';
+          audio.setCrateAudioDucking(false);
           setPhase('revealed');
         }
 

@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.0-alpha';
+export const CURRENT_VERSION = 'v0.18.1-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -368,6 +368,8 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Theme',
   'Audio',
   'Music',
+  'OST',
+  'Cleanup',
   'Suno',
   'SFX',
   'Mute',
@@ -454,6 +456,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.1-alpha',
+    stage: 'Alpha',
+    title: '25-Track Original Soundtrack, Layered Stinger Ducking & Dual-Deck Crossfades',
+    type: 'Update',
+    changes: [
+      'OST: Added the 25-track soundtrack across Main Menu, Combat Stages 1–3, Rooms, Bosses, and Stingers.',
+      'Audio: Added 3-bus dual-deck crossfades, Pause position memory, and layered ducking with zero hard cuts.',
+      'Cleanup: Removed 9 superseded Soundtrack files while keeping all Supply Crates, Turrets, and UI SFX intact.',
+      'Performance: Added lazy per-screen streaming with a 4-deck memory cap and graceful missing-file fallback.',
+    ],
+  },
   {
     version: 'v0.18.0-alpha',
     stage: 'Alpha',

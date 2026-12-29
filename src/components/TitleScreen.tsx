@@ -71,7 +71,7 @@ import { getSharedHaptics } from '../engine/haptics';
 import { getHighScoreBoardKey, getHighScoresForLevelMode } from '../engine/scoring';
 import { ManualJumpTarget } from '../config/manualData';
 import { AccountPanel } from './AccountPanel';
-import { ArmoryModal } from './ArmoryModal';
+import { ArmoryLiveSubTab, ArmoryModal } from './ArmoryModal';
 import { ArmouryTourOverlay, ArmouryTourStep } from './ArmouryTourOverlay';
 import { CosmeticsPanel } from './CosmeticsPanel';
 import {
@@ -99,6 +99,7 @@ interface TitleScreenProps {
   selectedMode: GameMode;
   resetDrain?: { snapshot: ResetDrainSnapshot; progress: number } | null;
   onChangeTab: (tab: MainMenuTab) => void;
+  onArmorySubTabChange?: (subTab: ArmoryLiveSubTab) => void;
   onSelectLevel: (levelId: string) => void;
   onSelectMode: (mode: GameMode) => void;
   onStart: () => void;
@@ -151,6 +152,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   selectedMode,
   resetDrain = null,
   onChangeTab,
+  onArmorySubTabChange,
   onSelectLevel,
   onSelectMode,
   onStart,
@@ -1988,6 +1990,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   setManualJumpTarget(target);
                   handleSelectMainTab('manual');
                 }}
+                onSubTabChange={onArmorySubTabChange}
                 notificationSave={notifSource}
                 onMarkNotificationSeen={onMarkNotificationSeen}
                 onReadAll={

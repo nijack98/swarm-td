@@ -1,21 +1,81 @@
 /**
- * Zero-asset procedural Web Audio API combat & UI synthesizer (`v0.9.7-alpha`).
+ * Layered Multi-Bus Web Audio & 25-Track Streaming OST Engine (`v0.18.1-alpha`).
  *
- * - Routes audio through 3 distinct Web Audio GainNode buses feeding a shared
- *   master mute gate and dynamics compressor:
- *     1. Gameplay Volume (`0..1`, default `0.80`): weapons, kills, synergies, bosses, leaks.
- *     2. UI Volume (`0..1`, default `0.70`): menu nav pops, toggles, Armory buys, upgrade clicks.
- *     3. Music Volume (`0..1`, default `0.50`): reserved bus ready for future tracks.
- * - Safely unlocks/resumes AudioContext on the very first pointer/touch/key gesture
- *   anywhere on the Main Menu or inside a match.
- * - Gameplay combat cues only fire while in an active match (`enabled === true`);
- *   UI cues remain responsive across both the Main Menu and matches.
- * - Caps concurrent voices and enforces per-channel cooldown throttling so 500+ swarms
- *   and 5x speed never clip or distort.
+ * Routes audio cleanly through 3 distinct buses feeding Master (`masterMuteGain` -> `DynamicsCompressor`):
+ *   1. `musicBus` (`musicGain` -> `musicDuckGainNode`): Dual-deck (`Deck A` / `Deck B`) equal-power (`cos`/`sin`)
+ *      crossfaded continuous OST (`M1–M5`, `C1A–C1C`, `C2A–C2C`, `C3A–C3C`, `R1–R3`, `B1–B3`) with near-end
+ *      non-repeating shuffle transitions and Pause/Build (`R3`) playback-position retention.
+ *   2. `stingerBus` (`stingerGain`): Dedicated overlay channel for `S1–S5` musical fanfares & warnings.
+ *      Playing a stinger NEVER stops, replaces, or restarts the active `musicBus` track; instead it registers
+ *      a reference-counted duck request on `MusicDuckingController` and swells `musicBus` smoothly back.
+ *   3. `sfxBus` (`sfxGain` fed by `gameplayGain` + `uiGain`): Zero-asset procedural combat/UI synthesizer,
+ *      `crate_roulette.mp3` varispeed reel bed, rarity crate reveals, and Victory reward chimes.
  */
+
+import {
+  ALL_OST_ASSETS,
+  BossMusicMetadata,
+  DuckCueId,
+  DuckProfile,
+  MusicDuckingController,
+  OST_CROSSFADE_MS,
+  OST_DUCK_PROFILES,
+  OST_MENU_POOL,
+  OST_MUSIC_TRACKS,
+  OST_POOL_TRACKS,
+  OST_STINGERS,
+  OstAssetId,
+  OstBossTrackId,
+  OstCombatPoolId,
+  OstMusicTrackDef,
+  OstMusicTrackId,
+  OstProgramPoolId,
+  OstRoutingState,
+  OstStingerDef,
+  OstStingerId,
+  getOstPoolCrossfadeMs,
+  isCombatOrBossPool,
+  pickNextShuffledTrack,
+  resolveOstProgram,
+  selectBossTrack,
+  selectCombatStagePool,
+} from '../config/ostConfig';
+
+export {
+  ALL_OST_ASSETS,
+  MusicDuckingController,
+  OST_CROSSFADE_MS,
+  OST_DUCK_PROFILES,
+  OST_MENU_POOL,
+  OST_MUSIC_TRACKS,
+  OST_POOL_TRACKS,
+  OST_STINGERS,
+  getOstPoolCrossfadeMs,
+  isCombatOrBossPool,
+  pickNextShuffledTrack,
+  resolveOstProgram,
+  selectBossTrack,
+  selectCombatStagePool,
+};
+export type {
+  BossMusicMetadata,
+  DuckCueId,
+  DuckProfile,
+  OstAssetId,
+  OstBossTrackId,
+  OstCombatPoolId,
+  OstMusicTrackDef,
+  OstMusicTrackId,
+  OstProgramPoolId,
+  OstRoutingState,
+  OstStingerDef,
+  OstStingerId,
+};
 
 export const AUDIO_MUTE_STORAGE_KEY = 'swarmfront_td_muted_v1';
 export const MAX_CONCURRENT_VOICES = 10;
+/** Strict cap on live cached `<audio>` music elements so mobile RAM stays bounded (zero 25-file upfront load). */
+export const MAX_CACHED_MUSIC_ELEMENTS = 4;
 
 export const DEFAULT_GAMEPLAY_VOLUME = 0.8;
 export const DEFAULT_UI_VOLUME = 0.7;
@@ -26,91 +86,21 @@ export const KILL_CHAIN_WINDOW_MS = 450;
 export const KILL_CHAIN_PITCH_STEP = 0.025;
 export const KILL_CHAIN_MAX_MULT = 1.35;
 
-export type AudioChannel = 'gameplay' | 'ui' | 'music';
+export type AudioChannel = 'gameplay' | 'ui' | 'music' | 'stinger';
 
-export type MusicTrackId =
-  | 'command_center'
-  | 'bootcamp'
-  | 'calm_before_storm'
-  | 'first_contact'
-  | 'overrun'
-  | 'heavy_metal'
-  | 'victory'
-  | 'defeat';
+export type MusicTrackId = OstMusicTrackId;
+export type MusicTrackDef = OstMusicTrackDef;
 
-export interface MusicTrackDef {
-  id: MusicTrackId;
-  src: string;
-  loop: boolean;
-  isStinger: boolean;
-  gainScale: number;
-}
-
-export const MUSIC_TRACKS: Readonly<Record<MusicTrackId, MusicTrackDef>> = {
-  command_center: {
-    id: 'command_center',
-    src: '/audio/Command_Center.mp3',
-    loop: true,
-    isStinger: false,
-    gainScale: 0.62,
-  },
-  bootcamp: {
-    id: 'bootcamp',
-    src: '/audio/Bootcamp.mp3',
-    loop: true,
-    isStinger: false,
-    gainScale: 0.64,
-  },
-  calm_before_storm: {
-    id: 'calm_before_storm',
-    src: '/audio/Calm_Before_the_Storm.mp3',
-    loop: true,
-    isStinger: false,
-    gainScale: 0.64,
-  },
-  first_contact: {
-    id: 'first_contact',
-    src: '/audio/First_Contact.mp3',
-    loop: true,
-    isStinger: false,
-    gainScale: 0.66,
-  },
-  overrun: {
-    id: 'overrun',
-    src: '/audio/Overrun.mp3',
-    loop: true,
-    isStinger: false,
-    gainScale: 0.68,
-  },
-  heavy_metal: {
-    id: 'heavy_metal',
-    src: '/audio/Heavy_Metal.mp3',
-    loop: true,
-    isStinger: false,
-    gainScale: 0.72,
-  },
-  victory: {
-    id: 'victory',
-    src: '/audio/Victory_Stinger.mp3',
-    loop: false,
-    isStinger: true,
-    gainScale: 0.8,
-  },
-  defeat: {
-    id: 'defeat',
-    src: '/audio/Defeat_Stinger.mp3',
-    loop: false,
-    isStinger: true,
-    gainScale: 0.8,
-  },
-};
+/** Full 20-track continuous `musicBus` registry + 5-track `stingerBus` registry (`25` total OST files). */
+export const MUSIC_TRACKS: Readonly<Record<OstMusicTrackId, OstMusicTrackDef>> = OST_MUSIC_TRACKS;
+export const STINGER_TRACKS: Readonly<Record<OstStingerId, OstStingerDef>> = OST_STINGERS;
 
 /** Equal-power music transition durations (ms). */
-export const MUSIC_INITIAL_FADE_IN_MS = 650;
-export const LOOP_CROSSFADE_MS = 1150;
-export const STINGER_DUCK_OUT_MS = 450;
-export const STINGER_FADE_IN_MS = 220;
-export const STINGER_OUTRO_CROSSFADE_MS = 900;
+export const MUSIC_INITIAL_FADE_IN_MS = OST_CROSSFADE_MS.initialBootFadeInMs;
+export const LOOP_CROSSFADE_MS = OST_CROSSFADE_MS.roomEntryExitCrossfadeMs;
+export const STINGER_DUCK_OUT_MS = 220;
+export const STINGER_FADE_IN_MS = 45;
+export const STINGER_OUTRO_CROSSFADE_MS = OST_CROSSFADE_MS.aftermathUnderStingerCrossfadeMs;
 
 export interface MusicTransitionPlan {
   fadeOutMs: number;
@@ -119,24 +109,12 @@ export interface MusicTransitionPlan {
 }
 
 /**
- * Pure transition planner guaranteeing:
- * - Loop <-> Loop: ~1.15s equal-power crossfade
- * - Loop -> Victory/Defeat stinger: ~450ms duck/fade-out + ~220ms stinger fade-in
- * - Victory/Defeat outro -> next track: ~900ms crossfade
- * - Cold start: ~650ms smooth fade-in
+ * Pure transition planner between two `musicBus` tracks.
  */
 export function getMusicTransitionPlan(
-  fromTrack: MusicTrackId | null,
-  toTrack: MusicTrackId
+  fromTrack: OstMusicTrackId | null,
+  toTrack: OstMusicTrackId
 ): MusicTransitionPlan {
-  const toDef = MUSIC_TRACKS[toTrack];
-  if (toDef.isStinger) {
-    return {
-      fadeOutMs: fromTrack ? STINGER_DUCK_OUT_MS : 0,
-      fadeInMs: STINGER_FADE_IN_MS,
-      rewindIncoming: true,
-    };
-  }
   if (!fromTrack) {
     return {
       fadeOutMs: 0,
@@ -144,23 +122,19 @@ export function getMusicTransitionPlan(
       rewindIncoming: false,
     };
   }
-  if (MUSIC_TRACKS[fromTrack].isStinger) {
-    return {
-      fadeOutMs: STINGER_OUTRO_CROSSFADE_MS,
-      fadeInMs: STINGER_OUTRO_CROSSFADE_MS,
-      rewindIncoming: true,
-    };
-  }
+  const fromPool = OST_MUSIC_TRACKS[fromTrack]?.poolId ?? null;
+  const toPool = OST_MUSIC_TRACKS[toTrack]?.poolId ?? 'menu';
+  const xfade = getOstPoolCrossfadeMs(fromPool, toPool);
   return {
-    fadeOutMs: LOOP_CROSSFADE_MS,
-    fadeInMs: LOOP_CROSSFADE_MS,
-    rewindIncoming: false,
+    fadeOutMs: xfade,
+    fadeInMs: xfade,
+    rewindIncoming: fromPool !== 'room_prep_pause' || !isCombatOrBossPool(toPool),
   };
 }
 
 /**
- * Equal-power crossfade curve (cos/sin) so combined perceived loudness stays smooth
- * with zero mid-transition volume dip.
+ * Equal-power crossfade curve (`cos`/`sin`) so `fadeOut^2 + fadeIn^2 === 1.0` across `[0, 1]`
+ * with zero hollow midpoint volume dip.
  */
 export function computeEqualPowerGains(progress: number): {
   fadeOut: number;
@@ -191,57 +165,21 @@ export interface RouletteReelAudioHandle {
   stop: (fadeMs?: number) => void;
 }
 
-export interface MusicContextState {
-  screen: 'title' | 'playing' | 'paused' | 'victory' | 'defeat';
-  mode: 'normal' | 'hardcore' | 'endless';
-  wave: number;
-  totalWaves: number;
-  isPrepPhase: boolean;
-  isBarricadeSetupPhase: boolean;
-  hasActiveBoss: boolean;
-  hasBossWarning: boolean;
-  isTutorial?: boolean;
-}
+export type MusicContextState = OstRoutingState;
 
 /**
- * Maps current menu / combat state to the exact soundtrack track:
- * - Menu / Armory / Manual: Command_Center
- * - Victory / Defeat modal: Victory_Stinger / Defeat_Stinger (non-looping)
- * - 5-Round Bootcamp Tutorial: Bootcamp (falls back to Calm_Before_the_Storm if MP3 missing)
- * - Active Boss or ~2s Boss Warning: Heavy_Metal
- * - Setup / Prep / Waves 1–3 (Normal): Calm_Before_the_Storm
- * - Hardcore & Endless active waves + Late Normal waves: Overrun
- * - Mid Normal waves: First_Contact
+ * Pure representative track resolver for stateless callers/tests:
+ * - Main Menu: `'M1'` (initial Hero Theme; runtime `setOstProgram` shuffles `M1–M5` non-repeating)
+ * - Armoury / Loadout Workshop: `'R1'`
+ * - Black Market / Crate Bay: `'R2'`
+ * - Pre-Wave / Pause / Build Phase: `'R3'`
+ * - Victory / Defeat post-match bed underneath `S1`/`S2`/`S3`: `'M5'`
+ * - Bosses: `'B1'` / `'B2'` / `'B3'` via `selectBossTrack`
+ * - Combat Stages 1–3: `'C1A'` / `'C2A'` / `'C3A'` (runtime `setOstProgram` shuffles `A/B/C` non-repeating)
  */
-export function resolveMusicTrack(state: MusicContextState): MusicTrackId {
-  if (state.screen === 'title') return 'command_center';
-  if (state.screen === 'victory') return 'victory';
-  if (state.screen === 'defeat') return 'defeat';
-  if (state.isTutorial) return 'bootcamp';
-
-  if (
-    state.hasActiveBoss ||
-    state.hasBossWarning ||
-    (state.mode !== 'endless' &&
-      state.totalWaves > 0 &&
-      state.wave >= state.totalWaves)
-  ) {
-    return 'heavy_metal';
-  }
-  if (state.isBarricadeSetupPhase || state.isPrepPhase || state.wave <= 0) {
-    return 'calm_before_storm';
-  }
-  if (state.mode === 'hardcore' || state.mode === 'endless') {
-    return 'overrun';
-  }
-  if (state.wave <= 3) {
-    return 'calm_before_storm';
-  }
-  const lateWaveThreshold = Math.max(4, Math.ceil(Math.max(1, state.totalWaves) * 0.65));
-  if (state.wave >= lateWaveThreshold) {
-    return 'overrun';
-  }
-  return 'first_contact';
+export function resolveMusicTrack(state: MusicContextState): OstMusicTrackId {
+  const poolId = resolveOstProgram(state);
+  return OST_POOL_TRACKS[poolId][0];
 }
 
 /**
@@ -277,9 +215,30 @@ export function persistMutedPreference(muted: boolean): void {
   }
 }
 
+export interface AudioMediaElementLike {
+  src: string;
+  preload: string;
+  loop: boolean;
+  volume: number;
+  currentTime: number;
+  readonly duration: number;
+  readonly paused: boolean;
+  readonly ended: boolean;
+  readonly readyState?: number;
+  play: () => Promise<void> | void;
+  pause: () => void;
+  load: () => void;
+  removeAttribute?: (attr: string) => void;
+  addEventListener: (type: string, listener: () => void, options?: boolean | AddEventListenerOptions) => void;
+  removeEventListener?: (type: string, listener: () => void) => void;
+}
+
+export type AudioElementFactory = (src: string) => AudioMediaElementLike | null;
+
 interface MusicDeck {
-  id: MusicTrackId;
-  el: HTMLAudioElement;
+  id: OstMusicTrackId;
+  slot: 'A' | 'B';
+  el: AudioMediaElementLike;
   currentGain: number;
   startGain: number;
   targetGain: number;
@@ -288,14 +247,42 @@ interface MusicDeck {
   curve: 'fade-in' | 'fade-out' | 'instant';
   stopOnComplete: boolean;
   rewindOnStop: boolean;
+  nearEndTriggered: boolean;
+  lastUsedOrder: number;
+}
+
+interface ActiveStingerVoice {
+  id: OstStingerId;
+  duckKey: string;
+  el: AudioMediaElementLike | null;
+  volumeScale: number;
+  currentGain: number;
+  startGain: number;
+  targetGain: number;
+  elapsedMs: number;
+  durationMs: number;
+  stopOnComplete: boolean;
+  duckReleased: boolean;
+  tailTimerId: ReturnType<typeof setTimeout> | null;
+  endGuardTimerId: ReturnType<typeof setTimeout> | null;
+}
+
+export interface SuspendedCombatBookmark {
+  trackId: OstMusicTrackId;
+  poolId: OstProgramPoolId;
+  savedTimeSec: number;
 }
 
 export class TacticalAudio {
   private ctx: AudioContext | null = null;
   private masterMuteGain: GainNode | null = null;
+  /** 3 primary gain buses routed into `masterMuteGain`: `musicBus`, `stingerBus`, `sfxBus`. */
+  private musicGain: GainNode | null = null;
+  private musicDuckGainNode: GainNode | null = null;
+  private stingerGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
   private gameplayGain: GainNode | null = null;
   private uiGain: GainNode | null = null;
-  private musicGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
   private muted: boolean;
@@ -309,18 +296,42 @@ export class TacticalAudio {
   private killChainCount = 0;
   private lastKillChainMs = -Infinity;
 
-  // Streaming MP3 soundtrack state (root-relative /audio/*.mp3)
-  private musicDecks = new Map<MusicTrackId, MusicDeck>();
-  private failedMusicTracks = new Set<MusicTrackId>();
-  private currentMusicTrack: MusicTrackId | null = null;
+  // 25-Track OST Dual-Deck (`musicBus`) + Dedicated `stingerBus` + Reference-Counted Ducking
+  private readonly duckController = new MusicDuckingController();
+  private musicDecks = new Map<OstMusicTrackId, MusicDeck>();
+  private stingerElements = new Map<OstStingerId, AudioMediaElementLike>();
+  private prefetchedNextTrackEl: { id: OstMusicTrackId; el: AudioMediaElementLike } | null = null;
+  private idlePrefetchTimerId: ReturnType<typeof setTimeout> | null = null;
+  private failedMusicTracks = new Set<OstMusicTrackId>();
+  private failedStingers = new Set<OstStingerId>();
+  private warnedMissingAssets = new Set<string>();
+
+  private currentProgramPool: OstProgramPoolId | null = null;
+  private currentMusicTrack: OstMusicTrackId | null = null;
+  private outgoingMusicTrack: OstMusicTrackId | null = null;
+  private nextDeckSlot: 'A' | 'B' = 'A';
+  private deckUseSeq = 0;
+  private lastPlayedByPool: Partial<Record<OstProgramPoolId, OstMusicTrackId>> = {};
+  private hasBootedMainMenu = false;
+  private hasEnteredRunSinceBoot = false;
+  private suspendedCombatBookmark: SuspendedCombatBookmark | null = null;
+  private virtualTrackPositionsSec = new Map<OstMusicTrackId, number>();
+
+  private activeStingers: ActiveStingerVoice[] = [];
+  private stingerSeq = 0;
+  private lastS5WaveClearMs = -Infinity;
+  private aftermathBridgeTimerId: ReturnType<typeof setTimeout> | null = null;
+
   private musicUnlocked = false;
   private musicPausedByVisibility = false;
   private musicFadeRafId: number | null = null;
   private musicFadeTimerId: number | null = null;
   private lastFadeTickMs = 0;
   private visibilityListenerBound = false;
+  private shuffleRng: () => number = Math.random;
+  private audioElementFactory: AudioElementFactory | null = null;
 
-  // Black Market Supply Crate managed audio clips (v0.16.2-alpha)
+  // Black Market Supply Crate managed audio clips (`sfxBus`)
   private activeCrateClips: Array<{
     el: HTMLAudioElement;
     volumeScale: number;
@@ -330,7 +341,6 @@ export class TacticalAudio {
     fadeIntervalId: ReturnType<typeof setInterval> | null;
   }> = [];
   private preloadedCratePool = new Map<string, HTMLAudioElement>();
-  private crateMusicDuckFactor = 1.0;
   private rouletteDecodedBuffer: AudioBuffer | null = null;
   private rouletteDecodePromise: Promise<void> | null = null;
   private activeRouletteBedStop: ((fadeMs?: number) => void) | null = null;
@@ -340,7 +350,11 @@ export class TacticalAudio {
     initialMuted?: boolean,
     initialGameplayVolume = DEFAULT_GAMEPLAY_VOLUME,
     initialUiVolume = DEFAULT_UI_VOLUME,
-    initialMusicVolume = DEFAULT_MUSIC_VOLUME
+    initialMusicVolume = DEFAULT_MUSIC_VOLUME,
+    options?: {
+      shuffleRng?: () => number;
+      audioElementFactory?: AudioElementFactory;
+    }
   ) {
     this.muted =
       typeof initialMuted === 'boolean' ? initialMuted : loadMutedPreference();
@@ -350,6 +364,35 @@ export class TacticalAudio {
     );
     this.uiVolume = clampVolume(initialUiVolume, DEFAULT_UI_VOLUME);
     this.musicVolume = clampVolume(initialMusicVolume, DEFAULT_MUSIC_VOLUME);
+    if (options?.shuffleRng) {
+      this.shuffleRng = options.shuffleRng;
+    }
+    if (options?.audioElementFactory) {
+      this.audioElementFactory = options.audioElementFactory;
+      this.musicUnlocked = true;
+    }
+  }
+
+  private createMediaElement(src: string): AudioMediaElementLike | null {
+    if (this.audioElementFactory) {
+      return this.audioElementFactory(src);
+    }
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      return null;
+    }
+    try {
+      return new Audio(src);
+    } catch {
+      return null;
+    }
+  }
+
+  private warnAssetFailureOnce(assetId: string, src: string): void {
+    if (this.warnedMissingAssets.has(assetId)) return;
+    this.warnedMissingAssets.add(assetId);
+    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      console.warn(`[Swarmfront Audio] Failed to load "${src}" (${assetId}); falling back gracefully.`);
+    }
   }
 
   private getEffectiveMasterGate(): number {
@@ -368,12 +411,75 @@ export class TacticalAudio {
     return this.musicVolume <= 0 ? 0 : this.musicVolume * 0.7;
   }
 
-  private getDeckOutputVolume(trackId: MusicTrackId, normalizedGain: number): number {
+  private getEffectiveStingerBusGain(): number {
+    return this.musicVolume <= 0 ? 0 : this.musicVolume * 0.85;
+  }
+
+  /** Live `musicBus` duck multiplier (`0.05..1.0`) from reference-counted `MusicDuckingController`. */
+  getMusicDuckGain(): number {
+    return this.duckController.getCurrentGain();
+  }
+
+  getMusicDuckTargetGain(): number {
+    return this.duckController.getTargetGain();
+  }
+
+  getActiveDuckCueIds(): string[] {
+    return this.duckController.getActiveCueIds();
+  }
+
+  acquireMusicDuck(
+    cueId: DuckCueId,
+    override?: Partial<Omit<DuckProfile, 'cueId'>>
+  ): number {
+    const floor = this.duckController.acquire(cueId, override);
+    this.syncDuckGainNodes();
+    this.startFadeLoop();
+    return floor;
+  }
+
+  releaseMusicDuck(cueId: DuckCueId, customReleaseMs?: number): number {
+    const floor = this.duckController.release(cueId, customReleaseMs);
+    this.syncDuckGainNodes();
+    this.startFadeLoop();
+    return floor;
+  }
+
+  private syncDuckGainNodes(): void {
+    const duck = this.duckController.getCurrentGain();
+    if (this.musicDuckGainNode && this.ctx) {
+      try {
+        this.musicDuckGainNode.gain.setTargetAtTime(duck, this.ctx.currentTime, 0.015);
+      } catch {
+        // ignore
+      }
+    }
+    this.musicDecks.forEach((deck) => this.applyDeckVolume(deck));
+  }
+
+  private getDeckOutputVolume(trackId: OstMusicTrackId, normalizedGain: number): number {
     if (this.muted || this.musicVolume <= 0) return 0;
-    const def = MUSIC_TRACKS[trackId];
+    const def = OST_MUSIC_TRACKS[trackId];
+    if (!def) return 0;
+    const duck = this.duckController.getCurrentGain();
     return Math.max(
       0,
-      Math.min(1, normalizedGain * this.musicVolume * def.gainScale * this.crateMusicDuckFactor)
+      Math.min(1, normalizedGain * this.musicVolume * def.gainScale * duck)
+    );
+  }
+
+  private getStingerOutputVolume(
+    stingerId: OstStingerId,
+    normalizedGain: number,
+    volumeScale: number
+  ): number {
+    if (this.muted || this.musicVolume <= 0) return 0;
+    const def = OST_STINGERS[stingerId];
+    if (!def) return 0;
+    // Dedicated `stingerBus`: NEVER attenuated by `musicBus` ducking!
+    return Math.max(
+      0,
+      Math.min(1, normalizedGain * volumeScale * this.musicVolume * def.gainScale)
     );
   }
 
@@ -381,7 +487,20 @@ export class TacticalAudio {
     try {
       deck.el.volume = this.getDeckOutputVolume(deck.id, deck.currentGain);
     } catch {
-      // Ignore environments where volume is read-only (e.g. iOS Safari hardware-locked volume)
+      // Ignore environments where volume is read-only
+    }
+  }
+
+  private applyStingerVolume(voice: ActiveStingerVoice): void {
+    if (!voice.el) return;
+    try {
+      voice.el.volume = this.getStingerOutputVolume(
+        voice.id,
+        voice.currentGain,
+        voice.volumeScale
+      );
+    } catch {
+      // Ignore read-only volume environments
     }
   }
 
@@ -390,18 +509,24 @@ export class TacticalAudio {
       this.applyDeckVolume(deck);
       if (this.muted || this.musicVolume <= 0) {
         if (!deck.el.paused && deck.id !== this.currentMusicTrack) {
-          deck.el.pause();
+          try {
+            deck.el.pause();
+          } catch {
+            // ignore
+          }
         }
       } else if (
         this.musicUnlocked &&
         !this.musicPausedByVisibility &&
         deck.id === this.currentMusicTrack &&
-        deck.el.paused &&
-        !(MUSIC_TRACKS[deck.id].isStinger && deck.el.ended)
+        deck.el.paused
       ) {
-        this.safePlayDeck(deck);
+        this.safePlayElement(deck.el, deck.id);
       }
     });
+    for (const voice of this.activeStingers) {
+      this.applyStingerVolume(voice);
+    }
   }
 
   private bindVisibilityListener(): void {
@@ -421,7 +546,8 @@ export class TacticalAudio {
 
   private handlePageHideCrateTeardown = (): void => {
     this.stopAllCrateAudio(0);
-    this.setCrateAudioDucking(false);
+    this.stopAllStingers(0);
+    this.duckController.clearAll(true);
     this.clearMediaSessionState();
   };
 
@@ -436,30 +562,40 @@ export class TacticalAudio {
 
   private pauseMusicForVisibility(): void {
     this.musicPausedByVisibility = true;
-    // Strict crate audio teardown & MediaSession reset when tab/app goes into background
     this.stopAllCrateAudio(0);
-    this.setCrateAudioDucking(false);
+    this.stopAllStingers(0);
+    this.duckController.clearAll(true);
     this.stopFadeLoop();
     this.musicDecks.forEach((deck) => {
       if (!deck.el.paused) {
-        deck.el.pause();
+        try {
+          deck.el.pause();
+        } catch {
+          // ignore
+        }
       }
     });
+    if (this.ctx && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+      this.ctx.suspend().catch(() => {});
+    }
     this.clearMediaSessionState();
   }
 
   private resumeMusicFromVisibility(): void {
     if (!this.musicPausedByVisibility) return;
     this.musicPausedByVisibility = false;
-    if (this.muted || this.musicVolume <= 0 || !this.musicUnlocked) return;
-    let hasPendingFade = false;
+    if (this.muted || !this.musicUnlocked) return;
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (this.musicVolume <= 0) return;
+    let hasPendingFade = this.duckController.isAnimating();
     this.musicDecks.forEach((deck) => {
-      const def = MUSIC_TRACKS[deck.id];
       const shouldResume =
         deck.id === this.currentMusicTrack ||
         (deck.targetGain === 0 && deck.currentGain > 0.002);
-      if (shouldResume && !(def.isStinger && deck.el.ended)) {
-        this.safePlayDeck(deck);
+      if (shouldResume) {
+        this.safePlayElement(deck.el, deck.id);
       }
       if (deck.elapsedMs < deck.durationMs) {
         hasPendingFade = true;
@@ -470,22 +606,77 @@ export class TacticalAudio {
     }
   }
 
-  private getOrCreateMusicDeck(trackId: MusicTrackId): MusicDeck | null {
+  private releaseMediaElement(el: AudioMediaElementLike): void {
+    try {
+      el.pause();
+      el.currentTime = 0;
+      el.src = '';
+      if (typeof el.removeAttribute === 'function') {
+        el.removeAttribute('src');
+      }
+      el.load();
+    } catch {
+      // Ignore headless/read-only media errors
+    }
+  }
+
+  /**
+   * Evicts oldest idle music `<audio>` elements beyond `MAX_CACHED_MUSIC_ELEMENTS` (`4`),
+   * strictly protecting the active deck, outgoing crossfade deck, and any paused combat bookmark (`R3`).
+   */
+  private enforceBoundedMusicDeckCache(): void {
+    if (this.musicDecks.size <= MAX_CACHED_MUSIC_ELEMENTS) return;
+    const protectedIds = new Set<OstMusicTrackId>();
+    if (this.currentMusicTrack) protectedIds.add(this.currentMusicTrack);
+    if (this.outgoingMusicTrack) protectedIds.add(this.outgoingMusicTrack);
+    if (this.suspendedCombatBookmark) {
+      protectedIds.add(this.suspendedCombatBookmark.trackId);
+    }
+    const evictable: MusicDeck[] = [];
+    this.musicDecks.forEach((deck) => {
+      if (!protectedIds.has(deck.id) && deck.currentGain <= 0.001 && deck.el.paused) {
+        evictable.push(deck);
+      }
+    });
+    evictable.sort((a, b) => a.lastUsedOrder - b.lastUsedOrder);
+    while (this.musicDecks.size > MAX_CACHED_MUSIC_ELEMENTS && evictable.length > 0) {
+      const victim = evictable.shift()!;
+      this.musicDecks.delete(victim.id);
+      this.releaseMediaElement(victim.el);
+    }
+  }
+
+  private getOrCreateMusicDeck(trackId: OstMusicTrackId): MusicDeck | null {
     if (this.failedMusicTracks.has(trackId)) return null;
     const existing = this.musicDecks.get(trackId);
-    if (existing) return existing;
-    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
-      return null;
+    if (existing) {
+      existing.lastUsedOrder = ++this.deckUseSeq;
+      return existing;
     }
+
+    const def = OST_MUSIC_TRACKS[trackId];
+    if (!def) return null;
+
+    let el: AudioMediaElementLike | null = null;
+    if (this.prefetchedNextTrackEl && this.prefetchedNextTrackEl.id === trackId) {
+      el = this.prefetchedNextTrackEl.el;
+      this.prefetchedNextTrackEl = null;
+    } else {
+      el = this.createMediaElement(def.src);
+    }
+    if (!el) return null;
+
     try {
-      const def = MUSIC_TRACKS[trackId];
-      const el = new Audio(def.src);
-      el.preload = 'auto';
+      el.preload = this.musicUnlocked ? 'auto' : 'metadata';
       el.loop = def.loop;
       el.volume = 0;
 
+      const slot = this.nextDeckSlot;
+      this.nextDeckSlot = slot === 'A' ? 'B' : 'A';
+
       const deck: MusicDeck = {
         id: trackId,
+        slot,
         el,
         currentGain: 0,
         startGain: 0,
@@ -495,46 +686,177 @@ export class TacticalAudio {
         curve: 'instant',
         stopOnComplete: false,
         rewindOnStop: false,
+        nearEndTriggered: false,
+        lastUsedOrder: ++this.deckUseSeq,
       };
 
       el.addEventListener('error', () => {
         this.failedMusicTracks.add(trackId);
+        this.warnAssetFailureOnce(trackId, def.src);
         deck.currentGain = 0;
         deck.targetGain = 0;
         deck.elapsedMs = deck.durationMs;
         try {
-          el.pause();
+          el!.pause();
         } catch {
-          // Ignore pause errors on failed media
+          // ignore
         }
         this.musicDecks.delete(trackId);
+        // If the active track in a multi-track pool failed to load, advance cleanly to another candidate
+        if (this.currentMusicTrack === trackId && this.currentProgramPool) {
+          const pool = OST_POOL_TRACKS[this.currentProgramPool].filter(
+            (id) => !this.failedMusicTracks.has(id)
+          );
+          if (pool.length > 0) {
+            const fallback = pickNextShuffledTrack(pool, trackId, this.shuffleRng);
+            this.transitionMusicDeck(fallback, this.currentProgramPool, 400, {
+              rewindIncoming: true,
+            });
+          }
+        }
+      });
+
+      el.addEventListener('timeupdate', () => {
+        this.checkNearEndShuffleAdvance(deck);
       });
 
       el.addEventListener('ended', () => {
-        if (!def.loop) {
-          deck.currentGain = 0;
-          deck.targetGain = 0;
-          deck.elapsedMs = deck.durationMs;
-          this.applyDeckVolume(deck);
+        if (!def.loop && this.currentMusicTrack === trackId && !deck.nearEndTriggered) {
+          deck.nearEndTriggered = true;
+          this.advanceShuffledPoolTrack(trackId);
         }
       });
 
       this.musicDecks.set(trackId, deck);
+      this.enforceBoundedMusicDeckCache();
       this.bindVisibilityListener();
       return deck;
     } catch {
       this.failedMusicTracks.add(trackId);
+      this.warnAssetFailureOnce(trackId, def.src);
       return null;
     }
   }
 
-  private safePlayDeck(deck: MusicDeck): void {
-    if (this.failedMusicTracks.has(deck.id)) return;
+  private checkNearEndShuffleAdvance(deck: MusicDeck): void {
+    if (
+      deck.id !== this.currentMusicTrack ||
+      deck.nearEndTriggered ||
+      this.musicPausedByVisibility
+    ) {
+      return;
+    }
+    const def = OST_MUSIC_TRACKS[deck.id];
+    if (!def || def.loop || !this.currentProgramPool) return;
+    const pool = OST_POOL_TRACKS[this.currentProgramPool];
+    if (!pool || pool.length < 2) return;
+
+    const dur =
+      Number.isFinite(deck.el.duration) && deck.el.duration > 5
+        ? deck.el.duration
+        : def.durationSec;
+    const cur = Number.isFinite(deck.el.currentTime) ? deck.el.currentTime : 0;
+    if (dur > 10 && dur - cur <= OST_CROSSFADE_MS.nearEndLeadSec) {
+      deck.nearEndTriggered = true;
+      this.advanceShuffledPoolTrack(deck.id);
+    }
+  }
+
+  private advanceShuffledPoolTrack(fromTrackId: OstMusicTrackId): void {
+    if (!this.currentProgramPool) return;
+    const pool = OST_POOL_TRACKS[this.currentProgramPool].filter(
+      (id) => !this.failedMusicTracks.has(id)
+    );
+    if (pool.length === 0) return;
+    const nextTrack = pickNextShuffledTrack(pool, fromTrackId, this.shuffleRng);
+    this.lastPlayedByPool[this.currentProgramPool] = nextTrack;
+    this.transitionMusicDeck(
+      nextTrack,
+      this.currentProgramPool,
+      OST_CROSSFADE_MS.nearEndShuffleCrossfadeMs,
+      { rewindIncoming: true }
+    );
+  }
+
+  /**
+   * Low-priority idle prefetch of ONLY the next likely stinger / combat stage head track
+   * after gesture unlock — never preloads all 25 MP3s upfront!
+   */
+  private scheduleIdlePrefetchForPool(poolId: OstProgramPoolId): void {
+    if (!this.musicUnlocked || this.muted || this.musicVolume <= 0) return;
+    if (this.idlePrefetchTimerId !== null) {
+      clearTimeout(this.idlePrefetchTimerId);
+      this.idlePrefetchTimerId = null;
+    }
+    if (typeof window === 'undefined' || typeof setTimeout !== 'function') return;
+
+    this.idlePrefetchTimerId = setTimeout(() => {
+      this.idlePrefetchTimerId = null;
+      if (this.muted || this.musicVolume <= 0 || this.musicPausedByVisibility) return;
+
+      // Prefetch tiny S4/S5 stingers (<250 KB) during active matches so boss warnings & escalations fire instantly
+      if (isCombatOrBossPool(poolId) || poolId === 'room_prep_pause') {
+        this.prefetchStingerElement('S4');
+        this.prefetchStingerElement('S5');
+      }
+
+      // Prefetch at most 1 next-stage combat track metadata/head so tier escalation crossfades start zero-latency
+      let nextCandidate: OstMusicTrackId | null = null;
+      if (poolId === 'combat_c1') {
+        nextCandidate = pickNextShuffledTrack(OST_POOL_TRACKS.combat_c2, null, this.shuffleRng);
+      } else if (poolId === 'combat_c2') {
+        nextCandidate = pickNextShuffledTrack(OST_POOL_TRACKS.combat_c3, null, this.shuffleRng);
+      }
+      if (
+        nextCandidate &&
+        !this.musicDecks.has(nextCandidate) &&
+        !this.failedMusicTracks.has(nextCandidate) &&
+        this.prefetchedNextTrackEl?.id !== nextCandidate
+      ) {
+        if (this.prefetchedNextTrackEl) {
+          this.releaseMediaElement(this.prefetchedNextTrackEl.el);
+          this.prefetchedNextTrackEl = null;
+        }
+        const el = this.createMediaElement(OST_MUSIC_TRACKS[nextCandidate].src);
+        if (el) {
+          el.preload = 'metadata';
+          this.prefetchedNextTrackEl = { id: nextCandidate, el };
+        }
+      }
+    }, 1100);
+  }
+
+  private prefetchStingerElement(stingerId: OstStingerId): void {
+    if (this.failedStingers.has(stingerId) || this.stingerElements.has(stingerId)) return;
+    const def = OST_STINGERS[stingerId];
+    const el = this.createMediaElement(def.src);
+    if (!el) return;
+    el.preload = 'auto';
+    el.loop = false;
+    el.volume = 0;
+    el.addEventListener('error', () => {
+      this.failedStingers.add(stingerId);
+      this.warnAssetFailureOnce(stingerId, def.src);
+      this.stingerElements.delete(stingerId);
+    });
+    this.stingerElements.set(stingerId, el);
+  }
+
+  private safePlayElement(el: AudioMediaElementLike, assetId: string): void {
+    if (
+      this.failedMusicTracks.has(assetId as OstMusicTrackId) ||
+      this.failedStingers.has(assetId as OstStingerId)
+    ) {
+      return;
+    }
     try {
-      const result = deck.el.play();
-      if (result && typeof result.catch === 'function') {
-        result.catch(() => {
-          // Autoplay blocked before gesture or transient decode interruption; will retry on unlock
+      if (el.preload !== 'auto') {
+        el.preload = 'auto';
+      }
+      const result = el.play();
+      if (result && typeof (result as Promise<void>).catch === 'function') {
+        (result as Promise<void>).catch(() => {
+          // Autoplay blocked before gesture or transient decode interruption; retries cleanly on unlock
         });
       }
     } catch {
@@ -564,7 +886,7 @@ export class TacticalAudio {
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const dtMs = Math.max(0, Math.min(120, now - this.lastFadeTickMs));
       this.lastFadeTickMs = now;
-      const stillActive = this.stepMusicFades(dtMs);
+      const stillActive = this.stepAudioEnvelopes(dtMs);
       if (stillActive) {
         if (typeof requestAnimationFrame === 'function') {
           this.musicFadeRafId = requestAnimationFrame(tick);
@@ -580,10 +902,40 @@ export class TacticalAudio {
     }
   }
 
-  private stepMusicFades(dtMs: number): boolean {
+  /**
+   * Public deterministic step hook for unit tests and internal rAF loop:
+   * advances equal-power `Deck A`/`Deck B` crossfades, reference-counted `musicBus` ducking,
+   * and `stingerBus` gain envelopes in lockstep.
+   */
+  stepAudioEnvelopes(dtMs: number): boolean {
     let anyActive = false;
+
+    // 1. Advance reference-counted `musicBus` ducking ramp
+    const prevDuck = this.duckController.getCurrentGain();
+    const duckStep = this.duckController.step(dtMs);
+    const duckChanged = Math.abs(duckStep.gain - prevDuck) > 1e-5;
+    if (duckStep.isAnimating) {
+      anyActive = true;
+    }
+    if (duckChanged && this.musicDuckGainNode && this.ctx) {
+      try {
+        this.musicDuckGainNode.gain.setValueAtTime(duckStep.gain, this.ctx.currentTime);
+      } catch {
+        // ignore
+      }
+    }
+
+    // 2. Advance equal-power `Deck A` / `Deck B` crossfades on `musicBus`
     this.musicDecks.forEach((deck) => {
-      if (deck.elapsedMs >= deck.durationMs) return;
+      if (deck.id === this.currentMusicTrack) {
+        this.checkNearEndShuffleAdvance(deck);
+      }
+      if (deck.elapsedMs >= deck.durationMs) {
+        if (duckChanged) {
+          this.applyDeckVolume(deck);
+        }
+        return;
+      }
       deck.elapsedMs = Math.min(deck.durationMs, deck.elapsedMs + dtMs);
       const t = deck.durationMs > 0 ? deck.elapsedMs / deck.durationMs : 1;
       const eq = computeEqualPowerGains(t);
@@ -601,6 +953,18 @@ export class TacticalAudio {
         deck.currentGain = deck.targetGain;
         this.applyDeckVolume(deck);
         if (deck.stopOnComplete && deck.targetGain <= 0.001) {
+          if (this.outgoingMusicTrack === deck.id) {
+            this.outgoingMusicTrack = null;
+          }
+          // Update saved pause bookmark position right before pausing the suspended combat element!
+          if (
+            this.suspendedCombatBookmark &&
+            this.suspendedCombatBookmark.trackId === deck.id &&
+            Number.isFinite(deck.el.currentTime) &&
+            deck.el.currentTime > 0
+          ) {
+            this.suspendedCombatBookmark.savedTimeSec = deck.el.currentTime;
+          }
           try {
             deck.el.pause();
             if (deck.rewindOnStop) {
@@ -609,75 +973,240 @@ export class TacticalAudio {
           } catch {
             // Ignore pause/seek errors on torn-down media
           }
+          this.enforceBoundedMusicDeckCache();
         }
       }
     });
+
+    // 3. Advance dedicated `stingerBus` overlay voices (`S1–S5`)
+    for (let i = this.activeStingers.length - 1; i >= 0; i--) {
+      const voice = this.activeStingers[i];
+      if (voice.elapsedMs < voice.durationMs) {
+        voice.elapsedMs = Math.min(voice.durationMs, voice.elapsedMs + dtMs);
+        const t = voice.durationMs > 0 ? voice.elapsedMs / voice.durationMs : 1;
+        voice.currentGain =
+          voice.startGain + (voice.targetGain - voice.startGain) * t;
+        this.applyStingerVolume(voice);
+        if (voice.elapsedMs < voice.durationMs) {
+          anyActive = true;
+        } else if (voice.stopOnComplete && voice.targetGain <= 0.001) {
+          this.teardownStingerVoice(voice);
+        }
+      }
+    }
+
     return anyActive;
   }
 
-  getCurrentMusicTrack(): MusicTrackId | null {
+  getCurrentMusicTrack(): OstMusicTrackId | null {
     return this.currentMusicTrack;
   }
 
-  isMusicTrackPlayable(trackId: MusicTrackId): boolean {
+  getCurrentMusicPool(): OstProgramPoolId | null {
+    return this.currentProgramPool;
+  }
+
+  getSuspendedCombatBookmark(): SuspendedCombatBookmark | null {
+    return this.suspendedCombatBookmark ? { ...this.suspendedCombatBookmark } : null;
+  }
+
+  /** Test/diagnostic helper returning the live or virtual playback position (seconds) of a track. */
+  getTrackPlaybackPositionSec(trackId: OstMusicTrackId): number {
+    const deck = this.musicDecks.get(trackId);
+    if (deck && Number.isFinite(deck.el.currentTime)) {
+      return deck.el.currentTime;
+    }
+    return this.virtualTrackPositionsSec.get(trackId) ?? 0;
+  }
+
+  /** Test helper allowing headless Node tests to advance virtual playback cursor without real audio hardware. */
+  setVirtualTrackPlaybackPositionSec(trackId: OstMusicTrackId, timeSec: number): void {
+    const safe = Math.max(0, timeSec);
+    this.virtualTrackPositionsSec.set(trackId, safe);
+    const deck = this.musicDecks.get(trackId);
+    if (deck) {
+      try {
+        deck.el.currentTime = safe;
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  getLoadedMusicDeckCount(): number {
+    return this.musicDecks.size;
+  }
+
+  isStingerActive(stingerId?: OstStingerId): boolean {
+    if (!stingerId) return this.activeStingers.length > 0;
+    return this.activeStingers.some((v) => v.id === stingerId);
+  }
+
+  isMusicTrackPlayable(trackId: OstMusicTrackId): boolean {
     return (
       !this.muted &&
       this.musicVolume > 0 &&
       !this.failedMusicTracks.has(trackId) &&
-      typeof window !== 'undefined' &&
-      typeof Audio !== 'undefined'
+      (this.audioElementFactory !== null ||
+        (typeof window !== 'undefined' && typeof Audio !== 'undefined'))
+    );
+  }
+
+  isStingerPlayable(stingerId: OstStingerId): boolean {
+    return (
+      !this.muted &&
+      this.musicVolume > 0 &&
+      !this.failedStingers.has(stingerId) &&
+      (this.audioElementFactory !== null ||
+        (typeof window !== 'undefined' && typeof Audio !== 'undefined'))
     );
   }
 
   /**
-   * Transitions smoothly to the requested soundtrack track using equal-power crossfades:
-   * - Cancels pending fades cleanly and snapshots live deck gains on rapid clicks.
-   * - Victory/Defeat stingers duck out the active loop over 450ms and fade in over 220ms.
-   * - Leaving a stinger crossfades its outro tail cleanly over 900ms into the next track.
+   * High-level 25-track OST program router:
+   * - Starts Main Menu on `M1` (Hero Theme) on initial boot, then shuffles `M1–M5` non-repeating after runs.
+   * - Shuffles `C1A–C1C`, `C2A–C2C`, and `C3A–C3C` non-repeating and plays `S5` automatically on `C1 -> C2` / `C2 -> C3` escalations.
+   * - Preserves the active combat/boss track's exact `currentTime` when entering `R3` (Pause / Build Phase) and resumes seamlessly from that timestamp on unpause!
    */
-  setMusicTrack(nextTrack: MusicTrackId | null): void {
-    const resolvedTrack: MusicTrackId | null =
-      nextTrack === 'bootcamp' && this.failedMusicTracks.has('bootcamp')
-        ? 'calm_before_storm'
-        : nextTrack;
-    if (resolvedTrack === this.currentMusicTrack) {
+  syncOstState(state: OstRoutingState): OstMusicTrackId | null {
+    const nextPool = resolveOstProgram(state);
+    return this.setOstProgram(nextPool);
+  }
+
+  setOstProgram(nextPool: OstProgramPoolId): OstMusicTrackId | null {
+    const prevPool = this.currentProgramPool;
+    const prevTrack = this.currentMusicTrack;
+
+    // If already running in the exact same pool with an active track, keep playing undisturbed!
+    if (nextPool === prevPool && prevTrack && OST_POOL_TRACKS[nextPool].includes(prevTrack)) {
+      const deck = this.musicDecks.get(prevTrack);
       if (
-        resolvedTrack &&
+        deck &&
         this.musicUnlocked &&
         !this.muted &&
         this.musicVolume > 0 &&
-        !this.musicPausedByVisibility
+        !this.musicPausedByVisibility &&
+        deck.el.paused
       ) {
-        const deck = this.musicDecks.get(resolvedTrack);
-        if (
-          deck &&
-          deck.el.paused &&
-          !(MUSIC_TRACKS[resolvedTrack].isStinger && deck.el.ended)
-        ) {
-          this.safePlayDeck(deck);
-        }
+        this.safePlayElement(deck.el, prevTrack);
       }
-      return;
+      return prevTrack;
     }
 
-    const prevTrack = this.currentMusicTrack;
-    this.currentMusicTrack = resolvedTrack;
-    nextTrack = resolvedTrack;
-
-    // In headless Node / environments without HTMLAudioElement, track state only
-    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
-      return;
+    // Track whether the player has entered any match since boot
+    if (isCombatOrBossPool(nextPool) || nextPool === 'room_prep_pause') {
+      this.hasEnteredRunSinceBoot = true;
     }
 
-    this.bindVisibilityListener();
+    // Trigger `S5` tier escalation cue automatically when combat escalates `C1 -> C2` or `C2 -> C3`!
+    const isUpwardCombatEscalation =
+      (prevPool === 'combat_c1' && (nextPool === 'combat_c2' || nextPool === 'combat_c3')) ||
+      (prevPool === 'combat_c2' && nextPool === 'combat_c3');
+    if (isUpwardCombatEscalation) {
+      this.playWaveClearStinger({ isTierEscalation: true });
+    }
 
+    // 1. Entering `R3` (Pause / Build Phase) from active Combat or Boss: bookmark exact playback position!
+    let preserveOutgoingPosition = false;
+    if (nextPool === 'room_prep_pause' && prevTrack && isCombatOrBossPool(prevPool)) {
+      const prevDeck = this.musicDecks.get(prevTrack);
+      const liveTime =
+        prevDeck && Number.isFinite(prevDeck.el.currentTime)
+          ? prevDeck.el.currentTime
+          : this.virtualTrackPositionsSec.get(prevTrack) ?? 0;
+      this.suspendedCombatBookmark = {
+        trackId: prevTrack,
+        poolId: prevPool!,
+        savedTimeSec: Math.max(0, liveTime),
+      };
+      preserveOutgoingPosition = true;
+    }
+
+    // Clear stale combat pause bookmark when leaving the match to Main Menu or Victory/Defeat Aftermath
+    if (
+      nextPool === 'menu' ||
+      nextPool === 'aftermath' ||
+      nextPool === 'room_armory' ||
+      nextPool === 'room_black_market'
+    ) {
+      if (prevPool !== 'room_prep_pause' && !isCombatOrBossPool(prevPool)) {
+        this.suspendedCombatBookmark = null;
+      } else if (nextPool === 'menu' || nextPool === 'aftermath') {
+        this.suspendedCombatBookmark = null;
+      }
+    }
+
+    // 2. Select target track for `nextPool`
+    let targetTrack: OstMusicTrackId;
+    let resumeTimeSec: number | null = null;
+    let rewindIncoming = true;
+
+    if (
+      isCombatOrBossPool(nextPool) &&
+      this.suspendedCombatBookmark &&
+      this.suspendedCombatBookmark.poolId === nextPool
+    ) {
+      // Resuming from `R3` Pause back into the paused combat/boss pool: restore exact track & timestamp!
+      targetTrack = this.suspendedCombatBookmark.trackId;
+      resumeTimeSec = this.suspendedCombatBookmark.savedTimeSec;
+      rewindIncoming = false;
+      this.suspendedCombatBookmark = null;
+    } else if (nextPool === 'menu') {
+      if (!this.hasBootedMainMenu) {
+        this.hasBootedMainMenu = true;
+        targetTrack = 'M1';
+      } else if (!this.hasEnteredRunSinceBoot && this.lastPlayedByPool.menu) {
+        // Navigating back from Armory/Black Market to Main Menu before any run: resume active menu theme smoothly
+        targetTrack = this.lastPlayedByPool.menu;
+        rewindIncoming = false;
+      } else {
+        const available = OST_MENU_POOL.filter((id) => !this.failedMusicTracks.has(id));
+        const pool = available.length > 0 ? available : OST_MENU_POOL;
+        const exclude = this.lastPlayedByPool.menu ?? prevTrack;
+        targetTrack = pickNextShuffledTrack(
+          pool,
+          pool.includes(exclude as never) ? (exclude as typeof pool[number]) : null,
+          this.shuffleRng
+        );
+      }
+    } else {
+      const rawPool = OST_POOL_TRACKS[nextPool];
+      const available = rawPool.filter((id) => !this.failedMusicTracks.has(id));
+      const pool = available.length > 0 ? available : rawPool;
+      const lastInPool = this.lastPlayedByPool[nextPool] ?? null;
+      targetTrack = pickNextShuffledTrack(pool, lastInPool, this.shuffleRng);
+    }
+
+    this.lastPlayedByPool[nextPool] = targetTrack;
+    if (nextPool === 'aftermath') {
+      // Record `M5` as the most recent menu-family track so returning to Main Menu picks `M1–M4` non-repeating!
+      this.lastPlayedByPool.menu = 'M5';
+    }
+
+    const crossfadeMs = getOstPoolCrossfadeMs(prevPool, nextPool);
+    this.currentProgramPool = nextPool;
+    this.transitionMusicDeck(targetTrack, nextPool, crossfadeMs, {
+      rewindIncoming,
+      resumeTimeSec,
+      preserveOutgoingPosition,
+    });
+    this.scheduleIdlePrefetchForPool(nextPool);
+    return targetTrack;
+  }
+
+  /**
+   * Direct track setter (supports explicit track overrides & unit tests).
+   */
+  setMusicTrack(nextTrack: OstMusicTrackId | null): void {
     if (!nextTrack) {
+      this.currentMusicTrack = null;
+      this.currentProgramPool = null;
       this.musicDecks.forEach((deck) => {
         if (deck.currentGain > 0.001 || !deck.el.paused) {
           deck.startGain = deck.currentGain;
           deck.targetGain = 0;
           deck.elapsedMs = 0;
-          deck.durationMs = STINGER_DUCK_OUT_MS;
+          deck.durationMs = 450;
           deck.curve = 'fade-out';
           deck.stopOnComplete = true;
           deck.rewindOnStop = false;
@@ -687,42 +1216,111 @@ export class TacticalAudio {
       return;
     }
 
-    const plan = getMusicTransitionPlan(prevTrack, nextTrack);
-    const nextDef = MUSIC_TRACKS[nextTrack];
+    const def = OST_MUSIC_TRACKS[nextTrack];
+    if (!def) return;
+    const prevPool = this.currentProgramPool;
+    this.currentProgramPool = def.poolId;
+    this.lastPlayedByPool[def.poolId] = nextTrack;
+    const crossfadeMs = getOstPoolCrossfadeMs(prevPool, def.poolId);
+    this.transitionMusicDeck(nextTrack, def.poolId, crossfadeMs, {
+      rewindIncoming: prevPool !== 'room_prep_pause',
+    });
+  }
 
-    // Cancel stale fades on every other active deck so at most ONE outgoing track crossfades with incoming
+  private transitionMusicDeck(
+    nextTrack: OstMusicTrackId,
+    _nextPool: OstProgramPoolId,
+    crossfadeMs: number,
+    opts?: {
+      rewindIncoming?: boolean;
+      resumeTimeSec?: number | null;
+      preserveOutgoingPosition?: boolean;
+    }
+  ): void {
+    if (nextTrack === this.currentMusicTrack) {
+      const activeDeck = this.musicDecks.get(nextTrack);
+      if (activeDeck) {
+        activeDeck.stopOnComplete = false;
+        if (activeDeck.targetGain < 1) {
+          activeDeck.startGain = activeDeck.currentGain;
+          activeDeck.targetGain = 1;
+          activeDeck.elapsedMs = 0;
+          activeDeck.durationMs = Math.max(120, crossfadeMs);
+          activeDeck.curve = 'fade-in';
+          this.startFadeLoop();
+        }
+        if (
+          this.musicUnlocked &&
+          !this.muted &&
+          this.musicVolume > 0 &&
+          !this.musicPausedByVisibility &&
+          activeDeck.el.paused
+        ) {
+          this.safePlayElement(activeDeck.el, nextTrack);
+        }
+      }
+      return;
+    }
+
+    const prevTrack = this.currentMusicTrack;
+    this.currentMusicTrack = nextTrack;
+    this.outgoingMusicTrack = prevTrack;
+
+    if (typeof opts?.resumeTimeSec === 'number' && opts.resumeTimeSec >= 0) {
+      this.virtualTrackPositionsSec.set(nextTrack, opts.resumeTimeSec);
+    } else if (opts?.rewindIncoming) {
+      this.virtualTrackPositionsSec.set(nextTrack, 0);
+    }
+
+    // In headless Node without an AudioElementFactory, state tracking & bookmark positions are complete
+    if (
+      !this.audioElementFactory &&
+      (typeof window === 'undefined' || typeof Audio === 'undefined')
+    ) {
+      return;
+    }
+
+    this.bindVisibilityListener();
+    const fadeOutMs = prevTrack ? Math.max(1, crossfadeMs) : 0;
+    const fadeInMs = Math.max(1, crossfadeMs);
+
+    // Fade out active outgoing deck (`Deck A`), silence any older third deck immediately
     this.musicDecks.forEach((deck, id) => {
       if (id === nextTrack) return;
+      const isPausedBookmark =
+        this.suspendedCombatBookmark?.trackId === id && opts?.preserveOutgoingPosition;
       const shouldStopImmediately =
         id !== prevTrack ||
         deck.currentGain <= 0.005 ||
-        plan.fadeOutMs <= 0 ||
+        fadeOutMs <= 0 ||
         this.muted ||
         this.musicVolume <= 0;
+
       if (shouldStopImmediately) {
         deck.startGain = 0;
         deck.currentGain = 0;
         deck.targetGain = 0;
         deck.elapsedMs = deck.durationMs;
         deck.stopOnComplete = true;
-        deck.rewindOnStop = MUSIC_TRACKS[id].isStinger || nextDef.isStinger;
+        deck.rewindOnStop = !isPausedBookmark && this.suspendedCombatBookmark?.trackId !== id;
         this.applyDeckVolume(deck);
         try {
           if (!deck.el.paused) deck.el.pause();
           if (deck.rewindOnStop) deck.el.currentTime = 0;
         } catch {
-          // Ignore seek/pause errors
+          // ignore
         }
         return;
       }
+
       if (deck.currentGain > 0.005 || !deck.el.paused) {
         deck.startGain = Math.max(0, deck.currentGain);
         deck.targetGain = 0;
         deck.elapsedMs = 0;
-        deck.durationMs = Math.max(1, plan.fadeOutMs);
+        deck.durationMs = fadeOutMs;
         deck.curve = 'fade-out';
         deck.stopOnComplete = true;
-        deck.rewindOnStop = MUSIC_TRACKS[id].isStinger || nextDef.isStinger;
+        deck.rewindOnStop = !isPausedBookmark;
       }
     });
 
@@ -732,12 +1330,27 @@ export class TacticalAudio {
       return;
     }
 
+    const nextDef = OST_MUSIC_TRACKS[nextTrack];
     nextDeck.el.loop = nextDef.loop;
-    if (plan.rewindIncoming || nextDef.isStinger || nextDeck.el.ended) {
+    nextDeck.nearEndTriggered = false;
+
+    if (typeof opts?.resumeTimeSec === 'number' && opts.resumeTimeSec > 0) {
+      try {
+        // Restore exact paused combat playback position when leaving `R3` (skip seek if still audibly fading out mid-unpause)!
+        if (
+          (nextDeck.el.paused || nextDeck.currentGain <= 0.02) &&
+          Math.abs(nextDeck.el.currentTime - opts.resumeTimeSec) > 0.25
+        ) {
+          nextDeck.el.currentTime = opts.resumeTimeSec;
+        }
+      } catch {
+        // ignore seek errors before metadata finishes
+      }
+    } else if (opts?.rewindIncoming || nextDeck.el.ended) {
       try {
         nextDeck.el.currentTime = 0;
       } catch {
-        // Ignore seek error before metadata loads
+        // ignore
       }
     }
 
@@ -745,7 +1358,7 @@ export class TacticalAudio {
       nextDeck.currentGain > 0.001 && !nextDeck.el.paused ? nextDeck.currentGain : 0;
     nextDeck.targetGain = 1;
     nextDeck.elapsedMs = 0;
-    nextDeck.durationMs = Math.max(1, plan.fadeInMs);
+    nextDeck.durationMs = fadeInMs;
     nextDeck.curve = 'fade-in';
     nextDeck.stopOnComplete = false;
     nextDeck.rewindOnStop = false;
@@ -758,10 +1371,214 @@ export class TacticalAudio {
       this.musicVolume > 0 &&
       !this.musicPausedByVisibility
     ) {
-      this.safePlayDeck(nextDeck);
+      this.safePlayElement(nextDeck.el, nextTrack);
     }
 
     this.startFadeLoop();
+  }
+
+  /**
+   * Plays an `S1–S5` musical stinger on the dedicated `stingerBus` OVER the live `musicBus`:
+   * - Never stops or replaces `musicBus`!
+   * - Acquires reference-counted ducking on `MusicDuckingController` and swells back cleanly on completion/stop.
+   */
+  playStinger(
+    stingerId: OstStingerId,
+    options?: {
+      volumeScale?: number;
+      duckOverride?: Partial<Omit<DuckProfile, 'cueId'>>;
+      /** Optional early duck-release time (ms) so incoming beds (e.g. `B1–B3` under `S4` tail) surge out smoothly. */
+      releaseDuckAfterMs?: number;
+      /** Optional gentle stinger tail taper start (ms) for long 10s cues (`S4`). */
+      taperTailAfterMs?: number;
+      taperTailDurationMs?: number;
+    }
+  ): boolean {
+    const def = OST_STINGERS[stingerId];
+    if (!def) return false;
+
+    const isTerminalFanfare =
+      stingerId === 'S1' || stingerId === 'S2' || stingerId === 'S3';
+    for (const prev of this.activeStingers) {
+      if (
+        !prev.stopOnComplete &&
+        (prev.id === stingerId || isTerminalFanfare)
+      ) {
+        this.fadeOutAndStopStingerVoice(prev, isTerminalFanfare ? 110 : 70);
+      }
+    }
+    // Cap concurrent non-fading stinger voices at 2 so memory stays bounded
+    const liveNonFading = this.activeStingers.filter((v) => !v.stopOnComplete);
+    if (liveNonFading.length >= 2) {
+      this.fadeOutAndStopStingerVoice(liveNonFading[0], 70);
+    }
+
+    const volScale = Math.max(0.1, Math.min(1.2, options?.volumeScale ?? 1.0));
+    const duckKey = `${def.duckCueId}#${++this.stingerSeq}`;
+    const basePreset = OST_DUCK_PROFILES[def.duckCueId as keyof typeof OST_DUCK_PROFILES];
+    this.acquireMusicDuck(duckKey, {
+      ...basePreset,
+      ...options?.duckOverride,
+    });
+
+    const canPlayMedia = this.isStingerPlayable(stingerId) && !this.musicPausedByVisibility;
+    let el: AudioMediaElementLike | null = null;
+    if (canPlayMedia) {
+      const cached = this.stingerElements.get(stingerId);
+      if (cached) {
+        this.stingerElements.delete(stingerId);
+        el = cached;
+      } else {
+        el = this.createMediaElement(def.src);
+      }
+    }
+
+    const voice: ActiveStingerVoice = {
+      id: stingerId,
+      duckKey,
+      el,
+      volumeScale: volScale,
+      currentGain: 0,
+      startGain: 0,
+      targetGain: 1,
+      elapsedMs: 0,
+      durationMs: Math.max(20, def.fadeInMs),
+      stopOnComplete: false,
+      duckReleased: false,
+      tailTimerId: null,
+      endGuardTimerId: null,
+    };
+    this.activeStingers.push(voice);
+
+    const releaseVoiceDuck = () => {
+      if (voice.duckReleased) return;
+      voice.duckReleased = true;
+      this.releaseMusicDuck(
+        voice.duckKey,
+        options?.duckOverride?.releaseMs ?? basePreset?.releaseMs
+      );
+    };
+
+    if (!el) {
+      // Headless Node or muted/failed asset: keep duck token active briefly or release immediately if unplayable
+      if (!canPlayMedia) {
+        releaseVoiceDuck();
+        this.teardownStingerVoice(voice);
+        return false;
+      }
+    } else {
+      try {
+        el.preload = 'auto';
+        el.loop = false;
+        el.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      this.applyStingerVolume(voice);
+
+      el.addEventListener(
+        'ended',
+        () => {
+          releaseVoiceDuck();
+          this.teardownStingerVoice(voice);
+        },
+        { once: true }
+      );
+      el.addEventListener(
+        'error',
+        () => {
+          this.failedStingers.add(stingerId);
+          this.warnAssetFailureOnce(stingerId, def.src);
+          releaseVoiceDuck();
+          this.teardownStingerVoice(voice);
+        },
+        { once: true }
+      );
+
+      if (this.musicUnlocked) {
+        this.safePlayElement(el, stingerId);
+      }
+    }
+
+    if (typeof setTimeout === 'function') {
+      const releaseAfterMs =
+        options?.releaseDuckAfterMs ?? Math.round(def.durationSec * 1000);
+      voice.endGuardTimerId = setTimeout(() => {
+        releaseVoiceDuck();
+        if (!voice.el || voice.el.paused || voice.el.ended) {
+          this.teardownStingerVoice(voice);
+        }
+      }, Math.max(120, releaseAfterMs));
+
+      if (
+        typeof options?.taperTailAfterMs === 'number' &&
+        options.taperTailAfterMs > 0
+      ) {
+        const taperDur = Math.max(250, options.taperTailDurationMs ?? 1500);
+        voice.tailTimerId = setTimeout(() => {
+          releaseVoiceDuck();
+          this.fadeOutAndStopStingerVoice(voice, taperDur);
+        }, options.taperTailAfterMs);
+      }
+    }
+
+    this.startFadeLoop();
+    return true;
+  }
+
+  private fadeOutAndStopStingerVoice(voice: ActiveStingerVoice, fadeMs: number): void {
+    if (!voice.duckReleased) {
+      voice.duckReleased = true;
+      this.releaseMusicDuck(voice.duckKey);
+    }
+    if (voice.tailTimerId !== null) {
+      clearTimeout(voice.tailTimerId);
+      voice.tailTimerId = null;
+    }
+    if (fadeMs <= 0 || !voice.el) {
+      this.teardownStingerVoice(voice);
+      return;
+    }
+    voice.startGain = voice.currentGain;
+    voice.targetGain = 0;
+    voice.elapsedMs = 0;
+    voice.durationMs = fadeMs;
+    voice.stopOnComplete = true;
+    this.startFadeLoop();
+  }
+
+  private teardownStingerVoice(voice: ActiveStingerVoice): void {
+    if (!voice.duckReleased) {
+      voice.duckReleased = true;
+      this.releaseMusicDuck(voice.duckKey);
+    }
+    if (voice.tailTimerId !== null) {
+      clearTimeout(voice.tailTimerId);
+      voice.tailTimerId = null;
+    }
+    if (voice.endGuardTimerId !== null) {
+      clearTimeout(voice.endGuardTimerId);
+      voice.endGuardTimerId = null;
+    }
+    const idx = this.activeStingers.indexOf(voice);
+    if (idx !== -1) {
+      this.activeStingers.splice(idx, 1);
+    }
+    if (voice.el) {
+      this.releaseMediaElement(voice.el);
+      voice.el = null;
+    }
+  }
+
+  stopAllStingers(fadeMs = 80): void {
+    if (this.aftermathBridgeTimerId !== null) {
+      clearTimeout(this.aftermathBridgeTimerId);
+      this.aftermathBridgeTimerId = null;
+    }
+    const snapshot = [...this.activeStingers];
+    for (const v of snapshot) {
+      this.fadeOutAndStopStingerVoice(v, fadeMs);
+    }
   }
 
   private syncAllBusGains(): void {
@@ -773,6 +1590,9 @@ export class TacticalAudio {
         now
       );
     }
+    if (this.sfxGain) {
+      this.sfxGain.gain.setValueAtTime(1.0, now);
+    }
     if (this.gameplayGain) {
       this.gameplayGain.gain.setValueAtTime(
         this.getEffectiveGameplayGain(),
@@ -783,9 +1603,43 @@ export class TacticalAudio {
       this.uiGain.gain.setValueAtTime(this.getEffectiveUiGain(), now);
     }
     if (this.musicGain) {
-      this.musicGain.gain.setValueAtTime(this.getEffectiveMusicGain(), now);
+      this.musicGain.gain.setValueAtTime(
+        this.getEffectiveMusicGain(),
+        now
+      );
+    }
+    if (this.musicDuckGainNode) {
+      this.musicDuckGainNode.gain.setValueAtTime(
+        this.duckController.getCurrentGain(),
+        now
+      );
+    }
+    if (this.stingerGain) {
+      this.stingerGain.gain.setValueAtTime(
+        this.getEffectiveStingerBusGain(),
+        now
+      );
     }
     this.syncActiveCrateClipVolumes();
+  }
+
+  /** Diagnostic snapshot of the 3 primary gain buses (`musicBus`, `stingerBus`, `sfxBus`). */
+  getBusSnapshot(): {
+    muted: boolean;
+    musicBusGain: number;
+    musicDuckGain: number;
+    stingerBusGain: number;
+    sfxGameplayGain: number;
+    sfxUiGain: number;
+  } {
+    return {
+      muted: this.muted,
+      musicBusGain: this.muted ? 0 : this.getEffectiveMusicGain(),
+      musicDuckGain: this.duckController.getCurrentGain(),
+      stingerBusGain: this.muted ? 0 : this.getEffectiveStingerBusGain(),
+      sfxGameplayGain: this.muted ? 0 : this.getEffectiveGameplayGain(),
+      sfxUiGain: this.muted ? 0 : this.getEffectiveUiGain(),
+    };
   }
 
   isMuted(): boolean {
@@ -828,11 +1682,19 @@ export class TacticalAudio {
 
   setMusicVolume(volume: number): void {
     this.musicVolume = clampVolume(volume, DEFAULT_MUSIC_VOLUME);
-    if (this.musicGain && this.ctx) {
-      this.musicGain.gain.setValueAtTime(
-        this.getEffectiveMusicGain(),
-        this.ctx.currentTime
-      );
+    if (this.ctx) {
+      if (this.musicGain) {
+        this.musicGain.gain.setValueAtTime(
+          this.getEffectiveMusicGain(),
+          this.ctx.currentTime
+        );
+      }
+      if (this.stingerGain) {
+        this.stingerGain.gain.setValueAtTime(
+          this.getEffectiveStingerBusGain(),
+          this.ctx.currentTime
+        );
+      }
     }
     this.syncAllMusicDeckVolumes();
   }
@@ -875,10 +1737,6 @@ export class TacticalAudio {
     return computeKillChainPitchMult(this.getKillChainCount(nowMs));
   }
 
-  /**
-   * Advances the pitch-escalating kill chain inside the ~0.45s window and returns
-   * the clamped multiplier (1.00x .. 1.35x). Resets cleanly after a pause.
-   */
   advanceKillChain(nowMs = performance.now()): number {
     if (nowMs - this.lastKillChainMs <= KILL_CHAIN_WINDOW_MS) {
       this.killChainCount = Math.min(20, this.killChainCount + 1);
@@ -889,10 +1747,6 @@ export class TacticalAudio {
     return computeKillChainPitchMult(this.killChainCount);
   }
 
-  /**
-   * Enables or disables match-only Gameplay combat audio.
-   * Disabling gameplay resets the kill chain without tearing down UI audio on the Main Menu.
-   */
   setEnabled(enabled: boolean): void {
     this.enabled = Boolean(enabled);
     if (!this.enabled) {
@@ -905,6 +1759,9 @@ export class TacticalAudio {
     persistMutedPreference(this.muted);
     this.syncAllBusGains();
     this.syncAllMusicDeckVolumes();
+    if (this.muted) {
+      this.clearMediaSessionState();
+    }
   }
 
   toggleMute(): boolean {
@@ -913,7 +1770,7 @@ export class TacticalAudio {
   }
 
   /**
-   * Safely unlocks/resumes the shared AudioContext and streaming music soundtrack
+   * Safely unlocks/resumes the single shared `AudioContext`, `musicBus`, and `stingerBus`
    * on the very first pointer, touch, or keyboard gesture anywhere on the Main Menu or in a match.
    */
   unlockFromGesture(): void {
@@ -929,11 +1786,7 @@ export class TacticalAudio {
       !this.musicPausedByVisibility
     ) {
       const deck = this.getOrCreateMusicDeck(this.currentMusicTrack);
-      if (
-        deck &&
-        deck.el.paused &&
-        !(MUSIC_TRACKS[this.currentMusicTrack].isStinger && deck.el.ended)
-      ) {
+      if (deck && deck.el.paused) {
         if (deck.currentGain <= 0.001 && deck.targetGain >= 1) {
           deck.startGain = 0;
           deck.elapsedMs = 0;
@@ -941,7 +1794,15 @@ export class TacticalAudio {
           deck.curve = 'fade-in';
           this.startFadeLoop();
         }
-        this.safePlayDeck(deck);
+        this.safePlayElement(deck.el, deck.id);
+      }
+      if (this.currentProgramPool) {
+        this.scheduleIdlePrefetchForPool(this.currentProgramPool);
+      }
+    }
+    for (const voice of this.activeStingers) {
+      if (voice.el && voice.el.paused && !voice.el.ended) {
+        this.safePlayElement(voice.el, voice.id);
       }
     }
   }
@@ -949,6 +1810,7 @@ export class TacticalAudio {
   private getChannelGain(channel: AudioChannel): GainNode | null {
     if (channel === 'ui') return this.uiGain;
     if (channel === 'music') return this.musicGain;
+    if (channel === 'stinger') return this.stingerGain;
     return this.gameplayGain;
   }
 
@@ -973,23 +1835,40 @@ export class TacticalAudio {
           ctx.currentTime
         );
 
+        // Bus 1: `musicBus` -> `musicDuckGainNode` -> `masterMute`
+        const musicBus = ctx.createGain();
+        musicBus.gain.setValueAtTime(this.getEffectiveMusicGain(), ctx.currentTime);
+        const musicDuckNode = ctx.createGain();
+        musicDuckNode.gain.setValueAtTime(
+          this.duckController.getCurrentGain(),
+          ctx.currentTime
+        );
+        musicBus.connect(musicDuckNode);
+        musicDuckNode.connect(masterMute);
+
+        // Bus 2: `stingerBus` -> `masterMute` (never ducked by `musicDuckNode`)
+        const stingerBus = ctx.createGain();
+        stingerBus.gain.setValueAtTime(
+          this.getEffectiveStingerBusGain(),
+          ctx.currentTime
+        );
+        stingerBus.connect(masterMute);
+
+        // Bus 3: `sfxBus` (fed by `gameplayBus` + `uiBus`) -> `masterMute`
+        const sfxBus = ctx.createGain();
+        sfxBus.gain.setValueAtTime(1.0, ctx.currentTime);
+        sfxBus.connect(masterMute);
+
         const gameplayBus = ctx.createGain();
         gameplayBus.gain.setValueAtTime(
           this.getEffectiveGameplayGain(),
           ctx.currentTime
         );
-        gameplayBus.connect(masterMute);
+        gameplayBus.connect(sfxBus);
 
         const uiBus = ctx.createGain();
         uiBus.gain.setValueAtTime(this.getEffectiveUiGain(), ctx.currentTime);
-        uiBus.connect(masterMute);
-
-        const musicBus = ctx.createGain();
-        musicBus.gain.setValueAtTime(
-          this.getEffectiveMusicGain(),
-          ctx.currentTime
-        );
-        musicBus.connect(masterMute);
+        uiBus.connect(sfxBus);
 
         if (typeof ctx.createDynamicsCompressor === 'function') {
           const comp = ctx.createDynamicsCompressor();
@@ -1014,9 +1893,12 @@ export class TacticalAudio {
 
         this.ctx = ctx;
         this.masterMuteGain = masterMute;
+        this.musicGain = musicBus;
+        this.musicDuckGainNode = musicDuckNode;
+        this.stingerGain = stingerBus;
+        this.sfxGain = sfxBus;
         this.gameplayGain = gameplayBus;
         this.uiGain = uiBus;
-        this.musicGain = musicBus;
         this.noiseBuffer = buf;
       } catch {
         return null;
@@ -1039,7 +1921,7 @@ export class TacticalAudio {
       if (!this.enabled || this.gameplayVolume <= 0) return false;
     } else if (channel === 'ui') {
       if (this.uiVolume <= 0) return false;
-    } else if (channel === 'music') {
+    } else if (channel === 'music' || channel === 'stinger') {
       if (this.musicVolume <= 0) return false;
     }
     const cap = priority ? MAX_CONCURRENT_VOICES + 2 : MAX_CONCURRENT_VOICES;
@@ -1406,8 +2288,24 @@ export class TacticalAudio {
     );
   }
 
-  /** Procedural two-pulse low tactical horn played ~2s before a Boss spawns */
-  playBossWarning(): void {
+  /**
+   * Plays `S4` (Boss Incoming Warning) on `stingerBus`, ducks `musicBus` to `0.24` (`160ms` attack),
+   * begins equal-power crossfading `musicBus` into the incoming Boss theme (`B1`/`B2`/`B3`) underneath
+   * `S4`'s tail, and releases the duck (`900ms`) so the Boss theme surges forward seamlessly.
+   */
+  playBossWarning(bossMeta?: BossMusicMetadata): void {
+    const played = this.playStinger('S4', {
+      releaseDuckAfterMs: 2800,
+      taperTailAfterMs: 3200,
+      taperTailDurationMs: 1400,
+    });
+    if (bossMeta || isCombatOrBossPool(this.currentProgramPool)) {
+      const bossTrack = selectBossTrack(bossMeta ?? {});
+      const bossPool: OstProgramPoolId =
+        bossTrack === 'B1' ? 'boss_b1' : bossTrack === 'B3' ? 'boss_b3' : 'boss_b2';
+      this.setOstProgram(bossPool);
+    }
+    if (played) return;
     if (!this.canPlayChannel('gameplay', 'bossWarning', 900, true)) return;
     this.playTone(112, 148, 0.24, 0.085, 'sawtooth', 0, 'gameplay');
     this.playTone(74, 98, 0.26, 0.075, 'triangle', 0, 'gameplay');
@@ -1415,15 +2313,50 @@ export class TacticalAudio {
     this.playTone(74, 98, 0.30, 0.082, 'triangle', 0.36, 'gameplay');
   }
 
+  /**
+   * Plays `S5` (Wave Clear / Tier Escalation) on `stingerBus` with a gentle `0.55` duck (`150ms` attack, `550ms` release).
+   * Milestone wave clears use softer scaling (`0.72×`) and a `14s` anti-spam guard so minor waves stay crisp.
+   */
+  playWaveClearStinger(opts?: {
+    isTierEscalation?: boolean;
+    isMilestone?: boolean;
+  }): boolean {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (opts?.isTierEscalation) {
+      this.lastS5WaveClearMs = now;
+      return this.playStinger('S5', { volumeScale: 1.0 });
+    }
+    if (opts?.isMilestone) {
+      if (now - this.lastS5WaveClearMs < 14000) {
+        return false;
+      }
+      this.lastS5WaveClearMs = now;
+      return this.playStinger('S5', {
+        volumeScale: 0.72,
+        duckOverride: {
+          targetDuckGain: 0.62,
+          attackMs: 150,
+          releaseMs: 520,
+        },
+      });
+    }
+    return false;
+  }
+
   playWaveStart(): void {
     if (!this.canPlayChannel('gameplay', 'wave', 180, true)) return;
     this.playTone(360, 540, 0.13, 0.058, 'sine', 0, 'gameplay');
   }
 
-  playVictory(): void {
-    const useMp3 = this.isMusicTrackPlayable('victory');
-    this.setMusicTrack('victory');
-    if (useMp3) return;
+  /**
+   * Plays `S2` (High Score / Boss Clear) or `S1` (Standard Victory) on `stingerBus` OVER `musicBus`
+   * while ducking (`0.14` / `0.20`) and smoothly crossfading `musicBus` underneath into `M5` (Aftermath).
+   */
+  playVictory(opts?: { isHighScoreOrBossClear?: boolean }): void {
+    const stingerId: OstStingerId = opts?.isHighScoreOrBossClear ? 'S2' : 'S1';
+    const played = this.playStinger(stingerId);
+    this.setOstProgram('aftermath');
+    if (played) return;
     if (!this.enabled || this.muted || this.gameplayVolume <= 0) return;
     const notes = [440, 554, 659, 880];
     notes.forEach((n, idx) => {
@@ -1431,10 +2364,14 @@ export class TacticalAudio {
     });
   }
 
+  /**
+   * Plays `S3` (Defeat / Sector Breach) on `stingerBus` OVER `musicBus` while ducking to `0.18`
+   * and smoothly crossfading `musicBus` underneath into quiet `M5` (Aftermath).
+   */
   playDefeat(): void {
-    const useMp3 = this.isMusicTrackPlayable('defeat');
-    this.setMusicTrack('defeat');
-    if (useMp3) return;
+    const played = this.playStinger('S3');
+    this.setOstProgram('aftermath');
+    if (played) return;
     if (!this.enabled || this.muted || this.gameplayVolume <= 0) return;
     const notes = [330, 277, 220, 165];
     notes.forEach((n, idx) => {
@@ -1614,8 +2551,11 @@ export class TacticalAudio {
   }
 
   setCrateAudioDucking(ducked: boolean): void {
-    this.crateMusicDuckFactor = ducked ? 0.25 : 1.0;
-    this.syncAllMusicDeckVolumes();
+    if (ducked) {
+      this.acquireMusicDuck('crate_roulette');
+    } else {
+      this.releaseMusicDuck('crate_roulette');
+    }
   }
 
   preloadCrateClip(src: string): void {
@@ -2295,9 +3235,18 @@ export class TacticalAudio {
     this.playTone(880.0, 888, 0.19, 0.052, 'sine', 0.055, 'ui');
   }
 
-  /** Brief celebratory golden major-9th chord (`C5 - E5 - G5 - D6`) when a NEW HIGH SCORE is set. */
+  /**
+   * Celebratory High Score accent:
+   * - When `S2` / `S1` is actively playing on `stingerBus`, emits a single subtle crystalline shimmer
+   *   so the synthesized harmony never clashes with the authored OST fanfare.
+   * - When music/stingers are muted or unavailable, plays the full golden major-9th chord (`C5 - E5 - G5 - D6`).
+   */
   playVictoryHighScoreChord(): void {
     if (!this.canPlayChannel('ui', 'victory_highscore_chord', 250, true)) return;
+    if (this.isStingerActive('S2') || this.isStingerActive('S1')) {
+      this.playTone(1046.5, 1054, 0.16, 0.016, 'sine', 0, 'ui');
+      return;
+    }
     this.playTone(523.25, 525, 0.28, 0.042, 'sine', 0, 'ui');
     this.playTone(659.25, 661, 0.28, 0.038, 'sine', 0.038, 'ui');
     this.playTone(783.99, 786, 0.3, 0.038, 'triangle', 0.076, 'ui');

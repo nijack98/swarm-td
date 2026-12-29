@@ -48,7 +48,7 @@ import {
   rollSupplyCrate,
 } from './config/supplyCrates';
 import { SwarmEngine } from './engine/SwarmEngine';
-import { getSharedAudio, resolveMusicTrack } from './engine/audio';
+import { getSharedAudio } from './engine/audio';
 import { getSharedHaptics } from './engine/haptics';
 import {
   detectFinePointerDesktop,
@@ -126,7 +126,7 @@ import {
   markAllBucketNotificationsSeenInSave,
   markMenuNotificationSeenInSave,
 } from './engine/seenNotifications';
-import { ArmoryModal } from './components/ArmoryModal';
+import { ArmoryLiveSubTab, ArmoryModal } from './components/ArmoryModal';
 import { BarricadeSetupBar } from './components/BarricadeSetupBar';
 import { BootcampOverlay } from './components/BootcampOverlay';
 import { BossHpBar } from './components/BossHpBar';
@@ -217,6 +217,14 @@ export default function App() {
   const [activeCustomLevel, setActiveCustomLevel] = useState<LevelDef | null>(null);
   const [selectedMode, setSelectedMode] = useState<GameMode>('normal');
   const [activeMenuTab, setActiveMenuTab] = useState<MainMenuTab>('play');
+  const [armoryLiveSubTab, setArmoryLiveSubTab] =
+    useState<ArmoryLiveSubTab>('towers');
+  const [activeCrateReveal, setActiveCrateReveal] = useState<{
+    result: SupplyCrateRollResult;
+    biomassBeforeRoll: number;
+    biomassAfterRoll: number;
+    openedFromStash: boolean;
+  } | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [inspectedTower, setInspectedTower] = useState<InspectedTowerInfo | null>(null);
   const [upgradeSheetOpen, setUpgradeSheetOpen] = useState(false);
@@ -276,6 +284,32 @@ export default function App() {
   hudScreenRef.current = hud.screen;
 
   useEffect(() => {
+    if (activeOverlay === 'crates') {
+      setArmoryLiveSubTab('crates');
+    } else if (activeOverlay === 'skills') {
+      setArmoryLiveSubTab('skills');
+    } else if (activeOverlay === 'armory') {
+      setArmoryLiveSubTab('towers');
+    }
+  }, [activeOverlay]);
+
+  const activeOstRoom = useMemo<
+    'none' | 'armory' | 'black_market' | 'pause_menu'
+  >(() => {
+    if (activeOverlay === 'crates') return 'black_market';
+    if (activeOverlay === 'armory' || activeOverlay === 'skills') {
+      return armoryLiveSubTab === 'crates' ? 'black_market' : 'armory';
+    }
+    if (hud.screen === 'title' && activeMenuTab === 'armory') {
+      return armoryLiveSubTab === 'crates' ? 'black_market' : 'armory';
+    }
+    if (hud.screen === 'playing' && activeOverlay === 'menu') {
+      return 'pause_menu';
+    }
+    return 'none';
+  }, [activeOverlay, armoryLiveSubTab, hud.screen, activeMenuTab]);
+
+  useEffect(() => {
     applyThemeToDocument(gameSettings.theme);
     const audio = getSharedAudio();
     audio.setMuted(gameSettings.muted);
@@ -285,9 +319,9 @@ export default function App() {
     getSharedHaptics().setEnabled(gameSettings.hapticsEnabled);
   }, [gameSettings]);
 
-  // Keep streaming MP3 soundtrack smoothly crossfaded with live menu/match/boss/stinger state
+  // Keep 25-track dual-deck OST smoothly crossfaded across Main Menu, Rooms (R1/R2/R3), Combat Stages (C1–C3), Bosses (B1–B3), and Aftermath (M5)
   useEffect(() => {
-    const targetTrack = resolveMusicTrack({
+    getSharedAudio().syncOstState({
       screen: hud.screen,
       mode: hud.mode,
       wave: hud.wave,
@@ -297,8 +331,12 @@ export default function App() {
       hasActiveBoss: Boolean(hud.activeBoss),
       hasBossWarning: Boolean(hud.bossWarning),
       isTutorial: Boolean(hud.isTutorial),
+      levelId: hud.levelId,
+      bossArchetype: hud.activeBoss?.archetype ?? null,
+      activeRoom: activeOstRoom,
+      crateModalOpen: Boolean(activeCrateReveal),
+      preLevelSetupOpen: Boolean(pendingPreLevelSetup),
     });
-    getSharedAudio().setMusicTrack(targetTrack);
   }, [
     hud.screen,
     hud.mode,
@@ -309,6 +347,10 @@ export default function App() {
     hud.activeBoss,
     hud.bossWarning,
     hud.isTutorial,
+    hud.levelId,
+    activeOstRoom,
+    activeCrateReveal,
+    pendingPreLevelSetup,
   ]);
 
   // Unlock/resume Web Audio on the very first pointer, touch, or keyboard gesture anywhere (Main Menu + Match)
@@ -1227,13 +1269,6 @@ export default function App() {
       showToast('All spent Biomass refunded (100% free respec)', 'success');
     }
   }, [adminMode, save, commitSave, showToast]);
-
-  const [activeCrateReveal, setActiveCrateReveal] = useState<{
-    result: SupplyCrateRollResult;
-    biomassBeforeRoll: number;
-    biomassAfterRoll: number;
-    openedFromStash: boolean;
-  } | null>(null);
 
   const handleSetAdminForcedCrateTier = useCallback((tierId: SupplyCrateTierId | null) => {
     getSharedAudio().playSelect();
@@ -2285,11 +2320,15 @@ export default function App() {
           selectedMode={selectedMode}
           resetDrain={resetDrain}
           onChangeTab={(nextTab) => {
+            if (nextTab === 'armory' && activeMenuTab !== 'armory') {
+              setArmoryLiveSubTab('towers');
+            }
             setActiveMenuTab(nextTab);
             if (armouryTourStep === 'nudge' && nextTab === 'armory') {
               setArmouryTourStep('upgrades');
             }
           }}
+          onArmorySubTabChange={setArmoryLiveSubTab}
           armouryTourStep={activeOverlay === 'none' ? armouryTourStep : null}
           onAdvanceArmouryTour={handleAdvanceArmouryTour}
           onSkipArmouryTour={handleSkipArmouryTour}
@@ -2568,6 +2607,7 @@ export default function App() {
           notificationSave={save}
           onMarkNotificationSeen={handleMarkNotificationSeen}
           onReadAll={() => handleReadAllNotifications('armory')}
+          onSubTabChange={setArmoryLiveSubTab}
           onClose={() => {
             getSharedAudio().playMenuModal(false);
             getSharedHaptics().uiTap();

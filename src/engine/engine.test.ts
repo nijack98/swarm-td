@@ -422,6 +422,7 @@ import {
 } from './towerAiming';
 import { buildNextWavePreview, getEnemyShortTraitHint } from './wavePreview';
 import {
+  ALL_OST_ASSETS,
   AUDIO_MUTE_STORAGE_KEY,
   DEFAULT_GAMEPLAY_VOLUME,
   DEFAULT_MUSIC_VOLUME,
@@ -430,16 +431,29 @@ import {
   KILL_CHAIN_PITCH_STEP,
   KILL_CHAIN_WINDOW_MS,
   LOOP_CROSSFADE_MS,
+  MAX_CACHED_MUSIC_ELEMENTS,
   MAX_CONCURRENT_VOICES,
   MUSIC_TRACKS,
+  MusicDuckingController,
+  OST_CROSSFADE_MS,
+  OST_DUCK_PROFILES,
+  OST_MENU_POOL,
+  OST_MUSIC_TRACKS,
+  OST_POOL_TRACKS,
+  OST_STINGERS,
   STINGER_DUCK_OUT_MS,
   STINGER_FADE_IN_MS,
   STINGER_OUTRO_CROSSFADE_MS,
+  STINGER_TRACKS,
   TacticalAudio,
   computeEqualPowerGains,
   computeKillChainPitchMult,
   getMusicTransitionPlan,
+  pickNextShuffledTrack,
   resolveMusicTrack,
+  resolveOstProgram,
+  selectBossTrack,
+  selectCombatStagePool,
 } from './audio';
 import {
   HAPTIC_COOLDOWNS_MS,
@@ -2930,14 +2944,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.0-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.0-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.1-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.1-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 87);
+  assert.equal(CHANGELOG.length, 88);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.1-alpha',
       'v0.18.0-alpha',
       'v0.17.3-alpha',
       'v0.17.2-alpha',
@@ -5188,28 +5203,23 @@ test('v0.11.2-alpha P0 Hotfixes: Turret Muzzle Alignment, Single Rotation, Water
   assert.equal(audio.hasContext(), false);
 });
 
-test('v0.11.3-alpha Soundtrack MP3 Wiring: All 7 Assets Exist, Track Routing, Equal-Power Crossfades & Stinger Transitions', () => {
-  // 1. All 7 exact root-relative MP3s exist in public/audio/ with expected loop flags
-  const expectedFiles = {
-    command_center: { src: '/audio/Command_Center.mp3', loop: true },
-    calm_before_storm: { src: '/audio/Calm_Before_the_Storm.mp3', loop: true },
-    first_contact: { src: '/audio/First_Contact.mp3', loop: true },
-    overrun: { src: '/audio/Overrun.mp3', loop: true },
-    heavy_metal: { src: '/audio/Heavy_Metal.mp3', loop: true },
-    victory: { src: '/audio/Victory_Stinger.mp3', loop: false },
-    defeat: { src: '/audio/Defeat_Stinger.mp3', loop: false },
-  } as const;
+test('Soundtrack MP3 Wiring: All 25 OST Assets Exist, Track Routing, Equal-Power Crossfades & Layered Stinger Transitions', () => {
+  // 1. All 20 continuous musicBus MP3s + 5 stingerBus MP3s exist in public/audio/ with expected loop flags
+  assert.equal(Object.keys(MUSIC_TRACKS).length, 20);
+  assert.equal(Object.keys(STINGER_TRACKS).length, 5);
+  assert.equal(ALL_OST_ASSETS.length, 25);
 
-  for (const [id, spec] of Object.entries(expectedFiles)) {
-    const def = MUSIC_TRACKS[id as keyof typeof MUSIC_TRACKS];
-    assert.equal(def.src, spec.src, `${id} path mismatch`);
-    assert.equal(def.loop, spec.loop, `${id} loop flag mismatch`);
-    const diskPath = path.join(process.cwd(), 'public', spec.src.slice(1));
+  for (const def of ALL_OST_ASSETS) {
+    assert.equal(def.src, `/audio/${def.id}.mp3`, `${def.id} path mismatch`);
+    const diskPath = path.join(process.cwd(), 'public', def.src.slice(1));
     assert.equal(fs.existsSync(diskPath), true, `Missing soundtrack file: ${diskPath}`);
-    assert.ok(fs.statSync(diskPath).size > 50_000, `Soundtrack file looks empty/truncated: ${diskPath}`);
+    assert.ok(
+      fs.statSync(diskPath).size > 50_000,
+      `Soundtrack file looks empty/truncated: ${diskPath}`
+    );
   }
 
-  // 2. Track routing covers Menu, Setup/Waves 1-3, Mid-Waves, Late Waves, Hardcore, Endless, Bosses, Victory, Defeat
+  // 2. Track routing covers Menu (M1), Prep/Pause (R3), Stages 1-3 (C1/C2/C3), Rooms (R1/R2), Bosses (B1-B3), Aftermath (M5)
   const base = {
     screen: 'playing' as const,
     mode: 'normal' as const,
@@ -5219,24 +5229,31 @@ test('v0.11.3-alpha Soundtrack MP3 Wiring: All 7 Assets Exist, Track Routing, Eq
     isBarricadeSetupPhase: false,
     hasActiveBoss: false,
     hasBossWarning: false,
+    levelId: 'lvl_4',
   };
-  assert.equal(resolveMusicTrack({ ...base, screen: 'title' }), 'command_center');
-  assert.equal(resolveMusicTrack({ ...base, isBarricadeSetupPhase: true, wave: 0 }), 'calm_before_storm');
-  assert.equal(resolveMusicTrack({ ...base, isPrepPhase: true, wave: 0 }), 'calm_before_storm');
-  assert.equal(resolveMusicTrack({ ...base, wave: 1 }), 'calm_before_storm');
-  assert.equal(resolveMusicTrack({ ...base, wave: 3 }), 'calm_before_storm');
-  assert.equal(resolveMusicTrack({ ...base, wave: 4 }), 'first_contact');
-  assert.equal(resolveMusicTrack({ ...base, wave: 5 }), 'first_contact');
-  assert.equal(resolveMusicTrack({ ...base, wave: 6 }), 'overrun');
-  assert.equal(resolveMusicTrack({ ...base, wave: 7 }), 'overrun');
-  assert.equal(resolveMusicTrack({ ...base, wave: 8 }), 'heavy_metal');
-  assert.equal(resolveMusicTrack({ ...base, mode: 'hardcore', wave: 1 }), 'overrun');
-  assert.equal(resolveMusicTrack({ ...base, mode: 'endless', wave: 2 }), 'overrun');
-  assert.equal(resolveMusicTrack({ ...base, mode: 'hardcore', isPrepPhase: true, wave: 0 }), 'calm_before_storm');
-  assert.equal(resolveMusicTrack({ ...base, wave: 4, hasBossWarning: true }), 'heavy_metal');
-  assert.equal(resolveMusicTrack({ ...base, wave: 7, hasActiveBoss: true }), 'heavy_metal');
-  assert.equal(resolveMusicTrack({ ...base, screen: 'victory', hasActiveBoss: true }), 'victory');
-  assert.equal(resolveMusicTrack({ ...base, screen: 'defeat', wave: 6 }), 'defeat');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'title' }), 'M1');
+  assert.equal(resolveMusicTrack({ ...base, activeRoom: 'armory' }), 'R1');
+  assert.equal(resolveMusicTrack({ ...base, activeRoom: 'black_market' }), 'R2');
+  assert.equal(resolveMusicTrack({ ...base, isBarricadeSetupPhase: true, wave: 0 }), 'R3');
+  assert.equal(resolveMusicTrack({ ...base, isPrepPhase: true, wave: 0 }), 'R3');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'paused', wave: 4 }), 'R3');
+  assert.equal(resolveMusicTrack({ ...base, wave: 1 }), 'C1A');
+  assert.equal(resolveMusicTrack({ ...base, wave: 2 }), 'C1A');
+  assert.equal(resolveMusicTrack({ ...base, wave: 4 }), 'C2A');
+  assert.equal(resolveMusicTrack({ ...base, wave: 5 }), 'C2A');
+  assert.equal(resolveMusicTrack({ ...base, wave: 6 }), 'C3A');
+  assert.equal(resolveMusicTrack({ ...base, wave: 7 }), 'C3A');
+  assert.equal(resolveMusicTrack({ ...base, mode: 'hardcore', wave: 6 }), 'C3A');
+  assert.equal(resolveMusicTrack({ ...base, mode: 'endless', wave: 6 }), 'C3A');
+  assert.equal(resolveMusicTrack({ ...base, mode: 'hardcore', isPrepPhase: true, wave: 0 }), 'R3');
+  assert.equal(resolveMusicTrack({ ...base, wave: 4, hasBossWarning: true }), 'B1');
+  assert.equal(resolveMusicTrack({ ...base, wave: 8, hasActiveBoss: true }), 'B2');
+  assert.equal(
+    resolveMusicTrack({ ...base, levelId: 'lvl_10', wave: 10, totalWaves: 10, hasActiveBoss: true }),
+    'B3'
+  );
+  assert.equal(resolveMusicTrack({ ...base, screen: 'victory', hasActiveBoss: true }), 'M5');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'defeat', wave: 6 }), 'M5');
 
   // 3. Equal-power crossfade curve stays constant power (fadeOut^2 + fadeIn^2 === 1)
   for (const t of [0, 0.15, 0.35, 0.5, 0.75, 1]) {
@@ -5251,38 +5268,33 @@ test('v0.11.3-alpha Soundtrack MP3 Wiring: All 7 Assets Exist, Track Routing, Eq
 
   // 4. Transition timing windows match spec
   assert.ok(LOOP_CROSSFADE_MS >= 800 && LOOP_CROSSFADE_MS <= 1500);
-  assert.ok(STINGER_DUCK_OUT_MS >= 350 && STINGER_DUCK_OUT_MS <= 600);
-  assert.ok(STINGER_FADE_IN_MS >= 150 && STINGER_FADE_IN_MS <= 300);
-  assert.ok(STINGER_OUTRO_CROSSFADE_MS >= 600 && STINGER_OUTRO_CROSSFADE_MS <= 1200);
+  assert.ok(STINGER_DUCK_OUT_MS >= 150 && STINGER_DUCK_OUT_MS <= 600);
+  assert.ok(STINGER_FADE_IN_MS >= 25 && STINGER_FADE_IN_MS <= 300);
+  assert.ok(STINGER_OUTRO_CROSSFADE_MS >= 600 && STINGER_OUTRO_CROSSFADE_MS <= 1600);
 
-  const loopPlan = getMusicTransitionPlan('calm_before_storm', 'first_contact');
-  assert.equal(loopPlan.fadeOutMs, LOOP_CROSSFADE_MS);
-  assert.equal(loopPlan.fadeInMs, LOOP_CROSSFADE_MS);
+  const tierPlan = getMusicTransitionPlan('C1A', 'C2A');
+  assert.equal(tierPlan.fadeOutMs, OST_CROSSFADE_MS.combatTierEscalationCrossfadeMs);
+  assert.equal(tierPlan.fadeInMs, OST_CROSSFADE_MS.combatTierEscalationCrossfadeMs);
 
-  const stingerIn = getMusicTransitionPlan('heavy_metal', 'victory');
-  assert.equal(stingerIn.fadeOutMs, STINGER_DUCK_OUT_MS);
-  assert.equal(stingerIn.fadeInMs, STINGER_FADE_IN_MS);
-  assert.equal(stingerIn.rewindIncoming, true);
-
-  const stingerOut = getMusicTransitionPlan('victory', 'command_center');
-  assert.equal(stingerOut.fadeOutMs, STINGER_OUTRO_CROSSFADE_MS);
-  assert.equal(stingerOut.fadeInMs, STINGER_OUTRO_CROSSFADE_MS);
+  const pauseResumePlan = getMusicTransitionPlan('R3', 'C2A');
+  assert.equal(pauseResumePlan.fadeOutMs, OST_CROSSFADE_MS.pausePrepCrossfadeMs);
+  assert.equal(pauseResumePlan.rewindIncoming, false);
 
   // 5. Music volume = 0 never mutes gameplay/UI SFX; headless transitions never crash
   const audio = new TacticalAudio(false, 0.8, 0.7, 0);
   assert.equal(audio.getMusicVolume(), 0);
   assert.equal(audio.getGameplayVolume(), 0.8);
   assert.equal(audio.getUiVolume(), 0.7);
-  audio.setMusicTrack('command_center');
-  assert.equal(audio.getCurrentMusicTrack(), 'command_center');
-  audio.setMusicTrack('heavy_metal');
-  assert.equal(audio.getCurrentMusicTrack(), 'heavy_metal');
+  audio.setMusicTrack('M1');
+  assert.equal(audio.getCurrentMusicTrack(), 'M1');
+  audio.setMusicTrack('B2');
+  assert.equal(audio.getCurrentMusicTrack(), 'B2');
   audio.playVictory();
-  assert.equal(audio.getCurrentMusicTrack(), 'victory');
-  audio.setMusicTrack('calm_before_storm');
-  assert.equal(audio.getCurrentMusicTrack(), 'calm_before_storm');
+  assert.equal(audio.getCurrentMusicTrack(), 'M5');
+  audio.setMusicTrack('R3');
+  assert.equal(audio.getCurrentMusicTrack(), 'R3');
   audio.playDefeat();
-  assert.equal(audio.getCurrentMusicTrack(), 'defeat');
+  assert.equal(audio.getCurrentMusicTrack(), 'M5');
 });
 
 test('v0.11.4-alpha Audio & Settings QoL: Music/SFX/Mute Persistence, playSfx() Routing & Channel Independence', () => {
@@ -5311,7 +5323,7 @@ test('v0.11.4-alpha Audio & Settings QoL: Music/SFX/Mute Persistence, playSfx() 
 
   // 2. Music=0 keeps SFX playable & SFX=0 keeps Music track playable (strict independence)
   const audioMusicOff = new TacticalAudio(false, 0.8, 0.7, 0);
-  assert.equal(audioMusicOff.isMusicTrackPlayable('command_center'), false);
+  assert.equal(audioMusicOff.isMusicTrackPlayable('M1'), false);
   assert.equal(audioMusicOff.getGameplayVolume(), 0.8);
   assert.equal(audioMusicOff.getUiVolume(), 0.7);
 
@@ -5323,7 +5335,8 @@ test('v0.11.4-alpha Audio & Settings QoL: Music/SFX/Mute Persistence, playSfx() 
   // 3. Mute silences playSfx() cleanly and fails safely in headless Node
   const audioMuted = new TacticalAudio(true, 1, 1, 1);
   assert.equal(audioMuted.playSfx('/audio/loot_open.mp3'), false);
-  assert.equal(audioMuted.isMusicTrackPlayable('victory'), false);
+  assert.equal(audioMuted.isMusicTrackPlayable('M5'), false);
+  assert.equal(audioMuted.isStingerPlayable('S1'), false);
 
   // 4. Headless playSfx returns false safely when Audio constructor is absent
   const audioHeadless = new TacticalAudio(false, 0.9, 0.8, 0.5);
@@ -6785,34 +6798,36 @@ test('v0.12.0-alpha Mortar Distance-Based Scatter & Pre-Level 8-Slot Loadout Sys
 });
 
 test('v0.12.2-alpha Bootcamp Soundtrack Wiring & Randomized Procedural Menu Background', () => {
-  // 1. Bootcamp track points to exact root-relative /audio/Bootcamp.mp3 and loops seamlessly
-  assert.equal(MUSIC_TRACKS.bootcamp.src, '/audio/Bootcamp.mp3');
-  assert.equal(MUSIC_TRACKS.bootcamp.loop, true);
-  assert.equal(MUSIC_TRACKS.bootcamp.isStinger, false);
+  // 1. Bootcamp standard waves route to Combat Stage 1 (`C1A–C1C`) and Bootcamp Boss routes to `B1`
+  assert.equal(MUSIC_TRACKS.C1A.src, '/audio/C1A.mp3');
+  assert.equal(MUSIC_TRACKS.C1A.isStinger, false);
+  assert.equal(MUSIC_TRACKS.B1.src, '/audio/B1.mp3');
 
-  // 2. Bootcamp plays exclusively during the 5-round tutorial (never overrides menu, victory, or defeat)
+  // 2. Bootcamp standard waves stay in `combat_c1` across all 5 rounds, pausing into `R3`
   const base = {
     screen: 'playing' as const,
     mode: 'normal' as const,
-    wave: 2,
+    wave: 4,
     totalWaves: 5,
     isPrepPhase: false,
     isBarricadeSetupPhase: false,
     hasActiveBoss: false,
     hasBossWarning: false,
     isTutorial: true,
+    levelId: 'tutorial_bootcamp',
   };
-  assert.equal(resolveMusicTrack(base), 'bootcamp');
-  assert.equal(resolveMusicTrack({ ...base, screen: 'paused' }), 'bootcamp');
-  assert.equal(resolveMusicTrack({ ...base, screen: 'title' }), 'command_center');
-  assert.equal(resolveMusicTrack({ ...base, screen: 'victory' }), 'victory');
-  assert.equal(resolveMusicTrack({ ...base, screen: 'defeat' }), 'defeat');
-  assert.equal(resolveMusicTrack({ ...base, isTutorial: false }), 'calm_before_storm');
+  assert.equal(resolveMusicTrack(base), 'C1A');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'paused' }), 'R3');
+  assert.equal(resolveMusicTrack({ ...base, hasActiveBoss: true }), 'B1');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'title' }), 'M1');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'victory' }), 'M5');
+  assert.equal(resolveMusicTrack({ ...base, screen: 'defeat' }), 'M5');
+  assert.equal(resolveMusicTrack({ ...base, isTutorial: false, levelId: 'lvl_1' }), 'C3A');
 
-  // 3. Crossfade transition uses standard equal-power loop crossfade
-  const toBootcamp = getMusicTransitionPlan('command_center', 'bootcamp');
-  assert.equal(toBootcamp.fadeOutMs, LOOP_CROSSFADE_MS);
-  assert.equal(toBootcamp.fadeInMs, LOOP_CROSSFADE_MS);
+  // 3. Crossfade transition uses standard equal-power menu->combat crossfade
+  const toBootcamp = getMusicTransitionPlan('M1', 'C1A');
+  assert.equal(toBootcamp.fadeOutMs, OST_CROSSFADE_MS.menuReturnCrossfadeMs);
+  assert.equal(toBootcamp.fadeInMs, OST_CROSSFADE_MS.menuReturnCrossfadeMs);
 
   // 4. Procedural generator produces valid distinct maps for randomized menu background seeds
   const menuMapA = generateProceduralMap({
@@ -7930,7 +7945,7 @@ test('v0.12.20-alpha Heavy Metal Final Wave, 2-Run Wall Curve, Flak/Tesla Balanc
   const audioMod = await import('./audio');
   const root = path.resolve(process.cwd());
 
-  // 1. Final wave of every Normal/Hardcore sector triggers Heavy_Metal.mp3
+  // 1. Late & Endless waves route to Stage 3 (`C3A–C3C`), escalating into `B2`/`B3` on Boss warning/spawn
   const baseAudio = {
     screen: 'playing' as const,
     mode: 'normal' as const,
@@ -7941,16 +7956,28 @@ test('v0.12.20-alpha Heavy Metal Final Wave, 2-Run Wall Curve, Flak/Tesla Balanc
     hasActiveBoss: false,
     hasBossWarning: false,
     isTutorial: false,
+    levelId: 'lvl_1',
   };
-  assert.equal(audioMod.resolveMusicTrack(baseAudio), 'heavy_metal');
+  assert.equal(audioMod.resolveMusicTrack(baseAudio), 'C3A');
   assert.equal(
-    audioMod.resolveMusicTrack({ ...baseAudio, mode: 'hardcore', wave: 9, totalWaves: 9 }),
-    'heavy_metal'
+    audioMod.resolveMusicTrack({ ...baseAudio, hasBossWarning: true }),
+    'B2'
   );
-  // Endless stays overrun when no boss is active
+  assert.equal(
+    audioMod.resolveMusicTrack({
+      ...baseAudio,
+      levelId: 'lvl_10',
+      mode: 'hardcore',
+      wave: 10,
+      totalWaves: 10,
+      hasActiveBoss: true,
+    }),
+    'B3'
+  );
+  // Endless stays in Stage 3 (`C3A–C3C`) when no boss is active
   assert.equal(
     audioMod.resolveMusicTrack({ ...baseAudio, mode: 'endless', wave: 12, totalWaves: 8 }),
-    'overrun'
+    'C3A'
   );
 
   // 2. Sector 1 Run 1 wall & Juggernaut tuning
@@ -11788,8 +11815,8 @@ test('v0.18.0-alpha Dual Mutually Exclusive 5-Tier Paths, Single-Source Tooltips
   const roundTrip = progressionMod.importSaveCode(sf1Code);
   assert.equal(roundTrip.ok, true);
 
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.18.0-alpha');
-  const v180 = changelogMod.CHANGELOG[0];
+  const v180 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.18.0-alpha')!;
+  assert.ok(v180);
   assert.equal(v180.version, 'v0.18.0-alpha');
   const segs180 = v180.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
@@ -11799,6 +11826,330 @@ test('v0.18.0-alpha Dual Mutually Exclusive 5-Tier Paths, Single-Source Tooltips
   );
   for (const kw of ['Turrets', 'Upgrades', 'Graphics', 'UI', 'Balance']) {
     assert.equal(highlighted180.has(kw), true, `Expected highlight on "${kw}"`);
+  }
+});
+
+test('v0.18.1-alpha 25-Track OST Manifest, Case-Sensitive Cleanup, Equal-Power Crossfades, Reference-Counted Ducking, Pause Retention & Lazy-Loading', () => {
+  const root = process.cwd();
+  const audioDir = path.join(root, 'public', 'audio');
+  const diskFiles = new Set(fs.readdirSync(audioDir));
+
+  // 1. Exact case-sensitive check for all 25 new OST MP3s, 7 kept crate SFX MP3s, and 0 deleted legacy soundtrack MP3s
+  const expected25OstFiles = [
+    'M1.mp3', 'M2.mp3', 'M3.mp3', 'M4.mp3', 'M5.mp3',
+    'C1A.mp3', 'C1B.mp3', 'C1C.mp3',
+    'C2A.mp3', 'C2B.mp3', 'C2C.mp3',
+    'C3A.mp3', 'C3B.mp3', 'C3C.mp3',
+    'R1.mp3', 'R2.mp3', 'R3.mp3',
+    'B1.mp3', 'B2.mp3', 'B3.mp3',
+    'S1.mp3', 'S2.mp3', 'S3.mp3', 'S4.mp3', 'S5.mp3',
+  ];
+  for (const fname of expected25OstFiles) {
+    assert.equal(diskFiles.has(fname), true, `Exact case-sensitive file missing in public/audio: ${fname}`);
+    const stat = fs.statSync(path.join(audioDir, fname));
+    assert.ok(stat.size > 100_000, `${fname} should be > 100 KB, got ${stat.size}`);
+  }
+
+  const keptCrateSfxFiles = [
+    'crate_arm.mp3',
+    'crate_roulette.mp3',
+    'crate_t1.mp3',
+    'crate_t2.mp3',
+    'crate_t3.mp3',
+    'crate_t4.mp3',
+    'crate_t5.mp3',
+  ];
+  for (const sfx of keptCrateSfxFiles) {
+    assert.equal(diskFiles.has(sfx), true, `Kept crate SFX missing: ${sfx}`);
+  }
+
+  const deletedLegacySoundtrackFiles = [
+    'Bootcamp.mp3',
+    'Calm_Before_the_Storm.mp3',
+    'Command_Center.mp3',
+    'Defeat_Stinger.mp3',
+    'First_Contact.mp3',
+    'Heavy_Metal.mp3',
+    'Overrun.mp3',
+    'Victory_Stinger.mp3',
+  ];
+  for (const legacy of deletedLegacySoundtrackFiles) {
+    assert.equal(diskFiles.has(legacy), false, `Superseded soundtrack must be deleted: public/audio/${legacy}`);
+    assert.equal(fs.existsSync(path.join(root, legacy)), false, `Root duplicate must be deleted: ${legacy}`);
+  }
+
+  // Flagged stingers > 10s (`S2` = 10.03s, `S4` = 10.01s) are explicitly annotated in OST_STINGERS
+  assert.equal(OST_STINGERS.S2.exceedsTenSecGuideline, true);
+  assert.equal(OST_STINGERS.S4.exceedsTenSecGuideline, true);
+  assert.equal(Boolean(OST_STINGERS.S1.exceedsTenSecGuideline), false);
+  assert.equal(Boolean(OST_STINGERS.S3.exceedsTenSecGuideline), false);
+  assert.equal(Boolean(OST_STINGERS.S5.exceedsTenSecGuideline), false);
+
+  // 2. Equal-power crossfade curve bounds [0, 1] & constant-power invariant across dense samples + clamped edge inputs
+  for (let i = 0; i <= 40; i++) {
+    const t = i / 40;
+    const { fadeOut, fadeIn } = computeEqualPowerGains(t);
+    assert.ok(fadeOut >= 0 && fadeOut <= 1, `fadeOut out of bounds at t=${t}: ${fadeOut}`);
+    assert.ok(fadeIn >= 0 && fadeIn <= 1, `fadeIn out of bounds at t=${t}: ${fadeIn}`);
+    assert.ok(
+      Math.abs(fadeOut * fadeOut + fadeIn * fadeIn - 1) < 1e-6,
+      `Constant-power violation at t=${t}`
+    );
+  }
+  assert.equal(computeEqualPowerGains(-3).fadeOut, 1);
+  assert.equal(computeEqualPowerGains(9).fadeIn, 1);
+  assert.equal(computeEqualPowerGains(Number.NaN).fadeOut, 1);
+
+  // 3. Reference-counted MusicDuckingController overlap & release (zero volume pumping, min(activeDuckGains), swell back to 1.0)
+  const ducker = new MusicDuckingController();
+  assert.equal(ducker.getCurrentGain(), 1.0);
+
+  // Acquire `S5` (0.55 target, 150ms attack, 550ms release)
+  assert.equal(ducker.acquire('S5'), OST_DUCK_PROFILES.S5.targetDuckGain);
+  ducker.step(160);
+  assert.ok(Math.abs(ducker.getCurrentGain() - 0.55) < 1e-4);
+
+  // Overlap `S4` (0.24 target, 160ms attack) while `S5` is still active -> deepest duck wins (`0.24`)
+  assert.equal(ducker.acquire('S4'), OST_DUCK_PROFILES.S4.targetDuckGain);
+  ducker.step(170);
+  assert.ok(Math.abs(ducker.getCurrentGain() - 0.24) < 1e-4);
+
+  // Overlap shallower `crate_roulette` (`0.25`) while `S4` (`0.24`) is active -> MUST stay at `0.24` (zero upward pump!)
+  assert.equal(ducker.acquire('crate_roulette'), 0.24);
+  ducker.step(80);
+  assert.ok(Math.abs(ducker.getCurrentGain() - 0.24) < 1e-4);
+
+  // Release `S4` -> rises only to `crate_roulette` (`0.25`), NOT `1.0`
+  assert.equal(ducker.release('S4'), 0.25);
+  ducker.step(1000);
+  assert.ok(Math.abs(ducker.getCurrentGain() - 0.25) < 1e-4);
+
+  // Release `crate_roulette` -> rises only to `S5` (`0.55`), NOT `1.0`
+  assert.equal(ducker.release('crate_roulette'), 0.55);
+  ducker.step(800);
+  assert.ok(Math.abs(ducker.getCurrentGain() - 0.55) < 1e-4);
+
+  // Release final cue `S5` -> swells smoothly back to `1.0`
+  assert.equal(ducker.release('S5'), 1.0);
+  ducker.step(275);
+  const midSwell = ducker.getCurrentGain();
+  assert.ok(midSwell > 0.65 && midSwell < 0.92, `Expected smooth midpoint swell, got ${midSwell}`);
+  ducker.step(400);
+  assert.ok(Math.abs(ducker.getCurrentGain() - 1.0) < 1e-4);
+
+  // 4. Non-repeating shuffle picker across M1–M5 and C1/C2/C3 pools
+  let rngState = 1337;
+  const detRng = () => {
+    rngState = (rngState * 1664525 + 1013904223) >>> 0;
+    return rngState / 0x100000000;
+  };
+  for (const pool of [
+    OST_MENU_POOL as readonly string[],
+    OST_POOL_TRACKS.combat_c1 as readonly string[],
+    OST_POOL_TRACKS.combat_c2 as readonly string[],
+    OST_POOL_TRACKS.combat_c3 as readonly string[],
+  ]) {
+    let prev: string | null = null;
+    for (let k = 0; k < 150; k++) {
+      const next: string = pickNextShuffledTrack<string>(pool, prev, detRng);
+      if (prev !== null) {
+        assert.notEqual(next, prev, `Back-to-back repeat "${next}" in pool [${pool.join(',')}]`);
+      }
+      prev = next;
+    }
+  }
+
+  // 5. Wave-tier & Boss-track selectors (`selectCombatStagePool` & `selectBossTrack`)
+  assert.equal(selectCombatStagePool({ wave: 4, totalWaves: 5, mode: 'normal', isTutorial: true }), 'combat_c1');
+  assert.equal(selectCombatStagePool({ wave: 1, totalWaves: 9, mode: 'normal' }), 'combat_c1');
+  assert.equal(selectCombatStagePool({ wave: 3, totalWaves: 9, mode: 'normal' }), 'combat_c1');
+  assert.equal(selectCombatStagePool({ wave: 4, totalWaves: 9, mode: 'normal' }), 'combat_c2');
+  assert.equal(selectCombatStagePool({ wave: 6, totalWaves: 9, mode: 'normal' }), 'combat_c2');
+  assert.equal(selectCombatStagePool({ wave: 7, totalWaves: 9, mode: 'normal' }), 'combat_c3');
+  assert.equal(selectCombatStagePool({ wave: 1, totalWaves: 8, mode: 'endless' }), 'combat_c1');
+  assert.equal(selectCombatStagePool({ wave: 4, totalWaves: 8, mode: 'endless' }), 'combat_c2');
+  assert.equal(selectCombatStagePool({ wave: 8, totalWaves: 8, mode: 'endless' }), 'combat_c3');
+
+  assert.equal(selectBossTrack({ isTutorial: true, levelId: 'tutorial_bootcamp' }), 'B1');
+  assert.equal(selectBossTrack({ levelId: 'lvl_5', sectorIndex: 5, isMiniBoss: true }), 'B1');
+  assert.equal(selectBossTrack({ levelId: 'lvl_1', sectorIndex: 1 }), 'B2');
+  assert.equal(selectBossTrack({ levelId: 'lvl_1', sectorIndex: 0 }), 'B2');
+  assert.equal(selectBossTrack({ levelId: 'lvl_9', sectorIndex: 9 }), 'B2');
+  assert.equal(selectBossTrack({ levelId: 'lvl_10', sectorIndex: 10 }), 'B3');
+  assert.equal(selectBossTrack({ levelId: 'lvl_10', sectorIndex: 9 }), 'B3');
+  assert.equal(selectBossTrack({ levelId: 'lvl_3', mode: 'endless', wave: 12, totalWaves: 8 }), 'B3');
+  assert.equal(selectBossTrack({ levelId: 'lvl_2', bossMusicTier: 'B3' }), 'B3');
+
+  // 6. Lazy-loading budget, Dual-Deck R3 Pause position retention, Layered Stingers, & Missing-Asset Graceful Fallback
+  type MockEl = {
+    src: string;
+    loop: boolean;
+    preload: string;
+    volume: number;
+    currentTime: number;
+    duration: number;
+    paused: boolean;
+    ended: boolean;
+    listeners: Map<string, Set<() => void>>;
+    play: () => Promise<void>;
+    pause: () => void;
+    load: () => void;
+    addEventListener: (type: string, fn: () => void) => void;
+    removeEventListener: (type: string, fn: () => void) => void;
+    removeAttribute: (attr: string) => void;
+    emit: (type: string) => void;
+  };
+
+  const createdSrcs: string[] = [];
+  const elementsBySrc = new Map<string, MockEl>();
+  const makeMockAudio = (src: string): MockEl => {
+    createdSrcs.push(src);
+    const el: MockEl = {
+      src,
+      loop: false,
+      preload: 'auto',
+      volume: 1,
+      currentTime: 0,
+      duration: 175,
+      paused: true,
+      ended: false,
+      listeners: new Map(),
+      play() {
+        el.paused = false;
+        return Promise.resolve();
+      },
+      pause() {
+        el.paused = true;
+      },
+      load() {},
+      addEventListener(type, fn) {
+        if (!el.listeners.has(type)) el.listeners.set(type, new Set());
+        el.listeners.get(type)!.add(fn);
+      },
+      removeEventListener(type, fn) {
+        el.listeners.get(type)?.delete(fn);
+      },
+      removeAttribute() {
+        el.src = '';
+      },
+      emit(type) {
+        for (const fn of [...(el.listeners.get(type) ?? [])]) {
+          fn();
+        }
+      },
+    };
+    elementsBySrc.set(src, el);
+    return el;
+  };
+
+  const engineAudio = new TacticalAudio(false, 0.8, 0.7, 0.6, {
+    shuffleRng: detRng,
+    audioElementFactory: makeMockAudio,
+  });
+
+  // Zero upfront 25-file preload on startup!
+  assert.equal(createdSrcs.length, 0);
+  assert.equal(engineAudio.getLoadedMusicDeckCount(), 0);
+
+  // Initial Main Menu boot starts on `M1` (Hero Theme) and loads only 1 deck
+  assert.equal(engineAudio.setOstProgram('menu'), 'M1');
+  assert.equal(engineAudio.getLoadedMusicDeckCount(), 1);
+
+  // Enter Armory (`R1`) -> Black Market (`R2`) -> Combat Stage 1 -> Combat Stage 2
+  assert.equal(engineAudio.setOstProgram('room_armory'), 'R1');
+  assert.equal(engineAudio.setOstProgram('room_black_market'), 'R2');
+
+  // Crate spin ducks `R2` to `0.25` without stopping `R2`
+  engineAudio.setCrateAudioDucking(true);
+  assert.equal(engineAudio.getMusicDuckTargetGain(), 0.25);
+  assert.equal(engineAudio.getCurrentMusicTrack(), 'R2');
+  engineAudio.setCrateAudioDucking(false);
+  assert.equal(engineAudio.getMusicDuckTargetGain(), 1.0);
+
+  const c1Track = engineAudio.setOstProgram('combat_c1')!;
+  assert.equal(OST_POOL_TRACKS.combat_c1.includes(c1Track), true);
+
+  // Escalating `C1 -> C2` automatically triggers `S5` on `stingerBus` while crossfading `musicBus`!
+  const c2Track = engineAudio.setOstProgram('combat_c2')!;
+  assert.equal(OST_POOL_TRACKS.combat_c2.includes(c2Track), true);
+  assert.equal(engineAudio.isStingerActive('S5'), true);
+  assert.equal(engineAudio.getCurrentMusicTrack(), c2Track);
+
+  // Bounded memory cache: even after visiting 5+ tracks, live cached music decks never exceed MAX_CACHED_MUSIC_ELEMENTS (4)
+  for (let step = 0; step < 30; step++) {
+    engineAudio.stepAudioEnvelopes(120);
+  }
+  assert.ok(
+    engineAudio.getLoadedMusicDeckCount() <= MAX_CACHED_MUSIC_ELEMENTS,
+    `Expected <= ${MAX_CACHED_MUSIC_ELEMENTS} cached decks, got ${engineAudio.getLoadedMusicDeckCount()}`
+  );
+
+  // Advance combat track to 63.4s, enter Pause (`R3`), and verify resume restores 63.4s without resetting!
+  engineAudio.setVirtualTrackPlaybackPositionSec(c2Track, 63.4);
+  assert.equal(engineAudio.setOstProgram('room_prep_pause'), 'R3');
+  const bookmark = engineAudio.getSuspendedCombatBookmark();
+  assert.ok(bookmark);
+  assert.equal(bookmark.trackId, c2Track);
+  assert.ok(Math.abs(bookmark.savedTimeSec - 63.4) < 1e-3);
+
+  for (let step = 0; step < 12; step++) {
+    engineAudio.stepAudioEnvelopes(100);
+  }
+  const resumedTrack = engineAudio.setOstProgram('combat_c2');
+  assert.equal(resumedTrack, c2Track);
+  assert.ok(
+    Math.abs(engineAudio.getTrackPlaybackPositionSec(c2Track) - 63.4) < 0.05,
+    `Expected paused combat track to resume at 63.4s, got ${engineAudio.getTrackPlaybackPositionSec(c2Track)}`
+  );
+
+  // `S4` Boss Warning bridges `musicBus` into `B2` underneath `S4` without stopping `musicBus`
+  engineAudio.playBossWarning({ levelId: 'lvl_5', sectorIndex: 5 });
+  assert.equal(engineAudio.isStingerActive('S4'), true);
+  assert.equal(engineAudio.getCurrentMusicTrack(), 'B2');
+  assert.equal(engineAudio.getMusicDuckTargetGain(), OST_DUCK_PROFILES.S4.targetDuckGain);
+
+  // `S2` High Score / Boss Clear Victory plays OVER `musicBus` while transitioning underneath to `M5` (Aftermath)
+  engineAudio.playVictory({ isHighScoreOrBossClear: true });
+  assert.equal(engineAudio.isStingerActive('S2'), true);
+  assert.equal(engineAudio.getCurrentMusicTrack(), 'M5');
+  assert.equal(engineAudio.getMusicDuckTargetGain(), OST_DUCK_PROFILES.S2.targetDuckGain);
+
+  // Returning to Main Menu after `M5` Aftermath picks a non-repeating `M1–M4` track (never repeating `M5` back-to-back)
+  const postRunMenuTrack = engineAudio.setOstProgram('menu');
+  assert.notEqual(postRunMenuTrack, 'M5');
+  assert.equal(OST_MENU_POOL.includes(postRunMenuTrack as never), true);
+
+  // Missing-asset graceful fallback: firing `error` on a stinger releases its duck cleanly and never crashes
+  const origWarn = console.warn;
+  let warnCount = 0;
+  console.warn = () => {
+    warnCount++;
+  };
+  try {
+    engineAudio.stopAllStingers(0);
+    engineAudio.playStinger('S1');
+    const s1El = elementsBySrc.get('/audio/S1.mp3');
+    assert.ok(s1El);
+    s1El.emit('error');
+    assert.equal(warnCount, 1);
+    assert.equal(engineAudio.isStingerActive('S1'), false);
+    assert.equal(engineAudio.getMusicDuckTargetGain(), 1.0);
+  } finally {
+    console.warn = origWarn;
+  }
+
+  engineAudio.stopAllStingers(0);
+
+  // 7. v0.18.1-alpha Changelog Highlights (`Audio`, `OST`, `Cleanup`, `Performance`)
+  assert.equal(CURRENT_VERSION, 'v0.18.1-alpha');
+  const v181 = CHANGELOG[0];
+  assert.equal(v181.version, 'v0.18.1-alpha');
+  const segs181 = v181.changes.flatMap((line) => parseChangelogHighlightSegments(line));
+  const highlighted181 = new Set(
+    segs181.filter((s) => s.tone !== 'plain').map((s) => s.text)
+  );
+  for (const kw of ['Audio', 'OST', 'Cleanup', 'Performance']) {
+    assert.equal(highlighted181.has(kw), true, `Expected changelog highlight on "${kw}"`);
   }
 });
 

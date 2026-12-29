@@ -113,6 +113,7 @@ interface ArmoryModalProps {
   ) => void;
   onReadAll?: () => void;
   onOpenManualTarget?: (target: ManualJumpTarget) => void;
+  onSubTabChange?: (subTab: ArmoryLiveSubTab) => void;
   onClose?: () => void;
 }
 
@@ -179,6 +180,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   onMarkNotificationSeen,
   onReadAll,
   onOpenManualTarget,
+  onSubTabChange,
   onClose,
 }) => {
   const notifSource = notificationSave ?? save;
@@ -211,6 +213,10 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
       setPlannedOpen(true);
     }
   }, [initialSubTab]);
+
+  useEffect(() => {
+    onSubTabChange?.(subTab);
+  }, [subTab, onSubTabChange]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {

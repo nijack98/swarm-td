@@ -4759,18 +4759,25 @@ export class SwarmEngine {
     this.waitingBetweenWaves = false;
     this.nextWaveCountdown = 0;
 
-    // Trigger pre-wave warning banner & audio cue for the final wave of every sector (1-10)
-    // so Heavy_Metal.mp3 and the warning banner sync crisply right as the final assault starts.
+    const firstBossGroup = waveDef.groups.find((g) => ENEMY_BY_ID[g.enemyType]?.isBoss);
+    const firstBossDelay = firstBossGroup ? Math.max(firstBossGroup.delay, 2.0) : 0;
+    let preEmittedFinalWaveBossWarning = false;
+
+    // Trigger pre-wave warning banner & S4->B* bridge for final wave when no delayed boss stream (>2.2s) will trigger it separately
     if (
       this.mode !== 'endless' &&
       !this.level.isTutorial &&
       waveIndex === this.level.waves.length - 1 &&
-      this.bossWarningTimer <= 0
+      this.bossWarningTimer <= 0 &&
+      (!firstBossGroup || firstBossDelay <= 2.2)
     ) {
+      preEmittedFinalWaveBossWarning = true;
       this.bossWarningName = waveDef.label || 'Final Wave';
       this.bossWarningRole = 'Final Assault — Hold the Line';
       this.bossWarningTimer = 2.2;
-      this.audio.playBossWarning();
+      this.audio.playBossWarning(
+        this.buildBossMusicMetadata(firstBossGroup?.enemyType ?? null)
+      );
     }
 
     const bal = computeWaveBalance(this.level, waveIndex, this.mode);
@@ -4805,13 +4812,30 @@ export class SwarmEngine {
         speedMult: bal.speedMult,
         killRewardMult: bal.killRewardMult,
         armorBonus: bal.armorBonus,
-        bossWarningEmitted: false,
+        bossWarningEmitted: Boolean(def?.isBoss && preEmittedFinalWaveBossWarning),
       });
       groupIdx++;
     }
 
     this.currentWaveTotalEnemies = Math.max(1, addedCount + prevRemaining + prevAlive);
     this.currentWaveProgressPeak = 0;
+  }
+
+  private buildBossMusicMetadata(bossArchetype?: string | null) {
+    return {
+      levelId: this.level.id,
+      sectorIndex: this.level.isTutorial ? 0 : this.level.index + 1,
+      isTutorial: Boolean(this.level.isTutorial),
+      mode: this.mode,
+      wave: this.currentWaveIdx,
+      totalWaves: this.level.waves.length,
+      isMiniBoss:
+        this.mode !== 'endless' &&
+        !this.level.isTutorial &&
+        this.currentWaveIdx > 0 &&
+        this.currentWaveIdx < this.level.waves.length,
+      bossArchetype: bossArchetype ?? null,
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -4960,7 +4984,7 @@ export class SwarmEngine {
           this.bossWarningName = sDef.name;
           this.bossWarningRole = sDef.trait;
           this.bossWarningTimer = 2.2;
-          this.audio.playBossWarning();
+          this.audio.playBossWarning(this.buildBossMusicMetadata(s.enemyType));
           this.emitHud(true);
         }
         while (s.timer <= 0 && s.remaining > 0) {
@@ -5059,6 +5083,13 @@ export class SwarmEngine {
       if (hasMoreWaves && !this.waitingBetweenWaves) {
         this.waitingBetweenWaves = true;
         this.currentWaveProgressPeak = 1;
+        if (
+          !this.level.isTutorial &&
+          (this.currentWaveIdx % 3 === 0 ||
+            (this.mode === 'endless' && this.currentWaveIdx % 5 === 0))
+        ) {
+          this.audio.playWaveClearStinger({ isMilestone: true });
+        }
         if (this.level.isTutorial) {
           this.callWaveCooldown = 0;
         }
@@ -10398,10 +10429,6 @@ export class SwarmEngine {
           )
         : 0;
 
-    if (victory) {
-      this.audio.playVictory();
-    }
-
     const finalBiomass = Math.round(this.biomassEarned) + victoryBiomassBonus;
     this.biomassEarned = finalBiomass;
 
@@ -10418,6 +10445,13 @@ export class SwarmEngine {
       peakSwarm: this.peakSwarm,
       bossKills: this.bossKillsThisRun,
     });
+
+    if (victory) {
+      this.audio.playVictory({
+        isHighScoreOrBossClear:
+          res.isPersonalBest || (!this.level.isTutorial && this.bossKillsThisRun > 0),
+      });
+    }
 
     this.saveSnapshot = res.nextSave;
     this.modifiers = computePlayerModifiers(res.nextSave);
