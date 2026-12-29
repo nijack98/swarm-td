@@ -1019,18 +1019,170 @@ export const ENEMY_SPRITE_PACK_BY_ID: Record<
   },
 };
 
+export type EnemyLodTier = 'low' | 'high';
+
+export type EnemyLocomotionKind =
+  | 'stride'
+  | 'sprint'
+  | 'heavy'
+  | 'hover'
+  | 'burrow'
+  | 'walker';
+
+export interface EnemyStatusSnapshot {
+  /** Clamped 0..1 burn intensity (Pyro / incendiary DoT). */
+  burn: number;
+  /** Clamped 0..1 cryo chill/freeze intensity. */
+  cryo: number;
+  /** Clamped 0..1 corrosive acid dissolve intensity. */
+  acid: number;
+  /** Clamped 0..1 armor shred intensity. */
+  shred: number;
+  /** Clamped 0..1 stun / EMP shock intensity. */
+  stun: number;
+  /** True while EMP Disruptor has silenced enemy abilities/auras. */
+  empSilenced: boolean;
+  /** True while boosted by Breach Commander rally aura. */
+  rallied: boolean;
+  /** True while marked/vulnerable for bonus damage. */
+  marked: boolean;
+  /** True while Tunnel Burrower is submerged underground. */
+  burrowed: boolean;
+  /** Clamped 0..1 active bio-shield / energy barrier fill ratio. */
+  shieldRatio: number;
+}
+
+export interface EnemyRenderState {
+  enemyId: EnemyArchetype;
+  code: number;
+  isBoss: boolean;
+  isMinion: boolean;
+  locomotion: EnemyLocomotionKind;
+  radius: number;
+  /** Facing angle in radians along current velocity vector. */
+  heading: number;
+  /** Continuous travel-locked stride / tread / hover phase. */
+  stridePhase: number;
+  scale: number;
+  /** Clamped 0..1 current health ratio. */
+  hpRatio: number;
+  /** Clamped 0..1 remaining effective armor integrity (drops as armor shreds). */
+  armorRatio: number;
+  /** Clamped 0..1 base armor value for plated collar/arc visibility. */
+  baseArmor: number;
+  /** Clamped 0..1 standard impact hit-flash intensity. */
+  hitFlash: number;
+  /** Clamped 0..1 heavy kinetic/rail impact flash intensity. */
+  heavyFlash: number;
+  /** Clamped 0..1 KO pop progress (> 0 only during brief death pop frames). */
+  koProgress: number;
+  statuses: EnemyStatusSnapshot;
+  lod: EnemyLodTier;
+  seed: number;
+  time: number;
+  dt: number;
+  themeIsLight: boolean;
+  packPalette: EnemySpritePackDef;
+  colourSet: ColourSetPalette;
+  effectSet: EffectSet;
+  canvasTheme: CanvasThemePalette & ResolvedCanvasThemeTokens;
+}
+
+export interface EnemySpritePack {
+  id: string;
+  label: string;
+  version: string;
+  renderType: 'procedural' | 'atlas';
+  atlasMeta?: {
+    image?: CanvasImageSource | null;
+    imageUrl?: string;
+    tileSize?: number;
+    frames?: Record<string, AtlasFrameRect>;
+  };
+  /**
+   * Builds the world-aligned (unrotated) grounded top-left -> bottom-right
+   * soft contact shadow & boss/elite presence halo on an offscreen stamp canvas.
+   */
+  buildStaticShadowStamp: (
+    ctx: CanvasRenderingContext2D,
+    state: Pick<
+      EnemyRenderState,
+      | 'enemyId'
+      | 'isBoss'
+      | 'isMinion'
+      | 'radius'
+      | 'themeIsLight'
+      | 'packPalette'
+      | 'colourSet'
+      | 'canvasTheme'
+    >
+  ) => void;
+  /**
+   * Builds the static 2.5D layered chassis/carapace stamp (oriented along +X)
+   * cached offscreen per (spritePackId, enemyId, themeId, colourSetId, dprBucket).
+   */
+  buildStaticChassisStamp: (
+    ctx: CanvasRenderingContext2D,
+    state: Pick<
+      EnemyRenderState,
+      | 'enemyId'
+      | 'code'
+      | 'isBoss'
+      | 'isMinion'
+      | 'radius'
+      | 'themeIsLight'
+      | 'packPalette'
+      | 'colourSet'
+      | 'canvasTheme'
+    >
+  ) => void;
+  /**
+   * Draws the rotated chassis stamp + articulated moving limbs/pauldrons/rotors/augers,
+   * world-space top-left bevel specular glint, and pulsing weakpoint/boss cores.
+   */
+  drawDynamicEnemy: (
+    ctx: CanvasRenderingContext2D,
+    state: EnemyRenderState,
+    chassisStamp: HTMLCanvasElement | null,
+    chassisHalfSpan: number
+  ) => void;
+  /**
+   * Draws integrated armor-crack collars, energy shields, cryo frost facets,
+   * corrosive acid bubbles, burn ember glints, stun/EMP arcs, and grounded hit-flashes.
+   */
+  drawStatusOverlay: (
+    ctx: CanvasRenderingContext2D,
+    state: EnemyRenderState
+  ) => void;
+  /**
+   * Draws brief KO rupture flash / core collapse during death pop frames.
+   */
+  drawDeathOverlay: (
+    ctx: CanvasRenderingContext2D,
+    state: EnemyRenderState
+  ) => void;
+}
+
+const customEnemyPackIds = new Set<string>(['default', 'cyber-swarm']);
+
+export function markEnemySpritePackIdRegistered(id: string): void {
+  if (id && typeof id === 'string') {
+    customEnemyPackIds.add(id);
+  }
+}
+
 export const ENEMY_SPRITE_PACKS: readonly EnemySpritePackDef[] = [
   ENEMY_SPRITE_PACK_BY_ID.default,
   ENEMY_SPRITE_PACK_BY_ID['cyber-swarm'],
 ] as const;
 
 export function isEnemySpritePackId(value: unknown): value is EnemySpritePackId {
-  return value === 'default' || value === 'cyber-swarm';
+  return typeof value === 'string' && customEnemyPackIds.has(value);
 }
 
 export function getEnemySpritePack(value: unknown): EnemySpritePackDef {
-  return isEnemySpritePackId(value)
-    ? ENEMY_SPRITE_PACK_BY_ID[value]
+  return value === 'cyber-swarm'
+    ? ENEMY_SPRITE_PACK_BY_ID['cyber-swarm']
     : ENEMY_SPRITE_PACK_BY_ID.default;
 }
 

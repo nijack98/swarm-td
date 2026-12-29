@@ -2897,14 +2897,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.17.2-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.17.2-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.17.3-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.17.3-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 85);
+  assert.equal(CHANGELOG.length, 86);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.17.3-alpha',
       'v0.17.2-alpha',
       'v0.17.1-alpha',
       'v0.17.0-alpha',
@@ -10825,10 +10826,9 @@ test('v0.17.2-alpha Smooth 60 FPS Crate Reel, Clamped Roulette Slowdown & Fades,
     assert.equal(f.highScoreChordJustFired, false);
   }
 
-  // 6. v0.17.2-alpha Version Bump & Blue Changelog Highlights (`Supply Crates`, `UI`, `Audio`, `Performance`)
-  assert.equal(changelogMod.CURRENT_VERSION, 'v0.17.2-alpha');
-  const v172 = changelogMod.CHANGELOG[0];
-  assert.equal(v172.version, 'v0.17.2-alpha');
+  // 6. v0.17.2-alpha Changelog Highlights (`Supply Crates`, `UI`, `Audio`, `Performance`)
+  const v172 = changelogMod.CHANGELOG.find((e) => e.version === 'v0.17.2-alpha');
+  assert.ok(v172, 'Expected v0.17.2-alpha changelog entry');
   const segs172 = v172.changes.flatMap((line) =>
     changelogMod.parseChangelogHighlightSegments(line)
   );
@@ -10844,6 +10844,411 @@ test('v0.17.2-alpha Smooth 60 FPS Crate Reel, Clamped Roulette Slowdown & Fades,
     assert.equal(blueWords172.has(kw), true, `Missing blue highlight for "${kw}"`);
   }
 });
+
+test('v0.17.3-alpha Pass 2 Visual Overhaul: Pluggable EnemySpritePack, 2.5D Enemy/Boss Rigs, Stamp Cache, Crowd LOD, Status Clamping & Capped Death Pools', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const cosmeticsMod = await import('../config/cosmetics');
+  const enemiesMod = await import('../config/enemies');
+  const themesMod = await import('../config/themes');
+  const changelogMod = await import('../config/changelog');
+  const poolsMod = await import('./pools');
+  const progressionMod = await import('./progression');
+  const enemyRendererMod = await import('./enemyRenderer');
+
+  const root = path.resolve(process.cwd());
+
+  // 1. Zero per-frame ctx.shadowBlur across enemyRenderer.ts and SwarmEngine.ts
+  for (const rel of ['src/engine/enemyRenderer.ts', 'src/engine/SwarmEngine.ts']) {
+    const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.equal(
+      /\.\s*shadowBlur\s*=/.test(src),
+      false,
+      `${rel} must never use per-frame ctx.shadowBlur`
+    );
+  }
+
+  // Roster guardrail: exact 15 live enemy & boss archetypes (no premature v0.18.0 bosses)
+  assert.equal(enemiesMod.ENEMY_DEFS.length, 15);
+  assert.equal(enemiesMod.BOSS_ARCHETYPES.length, 3);
+
+  // 2. Pluggable EnemySpritePack Registry, Safe Fallback & Atlas Pack Helper
+  assert.equal(
+    enemyRendererMod.getRegisteredEnemySpritePack('default').renderType,
+    'procedural'
+  );
+  assert.equal(
+    enemyRendererMod.getRegisteredEnemySpritePack('cyber-swarm').id,
+    'cyber-swarm'
+  );
+  assert.equal(
+    enemyRendererMod.getRegisteredEnemySpritePack('non-existent-enemy-pack').id,
+    'default'
+  );
+
+  let atlasDraws = 0;
+  const fakeEnemyAtlas = { width: 256, height: 256 } as unknown as CanvasImageSource;
+  const customAtlasEnemyPack = enemyRendererMod.createAtlasEnemySpritePack({
+    id: 'test-enemy-atlas-v1',
+    label: 'Test Enemy Atlas Pack',
+    version: '1.0.0',
+    atlasMeta: {
+      image: fakeEnemyAtlas,
+      frames: {
+        'shambler:shadow': { x: 0, y: 0, w: 32, h: 32 },
+        'shambler:body': { x: 32, y: 0, w: 32, h: 32 },
+        'shambler:walk:1': { x: 64, y: 0, w: 32, h: 32 },
+      },
+    },
+  });
+  assert.equal(customAtlasEnemyPack.renderType, 'atlas');
+  enemyRendererMod.registerEnemySpritePack(customAtlasEnemyPack);
+  assert.equal(
+    enemyRendererMod.getRegisteredEnemySpritePack('test-enemy-atlas-v1').id,
+    'test-enemy-atlas-v1'
+  );
+  assert.equal(cosmeticsMod.isEnemySpritePackId('test-enemy-atlas-v1'), true);
+
+  // 3. Cache-Key Invalidation with themeId, spritePackId, enemyId, colourSetId & dprBucket + Bounded LRU
+  const kDaylight = enemyRendererMod.buildEnemyStampCacheKey({
+    spritePackId: 'default',
+    enemyId: 'armored_brute',
+    layer: 'chassis',
+    themeId: 'daylight',
+    colourSetId: 'theme-adaptive',
+    dprBucket: 2,
+  });
+  const kDark = enemyRendererMod.buildEnemyStampCacheKey({
+    spritePackId: 'default',
+    enemyId: 'armored_brute',
+    layer: 'chassis',
+    themeId: 'tactical-dark',
+    colourSetId: 'theme-adaptive',
+    dprBucket: 2,
+  });
+  const kCyber = enemyRendererMod.buildEnemyStampCacheKey({
+    spritePackId: 'cyber-swarm',
+    enemyId: 'armored_brute',
+    layer: 'chassis',
+    themeId: 'daylight',
+    colourSetId: 'theme-adaptive',
+    dprBucket: 2,
+  });
+  const kDpr1 = enemyRendererMod.buildEnemyStampCacheKey({
+    spritePackId: 'default',
+    enemyId: 'armored_brute',
+    layer: 'chassis',
+    themeId: 'daylight',
+    colourSetId: 'theme-adaptive',
+    dprBucket: 1,
+  });
+  assert.notEqual(kDaylight, kDark, 'Enemy stamp cache key must vary with themeId');
+  assert.notEqual(kDaylight, kCyber, 'Enemy stamp cache key must vary with spritePackId');
+  assert.notEqual(kDaylight, kDpr1, 'Enemy stamp cache key must vary with dprBucket');
+
+  // 4. Zoom & Crowd LOD Threshold Switching
+  assert.equal(
+    enemyRendererMod.computeEnemyLodTier({
+      isBoss: false,
+      radius: 5.2,
+      cameraZoom: 1.0,
+      activeEnemyCount: 20,
+    }),
+    'high'
+  );
+  assert.equal(
+    enemyRendererMod.computeEnemyLodTier({
+      isBoss: false,
+      radius: 5.2,
+      cameraZoom: 1.0,
+      activeEnemyCount: 75,
+    }),
+    'low',
+    'Dense 75-enemy crowd must switch standard swarmers to low LOD'
+  );
+  assert.equal(
+    enemyRendererMod.computeEnemyLodTier({
+      isBoss: false,
+      radius: 5.2,
+      cameraZoom: 0.7,
+      activeEnemyCount: 10,
+    }),
+    'low',
+    'Zoomed-out camera must switch standard swarmers to low LOD'
+  );
+  assert.equal(
+    enemyRendererMod.computeEnemyLodTier({
+      isBoss: false,
+      radius: 9.2,
+      cameraZoom: 1.0,
+      activeEnemyCount: 70,
+    }),
+    'high',
+    'Heavy brutes retain high LOD at 70 crowd while < 85 specialist threshold'
+  );
+  assert.equal(
+    enemyRendererMod.computeEnemyLodTier({
+      isBoss: false,
+      radius: 9.2,
+      cameraZoom: 1.0,
+      activeEnemyCount: 95,
+    }),
+    'low'
+  );
+  assert.equal(
+    enemyRendererMod.computeEnemyLodTier({
+      isBoss: true,
+      radius: 15.5,
+      cameraZoom: 0.85,
+      activeEnemyCount: 120,
+    }),
+    'high',
+    'Bosses retain articulated high LOD inside 120-enemy dense swarms'
+  );
+
+  // 5. Status Visual Clamping & Armor Integrity Degradation
+  const clamped = enemyRendererMod.clampEnemyStatusSnapshot({
+    burnTimer: 999,
+    slowTimer: 4,
+    slowFactor: 2.5,
+    acidTimer: -5,
+    shredTimer: 3,
+    shredAmount: Number.NaN,
+    stunTimer: 2,
+    empSilenceTimer: 1.5,
+    rallyTimer: 1,
+    markTimer: 1,
+    burrowed: 1,
+    bioShieldHp: 900,
+    bioShieldMaxHp: 650,
+  });
+  assert.ok(clamped.burn >= 0 && clamped.burn <= 1);
+  assert.equal(clamped.cryo, 1);
+  assert.equal(clamped.acid, 0);
+  assert.ok(clamped.shred >= 0 && clamped.shred <= 1);
+  assert.equal(clamped.stun, 1);
+  assert.equal(clamped.empSilenced, true);
+  assert.equal(clamped.rallied, true);
+  assert.equal(clamped.marked, true);
+  assert.equal(clamped.burrowed, true);
+  assert.equal(clamped.shieldRatio, 1);
+
+  assert.equal(enemyRendererMod.computeEnemyArmorIntegrity(0.4, 0), 1);
+  assert.ok(
+    Math.abs(enemyRendererMod.computeEnemyArmorIntegrity(0.4, 0.2) - 0.5) < 1e-6
+  );
+  assert.equal(enemyRendererMod.computeEnemyArmorIntegrity(0.4, 0.9), 0);
+  assert.equal(enemyRendererMod.computeEnemyArmorIntegrity(0, 0.3), 0);
+
+  // 6. Render All 15 Live Enemies & Bosses Across Light/Dark/Cosmetics Themes, LODs & Batched Pool
+  const makeMockCtx = () =>
+    ({
+      save() {},
+      restore() {},
+      translate() {},
+      rotate() {},
+      scale() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      quadraticCurveTo() {},
+      arc() {},
+      rect() {},
+      fill() {},
+      stroke() {},
+      fillRect() {},
+      strokeRect() {},
+      setLineDash() {},
+      drawImage(img: unknown) {
+        if (img === fakeEnemyAtlas) atlasDraws += 1;
+      },
+      createRadialGradient() {
+        return { addColorStop() {} };
+      },
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineJoin: 'round',
+      lineCap: 'round',
+      globalAlpha: 1,
+    }) as unknown as CanvasRenderingContext2D;
+
+  const prevDoc = (globalThis as { document?: unknown }).document;
+  try {
+    (globalThis as { document?: unknown }).document = {
+      documentElement: { dataset: { theme: 'daylight' } },
+      createElement(tag: string) {
+        if (tag === 'canvas') {
+          return {
+            width: 64,
+            height: 64,
+            getContext: () => makeMockCtx(),
+          };
+        }
+        return {};
+      },
+    };
+
+    enemyRendererMod.clearEnemyStampCache();
+    const ctx = makeMockCtx();
+
+    // Test Atlas pack blitting
+    enemyRendererMod.renderEnemyUnit(ctx, {
+      x: 40,
+      y: 40,
+      enemyId: 'shambler',
+      heading: 0.4,
+      stridePhase: 1.2,
+      visualTime: 1.0,
+      enemyPackId: 'test-enemy-atlas-v1',
+      themeId: 'daylight',
+    });
+    assert.ok(atlasDraws >= 1, 'Atlas EnemySpritePack must blit authored atlas frames');
+
+    // Render every live enemy & boss across 4 themes and both LODs + Verify bounded 192-entry cache cap
+    for (const themeId of ['daylight', 'tactical-dark', 'amber-crt', 'crimson-forge'] as const) {
+      for (const packId of ['default', 'cyber-swarm'] as const) {
+        for (const def of enemiesMod.ENEMY_DEFS) {
+          for (const lod of ['low', 'high'] as const) {
+            enemyRendererMod.renderEnemyUnit(ctx, {
+              x: 100,
+              y: 100,
+              enemyId: def.id,
+              heading: 0.75,
+              stridePhase: 2.1,
+              hpRatio: 0.62,
+              baseArmor: def.armor,
+              armorRatio: 0.5,
+              hitFlash: 0.4,
+              visualTime: 2.5,
+              lod,
+              themeId,
+              enemyPackId: packId,
+              statuses: {
+                burn: 0.7,
+                cryo: 0.6,
+                acid: 0.8,
+                shred: 0.65,
+                stun: 0.5,
+                empSilenced: def.id === 'signal_jammer',
+                burrowed: def.id === 'tunnel_burrower' && lod === 'low',
+                shieldRatio: def.isBoss || def.id === 'siphon_leech' ? 0.8 : 0,
+              },
+            });
+          }
+        }
+      }
+    }
+    const cacheStats = enemyRendererMod.getEnemyStampCacheStats();
+    assert.ok(cacheStats.size > 0);
+    assert.ok(
+      cacheStats.size <= enemyRendererMod.MAX_ENEMY_STAMP_CACHE_ENTRIES,
+      `Enemy stamp cache (${cacheStats.size}) must stay within ${enemyRendererMod.MAX_ENEMY_STAMP_CACHE_ENTRIES} LRU cap`
+    );
+
+    // Batched zero-GC SoA pool rendering smoke check (90 mixed swarm + 3 bosses)
+    const testPool = new poolsMod.EnemyPool(256);
+    for (let i = 0; i < 90; i++) {
+      const idx = testPool.allocate();
+      const def = enemiesMod.ENEMY_BY_CODE[i % enemiesMod.ENEMY_BY_CODE.length];
+      testPool.type[idx] = def.code;
+      testPool.isBoss[idx] = def.isBoss ? 1 : 0;
+      testPool.x[idx] = 40 + (i % 12) * 18;
+      testPool.y[idx] = 40 + Math.floor(i / 12) * 18;
+      testPool.angle[idx] = 0.3;
+      testPool.radius[idx] = def.radius;
+      testPool.hp[idx] = def.hp * 0.7;
+      testPool.maxHp[idx] = def.hp;
+      testPool.armor[idx] = def.armor;
+      testPool.stridePhase[idx] = i * 0.4;
+      if (i % 3 === 0) testPool.acidTimer[idx] = 2.0;
+      if (i % 4 === 0) {
+        testPool.slowTimer[idx] = 2.0;
+        testPool.slowFactor[idx] = 0.4;
+      }
+    }
+    enemyRendererMod.renderEnemyPool25D(ctx, {
+      pool: testPool,
+      cameraZoom: 1,
+      dpr: 2,
+      visualTime: 3.2,
+      dt: 0.016,
+      themeId: 'daylight',
+      themeIsLight: true,
+      canvasTheme: themesMod.resolveLiveCanvasThemePalette('daylight'),
+      enemyPackId: 'default',
+      packPalette: cosmeticsMod.getEnemySpritePack('default'),
+      colourSetId: 'theme-adaptive',
+      effectSet: cosmeticsMod.getEffectSet('default'),
+    });
+  } finally {
+    if (prevDoc === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  }
+
+  // 7. Strictly Capped Death Particle Pools (Zero Pool Overflow Across 600 Consecutive Kills)
+  const pPool = new poolsMod.ParticlePool();
+  for (let i = 0; i < 600; i++) {
+    const def = enemiesMod.ENEMY_DEFS[i % enemiesMod.ENEMY_DEFS.length];
+    enemyRendererMod.spawnEnemyDeathBurst(pPool, {
+      enemyId: def.id,
+      isBoss: Boolean(def.isBoss),
+      x: 120,
+      y: 140,
+      seed: i * 17,
+      aliveEnemyCount: 125,
+      enemyPackId: i % 2 === 0 ? 'default' : 'cyber-swarm',
+    });
+  }
+  assert.ok(
+    pPool.countActiveByKind(poolsMod.PARTICLE_CHIP) <= poolsMod.PARTICLE_CHIP_CAP,
+    'Death fragments must never exceed PARTICLE_CHIP_CAP'
+  );
+  assert.ok(
+    pPool.countActiveByKind(poolsMod.PARTICLE_SPARK) <=
+      poolsMod.PARTICLE_KIND_CAPS[poolsMod.PARTICLE_SPARK],
+    'Death sparks must never exceed PARTICLE_SPARK cap'
+  );
+  assert.ok(pPool.activeCount <= pPool.capacity);
+
+  // 8. SF1: Save Code Backwards & Round-Trip Compatibility with Equipped Enemy Pack / ColourSet
+  const baseSave = progressionMod.createDefaultSave();
+  const saveWithEnemyCosmetics = progressionMod.updateCosmeticsInSave(baseSave, {
+    turretPack: 'carbon-ops',
+    colourSet: 'crimson-siege',
+    effectPack: 'plasma-cyan',
+    enemyPack: 'cyber-swarm',
+  });
+  const sf1 = progressionMod.exportSaveCode(saveWithEnemyCosmetics);
+  assert.ok(sf1.startsWith('SF1:'));
+  const imported = progressionMod.importSaveCode(sf1);
+  assert.equal(imported.ok, true);
+  if (imported.ok) {
+    assert.equal(imported.save.cosmetics?.enemyPack, 'cyber-swarm');
+    assert.equal(imported.save.cosmetics?.colourSet, 'crimson-siege');
+    assert.equal(imported.save.cosmetics?.effectPack, 'plasma-cyan');
+    assert.equal(imported.save.cosmetics?.turretPack, 'carbon-ops');
+  }
+
+  // 9. Version & Changelog Verification (`v0.17.3-alpha`: `Enemies`, `Graphics`, `Themes`, `Performance`)
+  assert.equal(changelogMod.CURRENT_VERSION, 'v0.17.3-alpha');
+  const v173 = changelogMod.CHANGELOG[0];
+  assert.equal(v173.version, 'v0.17.3-alpha');
+  const segs173 = v173.changes.flatMap((line) =>
+    changelogMod.parseChangelogHighlightSegments(line)
+  );
+  const highlighted173 = new Set(
+    segs173.filter((s) => s.tone !== 'plain').map((s) => s.text)
+  );
+  for (const kw of ['Enemies', 'Graphics', 'Themes', 'Performance']) {
+    assert.equal(highlighted173.has(kw), true, `Expected highlight on "${kw}"`);
+  }
+});
+
 
 
 

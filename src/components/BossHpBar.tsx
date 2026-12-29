@@ -79,16 +79,16 @@ export const BossHpBar: React.FC<BossHpBarProps> = ({
         {/* HP Track */}
         <div className="h-2.5 w-full rounded bg-[var(--sf-surface-3)] border border-[var(--sf-border)] overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-[width] duration-100"
+            className="h-full bg-[var(--sf-danger-text)] transition-[width] duration-100"
             style={{ width: `${hpPct}%` }}
           />
         </div>
 
         {/* Dedicated Secondary Bio-Shield Bar (when active) */}
         {shieldPct > 0 && (
-          <div className="mt-1 h-1.5 w-full rounded bg-[var(--sf-surface-3)] border border-lime-500/45 overflow-hidden">
+          <div className="mt-1 h-1.5 w-full rounded bg-[var(--sf-surface-3)] border border-[var(--sf-success-border)] overflow-hidden">
             <div
-              className="h-full bg-lime-500 transition-[width] duration-100"
+              className="h-full bg-[var(--sf-bio-text)] transition-[width] duration-100"
               style={{ width: `${shieldPct}%` }}
             />
           </div>
@@ -108,7 +108,7 @@ export const BossHpBar: React.FC<BossHpBarProps> = ({
               </span>
             )}
             {boss.shredded && (
-              <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/45 text-violet-500">
+              <span className="px-1.5 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border-strong)] text-[var(--sf-admin-text)]">
                 SHRED
               </span>
             )}

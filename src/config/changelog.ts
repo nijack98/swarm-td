@@ -32,7 +32,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.17.2-alpha';
+export const CURRENT_VERSION = 'v0.17.3-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -452,6 +452,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.17.3-alpha',
+    stage: 'Alpha',
+    title: 'Visual & Effects Overhaul Pass 2 — Articulated 2.5D Enemies, Bosses, Status FX & Crowd LOD',
+    type: 'Update',
+    changes: [
+      'Enemies: Rebuilt all 15 live enemy and Boss archetypes in articulated 2.5D with stride, hover, and walker motion.',
+      'Graphics: Added cracked armor collars, frost facets, acid bubbles, burn glints, EMP sparks, and capped death bursts.',
+      'Themes: Matched enemy outlines, directional contact shadows, and HP/armor bars across all 12 Light and Dark Themes.',
+      'Performance: Cached offscreen 2.5D enemy stamps with automatic crowd/zoom LOD to keep dense swarms at 60 FPS.',
+    ],
+  },
   {
     version: 'v0.17.2-alpha',
     stage: 'Alpha',

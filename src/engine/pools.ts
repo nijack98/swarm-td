@@ -109,6 +109,8 @@ export class EnemyPool {
   readonly radius: Float32Array;
   readonly seed: Uint16Array;
   readonly squadBias: Uint8Array;
+  /** Visual-only travel-locked stride/tread phase (zero combat impact). */
+  readonly stridePhase: Float32Array;
 
   readonly activeList: Int32Array;
   private readonly posInActive: Int32Array;
@@ -175,6 +177,7 @@ export class EnemyPool {
     this.radius = new Float32Array(capacity);
     this.seed = new Uint16Array(capacity);
     this.squadBias = new Uint8Array(capacity);
+    this.stridePhase = new Float32Array(capacity);
 
     this.activeList = new Int32Array(capacity);
     this.posInActive = new Int32Array(capacity);
@@ -229,6 +232,7 @@ export class EnemyPool {
     this.empSilenceTimer[idx] = 0;
     this.reactiveHitCap[idx] = 0;
     this.squadBias[idx] = 0;
+    this.stridePhase[idx] = 0;
     this.posInActive[idx] = this.activeCount;
     this.activeList[this.activeCount++] = idx;
     this.aliveCount++;

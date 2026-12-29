@@ -61,6 +61,10 @@ import {
   sanitizeEquippedCosmetics,
 } from '../config/cosmetics';
 import {
+  renderEnemyPool25D,
+  spawnEnemyDeathBurst,
+} from './enemyRenderer';
+import {
   CanvasThemePalette,
   ResolvedCanvasThemeTokens,
   ThemePalette,
@@ -5053,6 +5057,7 @@ export class SwarmEngine {
     this.enemies.edgeIdx[idx] = edgeOpt.edgeIdx;
     this.enemies.edgeForward[idx] = edgeOpt.forward ? 1 : 0;
     this.enemies.edgeProgress[idx] = 0;
+    this.enemies.stridePhase[idx] = (seed & 255) * 0.0246;
     this.enemies.laneOffset[idx] = laneJitter;
     this.enemies.x[idx] = sx + edge.nx * laneJitter;
     this.enemies.y[idx] = sy + edge.ny * laneJitter;
@@ -5135,6 +5140,7 @@ export class SwarmEngine {
     pool.edgeIdx[idx] = eIdx;
     pool.edgeForward[idx] = forward ? 1 : 0;
     pool.edgeProgress[idx] = prog;
+    pool.stridePhase[idx] = (seed & 255) * 0.0246;
     pool.laneOffset[idx] = laneJitter;
     pool.x[idx] = wx;
     pool.y[idx] = wy;
@@ -5416,7 +5422,9 @@ export class SwarmEngine {
       let eIdx = pool.edgeIdx[idx];
       let edge = edges[eIdx];
       let forward = pool.edgeForward[idx] === 1;
-      let prog = pool.edgeProgress[idx] + speed * dt;
+      const stepDist = speed * dt;
+      pool.stridePhase[idx] += stepDist * 0.24;
+      let prog = pool.edgeProgress[idx] + stepDist;
       let reachedBase = false;
 
       let hops = 0;
@@ -7824,21 +7832,15 @@ export class SwarmEngine {
         }
       }
 
-      const burst = isBoss ? 10 : isHeavy ? 4 : 2 + (eIdx & 1);
-      for (let i = 0; i < burst; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const spd = 42 + Math.random() * (isBoss ? 135 : 68);
-        this.particles.spawn(
-          PARTICLE_SPARK,
-          ex,
-          ey,
-          Math.cos(a) * spd,
-          Math.sin(a) * spd,
-          0.2 + Math.random() * 0.12,
-          isBoss ? 3.8 : 2.2,
-          isBoss && i % 2 === 0 ? 0 : 2
-        );
-      }
+      spawnEnemyDeathBurst(this.particles, {
+        enemyId: ENEMY_BY_CODE[code]?.id ?? 'shambler',
+        isBoss,
+        x: ex,
+        y: ey,
+        seed: pool.seed[eIdx],
+        aliveEnemyCount: pool.aliveCount,
+        enemyPackId: this.cosmetics.enemyPack,
+      });
       if (isBoss && !this.attractMode) {
         this.hitstopTimer = 0.04;
         if (this.settings.screenShake) {
@@ -9971,599 +9973,21 @@ export class SwarmEngine {
   }
 
   private renderEnemiesBatched(ctx: CanvasRenderingContext2D): void {
-    const pool = this.enemies;
-    const count = pool.activeCount;
-    if (count === 0) return;
-
-    const pal = this.getLiveCanvasPalette();
-    const activeList = pool.activeList;
-    const types = pool.type;
-    const isBossArr = pool.isBoss;
-    const xs = pool.x;
-    const ys = pool.y;
-    const angles = pool.angle;
-    const radii = pool.radius;
-    const hitFlash = pool.hitFlash;
-    const heavyFlash = pool.heavyFlash;
-    const slowTimer = pool.slowTimer;
-    const burnTimer = pool.burnTimer;
-    const shredTimer = pool.shredTimer;
-    const stunTimer = pool.stunTimer;
-    const rallyTimer = pool.rallyTimer;
-    const bioShieldHp = pool.bioShieldHp;
-    const bioShieldMaxHp = pool.bioShieldMaxHp;
-    const koTimer = pool.koTimer;
-    const hps = pool.hp;
-    const maxHps = pool.maxHp;
-
-    const ePack = this.enemyPack;
-    const fx = this.effectPalette;
-    const seeds = pool.seed;
-    const emberPhase = this.visualTime * 6.5;
-
-    // =========================================================================
-    // PASS 1: Standard & Specialist Swarm Enemies — strictly UNDER all Bosses
-    // =========================================================================
-    for (let t = 0; t < ENEMY_BY_CODE.length; t++) {
-      if (ENEMY_BY_CODE[t].isBoss) continue;
-      ctx.fillStyle = ePack.colorsByCode[t] ?? ENEMY_BY_CODE[t].color;
-      ctx.beginPath();
-
-      for (let k = 0; k < count; k++) {
-        const idx = activeList[k];
-        if (types[idx] !== t || isBossArr[idx] === 1) continue;
-        if (koTimer[idx] > 0) continue;
-
-        const x = xs[idx];
-        const y = ys[idx];
-        const isBurrowed = pool.burrowed[idx] === 1;
-        const r = isBurrowed ? radii[idx] * 0.65 : radii[idx];
-        const a = angles[idx];
-        const cos = Math.cos(a);
-        const sin = Math.sin(a);
-
-        if (t === 0) {
-          // Shambler: compact directional triangle
-          ctx.moveTo(x + cos * r * 1.25, y + sin * r * 1.25);
-          ctx.lineTo(x - cos * r - sin * r * 0.82, y - sin * r + cos * r * 0.82);
-          ctx.lineTo(x - cos * r + sin * r * 0.82, y - sin * r - cos * r * 0.82);
-          ctx.closePath();
-        } else if (t === 1) {
-          // Sprinter: swept chevron dart
-          ctx.moveTo(x + cos * r * 1.45, y + sin * r * 1.45);
-          ctx.lineTo(x - cos * r * 0.9 - sin * r * 0.95, y - sin * r * 0.9 + cos * r * 0.95);
-          ctx.lineTo(x - cos * r * 0.3, y - sin * r * 0.3);
-          ctx.lineTo(x - cos * r * 0.9 + sin * r * 0.95, y - sin * r * 0.9 - cos * r * 0.95);
-          ctx.closePath();
-        } else if (t === 2) {
-          // Hazmat: bold CBRN diamond-pentagon
-          ctx.moveTo(x + cos * r * 1.2, y + sin * r * 1.2);
-          ctx.lineTo(x + cos * r * 0.1 - sin * r * 0.95, y + sin * r * 0.1 + cos * r * 0.95);
-          ctx.lineTo(x - cos * r * 1.05 - sin * r * 0.55, y - sin * r * 1.05 + cos * r * 0.55);
-          ctx.lineTo(x - cos * r * 1.05 + sin * r * 0.55, y - sin * r * 1.05 - cos * r * 0.55);
-          ctx.lineTo(x + cos * r * 0.1 + sin * r * 0.95, y + sin * r * 0.1 - cos * r * 0.95);
-          ctx.closePath();
-        } else if (t === 3) {
-          // Armored Brute: heavy steel hexagon
-          for (let s = 0; s < 6; s++) {
-            const sa = a + (s * Math.PI) / 3;
-            const px = x + Math.cos(sa) * r;
-            const py = y + Math.sin(sa) * r;
-            if (s === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-        } else if (t === 4) {
-          // Riot Shielder: compact armored square hull
-          ctx.moveTo(x + cos * r * 0.9 - sin * r * 0.85, y + sin * r * 0.9 + cos * r * 0.85);
-          ctx.lineTo(x - cos * r * 0.95 - sin * r * 0.72, y - sin * r * 0.95 + cos * r * 0.72);
-          ctx.lineTo(x - cos * r * 0.95 + sin * r * 0.72, y - sin * r * 0.95 - cos * r * 0.72);
-          ctx.lineTo(x + cos * r * 0.9 + sin * r * 0.85, y + sin * r * 0.9 - cos * r * 0.85);
-          ctx.closePath();
-        } else if (t === 5) {
-          // Field Medic: crisp circular silhouette
-          ctx.moveTo(x + r, y);
-          ctx.arc(x, y, r, 0, Math.PI * 2);
-        } else if (t === 9) {
-          // Signal Jammer: diamond-chevron relay hull
-          ctx.moveTo(x + cos * r * 1.15, y + sin * r * 1.15);
-          ctx.lineTo(x - sin * r * 1.05, y + cos * r * 1.05);
-          ctx.lineTo(x - cos * r * 1.15, y - sin * r * 1.15);
-          ctx.lineTo(x + sin * r * 1.05, y - cos * r * 1.05);
-          ctx.closePath();
-        } else if (t === 10) {
-          // Tunnel Burrower: pointed auger/oval (compact dirt mound when burrowed)
-          ctx.moveTo(x + cos * r * 1.35, y + sin * r * 1.35);
-          ctx.lineTo(x + cos * r * 0.1 - sin * r * 0.9, y + sin * r * 0.1 + cos * r * 0.9);
-          ctx.lineTo(x - cos * r * 1.1, y - sin * r * 1.1);
-          ctx.lineTo(x + cos * r * 0.1 + sin * r * 0.9, y + sin * r * 0.1 - cos * r * 0.9);
-          ctx.closePath();
-        } else if (t === 11) {
-          // Brood Carrier: wide bloated octagon
-          for (let s = 0; s < 8; s++) {
-            const sa = a + (s * Math.PI) / 4;
-            const rr = s % 2 === 0 ? r * 1.1 : r * 0.92;
-            const px = x + Math.cos(sa) * rr;
-            const py = y + Math.sin(sa) * rr;
-            if (s === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-        } else if (t === 12) {
-          // Siphon Leech: curved diamond-circle orb
-          ctx.moveTo(x + r, y);
-          ctx.arc(x, y, r * 0.95, 0, Math.PI * 2);
-        } else if (t === 13) {
-          // Reactive Breacher: heavy angled ERA-plated octagon
-          for (let s = 0; s < 8; s++) {
-            const sa = a + Math.PI / 8 + (s * Math.PI) / 4;
-            const px = x + Math.cos(sa) * r * 1.08;
-            const py = y + Math.sin(sa) * r * 1.08;
-            if (s === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.closePath();
-        } else if (t === 14) {
-          // Brood Mite: tiny sharp dart
-          ctx.moveTo(x + cos * r * 1.35, y + sin * r * 1.35);
-          ctx.lineTo(x - cos * r * 0.85 - sin * r * 0.85, y - sin * r * 0.85 + cos * r * 0.85);
-          ctx.lineTo(x - cos * r * 0.85 + sin * r * 0.85, y - sin * r * 0.85 - cos * r * 0.85);
-          ctx.closePath();
-        }
-      }
-      ctx.fill();
-      if (ePack.outlineStroke) {
-        ctx.strokeStyle = ePack.outlineStroke;
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
-      }
-    }
-
-    // Optional cyber visor accent dots (Synth-Infected pack)
-    if (ePack.visorAccent) {
-      ctx.fillStyle = ePack.visorAccent;
-      ctx.beginPath();
-      for (let k = 0; k < count; k++) {
-        const idx = activeList[k];
-        if (koTimer[idx] > 0 || types[idx] === 5 || isBossArr[idx] === 1) continue;
-        const a = angles[idx];
-        const vx = xs[idx] + Math.cos(a) * radii[idx] * 0.38;
-        const vy = ys[idx] + Math.sin(a) * radii[idx] * 0.38;
-        ctx.moveTo(vx + 1.4, vy);
-        ctx.arc(vx, vy, 1.4, 0, Math.PI * 2);
-      }
-      ctx.fill();
-    }
-
-    // Riot Shielder front ballistic shield arc
-    ctx.strokeStyle = ePack.shieldArcColor;
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (types[idx] !== 4 || koTimer[idx] > 0) continue;
-      const a = angles[idx];
-      const sr = radii[idx] * 1.18;
-      ctx.moveTo(xs[idx] + Math.cos(a - 0.85) * sr, ys[idx] + Math.sin(a - 0.85) * sr);
-      ctx.arc(xs[idx], ys[idx], sr, a - 0.85, a + 0.85);
-    }
-    ctx.stroke();
-
-    // Field Medic crisp white medical cross
-    ctx.strokeStyle = ePack.medicCrossColor;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (types[idx] !== 5 || koTimer[idx] > 0) continue;
-      const cr = radii[idx] * 0.56;
-      ctx.moveTo(xs[idx] - cr, ys[idx]);
-      ctx.lineTo(xs[idx] + cr, ys[idx]);
-      ctx.moveTo(xs[idx], ys[idx] - cr);
-      ctx.lineTo(xs[idx], ys[idx] + cr);
-    }
-    ctx.stroke();
-
-    // Hazmat dark biohazard center dot
-    ctx.fillStyle = ePack.hazmatCoreFill;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (types[idx] !== 2 || koTimer[idx] > 0) continue;
-      const dr = Math.max(2, radii[idx] * 0.36);
-      ctx.moveTo(xs[idx] + dr, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], dr, 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    // Armored Brute inner armor rim
-    ctx.strokeStyle = ePack.armorRimColor;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (koTimer[idx] > 0 || types[idx] !== 3) continue;
-      const ir = radii[idx] * 0.54;
-      ctx.moveTo(xs[idx] + ir, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], ir, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-
-    // Non-boss KO pop
-    ctx.fillStyle = this.effectSet.muzzleFlash.coreColor;
-    ctx.globalAlpha = 0.86;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (koTimer[idx] <= 0 || isBossArr[idx] === 1) continue;
-      const r = radii[idx] * (0.4 + koTimer[idx] * 3.5);
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], Math.max(1.5, r), 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    // Non-boss hit flash
-    ctx.globalAlpha = 0.28;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (hitFlash[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
-      const r = radii[idx] * 0.86;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], Math.max(1.5, r), 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    ctx.strokeStyle = this.effectSet.muzzleFlash.coreColor;
-    ctx.globalAlpha = 0.78;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (hitFlash[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
-      const r = radii[idx] + 1.1;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-
-    // Non-boss heavy hit flash
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (heavyFlash[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
-      const r = radii[idx] * 0.96;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], Math.max(2, r), 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    // Non-boss status rings
-    ctx.strokeStyle = fx.slowRingColor;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (slowTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
-      const r = radii[idx] + 2.4;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = '#fb7185';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (rallyTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
-      const r = radii[idx] + 4.2;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = fx.burnRimRgba;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (burnTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
-      const r = radii[idx] + 1.4;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-
-    ctx.fillStyle = fx.burnEmberColor;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (burnTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
-      const s = seeds[idx] * 0.017;
-      const r = radii[idx];
-      const lift1 = ((emberPhase + s) % 1) * 4.5;
-      const e1x = xs[idx] - r * 0.42 + Math.sin(emberPhase + s) * 1.8;
-      const e1y = ys[idx] - r - 1.2 - lift1;
-      ctx.moveTo(e1x + 1.4, e1y);
-      ctx.arc(e1x, e1y, 1.4, 0, Math.PI * 2);
-      const lift2 = ((emberPhase + s + 0.5) % 1) * 4.2;
-      const e2x = xs[idx] + r * 0.36 + Math.cos(emberPhase + s * 1.3) * 1.6;
-      const e2y = ys[idx] - r - 0.8 - lift2;
-      ctx.moveTo(e2x + 1.15, e2y);
-      ctx.arc(e2x, e2y, 1.15, 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    ctx.strokeStyle = fx.shredRingColor;
-    ctx.lineWidth = 1.8;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (shredTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
-      const r = radii[idx] + 2.6;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = '#fed7aa';
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (shredTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
-      const px = xs[idx] + radii[idx] * 0.58;
-      const py = ys[idx] - radii[idx] * 0.58;
-      const sz = Math.max(2.6, radii[idx] * 0.3);
-      ctx.moveTo(px, py - sz);
-      ctx.lineTo(px + sz, py);
-      ctx.lineTo(px, py + sz);
-      ctx.lineTo(px - sz, py);
-      ctx.closePath();
-    }
-    ctx.fill();
-
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (stunTimer[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] === 1) continue;
-      const sx = xs[idx];
-      const sy = ys[idx] - radii[idx] - 3.5;
-      ctx.moveTo(sx - 4.5, sy);
-      ctx.lineTo(sx + 4.5, sy);
-      ctx.moveTo(sx, sy - 3);
-      ctx.lineTo(sx, sy + 2);
-    }
-    ctx.stroke();
-
-    // Non-boss overhead health bars (theme-aware backing)
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (koTimer[idx] > 0 || isBossArr[idx] === 1 || types[idx] < 2) continue;
-      const ratio = hps[idx] / maxHps[idx];
-      if (ratio >= 0.99) continue;
-      const w = 18;
-      const h = 3.2;
-      const bx = xs[idx] - w * 0.5;
-      const by = ys[idx] - radii[idx] - 7;
-      ctx.fillStyle = pal.uiSurface;
-      ctx.fillRect(bx, by, w, h);
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(bx, by, w * Math.max(0, Math.min(1, ratio)), h);
-    }
-
-    // =========================================================================
-    // PASS 2: BOSS TOP Z-LAYER — always drawn ABOVE all swarm units & bars
-    // =========================================================================
-    let hasLiveBoss = false;
-    for (let k = 0; k < count; k++) {
-      if (isBossArr[activeList[k]] === 1) {
-        hasLiveBoss = true;
-        break;
-      }
-    }
-    if (!hasLiveBoss) return;
-
-    const traceBossPolygon = (t: number, x: number, y: number, r: number, a: number) => {
-      if (t === 6) {
-        for (let s = 0; s < 8; s++) {
-          const sa = a + (s * Math.PI) / 4;
-          const px = x + Math.cos(sa) * r;
-          const py = y + Math.sin(sa) * r;
-          if (s === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-      } else if (t === 7) {
-        for (let s = 0; s < 10; s++) {
-          const sa = a + (s * Math.PI) / 5;
-          const rad = s % 2 === 0 ? r * 1.12 : r * 0.72;
-          const px = x + Math.cos(sa) * rad;
-          const py = y + Math.sin(sa) * rad;
-          if (s === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-      } else {
-        for (let s = 0; s < 6; s++) {
-          const sa = a + (s * Math.PI) / 3;
-          const rad = s % 3 === 0 ? r * 1.12 : r * 0.98;
-          const px = x + Math.cos(sa) * rad;
-          const py = y + Math.sin(sa) * rad;
-          if (s === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-      }
-    };
-
-    // 2a. Ground contrast shadow halo so bosses separate cleanly from dense swarms on all themes
-    ctx.fillStyle = pal.tallObsShadow;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
-      const hr = radii[idx] + 4.5;
-      ctx.moveTo(xs[idx] + hr, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], hr, 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    // 2b. Double-framed high-contrast silhouette outline + body fill
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
-      const t = types[idx];
-      ctx.beginPath();
-      traceBossPolygon(t, xs[idx], ys[idx], radii[idx], angles[idx]);
-      ctx.strokeStyle = pal.tallObsStroke;
-      ctx.lineWidth = 5.2;
-      ctx.lineJoin = 'round';
-      ctx.stroke();
-      ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 2.6;
-      ctx.stroke();
-      ctx.fillStyle = ePack.colorsByCode[t] ?? ENEMY_BY_CODE[t]?.color ?? '#ef4444';
-      ctx.fill();
-    }
-
-    // 2c. Boss inner armor rim & bright tactical core
-    ctx.strokeStyle = ePack.armorRimColor;
-    ctx.lineWidth = 1.9;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
-      const ir = radii[idx] * 0.58;
-      ctx.moveTo(xs[idx] + ir, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], ir, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-
-    ctx.fillStyle = ePack.bossCoreColor;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
-      const cr = radii[idx] * 0.3;
-      ctx.moveTo(xs[idx] + cr, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], cr, 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    // 2d. Boss KO pop, hit flashes & status rings
-    ctx.fillStyle = this.effectSet.muzzleFlash.coreColor;
-    ctx.globalAlpha = 0.86;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (koTimer[idx] <= 0 || isBossArr[idx] !== 1) continue;
-      const r = radii[idx] * (0.4 + koTimer[idx] * 3.5);
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], Math.max(2, r), 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    ctx.globalAlpha = 0.28;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (hitFlash[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] !== 1) continue;
-      const r = radii[idx] * 0.86;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], Math.max(2, r), 0, Math.PI * 2);
-    }
-    ctx.fill();
-    ctx.globalAlpha = 1;
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (heavyFlash[idx] <= 0 || koTimer[idx] > 0 || isBossArr[idx] !== 1) continue;
-      const r = radii[idx] * 0.96;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], Math.max(2, r), 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    ctx.strokeStyle = '#a3e635';
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (isBossArr[idx] !== 1 || bioShieldHp[idx] <= 0 || koTimer[idx] > 0) continue;
-      const r = radii[idx] + 6.2;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = fx.slowRingColor;
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (isBossArr[idx] !== 1 || slowTimer[idx] <= 0 || koTimer[idx] > 0) continue;
-      const r = radii[idx] + 3.2;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = fx.burnRimRgba;
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (isBossArr[idx] !== 1 || burnTimer[idx] <= 0 || koTimer[idx] > 0) continue;
-      const r = radii[idx] + 2.2;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = fx.shredRingColor;
-    ctx.lineWidth = 2.0;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (isBossArr[idx] !== 1 || shredTimer[idx] <= 0 || koTimer[idx] > 0) continue;
-      const r = radii[idx] + 4.4;
-      ctx.moveTo(xs[idx] + r, ys[idx]);
-      ctx.arc(xs[idx], ys[idx], r, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // 2e. Boss overhead health & bio-shield bars
-    for (let k = 0; k < count; k++) {
-      const idx = activeList[k];
-      if (isBossArr[idx] !== 1 || koTimer[idx] > 0) continue;
-      const ratio = hps[idx] / maxHps[idx];
-      const w = 38;
-      const h = 5;
-      const bx = xs[idx] - w * 0.5;
-      const by = ys[idx] - radii[idx] - 13;
-      ctx.fillStyle = pal.uiSurface;
-      ctx.fillRect(bx - 1, by - 1, w + 2, h + 2);
-      ctx.fillStyle = '#f43f5e';
-      ctx.fillRect(bx, by, w * Math.max(0, Math.min(1, ratio)), h);
-
-      if (bioShieldHp[idx] > 0 && bioShieldMaxHp[idx] > 0) {
-        const sRatio = Math.max(0, Math.min(1, bioShieldHp[idx] / bioShieldMaxHp[idx]));
-        ctx.fillStyle = '#a3e635';
-        ctx.fillRect(bx, by - 3.5, w * sRatio, 2.4);
-      }
-    }
+    if (this.enemies.activeCount === 0) return;
+    renderEnemyPool25D(ctx, {
+      pool: this.enemies,
+      cameraZoom: this.camera.zoom,
+      dpr: this.dpr,
+      visualTime: this.visualTime,
+      dt: 0.016,
+      themeId: this.settings.theme,
+      themeIsLight: this.themePalette.isLight,
+      canvasTheme: this.getLiveCanvasPalette(),
+      enemyPackId: this.cosmetics.enemyPack,
+      packPalette: this.enemyPack,
+      colourSetId: this.cosmetics.colourSet,
+      effectSet: this.effectSet,
+    });
   }
 
   private renderProjectiles(ctx: CanvasRenderingContext2D): void {
