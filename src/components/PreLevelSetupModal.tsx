@@ -19,6 +19,7 @@ import {
 import {
   LOADOUT_TOWER_DEFS,
   MAX_LOADOUT_SLOTS,
+  canDeployLoadout,
   clearLoadoutSlot,
   getEquippedTowerIds,
   getLoadoutSlotUnlockCost,
@@ -190,7 +191,7 @@ export const PreLevelSetupModal: React.FC<PreLevelSetupModalProps> = ({
     getSharedHaptics().upgradeConfirm();
   };
 
-  const canDeploy = equippedIds.length > 0;
+  const canDeploy = canDeployLoadout(loadout, unlockedSlots, unlockedTowers);
   const upgradeTowerDef = upgradeTowerId ? TOWER_BY_ID[upgradeTowerId] : null;
   const upgradeTracks = upgradeTowerId
     ? TURRET_UPGRADES_BY_TOWER[upgradeTowerId] ?? []

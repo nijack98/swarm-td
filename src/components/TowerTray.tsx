@@ -258,7 +258,7 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
               aria-label={
                 unlocked
                   ? `Place ${tower.name} ($${cost}${hotkeyNum ? `, Hotkey ${hotkeyNum}` : ''}${tower.placementType === 'water' ? ', Water only' : tower.placementType === 'barricade' ? ', Trap Blueprint slot' : ''})`
-                  : `Classified turret locked (${tower.starUnlockCost} Stars in Armory)`
+                  : `Classified turret locked (${tower.starUnlockCost} Stars in Armoury)`
               }
               className={`relative flex flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 w-[68px] [@media(min-aspect-ratio:115/100)]:w-full min-h-[64px] transition-colors shrink-0 touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y ${
                 !unlocked

@@ -1,3 +1,5 @@
+import { ROADMAP_JOURNEY_NODES } from '../data/roadmap';
+
 export type ChangelogStage = 'Alpha';
 
 export type ChangelogType = 'Major' | 'Update' | 'Fix';
@@ -32,7 +34,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.2-alpha';
+export const CURRENT_VERSION = 'v0.18.3-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -50,141 +52,21 @@ export const ROADMAP_STATUS_LABELS: Record<RoadmapStatus, string> = {
 };
 
 /**
- * Data-driven roadmap synced directly to live Swarmfront status on `test`.
+ * Legacy grouped roadmap adapter derived 100% from `src/data/roadmap.ts` (single source of truth).
  */
-export const ROADMAP: RoadmapMilestone[] = [
-  // Done / Live on `test`
-  {
-    id: 'core-10-turret-roster',
-    title: 'Core 10-Turret Roster',
-    description:
-      'Vulcan, Pyro, Gunboat, Mortar, Railgun, Cryo, Tesla, Acid Spitter, Radar, and Flak plus 12 synergies.',
-    status: 'done',
-  },
-  {
-    id: 'suno-soundtrack-sliders',
-    title: 'Suno Soundtrack & Volume Sliders',
-    description:
-      'Dynamic crossfading MP3 soundtrack, Victory/Defeat stingers, quick mute, and saved Music/SFX sliders.',
-    status: 'done',
-  },
-  {
-    id: 'pc-side-panel-undo',
-    title: 'PC Side Panel, Single-Click & Undo',
-    description:
-      'Non-pausing desktop upgrade panel, instant hover-preview clicks, and 2-step Ctrl+Z full refunds.',
-    status: 'done',
-  },
-  {
-    id: 'turret-copy-clone',
-    title: 'Turret Copy / Clone',
-    description:
-      'Shift+Drag on PC or short-hold on mobile to clone any upgraded turret with exact total cost shown.',
-    status: 'done',
-  },
-  {
-    id: 'bootcamp-tutorial-overhaul',
-    title: 'Bootcamp Tutorial Overhaul',
-    description:
-      'Strict dimmed spotlight walkthrough covering Manual, Settings, Speed Dial, cloning, and wave-clear waits.',
-    status: 'done',
-  },
-  {
-    id: 'notification-dots-read-all',
-    title: 'Notification Dots & Read All',
-    description:
-      'Theme-aware dots on all launch items, mobile tab-visit clear, PC hover clear, and Read All buttons.',
-    status: 'done',
-  },
-  {
-    id: 'changelog-dynamic-roadmap',
-    title: 'Punchy Changelog & Dynamic Roadmap',
-    description:
-      'Short single-sentence updates with red/blue keyword highlights and live grouped milestone tracking.',
-    status: 'done',
-  },
-  {
-    id: 'device-controls-keybinds',
-    title: 'Device Controls & Rebindable PC Keys',
-    description:
-      'Dedicated PC/mobile Controls panel with customizable desktop hotkeys.',
-    status: 'done',
-  },
-  {
-    id: 'prelevel-setup-loadout',
-    title: 'Pre-Level Setup & 8-Slot Loadout',
-    description:
-      'Choose your 8 turrets before deploying with a quick Mini Armoury right on the prep screen.',
-    status: 'done',
-  },
-  {
-    id: 'mortar-distance-scatter',
-    title: 'Mortar Distance-Based Scatter',
-    description:
-      'Tighter blasts up close and wider shell spread at long range.',
-    status: 'done',
-  },
-  {
-    id: 'bootcamp-soundtrack-track',
-    title: 'Bootcamp Soundtrack Track',
-    description:
-      'Wire Bootcamp.mp3 smoothly into the 5-round training yard.',
-    status: 'done',
-  },
-  {
-    id: 'live-menu-background',
-    title: 'Animated Live-Mission Menu Background',
-    description:
-      'Randomized silent skirmish running softly behind the Main Menu.',
-    status: 'done',
-  },
-  {
-    id: 'balance-model-tuning',
-    title: 'Balance Model Tuning',
-    description:
-      'Cross-sector economy, turret DPS, and wave curve calibration.',
-    status: 'done',
-  },
-
-  // Future / Expansion
-  {
-    id: 'supply-crates-relics',
-    title: 'Supply Crates & 5-Tier Relics',
-    description:
-      'Collectible crates unlocking five rarity tiers of tactical Relics.',
-    status: 'done',
-  },
-  {
-    id: 'firebase-cloud-save',
-    title: 'Firebase Cloud Save',
-    description:
-      'Connect Google and Apple sign-in for automatic cross-device sync.',
-    status: 'planned',
-  },
-  {
-    id: 'visual-art-overhaul',
-    title: 'Visual Art Overhaul',
-    description:
-      'Richer turret hulls, enemy silhouettes, terrain details, and VFX polish.',
-    status: 'planned',
-  },
-  {
-    id: 'play-store-closed-testing',
-    title: 'Play Store Closed Testing',
-    description:
-      'Package and run invite-only Android testing ahead of public launch.',
-    status: 'planned',
-  },
-
-  // Back-Burner / Parked
-  {
-    id: 'odst-drop-pod-deploy',
-    title: 'ODST-Style Turret Drop-Pods',
-    description:
-      'Dramatic orbital drop-pod impact animation when deploying turrets.',
-    status: 'parked',
-  },
-];
+export const ROADMAP: RoadmapMilestone[] = ROADMAP_JOURNEY_NODES.map((node) => ({
+  id: node.id,
+  title: node.title,
+  description: node.summary,
+  status:
+    node.status === 'shipped'
+      ? 'done'
+      : node.status === 'up_next' || node.status === 'in_progress'
+        ? 'next'
+        : node.status === 'concept'
+          ? 'parked'
+          : 'planned',
+}));
 
 /**
  * Groups roadmap milestones dynamically in display order (Done -> Up Next -> Planned -> Parked).
@@ -393,6 +275,8 @@ export const SYSTEM_HIGHLIGHT_KEYWORDS: readonly string[] = [
   'Haptics',
   'Reset',
   'Migration',
+  'Accessibility',
+  'Presets',
   'Crash',
   'FPS',
   'XP',
@@ -456,6 +340,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.3-alpha',
+    stage: 'Alpha',
+    title: 'Shared 4-Tab Armoury Loadout, Quick-Swap Presets, Accessibility & Journey Roadmap',
+    type: 'Update',
+    changes: [
+      'Armoury: Unified post-match, Pause, and menu prep into one 4-tab Armoury with direct sector redeploy buttons.',
+      'Loadout: Added turret equipping with zero Vulcan lock, synced Relics, Threat previews, and 3 saved Presets.',
+      'Roadmap: Added an interactive horizontal Journey Roadmap synced to live builds, Up Next goals, and 1.0 launch.',
+      'Accessibility: Boosted Daylight tab contrast, added keyboard focus traps, and unified UK Armoury copy.',
+    ],
+  },
   {
     version: 'v0.18.2-alpha',
     stage: 'Alpha',

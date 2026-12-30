@@ -53,6 +53,7 @@ interface PauseModalProps {
   hud: HudSnapshot;
   onResume: () => void;
   onToggleMute?: () => void;
+  onOpenArmoury?: () => void;
   onOpenSettings: () => void;
   onOpenFieldManual: () => void;
   onOpenChangelog: () => void;
@@ -66,6 +67,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   hud,
   onResume,
   onToggleMute,
+  onOpenArmoury,
   onOpenSettings,
   onOpenFieldManual,
   onOpenChangelog,
@@ -73,164 +75,219 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onSkipTutorial,
   onRestart,
   onQuitToTitle,
-}) => (
-  <div
-    data-testid="sector-menu-modal"
-    className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[var(--sf-backdrop)]"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Game Paused"
-  >
-    <div className="w-full max-w-sm bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-xl p-5 shadow-2xl">
-      <div className="flex items-center justify-between gap-2 mb-1">
-        <h2 className="font-display text-2xl font-bold tracking-wide text-[var(--sf-text)]">
-          Paused
-        </h2>
-        <div className="flex items-center gap-1.5">
-          {onToggleMute && (
+}) => {
+  const [confirmingLoadoutEdit, setConfirmingLoadoutEdit] = useState(false);
+  const pastWaveOne = hud.wave > 1;
+
+  return (
+    <div
+      data-testid="sector-menu-modal"
+      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[var(--sf-backdrop)]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Game Paused"
+    >
+      <div className="w-full max-w-sm bg-[var(--sf-surface)] border border-[var(--sf-border-strong)] rounded-xl p-5 shadow-2xl">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <h2 className="font-display text-2xl font-bold tracking-wide text-[var(--sf-text)]">
+            Paused
+          </h2>
+          <div className="flex items-center gap-1.5">
+            {onToggleMute && (
+              <button
+                type="button"
+                data-testid="pause-mute-toggle"
+                aria-pressed={hud.muted}
+                aria-label={hud.muted ? 'Unmute all audio' : 'Mute all audio'}
+                title={hud.muted ? 'Unmute all audio (M)' : 'Mute all audio (M)'}
+                onClick={onToggleMute}
+                className={`min-w-[48px] min-h-[48px] flex items-center justify-center rounded-xl border transition-colors ${
+                  hud.muted
+                    ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
+                    : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)] text-[var(--sf-text)]'
+                }`}
+              >
+                {hud.muted ? (
+                  <VolumeX className="w-4 h-4" />
+                ) : (
+                  <Volume2 className="w-4 h-4" />
+                )}
+              </button>
+            )}
             <button
               type="button"
-              data-testid="pause-mute-toggle"
-              aria-pressed={hud.muted}
-              aria-label={hud.muted ? 'Unmute all audio' : 'Mute all audio'}
-              title={hud.muted ? 'Unmute all audio (M)' : 'Mute all audio (M)'}
-              onClick={onToggleMute}
-              className={`min-w-[48px] min-h-[48px] flex items-center justify-center rounded-xl border transition-colors ${
-                hud.muted
-                  ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
-                  : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)] text-[var(--sf-text)]'
-              }`}
+              data-testid="pause-version-badge"
+              onClick={onOpenChangelog}
+              aria-label={`Version ${CURRENT_VERSION} — Open Update Log`}
+              title="View Update Log & Roadmap"
+              className="inline-flex items-center gap-1.5 px-2.5 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] font-mono-num text-[11px] font-semibold text-[var(--sf-secondary-text)] transition-colors"
             >
-              {hud.muted ? (
-                <VolumeX className="w-4 h-4" />
-              ) : (
-                <Volume2 className="w-4 h-4" />
-              )}
+              <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{CURRENT_VERSION}</span>
+            </button>
+          </div>
+        </div>
+        <p className="text-xs text-[var(--sf-text-muted)] mb-4">
+          {hud.levelName}
+          {hud.isGeneratedMap && hud.mapSizeLabel && hud.blockingPresetLabel
+            ? ` · ${hud.mapSizeLabel} · ${hud.blockingPresetLabel} Blocking`
+            : ''}
+          {hud.isGeneratedMap && hud.generatorSeedCode ? ` · ${hud.generatorSeedCode}` : ''}{' '}
+          · {formatModeLabel(hud.mode)} ·{' '}
+          {hud.mode === 'endless'
+            ? `Wave ${hud.wave} · Endless`
+            : `Wave ${hud.wave}/${hud.totalWaves}`}
+        </p>
+
+        <div className="grid grid-cols-3 gap-2 mb-5 text-center bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-lg p-3">
+          <div>
+            <div className="font-mono-num text-base font-bold text-[var(--sf-success-text)]">
+              {hud.baseHp}/{hud.maxBaseHp}
+            </div>
+            <div className="text-[10px] text-[var(--sf-text-muted)]">Base HP</div>
+          </div>
+          <div>
+            <div className="font-mono-num text-base font-bold text-[var(--sf-text)]">
+              {hud.totalKills.toLocaleString()}
+            </div>
+            <div className="text-[10px] text-[var(--sf-text-muted)]">Kills</div>
+          </div>
+          <div>
+            <div className="font-mono-num text-base font-bold text-[var(--sf-bio-text)]">
+              {hud.biomassEarned.toLocaleString()}
+            </div>
+            <div className="text-[10px] text-[var(--sf-text-muted)]">Biomass</div>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={onResume}
+            className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider min-h-[48px]"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            Resume
+          </button>
+          {hud.mode === 'endless' && onRetireEndless && hud.biomassEarned > 0 && (
+            <button
+              type="button"
+              data-testid="retire-endless-btn"
+              onClick={onRetireEndless}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)] text-sm font-bold min-h-[48px]"
+            >
+              <Flag className="w-4 h-4" />
+              Retire &amp; Bank Biomass (+{hud.biomassEarned.toLocaleString()})
+            </button>
+          )}
+          {!hud.isTutorial && onOpenArmoury && (
+            confirmingLoadoutEdit ? (
+              <div
+                data-testid="pause-edit-loadout-confirm"
+                className="rounded-lg border border-[var(--sf-warning-border)] bg-[var(--sf-warning-soft)] p-2.5 space-y-2"
+              >
+                <p className="text-xs font-semibold text-[var(--sf-text)] text-center leading-snug">
+                  Changing loadout restarts this sector from Wave 1 (earned Biomass is banked).
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    data-testid="pause-edit-loadout-cancel-btn"
+                    onClick={() => setConfirmingLoadoutEdit(false)}
+                    className="min-h-[44px] px-3 rounded-lg bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border-strong)] text-xs font-bold text-[var(--sf-text)]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="pause-edit-loadout-confirm-btn"
+                    onClick={() => {
+                      setConfirmingLoadoutEdit(false);
+                      onOpenArmoury();
+                    }}
+                    className="min-h-[44px] px-3 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-xs font-extrabold text-[var(--sf-accent-fg)]"
+                  >
+                    Open Armoury
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="pause-edit-loadout-btn"
+                onClick={() => {
+                  if (pastWaveOne) {
+                    getSharedAudio().playSelect();
+                    setConfirmingLoadoutEdit(true);
+                    return;
+                  }
+                  onOpenArmoury();
+                }}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-text)] text-sm font-bold min-h-[48px]"
+              >
+                <Sliders className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />
+                <span>Edit Loadout &amp; Restart</span>
+              </button>
+            )
+          )}
+          <button
+            type="button"
+            data-testid="pause-settings-btn"
+            onClick={onOpenSettings}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[48px]"
+          >
+            <Settings className="w-4 h-4 text-[var(--sf-accent-text)]" />
+            Settings
+          </button>
+          <button
+            type="button"
+            onClick={onOpenFieldManual}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[48px]"
+          >
+            <BookOpen className="w-4 h-4 text-[var(--sf-star-text)]" />
+            Field Manual
+          </button>
+          <button
+            type="button"
+            data-testid="pause-update-log-btn"
+            onClick={onOpenChangelog}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-secondary-text)] text-sm font-semibold min-h-[48px]"
+          >
+            <ScrollText className="w-4 h-4 shrink-0" aria-hidden="true" />
+            Update Log &amp; Roadmap
+          </button>
+          {hud.isTutorial && onSkipTutorial && (
+            <button
+              type="button"
+              data-testid="pause-skip-tutorial-btn"
+              onClick={onSkipTutorial}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] text-sm font-bold min-h-[48px]"
+            >
+              <SkipForward className="w-4 h-4 shrink-0" />
+              <span>Skip Tutorial &amp; Unlock Sectors</span>
             </button>
           )}
           <button
             type="button"
-            data-testid="pause-version-badge"
-            onClick={onOpenChangelog}
-            aria-label={`Version ${CURRENT_VERSION} — Open Update Log`}
-            title="View Update Log & Roadmap"
-            className="inline-flex items-center gap-1.5 px-2.5 min-h-[48px] rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] font-mono-num text-[11px] font-semibold text-[var(--sf-secondary-text)] transition-colors"
+            onClick={onRestart}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[48px]"
           >
-            <ScrollText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{CURRENT_VERSION}</span>
+            <RotateCcw className="w-4 h-4" />
+            {hud.isTutorial ? 'Restart Bootcamp' : 'Restart Sector'}
           </button>
-        </div>
-      </div>
-      <p className="text-xs text-[var(--sf-text-muted)] mb-4">
-        {hud.levelName}
-        {hud.isGeneratedMap && hud.mapSizeLabel && hud.blockingPresetLabel
-          ? ` · ${hud.mapSizeLabel} · ${hud.blockingPresetLabel} Blocking`
-          : ''}
-        {hud.isGeneratedMap && hud.generatorSeedCode ? ` · ${hud.generatorSeedCode}` : ''}{' '}
-        · {formatModeLabel(hud.mode)} ·{' '}
-        {hud.mode === 'endless'
-          ? `Wave ${hud.wave} · Endless`
-          : `Wave ${hud.wave}/${hud.totalWaves}`}
-      </p>
-
-      <div className="grid grid-cols-3 gap-2 mb-5 text-center bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-lg p-3">
-        <div>
-          <div className="font-mono-num text-base font-bold text-[var(--sf-success-text)]">
-            {hud.baseHp}/{hud.maxBaseHp}
-          </div>
-          <div className="text-[10px] text-[var(--sf-text-muted)]">Base HP</div>
-        </div>
-        <div>
-          <div className="font-mono-num text-base font-bold text-[var(--sf-text)]">
-            {hud.totalKills.toLocaleString()}
-          </div>
-          <div className="text-[10px] text-[var(--sf-text-muted)]">Kills</div>
-        </div>
-        <div>
-          <div className="font-mono-num text-base font-bold text-[var(--sf-bio-text)]">
-            {hud.biomassEarned.toLocaleString()}
-          </div>
-          <div className="text-[10px] text-[var(--sf-text-muted)]">Biomass</div>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={onResume}
-          className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] text-[var(--sf-accent-fg)] font-display text-base font-extrabold uppercase tracking-wider min-h-[48px]"
-        >
-          <Play className="w-4 h-4 fill-current" />
-          Resume
-        </button>
-        {hud.mode === 'endless' && onRetireEndless && hud.biomassEarned > 0 && (
           <button
             type="button"
-            data-testid="retire-endless-btn"
-            onClick={onRetireEndless}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)] text-sm font-bold min-h-[48px]"
+            onClick={onQuitToTitle}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)] text-sm font-semibold min-h-[48px]"
           >
-            <Flag className="w-4 h-4" />
-            Retire &amp; Bank Biomass (+{hud.biomassEarned.toLocaleString()})
+            <Home className="w-4 h-4" />
+            Main Menu
           </button>
-        )}
-        <button
-          type="button"
-          data-testid="pause-settings-btn"
-          onClick={onOpenSettings}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[48px]"
-        >
-          <Settings className="w-4 h-4 text-[var(--sf-accent-text)]" />
-          Settings
-        </button>
-        <button
-          type="button"
-          onClick={onOpenFieldManual}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[48px]"
-        >
-          <BookOpen className="w-4 h-4 text-[var(--sf-star-text)]" />
-          Field Manual
-        </button>
-        <button
-          type="button"
-          data-testid="pause-update-log-btn"
-          onClick={onOpenChangelog}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-secondary-text)] text-sm font-semibold min-h-[48px]"
-        >
-          <ScrollText className="w-4 h-4 shrink-0" aria-hidden="true" />
-          Update Log &amp; Roadmap
-        </button>
-        {hud.isTutorial && onSkipTutorial && (
-          <button
-            type="button"
-            data-testid="pause-skip-tutorial-btn"
-            onClick={onSkipTutorial}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-accent-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] text-sm font-bold min-h-[48px]"
-          >
-            <SkipForward className="w-4 h-4 shrink-0" />
-            <span>Skip Tutorial &amp; Unlock Sectors</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onRestart}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] text-sm font-semibold min-h-[48px]"
-        >
-          <RotateCcw className="w-4 h-4" />
-          {hud.isTutorial ? 'Restart Bootcamp' : 'Restart Sector'}
-        </button>
-        <button
-          type="button"
-          onClick={onQuitToTitle}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[var(--sf-surface-3)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)] text-sm font-semibold min-h-[48px]"
-        >
-          <Home className="w-4 h-4" />
-          Main Menu
-        </button>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 interface OutcomeModalProps {
   outcome: RunOutcome;
@@ -595,8 +652,8 @@ export const OutcomeModal: React.FC<OutcomeModalProps> = ({
               onClick={onOpenSkillTree}
               className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[var(--sf-success-soft)] hover:bg-[var(--sf-surface-hover)] border-2 border-[var(--sf-success-border)] text-[var(--sf-success-text)] font-display text-base font-extrabold uppercase tracking-wider min-h-[48px] shadow-sm transition-colors"
             >
-              <Dna className="w-4 h-4 shrink-0" />
-              <span>Go to Armoury · Spend Biomass</span>
+              <Sliders className="w-4 h-4 shrink-0" />
+              <span>ARMOURY · LOADOUT &amp; UPGRADES</span>
             </button>
 
             <div className="grid grid-cols-2 gap-2.5">

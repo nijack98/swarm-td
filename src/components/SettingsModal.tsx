@@ -330,7 +330,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
 
-              {/* UI Volume (Main Menu, Armory, Upgrades, Settings) */}
+              {/* UI Volume (Main Menu, Armoury, Upgrades, Settings) */}
               <div className="space-y-1 pt-2 border-t border-[var(--sf-border)]/70">
                 <div className="flex items-center justify-between text-[13px] gap-2">
                   <label
@@ -339,7 +339,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   >
                     UI Volume
                     <span className="hidden sm:inline text-xs font-normal text-[var(--sf-text-muted)] ml-1.5">
-                      · Menu pops, Armory buys &amp; clicks
+                      · Menu pops, Armoury buys &amp; clicks
                     </span>
                   </label>
                   <span

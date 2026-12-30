@@ -2944,14 +2944,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.2-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.2-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.3-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.3-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 89);
+  assert.equal(CHANGELOG.length, 90);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.3-alpha',
       'v0.18.2-alpha',
       'v0.18.1-alpha',
       'v0.18.0-alpha',
@@ -3099,45 +3100,31 @@ test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.1
     false
   );
 
-  // Dynamic Roadmap groups: Done (14), Up Next (0), Planned (3), Parked (1)
+  // Dynamic Roadmap groups derived from src/data/roadmap.ts single source of truth
   assert.equal(new Set(ROADMAP.map((m) => m.id)).size, ROADMAP.length);
   const groups = getRoadmapStatusGroups(ROADMAP);
-  assert.deepEqual(
-    groups.map((g) => [g.status, g.items.length]),
-    [
-      ['done', 14],
-      ['next', 0],
-      ['planned', 3],
-      ['parked', 1],
-    ]
+  const groupCounts = Object.fromEntries(
+    groups.map((g) => [g.status, g.items.length])
   );
+  assert.ok(groupCounts.done >= 8, 'Expected >= 8 shipped era/live stops');
+  assert.ok(groupCounts.next >= 1, 'Up Next must never be empty during alpha/beta');
+  assert.ok(groupCounts.planned >= 6, 'Expected >= 6 planned & 1.0 launch stops');
+  assert.ok(groupCounts.parked >= 4, 'Expected >= 4 future concept stops');
   assert.equal(
-    ROADMAP.find((m) => m.id === 'balance-model-tuning')?.status,
-    'done'
-  );
-  assert.equal(
-    ROADMAP.find((m) => m.id === 'device-controls-keybinds')?.status,
-    'done'
-  );
-  assert.equal(
-    ROADMAP.find((m) => m.id === 'prelevel-setup-loadout')?.status,
-    'done'
-  );
-  assert.equal(
-    ROADMAP.find((m) => m.id === 'mortar-distance-scatter')?.status,
+    ROADMAP.find((m) => m.id === 'supply-crates-relics')?.status,
     'done'
   );
   assert.equal(
     ROADMAP.find((m) => m.id === 'odst-drop-pod-deploy')?.status,
-    'parked'
+    'planned'
   );
   assert.equal(
-    ROADMAP.find((m) => m.id === 'bootcamp-soundtrack-track')?.status,
-    'done'
+    ROADMAP.find((m) => m.id === 'firebase-cloud-save')?.status,
+    'planned'
   );
   assert.equal(
-    ROADMAP.find((m) => m.id === 'live-menu-background')?.status,
-    'done'
+    ROADMAP.find((m) => m.id === 'play-store-closed-testing')?.status,
+    'planned'
   );
 });
 
@@ -10041,7 +10028,7 @@ test('v0.17.0-alpha UI Shell Overhaul Phase 1: Slim Header, Desktop Rail, High-D
   assert.equal(titleSrc.includes('flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden'), true);
   assert.equal(titleSrc.includes('order-2 lg:order-1'), true);
   assert.equal(titleSrc.includes('data-testid="upcoming-biomes-toggle"'), true);
-  assert.equal(armorySrc.includes('aria-label="Armory Live Sections"'), true);
+  assert.equal(armorySrc.includes('aria-label="Armoury Live Sections"'), true);
   assert.equal(armorySrc.includes('data-testid="armory-planned-toggle"'), true);
   assert.equal(armorySrc.includes('data-testid="armory-desktop-turret-list"'), true);
   assert.equal(armorySrc.includes('data-testid="armory-active-turret-panel"'), true);
@@ -12593,9 +12580,8 @@ test('v0.18.2-alpha: Ripper blade scale & hollow ring parity, full-roster AoE cl
   const imported = saveMod.importSaveCode(sf1Code);
   assert.equal(imported.ok, true);
 
-  assert.equal(CURRENT_VERSION, 'v0.18.2-alpha');
-  const v182 = CHANGELOG[0];
-  assert.equal(v182.version, 'v0.18.2-alpha');
+  const v182 = CHANGELOG.find((e) => e.version === 'v0.18.2-alpha')!;
+  assert.ok(v182, 'Missing v0.18.2-alpha changelog entry');
   const segs182 = v182.changes.flatMap((line) => parseChangelogHighlightSegments(line));
   const highlighted182 = new Set(
     segs182.filter((s) => s.tone !== 'plain').map((s) => s.text)
@@ -12604,6 +12590,323 @@ test('v0.18.2-alpha: Ripper blade scale & hollow ring parity, full-roster AoE cl
     assert.equal(highlighted182.has(kw), true, `Expected changelog highlight on "${kw}"`);
   }
 });
+
+// ============================================================================
+// v0.18.3-alpha — SHARED 4-TAB ARMOURY LOADOUT, PRESETS, ACCESSIBILITY & DYNAMIC ROADMAP
+// ============================================================================
+test('v0.18.3-alpha Part A: Vulcan-free canDeployLoadout, dynamic 1..N slot hotkeys, 3 Quick-Swap Presets, Relic sync, SF1: migration & WCAG AA >= 4.5:1 theme contrast', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(process.cwd());
+
+  const loadoutMod = await import('../config/loadout');
+  const progMod = await import('./progression');
+
+  // 1. Vulcan-free deployment rule: >= 1 unlocked combat turret of ANY kind deploys; 0 turrets & barricade-only fail
+  const unlocked = ['vulcan', 'pyro', 'cryo', 'gunboat', 'barricade'];
+  assert.equal(
+    loadoutMod.canDeployLoadout([null, 'cryo', null, null, null, null, null, null], 4, unlocked),
+    true,
+    'Single non-Vulcan turret in slot 2 with leading/trailing empties must deploy'
+  );
+  assert.equal(
+    loadoutMod.canDeployLoadout(['gunboat', null, 'pyro', null, null, null, null, null], 4, unlocked),
+    true,
+    'Vulcan-free Gunboat + Pyro combo must deploy'
+  );
+  assert.equal(
+    loadoutMod.canDeployLoadout([null, null, null, null, null, null, null, null], 4, unlocked),
+    false,
+    '0 equipped turrets must be rejected'
+  );
+  assert.equal(
+    loadoutMod.canDeployLoadout(['barricade', null, null, null, null, null, null, null], 4, unlocked),
+    false,
+    'Map Trap Slot (barricade) alone is not a loadout slot turret'
+  );
+  assert.equal(
+    loadoutMod.canDeployLoadout([null, null, null, null, 'pyro', null, null, null], 4, unlocked),
+    false,
+    'Turret sitting in locked slot 5 while only 4 slots are unlocked must not count'
+  );
+
+  // 2. Dynamic 1..N slot hotkeys follow current slot order (compacting empty holes cleanly)
+  const sparseLoadout = [null, 'cryo', null, 'pyro', null, null, null, null];
+  assert.deepEqual(
+    loadoutMod.getEquippedTowerIds(sparseLoadout, 4),
+    ['cryo', 'pyro'],
+    'Dynamic 1..N hotkeys follow current equipped slot order'
+  );
+
+  // 3. Duplicate / invalid legacy SF1: migration & 3 Quick-Swap Presets + Black Market Relic sync
+  let save = progMod.createDefaultSave();
+  save = {
+    ...save,
+    unlockedTowers: ['vulcan', 'pyro', 'cryo', 'mortar', 'barricade'],
+    unlockedLoadoutSlots: 5,
+    equippedLoadout: ['cryo', 'cryo', 'unknown_turret', 'barricade', 'mortar', 'pyro', null, null],
+    blackMarket: {
+      ...save.blackMarket!,
+      ownedRelics: ['field_calipers', 'thermite_primer', 'spotter_optics'],
+      relicsOwned: {
+        field_calipers: 1,
+        thermite_primer: 1,
+        spotter_optics: 1,
+      },
+      equippedRelics: ['field_calipers', 'thermite_primer'],
+    },
+  };
+
+  const migrated = progMod.migrateSaveData(save);
+  assert.deepEqual(
+    migrated.equippedLoadout,
+    ['cryo', null, null, null, 'mortar', null, null, null],
+    'Migration must deduplicate turrets, strip unknown/barricade IDs, and clear slots beyond unlockedSlots'
+  );
+  assert.equal(migrated.loadoutPresets?.length, 3);
+  assert.deepEqual(migrated.loadoutPresets, [null, null, null]);
+
+  // Save Preset 1 (Cryo + Mortar + 2 Relics), then switch active loadout to Pyro-only + Spotter Optics
+  let withPreset = progMod.saveLoadoutPresetInSave(migrated, 0, 'Frost Artillery');
+  withPreset = progMod.updateEquippedLoadoutInSave(withPreset, [
+    'pyro',
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+  ]);
+  withPreset = progMod.toggleEquipRelicInSave(withPreset, 'field_calipers'); // unequip
+  withPreset = progMod.toggleEquipRelicInSave(withPreset, 'thermite_primer'); // unequip
+  withPreset = progMod.toggleEquipRelicInSave(withPreset, 'spotter_optics'); // equip
+
+  assert.deepEqual(
+    loadoutMod.getEquippedTowerIds(progMod.getEquippedLoadout(withPreset), 5),
+    ['pyro']
+  );
+  assert.deepEqual(withPreset.blackMarket?.equippedRelics, ['spotter_optics']);
+
+  // Round-trip through SF1: portable save code
+  const code = progMod.exportSaveCode(withPreset);
+  assert.equal(code.startsWith('SF1:'), true);
+  const decoded = progMod.importSaveCode(code);
+  assert.equal(decoded.ok, true);
+  if (!decoded.ok) throw new Error('Expected SF1 import to succeed');
+
+  // Apply Preset 1 back -> restores Cryo + Mortar AND both synced Black Market Relics!
+  const restored = progMod.applyLoadoutPresetInSave(decoded.save, 0);
+  assert.deepEqual(
+    restored.equippedLoadout,
+    ['cryo', null, null, null, 'mortar', null, null, null]
+  );
+  assert.deepEqual(restored.blackMarket?.equippedRelics, [
+    'field_calipers',
+    'thermite_primer',
+  ]);
+
+  // 4. Shared 4-Tab ArmouryModal, Contextual Footer CTAs & UK Armoury Copy Checks
+  const armorySrc = fs.readFileSync(
+    path.join(root, 'src/components/ArmoryModal.tsx'),
+    'utf8'
+  );
+  const endModalSrc = fs.readFileSync(
+    path.join(root, 'src/components/EndModal.tsx'),
+    'utf8'
+  );
+  const titleSrc = fs.readFileSync(
+    path.join(root, 'src/components/TitleScreen.tsx'),
+    'utf8'
+  );
+
+  for (const tabId of ['loadout', 'towers', 'skills', 'crates']) {
+    assert.equal(
+      armorySrc.includes(`id: '${tabId}'`),
+      true,
+      `Shared ArmouryModal must include "${tabId}" tab`
+    );
+  }
+  assert.equal(armorySrc.includes('Equip at least 1 turret to deploy'), true);
+  assert.equal(armorySrc.includes('RETRY SECTOR'), true);
+  assert.equal(armorySrc.includes('DEPLOY NEXT SECTOR'), true);
+  assert.equal(armorySrc.includes('APPLY & RESTART'), true);
+  assert.equal(armorySrc.includes('data-testid="armory-presets-bar"'), true);
+  assert.equal(armorySrc.includes('data-testid="armory-relic-loadout"'), true);
+  assert.equal(armorySrc.includes('data-testid="armory-sector-threat-preview"'), true);
+  assert.equal(
+    /\#[0-9a-fA-F]{3,8}/.test(armorySrc),
+    false,
+    'ArmoryModal must strictly use --sf-* CSS tokens with zero hardcoded hex colors'
+  );
+  assert.equal(endModalSrc.includes('ARMOURY · LOADOUT &amp; UPGRADES'), true);
+  assert.equal(endModalSrc.includes('data-testid="pause-edit-loadout-btn"'), true);
+  assert.equal(titleSrc.includes("label: 'Armoury'"), true);
+
+  // 5. Automated WCAG 2.1 AA (>= 4.5:1) Contrast Check on Active Accent Tabs across all 12 Themes
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  const parseHexRgb = (hex: string): [number, number, number] => {
+    const clean = hex.replace('#', '').trim();
+    const full =
+      clean.length === 3
+        ? clean
+            .split('')
+            .map((c) => c + c)
+            .join('')
+        : clean;
+    return [
+      parseInt(full.slice(0, 2), 16),
+      parseInt(full.slice(2, 4), 16),
+      parseInt(full.slice(4, 6), 16),
+    ];
+  };
+  const relLum = ([r, g, b]: [number, number, number]): number => {
+    const chan = (v: number) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b);
+  };
+  const contrastRatio = (hexA: string, hexB: string): number => {
+    const l1 = relLum(parseHexRgb(hexA));
+    const l2 = relLum(parseHexRgb(hexB));
+    const bright = Math.max(l1, l2);
+    const dark = Math.min(l1, l2);
+    return (bright + 0.05) / (dark + 0.05);
+  };
+
+  const themeBlockRegex = /\[data-theme="([^"]+)"\]\s*\{([^}]+)\}/g;
+  const auditedThemes = new Set<string>();
+  let match: RegExpExecArray | null;
+  while ((match = themeBlockRegex.exec(cssSrc)) !== null) {
+    const themeName = match[1];
+    const body = match[2];
+    const accentMatch = body.match(/--sf-accent:\s*(#[0-9a-fA-F]{3,6})\s*;/);
+    const fgMatch = body.match(/--sf-accent-fg:\s*(#[0-9a-fA-F]{3,6})\s*;/);
+    if (!accentMatch && !fgMatch) continue;
+    assert.ok(accentMatch && fgMatch, `Missing --sf-accent / --sf-accent-fg on theme ${themeName}`);
+    const ratio = contrastRatio(accentMatch[1], fgMatch[1]);
+    assert.ok(
+      ratio >= 4.5,
+      `Theme "${themeName}" active tab contrast ${ratio.toFixed(2)}:1 is below WCAG AA 4.5:1`
+    );
+    auditedThemes.add(themeName);
+  }
+  assert.equal(auditedThemes.size, 12, 'Expected all 12 themes in index.css to be audited for WCAG AA contrast');
+});
+
+test('v0.18.3-alpha Part B: Interactive Journey Roadmap single source of truth, 4 automated sync guards & Mandatory Roadmap Sync Rule', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(process.cwd());
+
+  const roadmapMod = await import('../data/roadmap');
+
+  // Guard 1–3: Live validateRoadmapIntegrity passes for CURRENT_VERSION ('v0.18.3-alpha')
+  const liveValidation = roadmapMod.validateRoadmapIntegrity(
+    roadmapMod.ROADMAP_JOURNEY_NODES,
+    CURRENT_VERSION
+  );
+  assert.deepEqual(liveValidation.errors, []);
+  assert.equal(liveValidation.valid, true);
+
+  // Guard 1 negative test: Bumping CURRENT_VERSION without syncing roadmap.ts must fail validation
+  const staleVersionCheck = roadmapMod.validateRoadmapIntegrity(
+    roadmapMod.ROADMAP_JOURNEY_NODES,
+    'v0.99.0-alpha'
+  );
+  assert.equal(staleVersionCheck.valid, false);
+  assert.equal(
+    staleVersionCheck.errors.some((e) => e.includes('v0.99.0-alpha')),
+    true
+  );
+
+  // Guard 2 negative test: Removing all `up_next` nodes during alpha/beta must fail validation
+  const withoutUpNext = roadmapMod.ROADMAP_JOURNEY_NODES.map((n) =>
+    n.status === 'up_next' ? { ...n, status: 'planned' as const } : n
+  );
+  const emptyUpNextCheck = roadmapMod.validateRoadmapIntegrity(
+    withoutUpNext,
+    CURRENT_VERSION
+  );
+  assert.equal(emptyUpNextCheck.valid, false);
+
+  // Guard 3 negative test: Duplicate IDs or `up_next` sharing a shipped `linkedVersion` must fail
+  const duplicateVersionNodes = [
+    ...roadmapMod.ROADMAP_JOURNEY_NODES,
+    {
+      ...roadmapMod.ROADMAP_JOURNEY_NODES[0],
+      id: 'bad-up-next-collision',
+      phase: 'next' as const,
+      status: 'up_next' as const,
+      linkedVersion: CURRENT_VERSION,
+    },
+  ];
+  const collisionCheck = roadmapMod.validateRoadmapIntegrity(
+    duplicateVersionNodes,
+    CURRENT_VERSION
+  );
+  assert.equal(collisionCheck.valid, false);
+
+  // Guard 4: Compact roadmap helper returns non-empty current + next stops during alpha
+  const compact = roadmapMod.getCompactRoadmapSummary(
+    roadmapMod.ROADMAP_JOURNEY_NODES,
+    CURRENT_VERSION
+  );
+  assert.equal(compact.currentNode.linkedVersion, CURRENT_VERSION);
+  assert.equal(compact.currentNode.phase, 'now');
+  assert.ok(compact.nextNode, 'Compact roadmap summary must expose a live Up Next stop in alpha');
+  assert.equal(compact.nextNode.linkedVersion, 'v0.19.0-alpha');
+  assert.ok(compact.upNextCount >= 2);
+  assert.ok(compact.historyCount >= 7);
+  assert.ok(compact.plannedCount >= 5);
+  assert.ok(compact.conceptCount >= 5);
+  assert.ok(compact.launchNode);
+
+  // Verify already-shipped features (Docked PC Panel, Cloning, Mortar Scatter, OST, Dual 5-Tier Paths) are NOT listed as planned
+  const nonShippedTitles = roadmapMod.ROADMAP_JOURNEY_NODES
+    .filter((n) => n.status !== 'shipped')
+    .map((n) => `${n.title} ${n.summary}`)
+    .join(' ');
+  assert.equal(/Mortar Distance-Based Scatter/i.test(nonShippedTitles), false);
+  assert.equal(/Docked PC Side Panel/i.test(nonShippedTitles), false);
+
+  // Verify ChangelogModal interactive track + keyboard nav + theme token compliance
+  const changelogModalSrc = fs.readFileSync(
+    path.join(root, 'src/components/ChangelogModal.tsx'),
+    'utf8'
+  );
+  assert.equal(changelogModalSrc.includes('data-testid="roadmap-compact-strip"'), true);
+  assert.equal(changelogModalSrc.includes('data-testid="roadmap-timeline-track"'), true);
+  assert.equal(changelogModalSrc.includes('data-testid="roadmap-detail-card"'), true);
+  assert.equal(changelogModalSrc.includes("e.key === 'ArrowRight'"), true);
+  assert.equal(changelogModalSrc.includes("e.key === 'ArrowLeft'"), true);
+  assert.equal(changelogModalSrc.includes("isCurrentHere ? 'step' : undefined"), true);
+  assert.equal(
+    /\#[0-9a-fA-F]{3,8}/.test(changelogModalSrc),
+    false,
+    'ChangelogModal must strictly use --sf-* CSS tokens with zero hardcoded hex colors'
+  );
+
+  // Verify .agents/rules/swarmfront.md Mandatory Roadmap Sync Rule & v0.18.3-alpha changelog highlights
+  const rulesSrc = fs.readFileSync(
+    path.join(root, '.agents/rules/swarmfront.md'),
+    'utf8'
+  );
+  assert.equal(rulesSrc.includes('Roadmap Sync:'), true);
+  assert.equal(rulesSrc.includes('src/data/roadmap.ts'), true);
+
+  const v183 = CHANGELOG[0];
+  assert.equal(v183.version, 'v0.18.3-alpha');
+  const segs183 = v183.changes.flatMap((line) => parseChangelogHighlightSegments(line));
+  const highlighted183 = new Set(
+    segs183.filter((s) => s.tone !== 'plain').map((s) => s.text)
+  );
+  for (const kw of ['Armoury', 'Loadout', 'Roadmap', 'Accessibility']) {
+    assert.equal(highlighted183.has(kw), true, `Expected changelog highlight on "${kw}"`);
+  }
+});
+
 
 
 

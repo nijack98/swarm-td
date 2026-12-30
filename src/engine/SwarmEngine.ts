@@ -543,6 +543,7 @@ export class SwarmEngine {
   private peakSwarm = 0;
   private speed: SimSpeed = 1;
   private lastNonZeroSpeed: Exclude<SimSpeed, 0> = 1;
+  private preferredCombatSpeed: Exclude<SimSpeed, 0> = 1;
   private spawnRngSeed = 1337;
   private seenEnemiesSet = new Set<EnemyArchetype>();
 
@@ -902,8 +903,11 @@ export class SwarmEngine {
   startCustomLevel(levelDef: LevelDef, mode: GameMode): void {
     this.attractMode = false;
     this.screen = 'playing';
-    this.speed = 1;
-    this.lastNonZeroSpeed = 1;
+    const initialSpeed: Exclude<SimSpeed, 0> = levelDef.isTutorial
+      ? 1
+      : this.preferredCombatSpeed;
+    this.speed = initialSpeed;
+    this.lastNonZeroSpeed = initialSpeed;
     this.multiPlaceEnabled = false;
     this.shiftMultiPlaceActive = false;
     this.shiftStampedCount = 0;
@@ -993,6 +997,9 @@ export class SwarmEngine {
 
     this.speed = speed;
     this.lastNonZeroSpeed = speed;
+    if (!this.attractMode && !this.level.isTutorial) {
+      this.preferredCombatSpeed = speed;
+    }
     if (this.screen === 'paused') {
       this.screen = 'playing';
     }

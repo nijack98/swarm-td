@@ -973,6 +973,8 @@ export interface SaveData {
   unlockedLoadoutSlots?: number;
   /** Equipped turret IDs across the 8-slot loadout bar (exact length 8, no duplicates). */
   equippedLoadout?: (string | null)[];
+  /** Up to 3 quick-swap Loadout Presets (turret slots + equipped Black Market Relics), backward-compatible in SF1: codes. */
+  loadoutPresets?: (LoadoutPreset | null)[];
   /** True once the player has dismissed the one-time post-defeat Armoury / Skill Tree guide. */
   firstDefeatArmouryGuideSeen?: boolean;
   /** True once the player has completed or skipped the First-Defeat Armoury Guided Tour. */
@@ -981,6 +983,12 @@ export interface SaveData {
   unlockedTrapBranches?: BarricadeBranchId[];
   /** Black Market 5-tier Supply Crates, Blueprints, Relics, and cosmetic finishes (v0.16.0-alpha). */
   blackMarket?: BlackMarketSaveState;
+}
+
+export interface LoadoutPreset {
+  name: string;
+  towers: (string | null)[];
+  relics: BlackMarketRelicId[];
 }
 
 export type SupplyCrateTierId = 't1' | 't2' | 't3' | 't4' | 't5';

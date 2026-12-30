@@ -10,6 +10,7 @@ trigger: always_on
 - Builds: Always run `npm run build` and fix any TypeScript/Vite errors before finishing.
 - Git: Never push directly to `main`.
 - Versioning: Every time finished changes are uploaded to the `test` branch, bump the version number (e.g., `v0.9.8-alpha` → `v0.9.9-alpha`) and add a matching changelog entry so the user can tell immediately which build they're playing.
+- Roadmap Sync: Every `CURRENT_VERSION` bump or major feature push MUST inspect and update `src/data/roadmap.ts` — move newly completed work to `shipped` (with `phase: 'now'` / `linkedVersion: CURRENT_VERSION` on the active release stop and prior `now` stops moved to `history`), advance the next milestone to `up_next`, and never leave `up_next` empty while in `alpha` or `beta`.
 - Manual Sync: Whenever a turret, synergy, barricade branch, or core feature is added or changed, update the central data definitions so the in-game Manual updates automatically.
 - Communication: The user is a game designer, not a coder. Explain every change, check, and error in plain English with zero coding jargon.
 - Self-Check: Before finishing any task, confirm all tests pass, the game builds cleanly, and no unrelated files or settings were accidentally changed. Report the result as a short pass/fail checklist.

@@ -306,3 +306,91 @@ export function toggleTowerInLoadout(
   normalized[firstEmptyIdx] = towerId;
   return { nextLoadout: normalized, action: 'equipped', slotIndex: firstEmptyIdx };
 }
+
+/**
+ * Single deployment validation rule (`v0.18.3-alpha`):
+ * Any combination of unlocked combat turrets with >= 1 turret of any kind equipped can deploy.
+ * Never requires `vulcan` or slot 0 to be filled; trailing or intermediate empty slots are allowed.
+ */
+export function canDeployLoadout(
+  loadout: readonly (string | null)[] | undefined | null,
+  unlockedSlots: number,
+  unlockedTowers: readonly string[]
+): boolean {
+  if (!Array.isArray(loadout)) return false;
+  const safeSlots = sanitizeUnlockedLoadoutSlots(unlockedSlots);
+  const unlockedSet = new Set<string>(unlockedTowers);
+  for (let i = 0; i < safeSlots; i++) {
+    const id = loadout[i];
+    if (typeof id === 'string' && unlockedSet.has(id) && isLoadoutTowerId(id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Number of quick-swap Loadout Presets persisted inside SaveData / SF1: codes. */
+export const LOADOUT_PRESET_COUNT = 3;
+
+export function createEmptyLoadoutPresets(): (import('./types').LoadoutPreset | null)[] {
+  return Array.from({ length: LOADOUT_PRESET_COUNT }, () => null);
+}
+
+/**
+ * Safely sanitizes persisted quick-swap Loadout Presets:
+ * - Always returns exact length `LOADOUT_PRESET_COUNT` (3)
+ * - Sanitizes turret slots via `sanitizeEquippedLoadout` (when array is provided) without forcing default starter fill
+ * - Filters `relics` against owned valid Black Market Relics (max 3, deduplicated)
+ */
+export function sanitizeLoadoutPresets(
+  raw: unknown,
+  unlockedTowers: readonly string[],
+  unlockedSlots: number,
+  ownedRelics: readonly import('./types').BlackMarketRelicId[] = []
+): (import('./types').LoadoutPreset | null)[] {
+  if (!Array.isArray(raw)) {
+    return createEmptyLoadoutPresets();
+  }
+  const safeSlots = sanitizeUnlockedLoadoutSlots(unlockedSlots);
+  const ownedRelicSet = new Set<string>(ownedRelics);
+
+  return Array.from({ length: LOADOUT_PRESET_COUNT }, (_, idx) => {
+    const entry = raw[idx];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      return null;
+    }
+    const rec = entry as {
+      name?: unknown;
+      towers?: unknown;
+      relics?: unknown;
+    };
+    if (!Array.isArray(rec.towers)) {
+      return null;
+    }
+    const towers = sanitizeEquippedLoadout(rec.towers, unlockedTowers, safeSlots);
+    const seenRelics = new Set<import('./types').BlackMarketRelicId>();
+    const relics: import('./types').BlackMarketRelicId[] = [];
+    if (Array.isArray(rec.relics)) {
+      for (const r of rec.relics) {
+        if (
+          typeof r === 'string' &&
+          ownedRelicSet.has(r) &&
+          !seenRelics.has(r as import('./types').BlackMarketRelicId) &&
+          relics.length < 3
+        ) {
+          const typed = r as import('./types').BlackMarketRelicId;
+          seenRelics.add(typed);
+          relics.push(typed);
+        }
+      }
+    }
+    const rawName = typeof rec.name === 'string' ? rec.name.trim() : '';
+    const name = rawName.length > 0 ? rawName.slice(0, 20) : `Preset ${idx + 1}`;
+    return {
+      name,
+      towers,
+      relics,
+    };
+  });
+}
+

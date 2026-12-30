@@ -7,11 +7,15 @@ import { ENEMY_BY_ID, LEGACY_ENEMY_ID_MAP } from '../config/enemies';
 import { LEVEL_DEFS } from '../config/levels';
 import {
   DEFAULT_UNLOCKED_LOADOUT_SLOTS,
+  LOADOUT_PRESET_COUNT,
   MAX_LOADOUT_SLOTS,
   createDefaultEquippedLoadout,
+  createEmptyLoadoutPresets,
   getLoadoutSlotUnlockCost,
   getStarsSpentOnLoadoutSlotCount,
+  isLoadoutTowerId,
   sanitizeEquippedLoadout,
+  sanitizeLoadoutPresets,
   sanitizeUnlockedLoadoutSlots,
 } from '../config/loadout';
 import { DEFAULT_UNLOCKED_TOWERS, TOWER_BY_ID } from '../config/towers';
@@ -212,6 +216,7 @@ export function createDefaultSave(): SaveData {
       DEFAULT_UNLOCKED_TOWERS,
       DEFAULT_UNLOCKED_LOADOUT_SLOTS
     ),
+    loadoutPresets: createEmptyLoadoutPresets(),
     unlockedTrapBranches: [...DEFAULT_UNLOCKED_TRAP_BRANCHES],
     blackMarket: createDefaultBlackMarketState(),
   };
@@ -436,6 +441,43 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
     const seenMenuNotifications = sanitizeSeenMenuNotifications(
       parsed.seenMenuNotifications
     );
+    const sanitizedBlackMarket = sanitizeBlackMarketState(
+      isPlainObject(parsed.blackMarket)
+        ? {
+            ...(hasOwn(parsed, 'crateStash') && !hasOwn(parsed.blackMarket, 'crateStash')
+              ? { crateStash: (parsed as Record<string, unknown>).crateStash }
+              : {}),
+            ...(hasOwn(parsed, 'relicsOwned') && !hasOwn(parsed.blackMarket, 'relicsOwned')
+              ? { relicsOwned: (parsed as Record<string, unknown>).relicsOwned }
+              : {}),
+            ...(hasOwn(parsed, 'equippedRelics') && !hasOwn(parsed.blackMarket, 'equippedRelics')
+              ? { equippedRelics: (parsed as Record<string, unknown>).equippedRelics }
+              : {}),
+            ...(hasOwn(parsed, 'crateRollsSinceHighTier') && !hasOwn(parsed.blackMarket, 'crateRollsSinceHighTier')
+              ? { crateRollsSinceHighTier: (parsed as Record<string, unknown>).crateRollsSinceHighTier }
+              : {}),
+            ...parsed.blackMarket,
+          }
+        : {
+            ...(hasOwn(parsed, 'crateStash')
+              ? { crateStash: (parsed as Record<string, unknown>).crateStash }
+              : {}),
+            ...(hasOwn(parsed, 'relicsOwned')
+              ? { relicsOwned: (parsed as Record<string, unknown>).relicsOwned }
+              : {}),
+            ...(hasOwn(parsed, 'equippedRelics')
+              ? { equippedRelics: (parsed as Record<string, unknown>).equippedRelics }
+              : {}),
+            ...(hasOwn(parsed, 'crateRollsSinceHighTier')
+              ? { crateRollsSinceHighTier: (parsed as Record<string, unknown>).crateRollsSinceHighTier }
+              : {}),
+          }
+    );
+    for (const bpTowerId of sanitizedBlackMarket.blueprintUnlockedTowers) {
+      if (hasOwn(TOWER_BY_ID, bpTowerId)) {
+        unlockedSet.add(bpTowerId);
+      }
+    }
     const unlockedTowersList = Array.from(unlockedSet);
     const unlockedLoadoutSlots = sanitizeUnlockedLoadoutSlots(
       parsed.unlockedLoadoutSlots
@@ -444,6 +486,12 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       parsed.equippedLoadout,
       unlockedTowersList,
       unlockedLoadoutSlots
+    );
+    const loadoutPresets = sanitizeLoadoutPresets(
+      parsed.loadoutPresets,
+      unlockedTowersList,
+      unlockedLoadoutSlots,
+      sanitizedBlackMarket.ownedRelics
     );
 
     const draftSave: SaveData = {
@@ -464,41 +512,11 @@ export function migrateSaveData(rawParsed: unknown): SaveData {
       seenMenuNotifications,
       unlockedLoadoutSlots,
       equippedLoadout,
+      loadoutPresets,
       firstDefeatArmouryGuideSeen: Boolean(parsed.firstDefeatArmouryGuideSeen),
       hasSeenArmouryTour: Boolean(parsed.hasSeenArmouryTour),
       unlockedTrapBranches: sanitizeUnlockedTrapBranches(parsed.unlockedTrapBranches),
-      blackMarket: sanitizeBlackMarketState(
-        isPlainObject(parsed.blackMarket)
-          ? {
-              ...(hasOwn(parsed, 'crateStash') && !hasOwn(parsed.blackMarket, 'crateStash')
-                ? { crateStash: (parsed as Record<string, unknown>).crateStash }
-                : {}),
-              ...(hasOwn(parsed, 'relicsOwned') && !hasOwn(parsed.blackMarket, 'relicsOwned')
-                ? { relicsOwned: (parsed as Record<string, unknown>).relicsOwned }
-                : {}),
-              ...(hasOwn(parsed, 'equippedRelics') && !hasOwn(parsed.blackMarket, 'equippedRelics')
-                ? { equippedRelics: (parsed as Record<string, unknown>).equippedRelics }
-                : {}),
-              ...(hasOwn(parsed, 'crateRollsSinceHighTier') && !hasOwn(parsed.blackMarket, 'crateRollsSinceHighTier')
-                ? { crateRollsSinceHighTier: (parsed as Record<string, unknown>).crateRollsSinceHighTier }
-                : {}),
-              ...parsed.blackMarket,
-            }
-          : {
-              ...(hasOwn(parsed, 'crateStash')
-                ? { crateStash: (parsed as Record<string, unknown>).crateStash }
-                : {}),
-              ...(hasOwn(parsed, 'relicsOwned')
-                ? { relicsOwned: (parsed as Record<string, unknown>).relicsOwned }
-                : {}),
-              ...(hasOwn(parsed, 'equippedRelics')
-                ? { equippedRelics: (parsed as Record<string, unknown>).equippedRelics }
-                : {}),
-              ...(hasOwn(parsed, 'crateRollsSinceHighTier')
-                ? { crateRollsSinceHighTier: (parsed as Record<string, unknown>).crateRollsSinceHighTier }
-                : {}),
-            }
-      ),
+      blackMarket: sanitizedBlackMarket,
     };
 
     if (!isAvatarUnlocked(draftSave, sanitizedAccount.avatarId)) {
@@ -1284,10 +1302,13 @@ export function updateEquippedLoadoutInSave(
   nextLoadout: readonly (string | null)[]
 ): SaveData {
   const unlockedSlots = getUnlockedLoadoutSlots(save);
-  const unlockedTowers = Array.isArray(save?.unlockedTowers)
-    ? save.unlockedTowers
-    : [];
-  // Preserve intentional empty slots when editing inside Pre-Level Setup, while strictly deduplicating
+  const unlockedSet = new Set<string>([
+    ...(Array.isArray(save?.unlockedTowers) ? save.unlockedTowers : []),
+    ...(Array.isArray(save?.blackMarket?.blueprintUnlockedTowers)
+      ? save.blackMarket.blueprintUnlockedTowers
+      : []),
+  ]);
+  // Preserve intentional empty slots when editing inside Loadout, while strictly deduplicating
   const used = new Set<string>();
   const normalized: (string | null)[] = Array.from(
     { length: MAX_LOADOUT_SLOTS },
@@ -1297,7 +1318,8 @@ export function updateEquippedLoadoutInSave(
       if (
         typeof id !== 'string' ||
         !hasOwn(TOWER_BY_ID, id) ||
-        !unlockedTowers.includes(id) ||
+        !isLoadoutTowerId(id) ||
+        !unlockedSet.has(id) ||
         used.has(id)
       ) {
         return null;
@@ -2184,4 +2206,100 @@ export function equipCrateCosmeticInSave(
     },
   };
 }
+
+export function getLoadoutPresets(save: SaveData): (import('../config/types').LoadoutPreset | null)[] {
+  const unlockedSlots = getUnlockedLoadoutSlots(save);
+  const bm = sanitizeBlackMarketState(save?.blackMarket);
+  const unlockedTowers = Array.from(
+    new Set([
+      ...(Array.isArray(save?.unlockedTowers) ? save.unlockedTowers : []),
+      ...bm.blueprintUnlockedTowers,
+    ])
+  );
+  return sanitizeLoadoutPresets(
+    save?.loadoutPresets,
+    unlockedTowers,
+    unlockedSlots,
+    bm.ownedRelics
+  );
+}
+
+export function saveLoadoutPresetInSave(
+  save: SaveData,
+  presetIndex: number,
+  customName?: string
+): SaveData {
+  if (presetIndex < 0 || presetIndex >= LOADOUT_PRESET_COUNT) return save;
+  const unlockedSlots = getUnlockedLoadoutSlots(save);
+  const bm = sanitizeBlackMarketState(save?.blackMarket);
+  const unlockedTowers = Array.from(
+    new Set([
+      ...(Array.isArray(save?.unlockedTowers) ? save.unlockedTowers : []),
+      ...bm.blueprintUnlockedTowers,
+    ])
+  );
+  const currentTowers = sanitizeEquippedLoadout(
+    save?.equippedLoadout ?? [],
+    unlockedTowers,
+    unlockedSlots
+  );
+  const currentPresets = getLoadoutPresets(save);
+  const existingName = currentPresets[presetIndex]?.name;
+  const rawName =
+    typeof customName === 'string' && customName.trim().length > 0
+      ? customName.trim().slice(0, 20)
+      : existingName && existingName.trim().length > 0
+      ? existingName
+      : `Preset ${presetIndex + 1}`;
+
+  const nextPresets = [...currentPresets];
+  nextPresets[presetIndex] = {
+    name: rawName,
+    towers: currentTowers,
+    relics: [...bm.equippedRelics],
+  };
+
+  return {
+    ...save,
+    loadoutPresets: nextPresets,
+  };
+}
+
+export function applyLoadoutPresetInSave(
+  save: SaveData,
+  presetIndex: number
+): SaveData {
+  if (presetIndex < 0 || presetIndex >= LOADOUT_PRESET_COUNT) return save;
+  const presets = getLoadoutPresets(save);
+  const preset = presets[presetIndex];
+  if (!preset) return save;
+
+  const bm = sanitizeBlackMarketState(save?.blackMarket);
+  const nextSaveWithTowers = updateEquippedLoadoutInSave(save, preset.towers);
+  const validRelics = preset.relics
+    .filter((id) => bm.ownedRelics.includes(id))
+    .slice(0, MAX_EQUIPPED_RELICS);
+
+  return {
+    ...nextSaveWithTowers,
+    blackMarket: {
+      ...bm,
+      equippedRelics: validRelics,
+    },
+  };
+}
+
+export function clearLoadoutPresetInSave(
+  save: SaveData,
+  presetIndex: number
+): SaveData {
+  if (presetIndex < 0 || presetIndex >= LOADOUT_PRESET_COUNT) return save;
+  const nextPresets = [...getLoadoutPresets(save)];
+  nextPresets[presetIndex] = null;
+  return {
+    ...save,
+    loadoutPresets: nextPresets,
+  };
+}
+
 

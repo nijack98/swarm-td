@@ -77,9 +77,11 @@ import {
 import {
   LOADOUT_TOWER_DEFS,
   MAX_LOADOUT_SLOTS,
+  canDeployLoadout,
   getEquippedTowerIds,
 } from './config/loadout';
 import {
+  applyLoadoutPresetInSave,
   buyTurretUpgradeInSave,
   buyUpgradeInSave,
   completeTutorialInSave,
@@ -88,6 +90,7 @@ import {
   equipCrateCosmeticInSave,
   getAvailableBiomass,
   getEquippedLoadout,
+  getLoadoutPresets,
   getUnlockedLoadoutSlots,
   getUnlockedThemes,
   isEndlessUnlocked,
@@ -105,6 +108,7 @@ import {
   respecUpgradesInSave,
   salvageDuplicateRelicInSave,
   sanitizeGameSettings,
+  saveLoadoutPresetInSave,
   setOverwatchTargetInSave,
   toggleEquipRelicInSave,
   unlockLoadoutSlotInSave,
@@ -126,7 +130,7 @@ import {
   markAllBucketNotificationsSeenInSave,
   markMenuNotificationSeenInSave,
 } from './engine/seenNotifications';
-import { ArmoryLiveSubTab, ArmoryModal } from './components/ArmoryModal';
+import { ArmoryContext, ArmoryLiveSubTab, ArmoryModal } from './components/ArmoryModal';
 import { BarricadeSetupBar } from './components/BarricadeSetupBar';
 import { BootcampOverlay } from './components/BootcampOverlay';
 import { BossHpBar } from './components/BossHpBar';
@@ -252,6 +256,14 @@ export default function App() {
   const [pendingPlacement, setPendingPlacement] = useState<PendingPlacementInfo | null>(null);
   const [outcome, setOutcome] = useState<RunOutcome | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlayKind>('none');
+  const [armoryModalContext, setArmoryModalContext] =
+    useState<ArmoryContext>('menu');
+  const [changelogInitialPane, setChangelogInitialPane] = useState<
+    'changelog' | 'roadmap'
+  >('changelog');
+  const [changelogInitialNodeId, setChangelogInitialNodeId] = useState<
+    string | null
+  >(null);
   const [confirmingQuickRestart, setConfirmingQuickRestart] = useState(false);
   const [firstDefeatGuideActive, setFirstDefeatGuideActive] = useState(false);
   const [armouryTourStep, setArmouryTourStep] = useState<ArmouryTourStep | null>(null);
@@ -262,6 +274,9 @@ export default function App() {
   } | null>(null);
   const [adminLoadoutOverride, setAdminLoadoutOverride] = useState<
     (string | null)[] | null
+  >(null);
+  const [adminPresetsOverride, setAdminPresetsOverride] = useState<
+    ReturnType<typeof getLoadoutPresets> | null
   >(null);
   const [intelQueue, setIntelQueue] = useState<EnemyArchetype[]>([]);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -877,7 +892,70 @@ export default function App() {
     saveRef.current = nextReal;
     setSave(nextReal);
     persistSaveData(nextReal);
+    engineRef.current?.updateSave(nextReal);
   }, []);
+
+  const handleSaveLoadoutPreset = useCallback(
+    (presetIndex: number) => {
+      if (adminModeRef.current) {
+        const adminDraft = getEffectiveSave(
+          saveRef.current,
+          true,
+          adminSandbox
+        );
+        const withLoadout: SaveData = {
+          ...adminDraft,
+          unlockedLoadoutSlots: MAX_LOADOUT_SLOTS,
+          equippedLoadout:
+            adminLoadoutOverride ?? getEquippedLoadout(adminDraft),
+          loadoutPresets:
+            adminPresetsOverride ?? getLoadoutPresets(adminDraft),
+        };
+        const updated = saveLoadoutPresetInSave(withLoadout, presetIndex);
+        setAdminPresetsOverride(getLoadoutPresets(updated));
+        showToast(`Preset ${presetIndex + 1} saved (Admin Sandbox).`, 'success');
+        return;
+      }
+      const nextReal = saveLoadoutPresetInSave(saveRef.current, presetIndex);
+      saveRef.current = nextReal;
+      setSave(nextReal);
+      persistSaveData(nextReal);
+      showToast(`Preset ${presetIndex + 1} saved!`, 'success');
+    },
+    [adminSandbox, adminLoadoutOverride, adminPresetsOverride, showToast]
+  );
+
+  const handleApplyLoadoutPreset = useCallback(
+    (presetIndex: number) => {
+      if (adminModeRef.current) {
+        const adminDraft = getEffectiveSave(
+          saveRef.current,
+          true,
+          adminSandbox
+        );
+        const withPresets: SaveData = {
+          ...adminDraft,
+          unlockedLoadoutSlots: MAX_LOADOUT_SLOTS,
+          equippedLoadout:
+            adminLoadoutOverride ?? getEquippedLoadout(adminDraft),
+          loadoutPresets:
+            adminPresetsOverride ?? getLoadoutPresets(adminDraft),
+        };
+        const applied = applyLoadoutPresetInSave(withPresets, presetIndex);
+        setAdminLoadoutOverride(getEquippedLoadout(applied));
+        showToast(`Preset ${presetIndex + 1} equipped!`, 'success');
+        return;
+      }
+      const nextReal = applyLoadoutPresetInSave(saveRef.current, presetIndex);
+      if (nextReal === saveRef.current) return;
+      saveRef.current = nextReal;
+      setSave(nextReal);
+      persistSaveData(nextReal);
+      engineRef.current?.updateSave(nextReal);
+      showToast(`Preset ${presetIndex + 1} equipped!`, 'success');
+    },
+    [adminSandbox, adminLoadoutOverride, adminPresetsOverride, showToast]
+  );
 
   const handleUnlockLoadoutSlot = useCallback(
     (slotIndex: number) => {
@@ -891,6 +969,7 @@ export default function App() {
       saveRef.current = nextReal;
       setSave(nextReal);
       persistSaveData(nextReal);
+      engineRef.current?.updateSave(nextReal);
       showToast(`Loadout Slot ${slotIndex + 1} unlocked!`, 'success');
     },
     [showToast]
@@ -972,11 +1051,22 @@ export default function App() {
     if (isFirstDefeat) {
       setFirstDefeatGuideActive(true);
     }
-    setActiveOverlay('skills');
+    setArmoryModalContext(outcome?.victory ? 'victory' : 'defeat');
+    setActiveOverlay('armory');
   }, [outcome]);
 
   const handleOpenBlackMarketFromOutcome = useCallback(() => {
+    setArmoryModalContext(outcome?.victory ? 'victory' : 'defeat');
     setActiveOverlay('crates');
+  }, [outcome]);
+
+  const handleOpenArmouryFromPause = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuModal(true);
+    getSharedHaptics().uiTap();
+    setArmoryModalContext('pause');
+    setActiveOverlay('armory');
   }, []);
 
   const handleQuitToTitle = useCallback(() => {
@@ -1502,15 +1592,16 @@ export default function App() {
   );
 
   const effectiveLoadoutSave = useMemo<SaveData>(() => {
-    if (adminMode && adminLoadoutOverride) {
+    if (adminMode && (adminLoadoutOverride || adminPresetsOverride)) {
       return {
         ...effectiveSave,
         unlockedLoadoutSlots: MAX_LOADOUT_SLOTS,
-        equippedLoadout: adminLoadoutOverride,
+        ...(adminLoadoutOverride ? { equippedLoadout: adminLoadoutOverride } : {}),
+        ...(adminPresetsOverride ? { loadoutPresets: adminPresetsOverride } : {}),
       };
     }
     return effectiveSave;
-  }, [adminMode, adminLoadoutOverride, effectiveSave]);
+  }, [adminMode, adminLoadoutOverride, adminPresetsOverride, effectiveSave]);
 
   const equippedLoadoutIds = useMemo(() => {
     const slots = adminMode
@@ -1518,6 +1609,92 @@ export default function App() {
       : getUnlockedLoadoutSlots(effectiveLoadoutSave);
     return getEquippedTowerIds(getEquippedLoadout(effectiveLoadoutSave), slots);
   }, [adminMode, effectiveLoadoutSave]);
+
+  const canCurrentLoadoutDeploy = useMemo(() => {
+    const slots = adminMode
+      ? MAX_LOADOUT_SLOTS
+      : getUnlockedLoadoutSlots(effectiveLoadoutSave);
+    return canDeployLoadout(
+      getEquippedLoadout(effectiveLoadoutSave),
+      slots,
+      effectiveLoadoutSave.unlockedTowers
+    );
+  }, [adminMode, effectiveLoadoutSave]);
+
+  const armoryContextMeta = useMemo(() => {
+    if (armoryModalContext === 'victory' && outcome) {
+      const isGenerated = Boolean(
+        activeCustomLevel &&
+          activeCustomLevel.id === outcome.levelId &&
+          activeCustomLevel.isGenerated
+      );
+      const isTutorial = Boolean(
+        activeCustomLevel &&
+          activeCustomLevel.id === outcome.levelId &&
+          activeCustomLevel.isTutorial
+      );
+      const curIdx =
+        !isGenerated && !isTutorial
+          ? LEVEL_DEFS.findIndex((l) => l.id === outcome.levelId)
+          : -1;
+      const nextLevel =
+        curIdx >= 0 && curIdx + 1 < LEVEL_DEFS.length
+          ? LEVEL_DEFS[curIdx + 1]
+          : null;
+      return {
+        targetLevel:
+          nextLevel ??
+          activeCustomLevel ??
+          LEVEL_BY_ID[outcome.levelId] ??
+          LEVEL_DEFS[0],
+        targetMode: nextLevel ? ('normal' as GameMode) : outcome.mode,
+        nextCampaignLevelId: nextLevel?.id ?? null,
+        isGenerated,
+        primaryLabel: nextLevel
+          ? 'DEPLOY NEXT SECTOR'
+          : isGenerated
+            ? 'NEW MAP'
+            : 'RETRY SECTOR',
+      };
+    }
+    if (armoryModalContext === 'defeat' && outcome) {
+      return {
+        targetLevel:
+          activeCustomLevel ??
+          LEVEL_BY_ID[outcome.levelId] ??
+          LEVEL_DEFS[0],
+        targetMode: outcome.mode,
+        nextCampaignLevelId: null,
+        isGenerated: Boolean(activeCustomLevel?.isGenerated),
+        primaryLabel: 'RETRY SECTOR',
+      };
+    }
+    if (armoryModalContext === 'pause') {
+      return {
+        targetLevel:
+          activeCustomLevel ?? LEVEL_BY_ID[hud.levelId] ?? LEVEL_DEFS[0],
+        targetMode: hud.mode,
+        nextCampaignLevelId: null,
+        isGenerated: Boolean(activeCustomLevel?.isGenerated),
+        primaryLabel: 'APPLY & RESTART',
+      };
+    }
+    return {
+      targetLevel: LEVEL_BY_ID[selectedLevelId] ?? LEVEL_DEFS[0],
+      targetMode: selectedMode,
+      nextCampaignLevelId: null,
+      isGenerated: false,
+      primaryLabel: undefined,
+    };
+  }, [
+    armoryModalContext,
+    outcome,
+    activeCustomLevel,
+    hud.levelId,
+    hud.mode,
+    selectedLevelId,
+    selectedMode,
+  ]);
 
   const bootcampActiveModal: BootcampActiveModal =
     activeOverlay === 'manual'
@@ -2258,7 +2435,7 @@ export default function App() {
             onCancelDrag={() => engineRef.current?.cancelOrDeselectActiveAction()}
             onQuickSelect={(id) => engineRef.current?.startPendingPlacement(id)}
             onLockedTap={(_name, stars) =>
-              showToast(`Classified turret — unlock in Armory for ${stars}★`, 'info')
+              showToast(`Classified turret — unlock in Armoury for ${stars}★`, 'info')
             }
           />
         )}
@@ -2308,7 +2485,7 @@ export default function App() {
       {/* Mobile-First Tabbed Main Menu (Zero background sim / Menu UI audio active on first tap) */}
       {hud.screen === 'title' && (
         <TitleScreen
-          save={effectiveSave}
+          save={effectiveLoadoutSave}
           notificationSave={save}
           activeTheme={gameSettings.theme}
           unlockedThemes={effectiveUnlockedThemes}
@@ -2321,7 +2498,7 @@ export default function App() {
           resetDrain={resetDrain}
           onChangeTab={(nextTab) => {
             if (nextTab === 'armory' && activeMenuTab !== 'armory') {
-              setArmoryLiveSubTab('towers');
+              setArmoryLiveSubTab('loadout');
             }
             setActiveMenuTab(nextTab);
             if (armouryTourStep === 'nudge' && nextTab === 'armory') {
@@ -2337,6 +2514,10 @@ export default function App() {
           onStart={handleStart}
           onStartBootcamp={handleStartBootcamp}
           onSkipBootcamp={handleSkipBootcamp}
+          onUpdateLoadout={handleUpdateLoadout}
+          onUnlockLoadoutSlot={handleUnlockLoadoutSlot}
+          onSaveLoadoutPreset={handleSaveLoadoutPreset}
+          onApplyLoadoutPreset={handleApplyLoadoutPreset}
           onUnlockTower={handleUnlockTower}
           onUnlockTrapBranch={handleUnlockTrapBranch}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
@@ -2396,6 +2577,7 @@ export default function App() {
             engineRef.current?.setPaused(false);
           }}
           onToggleMute={() => engineRef.current?.toggleMute()}
+          onOpenArmoury={handleOpenArmouryFromPause}
           onOpenSettings={() => {
             getSharedAudio().playMenuModal(true);
             getSharedHaptics().uiTap();
@@ -2528,6 +2710,13 @@ export default function App() {
           outcome={outcome}
           activeLevel={activeCustomLevel}
           onReplay={() => {
+            if (!canCurrentLoadoutDeploy) {
+              getSharedAudio().playError();
+              showToast('Equip at least 1 turret to deploy', 'error');
+              setArmoryModalContext(outcome.victory ? 'victory' : 'defeat');
+              setActiveOverlay('armory');
+              return;
+            }
             const now = performance.now();
             if (now - lastAudioNavMsRef.current < 250) return;
             lastAudioNavMsRef.current = now;
@@ -2539,6 +2728,13 @@ export default function App() {
             engineRef.current?.restartCurrentLevel();
           }}
           onNextLevel={(nextLevelId) => {
+            if (!canCurrentLoadoutDeploy) {
+              getSharedAudio().playError();
+              showToast('Equip at least 1 turret to deploy', 'error');
+              setArmoryModalContext('victory');
+              setActiveOverlay('armory');
+              return;
+            }
             const now = performance.now();
             if (now - lastAudioNavMsRef.current < 250) return;
             lastAudioNavMsRef.current = now;
@@ -2571,23 +2767,33 @@ export default function App() {
         />
       )}
 
-      {/* Unified Armory Modal (Towers / Skills / Black Market / Commander / Field Ops / Medals) */}
+      {/* Shared 4-Tab Unified Armoury Modal (`Loadout`, `Towers 17/17`, `Skills`, `Black Market`) */}
       {(activeOverlay === 'armory' || activeOverlay === 'skills' || activeOverlay === 'crates') && (
         <ArmoryModal
-          save={effectiveSave}
+          save={effectiveLoadoutSave}
           adminMode={adminMode}
+          context={armoryModalContext}
+          activeLevel={armoryContextMeta.targetLevel}
+          activeMode={armoryContextMeta.targetMode}
+          currentWave={hud.wave}
+          pcKeybinds={pcKeybinds}
           isPcHoverClear={isPcSingleClick}
           initialSubTab={
             activeOverlay === 'skills'
               ? 'skills'
               : activeOverlay === 'crates'
                 ? 'crates'
-                : 'towers'
+                : 'loadout'
           }
           showFirstDefeatGuide={
-            firstDefeatGuideActive && activeOverlay === 'skills'
+            firstDefeatGuideActive &&
+            (activeOverlay === 'armory' || activeOverlay === 'skills')
           }
           onDismissFirstDefeatGuide={handleDismissFirstDefeatGuide}
+          onUpdateLoadout={handleUpdateLoadout}
+          onUnlockLoadoutSlot={handleUnlockLoadoutSlot}
+          onSaveLoadoutPreset={handleSaveLoadoutPreset}
+          onApplyLoadoutPreset={handleApplyLoadoutPreset}
           onUnlockTower={handleUnlockTower}
           onUnlockTrapBranch={handleUnlockTrapBranch}
           onBuyTurretUpgrade={handleBuyTurretUpgrade}
@@ -2608,13 +2814,76 @@ export default function App() {
           onMarkNotificationSeen={handleMarkNotificationSeen}
           onReadAll={() => handleReadAllNotifications('armory')}
           onSubTabChange={setArmoryLiveSubTab}
+          contextPrimaryLabel={armoryContextMeta.primaryLabel}
+          onContextPrimaryAction={
+            armoryModalContext === 'menu'
+              ? undefined
+              : () => {
+                  if (!canCurrentLoadoutDeploy) {
+                    getSharedAudio().playError();
+                    showToast('Equip at least 1 turret to deploy', 'error');
+                    return;
+                  }
+                  if (firstDefeatGuideActive) {
+                    handleDismissFirstDefeatGuide();
+                  }
+                  const audio = getSharedAudio();
+                  audio.unlockFromGesture();
+                  audio.playDeployConfirm();
+                  getSharedHaptics().deploy();
+
+                  if (armoryModalContext === 'pause') {
+                    handleRestartLevel();
+                    return;
+                  }
+
+                  if (
+                    armoryModalContext === 'victory' &&
+                    armoryContextMeta.nextCampaignLevelId
+                  ) {
+                    const nextId = armoryContextMeta.nextCampaignLevelId;
+                    setActiveOverlay('none');
+                    setActiveCustomLevel(null);
+                    setSelectedLevelId(nextId);
+                    setSelectedMode('normal');
+                    setOutcome(null);
+                    setUpgradeSheetOpen(false);
+                    setNextWaveExpanded(false);
+                    setIntelQueue([]);
+                    engineRef.current?.startLevel(nextId, 'normal');
+                    return;
+                  }
+
+                  if (
+                    armoryModalContext === 'victory' &&
+                    armoryContextMeta.isGenerated
+                  ) {
+                    setOutcome(null);
+                    setActiveOverlay('map_generator');
+                    return;
+                  }
+
+                  // Defeat retry or final campaign sector retry
+                  setActiveOverlay('none');
+                  setOutcome(null);
+                  setUpgradeSheetOpen(false);
+                  setNextWaveExpanded(false);
+                  resetBootcampSubTours();
+                  setIntelQueue([]);
+                  engineRef.current?.restartCurrentLevel();
+                }
+          }
           onClose={() => {
             getSharedAudio().playMenuModal(false);
             getSharedHaptics().uiTap();
             if (firstDefeatGuideActive) {
               handleDismissFirstDefeatGuide();
             }
-            setActiveOverlay('none');
+            if (armoryModalContext === 'pause') {
+              setActiveOverlay('menu');
+            } else {
+              setActiveOverlay('none');
+            }
           }}
         />
       )}
@@ -2749,6 +3018,8 @@ export default function App() {
         return (
           <ChangelogModal
             inMatch={showGameplayHud}
+            initialPane={changelogInitialPane}
+            initialRoadmapNodeId={changelogInitialNodeId}
             totalUnreadCount={totalUnread}
             onMarkAllRead={() => {
               const audio = getSharedAudio();
@@ -2775,6 +3046,8 @@ export default function App() {
             onClose={() => {
               getSharedAudio().playMenuModal(false);
               getSharedHaptics().uiTap();
+              setChangelogInitialNodeId(null);
+              setChangelogInitialPane('changelog');
               setActiveOverlay('none');
             }}
           />

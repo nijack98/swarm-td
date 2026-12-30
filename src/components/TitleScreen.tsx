@@ -73,6 +73,7 @@ import { ManualJumpTarget } from '../config/manualData';
 import { AccountPanel } from './AccountPanel';
 import { ArmoryLiveSubTab, ArmoryModal } from './ArmoryModal';
 import { ArmouryTourOverlay, ArmouryTourStep } from './ArmouryTourOverlay';
+import { CompactRoadmapStrip } from './ChangelogModal';
 import { CosmeticsPanel } from './CosmeticsPanel';
 import {
   NewItemPill,
@@ -105,6 +106,10 @@ interface TitleScreenProps {
   onStart: () => void;
   onStartBootcamp?: () => void;
   onSkipBootcamp?: () => void;
+  onUpdateLoadout?: (nextLoadout: (string | null)[]) => void;
+  onUnlockLoadoutSlot?: (slotIndex: number) => void;
+  onSaveLoadoutPreset?: (presetIndex: number) => void;
+  onApplyLoadoutPreset?: (presetIndex: number) => void;
   onUnlockTower: (towerId: string) => void;
   onUnlockTrapBranch?: (branchId: BarricadeBranchId) => void;
   onBuyTurretUpgrade: (upgradeKey: string) => void;
@@ -133,6 +138,7 @@ interface TitleScreenProps {
   onOpenLeaderboards: () => void;
   onOpenSettings: () => void;
   onOpenChangelog: () => void;
+  onOpenRoadmap?: (nodeId?: string) => void;
   onOpenMapGenerator?: () => void;
   armouryTourStep?: ArmouryTourStep | null;
   onAdvanceArmouryTour?: () => void;
@@ -158,6 +164,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStart,
   onStartBootcamp,
   onSkipBootcamp,
+  onUpdateLoadout,
+  onUnlockLoadoutSlot,
+  onSaveLoadoutPreset,
+  onApplyLoadoutPreset,
   onUnlockTower,
   onUnlockTrapBranch,
   onBuyTurretUpgrade,
@@ -183,6 +193,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenLeaderboards,
   onOpenSettings,
   onOpenChangelog,
+  onOpenRoadmap,
   onOpenMapGenerator,
   armouryTourStep = null,
   onAdvanceArmouryTour,
@@ -397,7 +408,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     },
     {
       id: 'armory',
-      label: 'Armory',
+      label: 'Armoury',
       badge: `${unlockedTowersDisplay}/${TOWER_DEFS.length}`,
       icon: <Wrench className="w-4 h-4 shrink-0" />,
     },
@@ -1029,6 +1040,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Slim Interactive Horizontal Journey Roadmap Strip */}
+              <CompactRoadmapStrip
+                onSelectNode={(nodeId) => {
+                  if (onOpenRoadmap) {
+                    onOpenRoadmap(nodeId);
+                  } else {
+                    onOpenChangelog();
+                  }
+                }}
+                onExploreRoadmap={() => {
+                  if (onOpenRoadmap) {
+                    onOpenRoadmap();
+                  } else {
+                    onOpenChangelog();
+                  }
+                }}
+              />
             </div>
           ) : effectivePlayStage === 'level' ? (
             /* =============================================================
@@ -1973,7 +2002,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 onSetAdminCustomCrateWeight={onSetAdminCustomCrateWeight}
                 onResetAdminCrateTestConfig={onResetAdminCrateTestConfig}
                 embedded
+                context="menu"
+                activeLevel={
+                  LEVEL_DEFS.find((l) => l.id === selectedLevelId) ?? LEVEL_DEFS[0]
+                }
+                activeMode={selectedMode}
+                pcKeybinds={pcKeybinds}
                 isPcHoverClear={isPcHoverClear}
+                onUpdateLoadout={onUpdateLoadout}
+                onUnlockLoadoutSlot={onUnlockLoadoutSlot}
+                onSaveLoadoutPreset={onSaveLoadoutPreset}
+                onApplyLoadoutPreset={onApplyLoadoutPreset}
                 onUnlockTower={onUnlockTower}
                 onUnlockTrapBranch={onUnlockTrapBranch}
                 onBuyTurretUpgrade={onBuyTurretUpgrade}
