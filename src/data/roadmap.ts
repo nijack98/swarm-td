@@ -249,25 +249,43 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     ],
   },
 
-  // =========================================================================
-  // NOW — YOU ARE HERE (`v0.18.3-alpha`)
-  // =========================================================================
   {
     id: 'now-v0183-armoury-loadout-roadmap',
-    phase: 'now',
+    phase: 'history',
     versionOrEra: 'v0.18.3-alpha',
     title: 'Shared 4-Tab Armoury Loadout, Presets & Dynamic Roadmap',
     shortTag: 'Armoury & Roadmap',
     category: 'Core',
     status: 'shipped',
     linkedVersion: 'v0.18.3-alpha',
-    progressNote: 'Live on test branch',
     summary:
       'Unifies post-match, pause, and menu preparation into one 4-tab Armoury with Vulcan-free Loadout editing, 3 Quick-Swap Presets, WCAG AA theme contrast, and this interactive Journey Roadmap.',
     bullets: [
       'Shared 4-tab Armoury (Loadout, Towers 17/17, Skills, Black Market) with direct RETRY SECTOR, DEPLOY NEXT SECTOR, and APPLY & RESTART actions.',
       'Vulcan-free deployment with any >= 1 unlocked turret, 3 saved Turret + Relic Presets, Sector Threat Preview, and Pause Edit Loadout & Restart.',
       'WCAG AA >= 4.5:1 contrast across all 12 themes, keyboard focus management, UK Armoury copy, and live-synced Journey Roadmap.',
+    ],
+  },
+
+  // =========================================================================
+  // NOW — YOU ARE HERE (`v0.18.4-alpha`)
+  // =========================================================================
+  {
+    id: 'now-v0184-snaking-streams-barrel-vfx',
+    phase: 'now',
+    versionOrEra: 'v0.18.4-alpha',
+    title: 'Snaking Fluid/Spray Streams, Tip-to-Base Barrel Glow & HUD Fix',
+    shortTag: 'Stream & Barrel VFX',
+    category: 'Visuals',
+    status: 'shipped',
+    linkedVersion: 'v0.18.4-alpha',
+    progressNote: 'Live on test branch',
+    summary:
+      'Introduces a shared pooled snaking fluid/spray stream engine for Pyro and Acid Spitter, gradual tip-to-base barrel thermal glow with exact muzzle-tip wisps, and a narrow mobile Admin HUD fix.',
+    bullets: [
+      'Pooled ring-buffer snaking streams retaining launch velocity so swivelling turrets organically bend fire ribbons, acid jets, and caustic mist.',
+      'Short-lived ground puddles/patches strictly below enemies & HP bars, with zero turret stat changes ahead of v0.19.0-alpha Bosses.',
+      'Gradual muzzle-tip-to-receiver thermal/energy glow strips and delicate muzzle-tip wisps across combat turrets (Radar & Trap Blueprint excluded).',
     ],
   },
 

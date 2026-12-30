@@ -34,7 +34,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.3-alpha';
+export const CURRENT_VERSION = 'v0.18.4-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -340,6 +340,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.4-alpha',
+    stage: 'Alpha',
+    title: 'Snaking Fluid/Spray Streams, Tip-to-Base Barrel Glow & Mobile Admin HUD Fix',
+    type: 'Update',
+    changes: [
+      'Pyro: Snaking fire ribbon, napalm patches & Hazmat deflection cue (Path B rockets preserved).',
+      'Acid Spitter: Drooping green jet + short-lived bubbling puddles (Path B sprays caustic mist).',
+      'Visuals: Tip-to-base barrel glow & exact muzzle-tip wisps across combat turrets (Radar/Traps clean).',
+      'UI: Fixed narrow 390px Admin HUD overlap between 0/8 Prep and ADMIN (zero stat changes).',
+    ],
+  },
   {
     version: 'v0.18.3-alpha',
     stage: 'Alpha',

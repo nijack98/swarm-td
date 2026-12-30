@@ -236,6 +236,7 @@ export interface TurretRenderState {
   spinPhase: number;
   chargeLevel: number;
   barrelHeat: number;
+  barrelHeats?: readonly number[];
   muzzleFlash: number;
   firing: boolean;
   inRunTier: 0 | 1 | 2 | 3 | 4 | 5;

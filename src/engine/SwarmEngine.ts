@@ -236,12 +236,13 @@ import {
   validateMortarTargetPoint,
 } from './towerAiming';
 import {
+  MuzzleWispStyle,
   TurretMuzzlePoint,
   TurretVisualRuntime,
   clearTowerStampCache,
+  computeMuzzleWispOrigin,
   createDefaultTurretVisualRuntime,
   getRegisteredTurretSpritePack,
-  getTowerMuzzleTipDist,
   getTowerMuzzleWorldPositions,
   quantizeDprBucket,
   renderEmptyTrapPad25D,
@@ -250,6 +251,13 @@ import {
   renderTowerSilhouette,
   stepTurretVisualState,
 } from './towerRenderer';
+import {
+  STREAM_PRESETS,
+  SnakingStreamPool,
+  StreamGroundDecalPool,
+  resolveStreamGeometry,
+  resolveTowerStreamPreset,
+} from './streamVfx';
 import {
   ACID_BURST_MAX_CHAIN_DEPTH,
   ACID_BURST_MAX_TARGETS,
@@ -303,6 +311,7 @@ interface PlacedTower {
   recoil: number;
   shotCounter: number;
   flameVisualTimer: number;
+  streamTargetDist?: number;
   targetPriority: TargetPriority;
   kills: number;
   totalInvested: number;
@@ -459,11 +468,14 @@ export class SwarmEngine {
   private readonly enemies = new EnemyPool(ENEMY_POOL_CAPACITY);
   private readonly projectiles = new ProjectilePool();
   private readonly hazardZones = new HazardZonePool();
+  private readonly streams = new SnakingStreamPool();
+  private readonly streamDecals = new StreamGroundDecalPool();
   private readonly particles = new ParticlePool();
   private readonly floatingTexts = new FloatingTextPool();
   private readonly spatialGrid = new SpatialHashGrid(ENEMY_POOL_CAPACITY, 50);
   private readonly queryBuf = new Int32Array(512);
   private readonly muzzleBuf: TurretMuzzlePoint[] = [];
+  private readonly wispMuzzleBuf: TurretMuzzlePoint[] = [];
   private readonly chainVisitedBuf = new Int32Array(32);
 
   // Offscreen static terrain cache + 1:1 viewport backdrop cache (background + grid + terrain)
@@ -813,6 +825,8 @@ export class SwarmEngine {
     this.enemies.reset();
     this.projectiles.reset();
     this.hazardZones.reset();
+    this.streams.reset();
+    this.streamDecals.reset();
     this.particles.reset();
     this.floatingTexts.reset();
     this.spatialGrid.clear();
@@ -4386,6 +4400,8 @@ export class SwarmEngine {
     this.enemies.reset();
     this.projectiles.reset();
     this.hazardZones.reset();
+    this.streams.reset();
+    this.streamDecals.reset();
     this.particles.reset();
     this.floatingTexts.reset();
     this.spatialGrid.resize(mapW, mapH);
@@ -5063,6 +5079,8 @@ export class SwarmEngine {
     this.stepTurretVisuals(dt);
     this.stepProjectiles(dt);
     this.stepHazardZones(dt);
+    this.streams.step(dt, this.tallObstacles, this.streamDecals);
+    this.streamDecals.step(dt);
     this.stepParticles(dt);
 
     if (this.enemies.aliveCount > this.peakSwarm) {
@@ -7495,14 +7513,29 @@ export class SwarmEngine {
               continue;
             }
             const wasBurning = this.enemies.burnTimer[eIdx] > 0;
+            const enemyBurnRes = this.enemies.burnResistance[eIdx];
+            const effBurnRes = enemyBurnRes * (1 - stats.fireResistBypass);
             const contact = resolvePyroContactEffect({
               wasBurning,
               initialDamage: effDamage,
               burnDps: stats.burnDps * extBuff.damageMult,
               burnDuration: stats.burnDuration,
-              burnResistance: this.enemies.burnResistance[eIdx],
+              burnResistance: enemyBurnRes,
               fireResistBypass: stats.fireResistBypass,
             });
+            // Honest Hazmat burn-resistance visual cue: muted deflection spark instead of fake melt
+            if (effBurnRes >= 0.5 && (!contact.applyBurn || effBurnRes >= 0.6) && Math.random() < 0.35) {
+              this.particles.spawn(
+                PARTICLE_SPARK,
+                ex[eIdx] + (Math.random() - 0.5) * 6,
+                ey[eIdx] + (Math.random() - 0.5) * 6,
+                -dirX * (22 + Math.random() * 18) + (Math.random() - 0.5) * 20,
+                -dirY * (22 + Math.random() * 18) - 10,
+                0.14,
+                2.2,
+                17
+              );
+            }
             if (contact.applyBurn) {
               this.enemies.burnTimer[eIdx] = Math.max(
                 this.enemies.burnTimer[eIdx],
@@ -7540,46 +7573,7 @@ export class SwarmEngine {
         // Spawn Napalm Tar Ground Pool on road at target (Path A T2-T5)
         this.spawnTowerHazardZone(st, stats, tx, ty, stats.burnDps * extBuff.damageMult);
 
-        const muzzles = getTowerMuzzleWorldPositions(
-          st.towerId,
-          sx,
-          sy,
-          st.angle,
-          stats.activePathId,
-          stats.perkRank,
-          this.muzzleBuf
-        );
-        const mCount = Math.max(1, muzzles.length);
-        const nozzleDist = getTowerMuzzleTipDist('flamethrower', st.footprintRadius);
-        for (let f = 0; f < 7; f++) {
-          const m = muzzles[f % mCount];
-          const laneFrac = (f + 0.5) / 7 - 0.5;
-          const jitter = (Math.random() - 0.5) * (halfCone * 0.28);
-          const spread = (m ? m.angle : st.angle) + laneFrac * halfCone * 1.72 + jitter;
-          const fx = Math.cos(spread);
-          const fy = Math.sin(spread);
-          const maxRay = needsLos
-            ? clipRayToTallObstacles(sx, sy, fx, fy, coneRange, tallObs)
-            : coneRange;
-          const targetReach = maxRay * (0.95 + Math.random() * 0.05);
-          if (targetReach <= nozzleDist + 4) continue;
-          const staggerOffset = (f % 3) * (targetReach - nozzleDist) * 0.14;
-          const originX = m ? m.x : sx + fx * nozzleDist;
-          const originY = m ? m.y : sy + fy * nozzleDist;
-          const spd = Math.max(250, (coneRange / 0.28) * (0.86 + Math.random() * 0.28));
-          const travelDist = Math.max(4, targetReach - nozzleDist - staggerOffset);
-          const life = Math.min(0.42, Math.max(0.05, travelDist / spd));
-          this.particles.spawn(
-            PARTICLE_FLAME,
-            originX + fx * staggerOffset,
-            originY + fy * staggerOffset,
-            fx * spd,
-            fy * spd,
-            life,
-            3.6 + Math.random() * 2.2,
-            f % 3 === 0 ? 0 : 1
-          );
-        }
+        st.streamTargetDist = Math.max(36, Math.min(coneRange, Math.hypot(tx - sx, ty - sy)));
         this.audio.playShot('flamethrower');
       } else if (def.archetype === 'tesla') {
         const muzzles = getTowerMuzzleWorldPositions(
@@ -7833,6 +7827,8 @@ export class SwarmEngine {
           this.projectiles.sourceSlotIdx[pIdx] = st.instanceId;
         }
         st.activeMuzzleMask = mask || 0xffff;
+        st.flameVisualTimer = Math.min(0.65, 1.15 / Math.max(0.8, effFireRate));
+        st.streamTargetDist = Math.max(36, Math.min(effRange, dist));
         this.audio.playShot('acid');
       } else if (def.archetype === 'flak') {
         if (st.rampTargetIdx === targetIdx) {
@@ -9149,6 +9145,32 @@ export class SwarmEngine {
             iy,
             aStats ? aStats.acidDps : p.damage[idx]
           );
+          if (st && aStats) {
+            const presetId = resolveTowerStreamPreset(
+              st.towerId,
+              aStats.activePathId,
+              aStats.perkRank
+            );
+            if (presetId) {
+              const preset = STREAM_PRESETS[presetId];
+              const geom = resolveStreamGeometry({
+                towerId: st.towerId,
+                pathId: aStats.activePathId,
+                pathTier: aStats.perkRank,
+                range: aStats.range,
+                splashRadius: aStats.splashRadius,
+                nozzleCount: aStats.barrelCount,
+              });
+              this.streamDecals.spawn({
+                kind: preset.decalKind,
+                x: ix,
+                y: iy,
+                radius: geom.decalRadius,
+                lifetime: preset.decalLifetimeSec,
+                sourceTowerInstanceId: st.instanceId,
+              });
+            }
+          }
           this.particles.spawn(PARTICLE_RING, ix, iy, 0, 0, 0.24, splash, 12);
           for (let s = 0; s < 4; s++) {
             const a = Math.random() * Math.PI * 2;
@@ -10347,14 +10369,23 @@ export class SwarmEngine {
       const firedThisStep = st.shotCounter !== prevShots;
       st.lastVisualShotCounter = st.shotCounter;
 
-      const firingContinuous =
-        (def.archetype === 'flamethrower' || def.archetype === 'helios') &&
-        st.flameVisualTimer > 0;
-      const resolvedRate = resolveTowerCombatStats(
+      const stats = resolveTowerCombatStats(
         def,
         st.trackRanks,
         this.modifiers
-      ).fireRate;
+      );
+      const streamPresetId = resolveTowerStreamPreset(
+        st.towerId,
+        stats.activePathId,
+        stats.perkRank
+      );
+      const firingContinuous =
+        (def.archetype === 'flamethrower' ||
+          def.archetype === 'helios' ||
+          def.archetype === 'acid') &&
+        st.flameVisualTimer > 0 &&
+        !(def.archetype === 'flamethrower' && stats.activePathId === 'B' && stats.perkRank > 0);
+      const resolvedRate = stats.fireRate;
       const fireInterval = Math.max(
         0.08,
         1 / Math.max(0.25, resolvedRate || def.tiers[0].fireRate)
@@ -10366,7 +10397,54 @@ export class SwarmEngine {
         firingContinuous,
         cooldown: st.cooldown,
         fireInterval,
+        activeMuzzleMask: st.activeMuzzleMask,
+        towerId: st.towerId,
+        pathId: stats.activePathId,
+        pathTier: stats.perkRank,
       });
+
+      // Continuous world-space snaking stream / spray emission from exact physical nozzle tips
+      if (streamPresetId && st.flameVisualTimer > 0) {
+        const muzzles = getTowerMuzzleWorldPositions(
+          st.towerId,
+          st.x,
+          st.y,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          this.muzzleBuf
+        );
+        const extBuff = this.getTowerExternalBuffs(st);
+        const effRange = stats.range * extBuff.rangeMult;
+        const reach = Math.max(36, Math.min(effRange, st.streamTargetDist ?? effRange));
+        const geom = resolveStreamGeometry({
+          towerId: st.towerId,
+          pathId: stats.activePathId,
+          pathTier: stats.perkRank,
+          range: effRange,
+          coneAngleRad: stats.coneAngleRad,
+          splashRadius: stats.splashRadius,
+          nozzleCount: muzzles.length,
+        });
+        for (let mIdx = 0; mIdx < muzzles.length; mIdx++) {
+          const m = muzzles[mIdx];
+          this.streams.emitNozzleSample({
+            towerInstanceId: st.instanceId,
+            nozzleIndex: mIdx,
+            presetId: streamPresetId,
+            muzzleX: m.x,
+            muzzleY: m.y,
+            launchAngle: m.angle,
+            maxReach: reach,
+            streamWidth: geom.streamWidth,
+            nozzleWidth: geom.nozzleWidth,
+            decalRadius: geom.decalRadius,
+            ignoresLos: Boolean(def.ignoresLOS),
+            dt,
+            time: this.visualTime,
+          });
+        }
+      }
 
       const isHighLod = st.footprintRadius * zoomScale >= 22;
       if (
@@ -10396,19 +10474,40 @@ export class SwarmEngine {
         );
       }
 
-      if (stepRes.emitVentWisp && isHighLod) {
-        const wx = st.x - Math.cos(st.angle) * 3.5 + (Math.random() - 0.5) * 4;
-        const wy = st.y - Math.sin(st.angle) * 3.5 - 2;
-        this.particles.spawn(
-          PARTICLE_STEAM,
-          wx,
-          wy,
-          (Math.random() - 0.5) * 9 - 3,
-          -14 - Math.random() * 9,
-          0.48 + Math.random() * 0.18,
-          3.2 + vis.barrelHeat * 2.4,
-          stepRes.isColdFrost ? 3 : 6
+      // Delicate pooled wisps emanating strictly from exact firing barrel tip (never body center)
+      if (
+        stepRes.emitVentWisp &&
+        isHighLod &&
+        stepRes.wispStyle !== 'none' &&
+        !this.isReducedMotion()
+      ) {
+        const origin = computeMuzzleWispOrigin(
+          st.towerId,
+          st.x,
+          st.y,
+          st.angle,
+          stats.activePathId,
+          stats.perkRank,
+          stepRes.wispMuzzleMask,
+          vis.wispCursor,
+          this.wispMuzzleBuf
         );
+        if (origin) {
+          const driftAng = origin.angle + (Math.random() - 0.5) * 0.7;
+          const driftSpd = 8 + Math.random() * 8;
+          this.particles.spawn(
+            PARTICLE_STEAM,
+            origin.x,
+            origin.y,
+            Math.cos(driftAng) * driftSpd - 2.5,
+            Math.sin(driftAng) * driftSpd - 9 - Math.random() * 6,
+            0.34 + Math.random() * 0.14,
+            1.9 + vis.barrelHeat * 1.1,
+            this.mapWispStyleToColorIdx(stepRes.wispStyle),
+            Math.random() * Math.PI * 2,
+            (Math.random() < 0.5 ? -1 : 1) * 1.8
+          );
+        }
       }
     }
   }
@@ -10739,30 +10838,29 @@ export class SwarmEngine {
     // 3. Animated directional chevrons along open BFS routes
     this.renderOpenRouteChevrons(ctx);
 
-    // 3b. Active 2.5D Spike/Slime lane hazards, Radar auras, Spotlight vision cones & specialization Hazard Zones
+    // 3b. Active 2.5D Spike/Slime lane hazards, Radar auras, Spotlight vision cones, specialization Hazard Zones & Stream Ground Decals
     this.renderLaneHazardsAndAuras(ctx);
     this.renderHazardZones(ctx);
+    this.renderStreamDecals(ctx);
 
     // 4. Range & LOS dead-zone overlay for inspected tower OR pending ghost (under towers so footprints stay crisp)
     this.renderRangeAndLosOverlays(ctx);
 
-    // 4b. Subtle Pyro flame cones & outward flame streaks rendered strictly UNDER Tall LOS blocks and enemies
-    const hasFiringPyro = this.placedTowers.some(
-      (st) => st.flameVisualTimer > 0 && st.towerId === 'pyro'
-    );
+    // 4b. World-space snaking fluid/spray streams rendered strictly UNDER Tall LOS blocks, enemies, and HP bars
+    const hasActiveStreams = this.streams.activeCount > 0;
     const hasFlameParticles =
       this.particles.activeCount > 0 &&
       this.particles.countActiveByKind(PARTICLE_FLAME) > 0;
-    if (hasFiringPyro) {
-      this.renderPyroFlameCones(ctx);
+    if (hasActiveStreams) {
+      this.renderSnakingStreams(ctx);
     }
     if (hasFlameParticles) {
       this.renderFlameParticles(ctx);
     }
 
     // 4c. Tall LOS Obstacles are ALREADY baked into viewportBackdropCache; only re-mask them
-    // on frames where an active Pyro flame cone or flame stream could overlap a wall.
-    if ((hasFiringPyro || hasFlameParticles) && this.tallObstacles.length > 0) {
+    // on frames where an active stream or flame particle could overlap a wall.
+    if ((hasActiveStreams || hasFlameParticles) && this.tallObstacles.length > 0) {
       for (const obs of this.tallObstacles) {
         this.renderTallObstacle(ctx, obs);
       }
@@ -11318,6 +11416,7 @@ export class SwarmEngine {
       spinPhase: visual?.spinPhase,
       chargeLevel: visual?.chargeLevel,
       barrelHeat: visual?.barrelHeat ?? 0,
+      barrelHeats: visual?.barrelHeats,
       muzzleFlash,
       firing: flameVisualTimer > 0 || recoil > 0.25,
       masteryLevel: this.getTowerMasteryLevel(towerId),
@@ -12699,15 +12798,41 @@ export class SwarmEngine {
         ctx.stroke();
         ctx.restore();
       } else if (kind === PROJ_ACID) {
+        const srcTower =
+          p.sourceSlotIdx[idx] > 0
+            ? this.findTowerByInstanceId(p.sourceSlotIdx[idx])
+            : null;
+        const isMistPath =
+          srcTower !== null &&
+          getActivePathId(srcTower.trackRanks) === 'B' &&
+          srcTower.trackRanks.uniquePerk > 0;
+        const px = p.x[idx];
+        const py = p.y[idx];
         ctx.save();
-        ctx.fillStyle = fx.acidOuter;
-        ctx.beginPath();
-        ctx.arc(p.x[idx], p.y[idx], 5.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = fx.acidCore;
-        ctx.beginPath();
-        ctx.arc(p.x[idx] - 1.2, p.y[idx] - 1.2, 2.0, 0, Math.PI * 2);
-        ctx.fill();
+        if (isMistPath) {
+          ctx.globalAlpha = 0.42;
+          ctx.fillStyle = fx.acidOuter;
+          ctx.beginPath();
+          ctx.arc(px, py, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 0.65;
+          ctx.fillStyle = fx.acidCore;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const ang = Math.atan2(p.vy[idx], p.vx[idx]);
+          ctx.translate(px, py);
+          ctx.rotate(ang);
+          ctx.fillStyle = fx.acidOuter;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 3.8, 2.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = fx.acidCore;
+          ctx.beginPath();
+          ctx.arc(0.9, -0.7, 1.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       } else if (kind === PROJ_RAIL) {
         const alpha = Math.max(0, 1 - p.elapsed[idx] / p.duration[idx]);
@@ -12968,161 +13093,48 @@ export class SwarmEngine {
     renderTallCoverObstacle(g, obs, this.getLiveCanvasPalette());
   }
 
-  private renderPyroFlameCones(ctx: CanvasRenderingContext2D): void {
-    let firingCount = 0;
-    for (let i = 0; i < this.placedTowers.length; i++) {
-      const st = this.placedTowers[i];
-      if (st.flameVisualTimer > 0 && st.towerId === 'pyro') {
-        firingCount++;
-      }
+  private isReducedMotion(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
+  private mapWispStyleToColorIdx(style: MuzzleWispStyle): number {
+    switch (style) {
+      case 'frost_vapor':
+        return 3;
+      case 'chemical_vapor':
+        return 12;
+      case 'ion_vapor':
+        return 11;
+      case 'heat_shimmer':
+        return 16;
+      case 'ember_smoke':
+        return 1;
+      default:
+        return 6;
     }
-    if (firingCount === 0) return;
+  }
 
-    const fx = this.effectPalette;
-    const [flameInnerRgb, flameMidRgb, flameOuterRgb] = fx.flameConeStops;
+  private renderStreamDecals(ctx: CanvasRenderingContext2D): void {
+    if (this.streamDecals.activeCount <= 0) return;
+    const isLight = this.themePalette.isLight;
+    const zoomScale = this.camera.zoom * this.dpr;
+    const lod: 'low' | 'high' =
+      zoomScale >= 0.85 && this.enemies.aliveCount <= 90 ? 'high' : 'low';
+    this.streamDecals.render(ctx, this.visualTime, isLight, lod);
+  }
 
-    // Dynamically cap per-cone alpha when multiple Pyros fire so overlapping arcs stay clean & readable
-    const overlapScale = Math.min(1, 1.35 / firingCount);
-    const tallObs = this.tallObstacles;
-    const raySegments = 14;
-
-    for (let i = 0; i < this.placedTowers.length; i++) {
-      const st = this.placedTowers[i];
-      if (st.flameVisualTimer <= 0) continue;
-      const def = TOWER_BY_ID[st.towerId];
-      if (!def || def.archetype !== 'flamethrower') continue;
-
-      const stats = resolveTowerCombatStats(def, st.trackRanks, this.modifiers);
-      const extBuff = this.getTowerExternalBuffs(st);
-      const coneRange = stats.range * extBuff.rangeMult;
-      const halfCone = stats.coneAngleRad * 0.5;
-      const needsLos = !def.ignoresLOS && tallObs.length > 0;
-      const fireFade = Math.min(1, st.flameVisualTimer / 0.16);
-      const peakAlpha = 0.16 * overlapScale * fireFade;
-      const midAlpha = 0.105 * overlapScale * fireFade;
-      const outerAlpha = 0.05 * overlapScale * fireFade;
-      const edgeAlpha = 0.24 * overlapScale * fireFade;
-
-      const nozzleDist = getTowerMuzzleTipDist('flamethrower', st.footprintRadius);
-      const nozzleX = st.x + Math.cos(st.angle) * nozzleDist;
-      const nozzleY = st.y + Math.sin(st.angle) * nozzleDist;
-
-      ctx.save();
-
-      // Feathered full-range radial gradient clipped cleanly against Tall LOS obstacles
-      const grad = ctx.createRadialGradient(
-        nozzleX,
-        nozzleY,
-        4,
-        st.x,
-        st.y,
-        coneRange
-      );
-      grad.addColorStop(0, `rgba(${flameInnerRgb}, ${peakAlpha.toFixed(3)})`);
-      grad.addColorStop(0.4, `rgba(${flameMidRgb}, ${midAlpha.toFixed(3)})`);
-      grad.addColorStop(0.82, `rgba(${flameOuterRgb}, ${outerAlpha.toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${flameOuterRgb}, 0)`);
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(nozzleX, nozzleY);
-
-      let firstTipX = nozzleX;
-      let firstTipY = nozzleY;
-      let lastTipX = nozzleX;
-      let lastTipY = nozzleY;
-
-      for (let s = 0; s <= raySegments; s++) {
-        const frac = s / raySegments;
-        const rayAngle = st.angle - halfCone + frac * halfCone * 2;
-        const rx = Math.cos(rayAngle);
-        const ry = Math.sin(rayAngle);
-        const dist = needsLos
-          ? clipRayToTallObstacles(st.x, st.y, rx, ry, coneRange, tallObs)
-          : coneRange;
-        const tx = st.x + rx * dist;
-        const ty = st.y + ry * dist;
-        ctx.lineTo(tx, ty);
-        if (s === 0) {
-          firstTipX = tx;
-          firstTipY = ty;
-        }
-        if (s === raySegments) {
-          lastTipX = tx;
-          lastTipY = ty;
-        }
-      }
-      ctx.closePath();
-      ctx.fill();
-
-      // Continuous animated tapered flame tongues reaching 95-100% of LOS-clipped range
-      // Drawn strictly below Tall LOS blocks & enemy silhouettes with overlap-capped alpha
-      const tongueCount = 5;
-      const shimmerBase = this.elapsedSeconds * 16 + st.instanceId * 2.1;
-      for (let tIdx = 0; tIdx < tongueCount; tIdx++) {
-        const laneNorm = (tIdx / (tongueCount - 1)) * 2 - 1; // -1..1 across cone
-        const centerBias = 1 - Math.abs(laneNorm) * 0.35;
-        const flutter = Math.sin(shimmerBase + tIdx * 1.7) * halfCone * 0.1;
-        const rayAngle = st.angle + laneNorm * halfCone * 0.78 + flutter;
-        const rx = Math.cos(rayAngle);
-        const ry = Math.sin(rayAngle);
-        const maxDist = needsLos
-          ? clipRayToTallObstacles(st.x, st.y, rx, ry, coneRange, tallObs)
-          : coneRange;
-        const reach = maxDist * (0.95 + 0.05 * Math.sin(shimmerBase * 0.7 + tIdx * 2.3));
-        if (reach <= 16) continue;
-
-        const tipX = st.x + rx * reach;
-        const tipY = st.y + ry * reach;
-        const perpX = -ry;
-        const perpY = rx;
-        const baseHalfW = (4.2 + centerBias * 2.4) * fireFade;
-        const midDist = 10 + (reach - 10) * 0.45;
-        const sway = Math.sin(shimmerBase * 1.15 + tIdx * 2.9) * 3.4;
-        const midX = st.x + rx * midDist + perpX * sway;
-        const midY = st.y + ry * midDist + perpY * sway;
-        const midHalfW = baseHalfW * 0.62;
-
-        const tAlpha = (0.28 + centerBias * 0.16) * overlapScale * fireFade;
-        const tGrad = ctx.createLinearGradient(nozzleX, nozzleY, tipX, tipY);
-        tGrad.addColorStop(0, `rgba(${flameInnerRgb}, ${(tAlpha * 1.1).toFixed(3)})`);
-        tGrad.addColorStop(0.28, `rgba(${flameMidRgb}, ${tAlpha.toFixed(3)})`);
-        tGrad.addColorStop(0.75, `rgba(${flameOuterRgb}, ${(tAlpha * 0.58).toFixed(3)})`);
-        tGrad.addColorStop(1, `rgba(${flameOuterRgb}, 0)`);
-
-        ctx.fillStyle = tGrad;
-        ctx.beginPath();
-        ctx.moveTo(nozzleX + perpX * baseHalfW, nozzleY + perpY * baseHalfW);
-        ctx.quadraticCurveTo(
-          midX + perpX * midHalfW,
-          midY + perpY * midHalfW,
-          tipX,
-          tipY
-        );
-        ctx.quadraticCurveTo(
-          midX - perpX * midHalfW,
-          midY - perpY * midHalfW,
-          nozzleX - perpX * baseHalfW,
-          nozzleY - perpY * baseHalfW
-        );
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // Faint outer cone boundary guides clipped to exact LOS wall hit distance
-      ctx.strokeStyle = `rgba(${fx.flameConeEdgeRgb}, ${edgeAlpha.toFixed(3)})`;
-      ctx.lineWidth = 1.15;
-      ctx.setLineDash([6, 8]);
-      ctx.beginPath();
-      ctx.moveTo(nozzleX, nozzleY);
-      ctx.lineTo(firstTipX, firstTipY);
-      ctx.moveTo(nozzleX, nozzleY);
-      ctx.lineTo(lastTipX, lastTipY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.restore();
-    }
+  private renderSnakingStreams(ctx: CanvasRenderingContext2D): void {
+    if (this.streams.activeCount <= 0) return;
+    this.streams.render(
+      ctx,
+      this.visualTime,
+      this.themePalette.isLight,
+      this.isReducedMotion()
+    );
   }
 
   private renderFlameParticles(ctx: CanvasRenderingContext2D): void {
@@ -13220,14 +13232,45 @@ export class SwarmEngine {
         ctx.fillRect(-w * 0.35, -h * 0.45, w * 0.45, h * 0.38);
         ctx.restore();
       } else if (kind === PARTICLE_STEAM) {
-        // Rising cooling-vent heat steam or sub-zero Cryo frost wisp
-        const expandR = pt.size[i] * (1.7 - ratio * 0.8);
-        ctx.globalAlpha = Math.sin(ratio * Math.PI) * (0.42 * fxSet.steam.alpha);
+        // Delicate muzzle-tip curling wisp (cordite, ember, ion, frost, chemical, heat shimmer)
+        const isLight = this.themePalette.isLight;
+        const cIdx = pt.colorIdx[i];
+        const expandR = pt.size[i] * (1.45 - ratio * 0.65);
+        const envAlpha = Math.sin(ratio * Math.PI);
+        const themeAlpha = isLight ? 0.28 : 0.34;
+        ctx.globalAlpha = envAlpha * (themeAlpha * fxSet.steam.alpha);
         ctx.fillStyle =
-          pt.colorIdx[i] === 3 ? fxSet.steam.frostColor : fxSet.steam.ventColor;
+          cIdx === 3
+            ? fxSet.steam.frostColor
+            : cIdx === 12
+              ? isLight
+                ? '#4d7c0f'
+                : '#bef264'
+              : cIdx === 11
+                ? '#7dd3fc'
+                : cIdx === 20
+                  ? '#d8b4fe'
+                  : cIdx === 16
+                    ? '#fde68a'
+                    : cIdx === 1
+                      ? isLight
+                        ? '#78716c'
+                        : '#d6d3d1'
+                      : isLight
+                        ? '#64748b'
+                        : fxSet.steam.ventColor;
+        const curlOff = Math.sin(pt.rot[i]) * 1.4;
+        const wx = pt.x[i] + curlOff;
+        const wy = pt.y[i];
         ctx.beginPath();
-        ctx.arc(pt.x[i], pt.y[i], Math.max(1.2, expandR), 0, Math.PI * 2);
+        ctx.arc(wx, wy, Math.max(1.0, expandR), 0, Math.PI * 2);
         ctx.fill();
+        if (expandR > 1.8) {
+          ctx.globalAlpha *= 0.62;
+          ctx.beginPath();
+          ctx.arc(wx - curlOff * 0.9, wy - expandR * 0.65, Math.max(0.8, expandR * 0.68), 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (kind === PARTICLE_CHIP) {
         // Angled armor/shield impact shard
         const sz = pt.size[i] * (0.45 + ratio * 0.6);

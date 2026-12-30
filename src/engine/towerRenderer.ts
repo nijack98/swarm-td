@@ -665,27 +665,206 @@ export function getTowerVisualBoundsRadius(
 // VISUAL-ONLY TURRET RUNTIME STATE (BARREL HEAT, SPIN, CHARGE & VENTING)
 // =============================================================================
 
+export type BarrelGlowStyle =
+  | 'none'
+  | 'thermal_metal'
+  | 'ion_cyan'
+  | 'solar_thermal'
+  | 'emp_violet'
+  | 'frost_cyan'
+  | 'chemical_lime'
+  | 'seismic_amber';
+
+export type MuzzleWispStyle =
+  | 'none'
+  | 'cordite'
+  | 'ember_smoke'
+  | 'ion_vapor'
+  | 'heat_shimmer'
+  | 'frost_vapor'
+  | 'chemical_vapor';
+
+export interface TurretBarrelVfxProfile {
+  enabled: boolean;
+  glowStyle: BarrelGlowStyle;
+  wispStyle: MuzzleWispStyle;
+  heatImpulse: number;
+  continuousRate: number;
+  coolDecay: number;
+}
+
+/**
+ * Single-source visual-only barrel glow & muzzle-wisp archetype mapping across all 17 roster entries.
+ * Zero gameplay stat impact. Excludes Radar (0/0 muzzles) and Trap Blueprint strictly.
+ */
+export function resolveTurretBarrelVfxProfile(
+  towerId: string,
+  archetype: TowerArchetype,
+  pathId: TowerActivePathId = 'none',
+  pathTier = 0
+): TurretBarrelVfxProfile {
+  const isPathB = pathTier > 0 && pathId === 'B';
+  if (archetype === 'radar' || archetype === 'barricade' || towerId === 'radar' || towerId === 'barricade') {
+    return {
+      enabled: false,
+      glowStyle: 'none',
+      wispStyle: 'none',
+      heatImpulse: 0,
+      continuousRate: 0,
+      coolDecay: 1,
+    };
+  }
+  switch (archetype) {
+    case 'kinetic':
+    case 'flak':
+      return {
+        enabled: true,
+        glowStyle: 'thermal_metal',
+        wispStyle: 'cordite',
+        heatImpulse: 0.075,
+        continuousRate: 0.52,
+        coolDecay: 0.82,
+      };
+    case 'gunboat':
+    case 'marksman':
+    case 'mortar':
+    case 'torpedo_barge':
+      return {
+        enabled: true,
+        glowStyle: 'thermal_metal',
+        wispStyle: 'cordite',
+        heatImpulse: archetype === 'gunboat' ? 0.12 : 0.26,
+        continuousRate: 0.5,
+        coolDecay: 0.82,
+      };
+    case 'flamethrower':
+      return {
+        enabled: true,
+        glowStyle: 'thermal_metal',
+        wispStyle: isPathB ? 'cordite' : 'ember_smoke',
+        heatImpulse: isPathB ? 0.22 : 0.12,
+        continuousRate: 0.56,
+        coolDecay: 0.82,
+      };
+    case 'railgun':
+    case 'tesla':
+      return {
+        enabled: true,
+        glowStyle: 'ion_cyan',
+        wispStyle: 'ion_vapor',
+        heatImpulse: archetype === 'railgun' ? 0.26 : 0.14,
+        continuousRate: 0.48,
+        coolDecay: 0.85,
+      };
+    case 'helios':
+      return {
+        enabled: true,
+        glowStyle: 'solar_thermal',
+        wispStyle: 'heat_shimmer',
+        heatImpulse: 0.14,
+        continuousRate: 0.56,
+        coolDecay: 0.8,
+      };
+    case 'emp':
+      return {
+        enabled: true,
+        glowStyle: 'emp_violet',
+        wispStyle: 'ion_vapor',
+        heatImpulse: 0.26,
+        continuousRate: 0.48,
+        coolDecay: 0.86,
+      };
+    case 'cryo':
+      return {
+        enabled: true,
+        glowStyle: 'frost_cyan',
+        wispStyle: 'frost_vapor',
+        heatImpulse: 0.26,
+        continuousRate: 0.5,
+        coolDecay: 0.82,
+      };
+    case 'acid':
+      return {
+        enabled: true,
+        glowStyle: 'chemical_lime',
+        wispStyle: 'chemical_vapor',
+        heatImpulse: 0.16,
+        continuousRate: 0.5,
+        coolDecay: 0.84,
+      };
+    case 'ripper':
+      return {
+        enabled: true,
+        glowStyle: 'thermal_metal',
+        wispStyle: 'none',
+        heatImpulse: 0.16,
+        continuousRate: 0.45,
+        coolDecay: 0.88,
+      };
+    case 'thumper':
+      return {
+        enabled: true,
+        glowStyle: 'seismic_amber',
+        wispStyle: 'none',
+        heatImpulse: 0.26,
+        continuousRate: 0.45,
+        coolDecay: 0.85,
+      };
+    default:
+      return {
+        enabled: true,
+        glowStyle: 'thermal_metal',
+        wispStyle: 'cordite',
+        heatImpulse: 0.12,
+        continuousRate: 0.5,
+        coolDecay: 0.82,
+      };
+  }
+}
+
+/**
+ * Maps normalized `barrelHeat` (0..1) to the fraction of barrel length glowing backward
+ * from the muzzle tip (`0%` length back -> max `~80%` toward receiver, never 100% instantly).
+ */
+export function computeBarrelHeatCreepFraction(barrelHeat: number): number {
+  const h = Math.max(0, Math.min(1, Number.isFinite(barrelHeat) ? barrelHeat : 0));
+  if (h <= 0.01) return 0;
+  return Math.min(0.82, 0.8 * Math.pow(h, 0.85));
+}
+
 export interface TurretVisualRuntime {
   barrelHeat: number;
+  barrelHeats: number[];
   spinPhase: number;
   spinSpeed: number;
   chargeLevel: number;
   ventTimer: number;
+  wispCursor: number;
 }
 
 export function createDefaultTurretVisualRuntime(): TurretVisualRuntime {
   return {
     barrelHeat: 0,
+    barrelHeats: [0, 0, 0, 0, 0, 0],
     spinPhase: 0,
     spinSpeed: 0,
     chargeLevel: 1,
     ventTimer: 0.22,
+    wispCursor: 0,
   };
 }
 
+export interface StepTurretVisualResult {
+  emitVentWisp: boolean;
+  isColdFrost: boolean;
+  wispStyle: MuzzleWispStyle;
+  wispMuzzleMask: number;
+}
+
 /**
- * Pure visual state stepper for per-turret barrel heat climb/cooldown, rotary spin inertia,
- * capacitor charge pulses, and cooling vent wisp triggers. Zero gameplay DPS impact.
+ * Pure visual state stepper for per-turret barrel heat climb/cooldown (clamped dt so
+ * background tabs never spike), per-barrel tracking, rotary spin inertia, capacitor
+ * charge pulses, and muzzle-tip wisp triggers. Zero gameplay DPS impact.
  */
 export function stepTurretVisualState(
   runtime: TurretVisualRuntime,
@@ -696,52 +875,80 @@ export function stepTurretVisualState(
     firingContinuous: boolean;
     cooldown: number;
     fireInterval: number;
+    activeMuzzleMask?: number;
+    towerId?: string;
+    pathId?: TowerActivePathId;
+    pathTier?: number;
   }
-): { emitVentWisp: boolean; isColdFrost: boolean } {
-  const dt = Math.max(0, params.dt);
+): StepTurretVisualResult {
+  const dt = Math.min(0.1, Math.max(0, Number.isFinite(params.dt) ? params.dt : 0));
   const arch = params.archetype;
+  const profile = resolveTurretBarrelVfxProfile(
+    params.towerId ?? arch,
+    arch,
+    params.pathId ?? 'none',
+    params.pathTier ?? 0
+  );
   const isColdFrost = arch === 'cryo';
 
-  // 1. Barrel heat / cryo frost intensity climb & exponential cooldown (clamped 0..1)
-  if (params.firedThisStep) {
-    const heatImpulse =
-      arch === 'kinetic' || arch === 'flak'
-        ? 0.075
-        : arch === 'railgun' ||
-            arch === 'marksman' ||
-            arch === 'mortar' ||
-            arch === 'torpedo_barge' ||
-            arch === 'thumper' ||
-            arch === 'emp' ||
-            arch === 'cryo'
-          ? 0.26
-          : 0.12;
-    runtime.barrelHeat = Math.min(1, Math.max(0, runtime.barrelHeat + heatImpulse));
-  } else if (params.firingContinuous) {
-    runtime.barrelHeat = Math.min(1, Math.max(0, runtime.barrelHeat + 0.56 * dt));
-  } else if (runtime.barrelHeat > 0 && dt > 0) {
-    runtime.barrelHeat *= Math.exp(-dt * 0.82);
-    if (runtime.barrelHeat < 0.002) {
-      runtime.barrelHeat = 0;
-    }
+  // Ensure legacy runtime snapshots gain pre-allocated per-barrel array
+  if (!runtime.barrelHeats || runtime.barrelHeats.length < 6) {
+    const seed = Math.max(0, Math.min(1, runtime.barrelHeat || 0));
+    runtime.barrelHeats = [seed, seed, seed, seed, seed, seed];
   }
-  runtime.barrelHeat = Math.min(1, Math.max(0, runtime.barrelHeat));
 
-  // 2. Rotary barrel / sawblade / cryo / coil / radar angular inertia
+  // Strictly exclude Radar (0/0 muzzles) and Trap Blueprint from barrel heat & smoke
+  if (!profile.enabled) {
+    runtime.barrelHeat = 0;
+    for (let i = 0; i < 6; i++) runtime.barrelHeats[i] = 0;
+    runtime.chargeLevel = 1;
+    runtime.spinSpeed = arch === 'radar' ? 1.9 : 0;
+    runtime.spinPhase = (runtime.spinPhase + runtime.spinSpeed * dt) % (Math.PI * 2);
+    return {
+      emitVentWisp: false,
+      isColdFrost: false,
+      wispStyle: 'none',
+      wispMuzzleMask: 0,
+    };
+  }
+
+  // 1. Per-barrel thermal climb & smooth exponential cooldown (clamped 0..1)
+  const mask =
+    params.activeMuzzleMask === undefined || params.activeMuzzleMask === 0
+      ? 0xffff
+      : params.activeMuzzleMask;
+  const coolFactor = dt > 0 ? Math.exp(-dt * profile.coolDecay) : 1;
+  let maxHeat = 0;
+  for (let b = 0; b < 6; b++) {
+    const isActiveBarrel = (mask & (1 << b)) !== 0;
+    let bh = runtime.barrelHeats[b];
+    if (params.firedThisStep && isActiveBarrel) {
+      bh = Math.min(1, Math.max(0, bh + profile.heatImpulse));
+    } else if (params.firingContinuous && isActiveBarrel) {
+      bh = Math.min(1, Math.max(0, bh + profile.continuousRate * dt));
+    } else if (bh > 0 && dt > 0) {
+      bh *= coolFactor;
+      if (bh < 0.002) bh = 0;
+    }
+    bh = Math.min(1, Math.max(0, bh));
+    runtime.barrelHeats[b] = bh;
+    if (bh > maxHeat) maxHeat = bh;
+  }
+  runtime.barrelHeat = maxHeat;
+
+  // 2. Rotary barrel / sawblade / cryo / coil angular inertia
   const idleSpin =
     arch === 'ripper'
       ? 4.2
       : arch === 'cryo'
         ? 1.35
-        : arch === 'radar'
-          ? 1.9
-          : arch === 'tesla' || arch === 'emp'
-            ? 1.5
-            : arch === 'gunboat'
-              ? 2.2
-              : arch === 'thumper'
-                ? 1.4
-                : 0;
+        : arch === 'tesla' || arch === 'emp'
+          ? 1.5
+          : arch === 'gunboat'
+            ? 2.2
+            : arch === 'thumper'
+              ? 1.4
+              : 0;
   const activeSpin =
     arch === 'kinetic'
       ? 18.5
@@ -772,25 +979,70 @@ export function stepTurretVisualState(
     runtime.chargeLevel = 1;
   }
 
-  // 4. Subtle cooling-vent steam / frost mist wisp emission while cooling from high heat
+  // 4. Throttled muzzle-tip wispy vapor/smoke (cooldown wisps OR sparse peak sustained wisps)
   let emitVentWisp = false;
-  if (
-    !params.firedThisStep &&
-    !params.firingContinuous &&
-    runtime.barrelHeat >= 0.42 &&
-    arch !== 'radar' &&
-    arch !== 'barricade'
-  ) {
+  const canWispCooling =
+    !params.firedThisStep && !params.firingContinuous && runtime.barrelHeat >= 0.35;
+  const canWispPeak = runtime.barrelHeat >= 0.72;
+  if (profile.wispStyle !== 'none' && (canWispCooling || canWispPeak)) {
     runtime.ventTimer -= dt;
     if (runtime.ventTimer <= 0) {
-      runtime.ventTimer = 0.24;
+      runtime.ventTimer = canWispCooling ? 0.24 : 0.34;
+      runtime.wispCursor = ((runtime.wispCursor ?? 0) + 1) % 6;
       emitVentWisp = true;
     }
   } else {
     runtime.ventTimer = Math.min(runtime.ventTimer, 0.14);
   }
 
-  return { emitVentWisp, isColdFrost };
+  return {
+    emitVentWisp,
+    isColdFrost,
+    wispStyle: emitVentWisp ? profile.wispStyle : 'none',
+    wispMuzzleMask: mask,
+  };
+}
+
+const WISP_MUZZLE_SCRATCH: TurretMuzzlePoint[] = [];
+
+/**
+ * Resolves the exact world-space barrel-tip coordinate for a muzzle wisp emitter.
+ * Strictly reuses `getTowerMuzzleWorldPositions`. Returns `null` for Radar / Trap Blueprint
+ * or any turret with zero muzzles.
+ */
+export function computeMuzzleWispOrigin(
+  towerId: string,
+  worldX: number,
+  worldY: number,
+  aimAngle: number,
+  pathId: TowerActivePathId = 'none',
+  pathTier = 0,
+  activeMuzzleMask = 0xffff,
+  wispIndex = 0,
+  outBuf: TurretMuzzlePoint[] = WISP_MUZZLE_SCRATCH
+): { x: number; y: number; angle: number } | null {
+  if (towerId === 'radar' || towerId === 'barricade') return null;
+  const muzzles = getTowerMuzzleWorldPositions(
+    towerId,
+    worldX,
+    worldY,
+    aimAngle,
+    pathId,
+    pathTier,
+    outBuf
+  );
+  if (muzzles.length === 0) return null;
+  const mask = activeMuzzleMask === 0 ? 0xffff : activeMuzzleMask;
+  const start = Math.abs(Math.floor(wispIndex)) % muzzles.length;
+  for (let offset = 0; offset < muzzles.length; offset++) {
+    const idx = (start + offset) % muzzles.length;
+    if ((mask & (1 << idx)) !== 0) {
+      const m = muzzles[idx];
+      return { x: m.x, y: m.y, angle: m.angle };
+    }
+  }
+  const fallback = muzzles[start];
+  return { x: fallback.x, y: fallback.y, angle: fallback.angle };
 }
 
 // =============================================================================
@@ -908,6 +1160,192 @@ export function drawSoftGlow(
     ctx.beginPath();
     ctx.arc(x, y, radius * 0.55, 0, Math.PI * 2);
     ctx.fill();
+  }
+  ctx.restore();
+}
+
+const MAX_THERMAL_STRIP_CACHE = 16;
+const barrelThermalStripCache = new Map<BarrelGlowStyle, HTMLCanvasElement>();
+
+/**
+ * Pre-caches a 64x16 tip-to-base thermal gradient strip per glow style (left = cool/transparent
+ * advancing edge, right = peak yellow-white / ion-white muzzle tip). Zero per-frame gradient
+ * allocation and zero `shadowBlur`.
+ */
+export function getCachedBarrelThermalStrip(
+  glowStyle: BarrelGlowStyle
+): HTMLCanvasElement | null {
+  if (glowStyle === 'none' || typeof document === 'undefined') return null;
+  const hit = barrelThermalStripCache.get(glowStyle);
+  if (hit) return hit;
+
+  if (barrelThermalStripCache.size >= MAX_THERMAL_STRIP_CACHE) {
+    const oldest = barrelThermalStripCache.keys().next().value;
+    if (oldest !== undefined) barrelThermalStripCache.delete(oldest);
+  }
+
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 16;
+  const g = c.getContext('2d');
+  if (!g || typeof g.createLinearGradient !== 'function') return null;
+
+  const grad = g.createLinearGradient(0, 0, 64, 0);
+  switch (glowStyle) {
+    case 'thermal_metal':
+      grad.addColorStop(0, 'rgba(127, 29, 29, 0)');
+      grad.addColorStop(0.22, 'rgba(153, 27, 27, 0.72)');
+      grad.addColorStop(0.58, 'rgba(249, 115, 22, 0.88)');
+      grad.addColorStop(0.84, 'rgba(253, 224, 71, 0.94)');
+      grad.addColorStop(1, 'rgba(254, 252, 232, 0.98)');
+      break;
+    case 'ion_cyan':
+      grad.addColorStop(0, 'rgba(12, 74, 110, 0)');
+      grad.addColorStop(0.25, 'rgba(2, 132, 199, 0.68)');
+      grad.addColorStop(0.65, 'rgba(56, 189, 248, 0.88)');
+      grad.addColorStop(1, 'rgba(240, 249, 255, 0.98)');
+      break;
+    case 'solar_thermal':
+      grad.addColorStop(0, 'rgba(124, 45, 18, 0)');
+      grad.addColorStop(0.25, 'rgba(234, 88, 12, 0.75)');
+      grad.addColorStop(0.65, 'rgba(251, 191, 36, 0.92)');
+      grad.addColorStop(1, 'rgba(255, 251, 235, 0.98)');
+      break;
+    case 'emp_violet':
+      grad.addColorStop(0, 'rgba(88, 28, 135, 0)');
+      grad.addColorStop(0.28, 'rgba(147, 51, 234, 0.72)');
+      grad.addColorStop(0.68, 'rgba(216, 180, 254, 0.88)');
+      grad.addColorStop(1, 'rgba(250, 245, 255, 0.98)');
+      break;
+    case 'frost_cyan':
+      grad.addColorStop(0, 'rgba(3, 105, 161, 0)');
+      grad.addColorStop(0.28, 'rgba(14, 165, 233, 0.68)');
+      grad.addColorStop(0.68, 'rgba(125, 211, 252, 0.88)');
+      grad.addColorStop(1, 'rgba(240, 249, 255, 0.98)');
+      break;
+    case 'chemical_lime':
+      grad.addColorStop(0, 'rgba(54, 83, 20, 0)');
+      grad.addColorStop(0.28, 'rgba(101, 163, 13, 0.7)');
+      grad.addColorStop(0.68, 'rgba(163, 230, 53, 0.88)');
+      grad.addColorStop(1, 'rgba(236, 252, 203, 0.96)');
+      break;
+    case 'seismic_amber':
+      grad.addColorStop(0, 'rgba(120, 53, 15, 0)');
+      grad.addColorStop(0.28, 'rgba(217, 119, 6, 0.72)');
+      grad.addColorStop(0.68, 'rgba(251, 191, 36, 0.9)');
+      grad.addColorStop(1, 'rgba(254, 249, 195, 0.96)');
+      break;
+  }
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 16);
+  barrelThermalStripCache.set(glowStyle, c);
+  return c;
+}
+
+function getBarrelTipGlintColor(glowStyle: BarrelGlowStyle): string {
+  switch (glowStyle) {
+    case 'ion_cyan':
+    case 'frost_cyan':
+      return '#7dd3fc';
+    case 'emp_violet':
+      return '#d8b4fe';
+    case 'chemical_lime':
+      return '#bef264';
+    case 'seismic_amber':
+      return '#fbbf24';
+    case 'solar_thermal':
+      return '#fde047';
+    default:
+      return '#fb923c';
+  }
+}
+
+/**
+ * Draws gradual muzzle-tip-to-receiver thermal/energy glow along each firing barrel
+ * using pre-cached offscreen gradient strips. Starts strictly at the muzzle tip (`0%`)
+ * and creeps backward up to `~80%` of barrel length at sustained peak.
+ */
+function drawGradualBarrelTipGlow(
+  ctx: CanvasRenderingContext2D,
+  towerId: string,
+  archetype: TowerArchetype,
+  pathId: TowerActivePathId,
+  perk: number,
+  muzzles: readonly TurretMuzzleLocalOffset[],
+  barrelHeat: number,
+  barrelHeats: readonly number[] | undefined,
+  kick: number,
+  highDetail: boolean
+): void {
+  const profile = resolveTurretBarrelVfxProfile(towerId, archetype, pathId, perk);
+  if (!profile.enabled || profile.glowStyle === 'none' || barrelHeat <= 0.04) return;
+  if (muzzles.length === 0) return;
+
+  const strip = getCachedBarrelThermalStrip(profile.glowStyle);
+  const glintColor = getBarrelTipGlintColor(profile.glowStyle);
+  const barHalfH =
+    archetype === 'mortar' || archetype === 'gunboat' || archetype === 'torpedo_barge'
+      ? 2.2
+      : archetype === 'railgun' || archetype === 'marksman' || archetype === 'helios'
+        ? 1.55
+        : muzzles.length >= 5
+          ? 0.95
+          : 1.45;
+
+  ctx.save();
+  for (let i = 0; i < muzzles.length; i++) {
+    const m = muzzles[i];
+    const h = Math.max(0, Math.min(1, barrelHeats?.[i] ?? barrelHeat));
+    if (h <= 0.04) continue;
+
+    // Omni-directional radial emitters (Cryo Base/Path B, Thumper, Tesla Base, EMP Base)
+    if (Math.abs(m.forward) < 2.0 && Math.abs(m.lateral) < 0.5) {
+      drawSoftGlow(ctx, 0, 0, 4.5 + h * 4.5, glintColor, h * 0.42);
+      continue;
+    }
+
+    const tipX = m.forward + kick;
+    const baseStart = Math.max(1.8, m.forward * 0.2);
+    const usableLen = Math.max(3.5, tipX - baseStart);
+    const creepFrac = computeBarrelHeatCreepFraction(h);
+    const glowLen = Math.max(1.6, usableLen * creepFrac);
+    const startX = tipX - glowLen;
+
+    ctx.save();
+    if (m.spreadAngle) {
+      ctx.translate(tipX, m.lateral);
+      ctx.rotate(m.spreadAngle);
+      ctx.translate(-tipX, -m.lateral);
+    }
+    ctx.globalAlpha = Math.min(0.92, 0.28 + h * 0.64);
+    if (strip && typeof ctx.drawImage === 'function') {
+      ctx.drawImage(
+        strip,
+        0,
+        0,
+        64,
+        16,
+        startX,
+        m.lateral - barHalfH,
+        glowLen,
+        barHalfH * 2
+      );
+    } else {
+      ctx.fillStyle = glintColor;
+      ctx.fillRect(startX, m.lateral - barHalfH, glowLen, barHalfH * 2);
+    }
+    ctx.restore();
+
+    if (highDetail && h > 0.35) {
+      drawSoftGlow(
+        ctx,
+        tipX,
+        m.lateral,
+        3.2 + h * 3.8,
+        glintColor,
+        Math.min(0.58, (h - 0.2) * 0.58)
+      );
+    }
   }
   ctx.restore();
 }
@@ -1600,7 +2038,7 @@ function drawProceduralDynamicTurret(
       ctx.fillRect(-2.0, -lat - 1.6, tipX - 1.5, (lat + 1.6) * 2);
 
       const railFill =
-        barrelHeat > 0.16 ? lerpHexColor(cs.baseLight, heatColor, barrelHeat * 0.75) : cs.baseLight;
+        cs.baseLight;
       for (const m of muzzles) {
         drawBeveledBox(
           ctx,
@@ -1670,7 +2108,7 @@ function drawProceduralDynamicTurret(
               ? hullDark
               : cs.metal;
         ctx.fillStyle =
-          barrelHeat > 0.12 ? lerpHexColor(shade, heatColor, barrelHeat * 0.8) : shade;
+          shade;
         const barH = bCount >= 5 ? 1.45 : bCount === 4 ? 1.65 : 1.9;
         ctx.fillRect(1.2 + kick, m.lateral - barH * 0.5, m.forward - 1.2, barH);
       }
@@ -1727,7 +2165,7 @@ function drawProceduralDynamicTurret(
 
       // Cylindrical flare-rocket launch tubes extending to exact muzzle tips
       const tubeFill =
-        barrelHeat > 0.18 ? lerpHexColor(cs.metal, heatColor, barrelHeat * 0.7) : cs.metal;
+        cs.metal;
       for (const m of muzzles) {
         drawBeveledBox(
           ctx,
@@ -1813,7 +2251,7 @@ function drawProceduralDynamicTurret(
 
       // Flared fan nozzles aligned to exact muzzle points
       const nozFill =
-        barrelHeat > 0.2 ? lerpHexColor(cs.metal, heatColor, barrelHeat * 0.75) : cs.metal;
+        cs.metal;
       const pilotGlow = Math.max(barrelHeat, perk >= 3 ? 0.65 + pulse * 0.35 : 0.35);
       for (const m of muzzles) {
         ctx.save();
@@ -1891,7 +2329,7 @@ function drawProceduralDynamicTurret(
 
       // Massive cover-arcing dreadnought siege howitzer barrel(s) (1 at T1-T3 -> 2 at T4-T5)
       const howitzerFill =
-        barrelHeat > 0.16 ? lerpHexColor(cs.baseLight, heatColor, barrelHeat * 0.75) : cs.baseLight;
+        cs.baseLight;
       for (const m of muzzles) {
         const bh = muzzles.length === 1 ? 4.8 : 3.4;
         drawBeveledBox(
@@ -1962,7 +2400,7 @@ function drawProceduralDynamicTurret(
       }
 
       // Rapid-fire naval deck barrels ending at exact `muzzles`
-      ctx.fillStyle = barrelHeat > 0.18 ? heatColor : cs.baseLight;
+      ctx.fillStyle = cs.baseLight;
       for (const m of muzzles) {
         const startX = Math.max(0.5, m.forward - 11.5);
         ctx.fillRect(startX + kick, m.lateral - 1.05, m.forward - startX, 2.1);
@@ -2181,7 +2619,7 @@ function drawProceduralDynamicTurret(
       ctx.globalAlpha /= plasmaAlpha;
 
       const railFill =
-        barrelHeat > 0.2 ? lerpHexColor(cs.baseLight, heatColor, barrelHeat * 0.65) : cs.baseLight;
+        cs.baseLight;
       const railY = isPathA ? 4.3 : 5.0;
       drawBeveledBox(ctx, -1.0 + railSlide, -railY, tipX + 1.0, 2.2, 0.7, railFill, cs.metalEdge, '#ffffff', 1);
       drawBeveledBox(ctx, -1.0 + railSlide, railY - 2.2, tipX + 1.0, 2.2, 0.7, railFill, cs.metalEdge, '#ffffff', 1);
@@ -2301,7 +2739,7 @@ function drawProceduralDynamicTurret(
 
       const tipX = (muzzles[0]?.forward ?? 18.2) + kick * 1.4;
       const tubeFill =
-        barrelHeat > 0.18 ? lerpHexColor(trimA, heatColor, barrelHeat * 0.65) : trimA;
+        trimA;
 
       // Heavy breech cradle
       drawBeveledBox(ctx, -11.4, -8.8, 13.0, 17.6, 2.8, hullPlate, cs.metalEdge, cs.baseLight, 1.35);
@@ -2575,7 +3013,7 @@ function drawProceduralDynamicTurret(
 
       // Wide flared chemical mist atomizer cones at exact `muzzles`
       const mistFill =
-        barrelHeat > 0.2 ? lerpHexColor('#84cc16', '#ecfccb', barrelHeat * 0.65) : '#84cc16';
+        '#84cc16';
       for (const m of muzzles) {
         ctx.fillStyle = mistFill;
         ctx.strokeStyle = cs.metalEdge;
@@ -2621,7 +3059,7 @@ function drawProceduralDynamicTurret(
         tipX - 1.0,
         8.2,
         2.2,
-        barrelHeat > 0.2 ? lerpHexColor('#84cc16', '#ecfccb', barrelHeat * 0.65) : '#84cc16',
+        '#84cc16',
         cs.metalEdge,
         '#ecfccb'
       );
@@ -2772,7 +3210,7 @@ function drawProceduralDynamicTurret(
   } else if (archetype === 'flak') {
     const r = u * 0.88;
     const bFill =
-      barrelHeat > 0.18 ? lerpHexColor(cs.baseLight, heatColor, barrelHeat * 0.8) : cs.baseLight;
+      cs.baseLight;
 
     if (isPathA) {
       // PATH A — AUTOCANNON EXECUTIONER: Elongated narrow heavy 3-barrel GAU rotary boss-execution carriage!
@@ -2912,7 +3350,7 @@ function drawProceduralDynamicTurret(
   // =========================================================================
   } else if (archetype === 'marksman') {
     const bFill =
-      barrelHeat > 0.2 ? lerpHexColor(cs.baseLight, heatColor, barrelHeat * 0.7) : cs.baseLight;
+      cs.baseLight;
 
     if (isPathB) {
       // PATH B — RICOCHET BOLA CARBINE: Compact 2-barrel twin smart-carbine + side tracker pod + electro-bola nodes
@@ -3236,7 +3674,7 @@ function drawProceduralDynamicTurret(
       const discR = bCount === 1 ? 6.4 : bCount === 2 ? 4.6 : bCount === 3 ? 3.8 : 3.25;
       const teeth = isPathA && perk >= 2 ? 10 : 8;
       const bladeFill =
-        barrelHeat > 0.25 ? lerpHexColor('#f1f5f9', heatColor, barrelHeat * 0.55) : '#f1f5f9';
+        '#f1f5f9';
       const hubFill = perk >= 4 ? '#fbbf24' : isPathA ? '#ef4444' : trimA;
       for (let i = 0; i < bCount; i++) {
         const m = muzzles[i];
@@ -3343,7 +3781,7 @@ function drawProceduralDynamicTurret(
 
       // 1 (T1-T3) -> 2 (T4-T5) massive wide-bore cylindrical depth-charge whirlpool mortars!
       const mortarFill =
-        barrelHeat > 0.2 ? lerpHexColor(trimA, heatColor, barrelHeat * 0.6) : trimA;
+        trimA;
       for (const m of muzzles) {
         const mh = muzzles.length === 1 ? 8.8 : 6.2;
         drawBeveledBox(
@@ -3382,7 +3820,7 @@ function drawProceduralDynamicTurret(
 
       const tipX = muzzles[0]?.forward ?? 17.8;
       const tubeFill =
-        barrelHeat > 0.2 ? lerpHexColor(trimB, heatColor, barrelHeat * 0.6) : trimB;
+        trimB;
       drawBeveledBox(ctx, -2.5 + kick * 1.2, -3.2, tipX + 2.5, 6.4, 1.8, tubeFill, cs.metalEdge, '#ffffff', 1.15);
       if (highDetail && chargeLevel > 0.4) {
         ctx.fillStyle = '#f97316';
@@ -3479,7 +3917,7 @@ function drawProceduralDynamicTurret(
       // Massive octagonal tungsten drop-anvil scaling with slam recoil
       const anvilR = r * (0.56 + perk * 0.025) * slamScale;
       traceOctagon(ctx, anvilR);
-      ctx.fillStyle = barrelHeat > 0.2 ? lerpHexColor('#475569', heatColor, barrelHeat * 0.6) : '#475569';
+      ctx.fillStyle = '#475569';
       ctx.strokeStyle = perk >= 4 ? '#fbbf24' : cs.metalEdge;
       ctx.lineWidth = 1.7;
       ctx.fill();
@@ -3520,7 +3958,7 @@ function drawProceduralDynamicTurret(
         hw,
         hw,
         3,
-        barrelHeat > 0.2 ? lerpHexColor(trimA, heatColor, barrelHeat * 0.65) : trimA,
+        trimA,
         cs.metalEdge,
         '#fef3c7',
         1.4
@@ -3689,11 +4127,19 @@ function drawProceduralDynamicTurret(
   if (perk >= 4 && highDetail) {
     drawSoftGlow(ctx, 0, 0, u * 0.52, apexCore, (perk === 5 ? 0.24 : 0.16) * apexPulse);
   }
-  if (barrelHeat > 0.22) {
-    const firstMuzzle = muzzles[0];
-    const gx = firstMuzzle && firstMuzzle.forward > 0 ? firstMuzzle.forward * 0.82 + kick : 0;
-    drawSoftGlow(ctx, gx, 0, 5.5 + barrelHeat * 5.5, heatColor, barrelHeat * 0.52);
-  }
+  // Gradual muzzle-tip-to-receiver thermal/energy glow along firing barrels (cached strip — zero shadowBlur!)
+  drawGradualBarrelTipGlow(
+    ctx,
+    towerId,
+    archetype,
+    pathId,
+    perk,
+    muzzles,
+    barrelHeat,
+    state.barrelHeats,
+    kick,
+    highDetail
+  );
 
   ctx.restore(); // release circular hitbox clip
 }
@@ -4359,6 +4805,7 @@ export interface RenderTowerBodyOptions {
   spinPhase?: number;
   chargeLevel?: number;
   barrelHeat?: number;
+  barrelHeats?: readonly number[];
   muzzleFlash?: number;
   firing?: boolean;
   masteryLevel?: number;
@@ -4505,6 +4952,7 @@ export function renderTowerSilhouette(
     spinPhase,
     chargeLevel,
     barrelHeat,
+    barrelHeats: opts.barrelHeats,
     muzzleFlash,
     firing: Boolean(opts.firing || recoil > 0.25),
     inRunTier: perk,

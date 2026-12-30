@@ -62,14 +62,14 @@ export function drawHazardZone(
   const dur = Math.max(0.1, zone.duration);
   const elapsed = Math.max(0, dur - zone.remaining);
   const popIn = Math.min(1, elapsed / 0.14);
-  const fadeOut = Math.min(1, zone.remaining / 0.42);
+  const fadeOut = Math.min(1, zone.remaining / 0.55);
   const env = Math.max(0, Math.min(1, popIn * fadeOut));
   if (env <= 0.01) return;
 
   const highDetail = lod === 'high';
   const spin = zone.spinPhase ?? time * 2.1;
   const pulse = 0.5 + 0.5 * Math.sin(time * 5.4 + zone.x * 0.03);
-  const contrastBoost = isLightTheme ? 1.22 : 1.0;
+  const contrastBoost = isLightTheme ? 1.18 : 1.0;
 
   ctx.save();
   ctx.translate(zone.x, zone.y);
@@ -79,35 +79,35 @@ export function drawHazardZone(
     // 1. NAPALM (Pyro Path A): Charred tar pool + glowing molten orange core + bubbling ember blisters
     case 'napalm': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(41, 24, 18, 0.26)'
-        : 'rgba(24, 13, 10, 0.30)';
+        ? 'rgba(41, 24, 18, 0.24)'
+        : 'rgba(24, 13, 10, 0.28)';
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = `rgba(249, 115, 22, ${(0.22 * contrastBoost + pulse * 0.09).toFixed(3)})`;
+      ctx.fillStyle = `rgba(249, 115, 22, ${(0.2 * contrastBoost + pulse * 0.08).toFixed(3)})`;
       ctx.strokeStyle = isLightTheme ? '#c2410c' : '#fb923c';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.45;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       if (highDetail) {
-        drawSoftGlow(ctx, 0, 0, r * 0.76, '#f97316', 0.26);
+        drawSoftGlow(ctx, 0, 0, r * 0.72, '#f97316', 0.22);
       }
 
       // Inner molten tar core & bubbling white-hot ember blisters
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
       ctx.beginPath();
-      ctx.arc(0, 0, r * (0.48 + pulse * 0.06), 0, Math.PI * 2);
+      ctx.arc(0, 0, r * (0.46 + pulse * 0.05), 0, Math.PI * 2);
       ctx.fill();
 
-      const blisterCount = highDetail ? 5 : 3;
+      const blisterCount = highDetail ? 4 : 3;
       for (let i = 0; i < blisterCount; i++) {
-        const a = spin * 0.45 + i * 1.256;
-        const dist = r * (0.28 + ((i * 0.19) % 0.42));
-        const br = 1.7 + Math.sin(time * 7.2 + i * 1.7) * 0.85;
+        const a = spin * 0.45 + i * 1.57;
+        const dist = r * (0.28 + ((i * 0.19) % 0.4));
+        const br = 1.5 + Math.sin(time * 7.2 + i * 1.7) * 0.75;
         ctx.fillStyle = i % 2 === 0 ? '#fef08a' : '#fb923c';
         ctx.beginPath();
         ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, Math.max(0.8, br), 0, Math.PI * 2);
@@ -116,31 +116,31 @@ export function drawHazardZone(
       break;
     }
 
-    // 2. CAUSTIC MIST (Acid Path B): Multi-lobed billowing lime chemical cloud + dissolution ring
+    // 2. CAUSTIC MIST (Acid Path B): Soft multi-lobed billowing lime chemical cloud + dissolution ring
     case 'caustic_mist': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(101, 163, 13, 0.24)'
-        : 'rgba(132, 204, 22, 0.19)';
+        ? 'rgba(101, 163, 13, 0.18)'
+        : 'rgba(132, 204, 22, 0.14)';
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
 
       const puffCount = highDetail ? 5 : 3;
       for (let i = 0; i < puffCount; i++) {
-        const a = spin * 0.38 + (i / puffCount) * Math.PI * 2;
+        const a = spin * 0.34 + (i / puffCount) * Math.PI * 2;
         const px = Math.cos(a) * r * 0.34;
         const py = Math.sin(a) * r * 0.34;
-        const pr = r * (0.5 + 0.06 * Math.sin(time * 3.6 + i * 1.4));
+        const pr = r * (0.48 + 0.05 * Math.sin(time * 3.4 + i * 1.4));
         ctx.fillStyle = isLightTheme
-          ? 'rgba(132, 204, 22, 0.20)'
-          : 'rgba(163, 230, 53, 0.16)';
+          ? 'rgba(132, 204, 22, 0.16)'
+          : 'rgba(163, 230, 53, 0.13)';
         ctx.beginPath();
         ctx.arc(px, py, pr, 0, Math.PI * 2);
         ctx.fill();
       }
 
       ctx.strokeStyle = isLightTheme ? '#4d7c0f' : '#bef264';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.3;
       ctx.setLineDash([6, 5]);
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.94, spin * 0.2, spin * 0.2 + Math.PI * 2);
@@ -365,36 +365,50 @@ export function drawHazardZone(
       break;
     }
 
-    // 9. BLIGHT POOL (Acid Path A): Necrotic bio-spore puddle + toxic contagion rings
+    // 9. BLIGHT POOL (Acid Path A): Glossy toxic-green puddle + popping bubble rings + contagion pulse
     case 'blight_pool': {
       ctx.fillStyle = isLightTheme
-        ? 'rgba(54, 83, 20, 0.26)'
-        : 'rgba(26, 46, 5, 0.30)';
+        ? 'rgba(54, 83, 20, 0.24)'
+        : 'rgba(26, 46, 5, 0.28)';
       ctx.strokeStyle = isLightTheme ? '#65a30d' : '#a3e635';
-      ctx.lineWidth = 1.65;
+      ctx.lineWidth = 1.45;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Expanding bio-contagion spore ring
-      const sporeWave = (time * 0.95) % 1;
-      ctx.strokeStyle = isLightTheme
-        ? `rgba(126, 34, 206, ${(0.5 * (1 - sporeWave)).toFixed(3)})`
-        : `rgba(217, 70, 239, ${(0.5 * (1 - sporeWave)).toFixed(3)})`;
-      ctx.lineWidth = 1.5;
+      // Glossy liquid rim highlight
+      ctx.strokeStyle = isLightTheme ? 'rgba(190, 242, 100, 0.65)' : 'rgba(217, 249, 157, 0.55)';
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.arc(0, 0, r * (0.25 + sporeWave * 0.68), 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.82, Math.PI * 1.05, Math.PI * 1.62);
       ctx.stroke();
 
-      const spores = highDetail ? 5 : 3;
-      for (let i = 0; i < spores; i++) {
-        const a = -spin * 0.5 + (i / spores) * Math.PI * 2;
-        ctx.fillStyle = i % 2 === 0 ? '#bef264' : '#e879f9';
+      // Subtle popping bubble rings
+      const bubbleCount = highDetail ? 3 : 2;
+      for (let b = 0; b < bubbleCount; b++) {
+        const cycle = (time * (1.2 + b * 0.25) + b * 0.37) % 1;
+        const ba = -spin * 0.4 + (b / bubbleCount) * Math.PI * 2;
+        const bx = Math.cos(ba) * r * (0.28 + (b % 2) * 0.22);
+        const by = Math.sin(ba) * r * (0.28 + (b % 2) * 0.22);
+        ctx.strokeStyle = isLightTheme
+          ? `rgba(101, 163, 13, ${(0.62 * (1 - cycle)).toFixed(3)})`
+          : `rgba(217, 249, 157, ${(0.62 * (1 - cycle)).toFixed(3)})`;
+        ctx.lineWidth = 1.15;
         ctx.beginPath();
-        ctx.arc(Math.cos(a) * r * 0.48, Math.sin(a) * r * 0.48, 2.0, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(bx, by, 1.5 + cycle * Math.min(7, r * 0.22), 0, Math.PI * 2);
+        ctx.stroke();
       }
+
+      // Contagion spore accent ring
+      const sporeWave = (time * 0.95) % 1;
+      ctx.strokeStyle = isLightTheme
+        ? `rgba(126, 34, 206, ${(0.4 * (1 - sporeWave)).toFixed(3)})`
+        : `rgba(217, 70, 239, ${(0.4 * (1 - sporeWave)).toFixed(3)})`;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * (0.25 + sporeWave * 0.65), 0, Math.PI * 2);
+      ctx.stroke();
       break;
     }
 

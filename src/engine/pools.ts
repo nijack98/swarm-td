@@ -613,7 +613,7 @@ export const PARTICLE_STEAM = 5;
 export const PARTICLE_CHIP = 6;
 
 export const PARTICLE_CASING_CAP = 96;
-export const PARTICLE_STEAM_CAP = 80;
+export const PARTICLE_STEAM_CAP = 64;
 export const PARTICLE_CHIP_CAP = 160;
 
 /** Strict per-kind active caps so late-game 2,000-swarm firefights never drop frames. */

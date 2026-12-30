@@ -50,38 +50,38 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
   const isEndless = hud.mode === 'endless';
 
   return (
-    <div className="relative z-20 shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 h-10 [@media(max-height:460px)]:h-9 bg-[var(--sf-surface)] border-b border-[var(--sf-border)]">
+    <div className="relative z-20 shrink-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1 sm:gap-2 px-2 sm:px-4 min-h-10 sm:h-10 py-1 sm:py-0 [@media(max-height:460px)]:min-h-9 bg-[var(--sf-surface)] border-b border-[var(--sf-border)]">
       {/* Left: Base HP, Cash, Wave / Endless status, Biomass (md+) */}
-      <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
+      <div className="flex items-center gap-2 sm:gap-4 shrink-0 min-w-0">
         <div
           className="flex items-center gap-1"
           aria-label={`Base HP ${hud.baseHp} of ${hud.maxBaseHp}`}
         >
           <Shield
-            className={`w-4 h-4 shrink-0 ${
+            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
               hpLow ? 'text-red-500' : 'text-emerald-500'
             }`}
           />
           <span
-            className={`font-mono-num text-xs sm:text-sm font-bold ${
+            className={`font-mono-num text-[11px] sm:text-sm font-bold whitespace-nowrap ${
               hpLow ? 'text-red-500' : 'text-emerald-500'
             }`}
           >
             {hud.baseHp}
-            <span className="text-[11px] text-[var(--sf-text-muted)] font-normal">
+            <span className="text-[10px] sm:text-[11px] text-[var(--sf-text-muted)] font-normal">
               /{hud.maxBaseHp}
             </span>
           </span>
         </div>
 
         <div className="flex items-center gap-1" aria-label={`Cash $${hud.cash}`}>
-          <span className="text-[var(--sf-accent-text)] font-mono-num text-xs sm:text-sm font-bold">
+          <span className="text-[var(--sf-accent-text)] font-mono-num text-[11px] sm:text-sm font-bold whitespace-nowrap">
             ${hud.cash}
           </span>
         </div>
 
         <div
-          className="flex items-center gap-1"
+          className="flex items-center gap-1 shrink-0 whitespace-nowrap"
           aria-label={
             hud.isPrepPhase
               ? isEndless
@@ -101,11 +101,11 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
                   ? 'Endless'
                   : 'Wave'}
           </span>
-          <span className="font-mono-num text-xs sm:text-sm font-bold text-[var(--sf-text)] whitespace-nowrap">
+          <span className="font-mono-num text-[11px] sm:text-sm font-bold text-[var(--sf-text)] whitespace-nowrap">
             {isEndless ? `W${hud.wave} · ∞` : `${hud.wave}/${hud.totalWaves}`}
           </span>
           {hud.isPrepPhase && (
-            <span className="text-[10px] font-semibold text-[var(--sf-accent-text)] uppercase tracking-wide sm:hidden">
+            <span className="text-[10px] font-semibold text-[var(--sf-accent-text)] uppercase tracking-wide sm:hidden whitespace-nowrap">
               Prep
             </span>
           )}
@@ -137,19 +137,19 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
       </div>
 
       {/* Right: Optional ADMIN Badge + FPS & Swarm Telemetry + Field Manual + Mute + Menu */}
-      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto">
         {adminMode && (
           <span
             data-testid="hud-admin-badge"
             title="Admin Mode active — testing overrides enabled (real save untouched)"
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-500/60 text-[var(--sf-admin-text)] font-mono-num text-[10px] font-extrabold tracking-wider uppercase select-none"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-500/60 text-[var(--sf-admin-text)] font-mono-num text-[9px] sm:text-[10px] font-extrabold tracking-wide sm:tracking-wider uppercase select-none whitespace-nowrap"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-500 shrink-0" />
             <span>ADMIN</span>
           </span>
         )}
         <div
-          className="flex items-center gap-1 text-[11px] font-mono-num text-[var(--sf-text-secondary)] bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-md px-1.5 sm:px-2 py-0.5"
+          className="flex items-center gap-1 text-[10px] sm:text-[11px] font-mono-num text-[var(--sf-text-secondary)] bg-[var(--sf-surface-2)] border border-[var(--sf-border)] rounded-md px-1.5 sm:px-2 py-0.5 whitespace-nowrap"
           aria-label={`Performance ${hud.fps} FPS and ${hud.activeEnemies} active enemies`}
         >
           <span

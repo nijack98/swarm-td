@@ -2944,14 +2944,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.3-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.3-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.4-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.4-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 90);
+  assert.equal(CHANGELOG.length, 91);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.4-alpha',
       'v0.18.3-alpha',
       'v0.18.2-alpha',
       'v0.18.1-alpha',
@@ -12896,7 +12897,8 @@ test('v0.18.3-alpha Part B: Interactive Journey Roadmap single source of truth, 
   assert.equal(rulesSrc.includes('Roadmap Sync:'), true);
   assert.equal(rulesSrc.includes('src/data/roadmap.ts'), true);
 
-  const v183 = CHANGELOG[0];
+  const v183 = CHANGELOG.find((e) => e.version === 'v0.18.3-alpha')!;
+  assert.ok(v183);
   assert.equal(v183.version, 'v0.18.3-alpha');
   const segs183 = v183.changes.flatMap((line) => parseChangelogHighlightSegments(line));
   const highlighted183 = new Set(
@@ -12907,10 +12909,258 @@ test('v0.18.3-alpha Part B: Interactive Journey Roadmap single source of truth, 
   }
 });
 
+// =============================================================================
+// v0.18.4-alpha — SNAKING STREAMS, TIP-TO-BASE BARREL GLOW, WISPS & ADMIN HUD
+// =============================================================================
+test('v0.18.4-alpha: Pooled snaking streams, short-lived decals, layer z-order, barrelHeat creep, muzzle-tip wisps & mobile Admin HUD', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(process.cwd());
 
+  const streamMod = await import('./streamVfx');
+  const rendererMod = await import('./towerRenderer');
+  const hitboxesMod = await import('./hitboxes');
+  const towersMod = await import('../config/towers');
+  const roadmapMod = await import('../data/roadmap');
+  const progMod = await import('./progression');
 
+  // 1. Pooled ring-buffer node reuse, zero unbounded growth & launch-vector retention (swivel bends stream)
+  const pool = new streamMod.SnakingStreamPool(8, 24);
+  const decals = new streamMod.StreamGroundDecalPool(48, 18);
+  let t = 0;
+  for (let i = 0; i < 600; i++) {
+    t += 0.016;
+    const swivelAngle = i < 30 ? 0 : Math.PI * 0.5;
+    pool.emitNozzleSample({
+      towerInstanceId: 101 + (i % 12), // exceed 8 slots to prove eviction/reuse
+      nozzleIndex: 0,
+      presetId: 'fire',
+      muzzleX: 100,
+      muzzleY: 100,
+      launchAngle: swivelAngle,
+      maxReach: 120,
+      streamWidth: 14,
+      nozzleWidth: 7,
+      decalRadius: 20,
+      ignoresLos: true,
+      dt: 0.016,
+      time: t,
+    });
+    pool.step(0.016, [], decals);
+  }
+  assert.ok(pool.activeCount <= 8, `Stream slot count ${pool.activeCount} exceeded maxSlots 8`);
+  assert.ok(
+    pool.getTotalActiveNodes() <= 8 * 24,
+    `Total active nodes ${pool.getTotalActiveNodes()} exceeded fixed buffer`
+  );
 
+  // Verify launch-vector retention: fire straight right (+X), then swivel down (+Y)
+  pool.reset();
+  decals.reset();
+  for (let k = 0; k < 6; k++) {
+    pool.emitNozzleSample({
+      towerInstanceId: 7,
+      nozzleIndex: 0,
+      presetId: 'acidJet',
+      muzzleX: 50,
+      muzzleY: 50,
+      launchAngle: 0,
+      maxReach: 140,
+      streamWidth: 12,
+      nozzleWidth: 6.5,
+      decalRadius: 18,
+      ignoresLos: true,
+      dt: 0.03,
+      time: k * 0.03,
+    });
+    pool.step(0.03, [], null);
+  }
+  const oldestSlot = pool.findOrAcquireSlot(7, 0);
+  const oldBase = oldestSlot * pool.nodesPerStream;
+  let foundRightwardNode = false;
+  for (let n = 0; n < pool.nodesPerStream; n++) {
+    if (pool.nodeActive[oldBase + n] === 1 && pool.nodeX[oldBase + n] > 60) {
+      foundRightwardNode = true;
+    }
+  }
+  assert.equal(foundRightwardNode, true, 'Initial nodes must travel along launch angle +X');
 
+  // Swivel to +PI/2 (downward): old node continues right while newly emitted node travels downward
+  pool.emitNozzleSample({
+    towerInstanceId: 7,
+    nozzleIndex: 0,
+    presetId: 'acidJet',
+    muzzleX: 50,
+    muzzleY: 50,
+    launchAngle: Math.PI * 0.5,
+    maxReach: 140,
+    streamWidth: 12,
+    nozzleWidth: 6.5,
+    decalRadius: 18,
+    ignoresLos: true,
+    dt: 0.03,
+    time: 0.21,
+  });
+  pool.step(0.03, [], null);
+  let hasRightNode = false;
+  let hasDownNode = false;
+  for (let n = 0; n < pool.nodesPerStream; n++) {
+    if (pool.nodeActive[oldBase + n] === 0) continue;
+    if (pool.nodeVx[oldBase + n] > 40) hasRightNode = true;
+    if (pool.nodeVy[oldBase + n] > 100) hasDownNode = true;
+  }
+  assert.equal(hasRightNode, true, 'Older nodes must retain original +X launch velocity on swivel');
+  assert.equal(hasDownNode, true, 'New nodes must emit along updated +Y launch velocity');
 
+  // 2. Ground Decal Pool: global cap (48), per-kind cap (18), merge/refresh, and short Acid puddle lifetime (2.5-3.5s)
+  const acidLife = streamMod.STREAM_PRESETS.acidJet.decalLifetimeSec;
+  assert.ok(acidLife >= 2.5 && acidLife <= 3.5, `Acid blight_pool lifetime ${acidLife}s must be within 2.5-3.5s`);
+  decals.reset();
+  for (let i = 0; i < 40; i++) {
+    decals.spawn({
+      kind: 'blight_pool',
+      x: i * 80,
+      y: 100,
+      radius: 20,
+      sourceTowerInstanceId: 1,
+    });
+  }
+  assert.equal(decals.countActiveByKind('blight_pool'), 18, 'Per-kind decal cap must strictly hold at 18');
+  assert.ok(decals.activeCount <= 48, 'Global decal cap must strictly hold at 48');
 
+  // Overlap merge/refresh check
+  decals.reset();
+  const d0 = decals.spawn({ kind: 'napalm_patch', x: 200, y: 200, radius: 22, sourceTowerInstanceId: 2 });
+  const d1 = decals.spawn({ kind: 'napalm_patch', x: 206, y: 204, radius: 22, sourceTowerInstanceId: 2 });
+  assert.equal(d0, d1, 'Overlapping same-kind patches must merge/refresh instead of stacking');
+  assert.equal(decals.activeCount, 1);
 
+  // Short blight_pool expiration check
+  decals.reset();
+  decals.spawn({ kind: 'blight_pool', x: 300, y: 300, radius: 20, sourceTowerInstanceId: 3 });
+  assert.equal(decals.countActiveByKind('blight_pool'), 1);
+  for (let s = 0; s < 36; s++) decals.step(0.1); // 3.6s total
+  assert.equal(decals.countActiveByKind('blight_pool'), 0, 'Short-lived acid puddle must expire within 3.6s');
+
+  // 3. Single-source width/hitbox parity & road-width scale clamping
+  const pyroGeom = streamMod.resolveStreamGeometry({
+    towerId: 'pyro',
+    pathId: 'A',
+    pathTier: 5,
+    range: 172,
+    coneAngleRad: 1.6,
+    nozzleCount: 3,
+  });
+  assert.ok(pyroGeom.streamWidth <= hitboxesMod.LANE_VISUAL_WIDTH * 0.62 + 1e-6);
+  assert.equal(pyroGeom.hitHalfWidth, Number((pyroGeom.streamWidth * 0.5).toFixed(2)));
+  assert.ok(pyroGeom.decalRadius <= hitboxesMod.MAX_GROUND_HAZARD_ZONE_RADIUS);
+  const acidGeomB = streamMod.resolveStreamGeometry({
+    towerId: 'acid',
+    pathId: 'B',
+    pathTier: 5,
+    range: 200,
+    splashRadius: 80,
+    nozzleCount: 3,
+  });
+  const acidGeomA = streamMod.resolveStreamGeometry({
+    towerId: 'acid',
+    pathId: 'A',
+    pathTier: 5,
+    range: 200,
+    splashRadius: 80,
+    nozzleCount: 3,
+  });
+  assert.ok(acidGeomB.streamWidth >= acidGeomA.streamWidth, 'Acid Path B mist should be at least as wide as Path A jet');
+
+  // 4. Preset Separation Audit (Pyro A vs B, Acid A vs B, Cryo untouched)
+  assert.equal(streamMod.resolveTowerStreamPreset('pyro', 'none', 0), 'fire');
+  assert.equal(streamMod.resolveTowerStreamPreset('pyro', 'A', 5), 'fire');
+  assert.equal(streamMod.resolveTowerStreamPreset('pyro', 'B', 5), null, 'Pyro Path B rockets must have zero stream crossover');
+  assert.equal(streamMod.resolveTowerStreamPreset('acid', 'none', 0), 'acidJet');
+  assert.equal(streamMod.resolveTowerStreamPreset('acid', 'A', 5), 'acidJet');
+  assert.equal(streamMod.resolveTowerStreamPreset('acid', 'B', 5), 'aerosolMist');
+  assert.equal(streamMod.resolveTowerStreamPreset('cryo', 'none', 0), null, 'Cryo Base uses radial rings (not cone puffs)');
+  assert.equal(streamMod.resolveTowerStreamPreset('cryo', 'A', 5), null);
+  assert.equal(streamMod.resolveTowerStreamPreset('cryo', 'B', 5), null);
+  assert.equal(streamMod.resolveTowerStreamPreset('radar', 'none', 0), null);
+  assert.equal(streamMod.resolveTowerStreamPreset('barricade', 'none', 0), null);
+
+  // 5. Gradual tip-to-base barrelHeat (clamped dt), creep curve, exact muzzle-tip wisp origin & Radar/Trap exclusion
+  assert.equal(rendererMod.computeBarrelHeatCreepFraction(0), 0);
+  const lowCreep = rendererMod.computeBarrelHeatCreepFraction(0.15);
+  const highCreep = rendererMod.computeBarrelHeatCreepFraction(1.0);
+  assert.ok(lowCreep > 0 && lowCreep < 0.25, `Low heat creep (${lowCreep}) must stay near muzzle tip`);
+  assert.ok(highCreep > lowCreep && highCreep <= 0.85, `Peak creep (${highCreep}) must stay <= 85%`);
+
+  // Huge background-tab dt clamp check
+  const bigDtVis = rendererMod.createDefaultTurretVisualRuntime();
+  rendererMod.stepTurretVisualState(bigDtVis, {
+    archetype: 'flamethrower',
+    towerId: 'pyro',
+    dt: 5.0, // huge tab-resume dt
+    firedThisStep: false,
+    firingContinuous: true,
+    cooldown: 0,
+    fireInterval: 0.15,
+  });
+  assert.ok(bigDtVis.barrelHeat < 0.1, `dt=5.0 must clamp cleanly so barrelHeat (${bigDtVis.barrelHeat}) never spikes to 1.0`);
+
+  // Exact muzzle-tip wisp origin parity
+  const vulcanMuzzles = rendererMod.getTowerMuzzleWorldPositions('vulcan', 200, 150, 0.7, 'A', 3);
+  const wispOrigin = rendererMod.computeMuzzleWispOrigin('vulcan', 200, 150, 0.7, 'A', 3, 0xffff, 0);
+  assert.ok(wispOrigin);
+  assert.equal(wispOrigin.x, vulcanMuzzles[0].x);
+  assert.equal(wispOrigin.y, vulcanMuzzles[0].y);
+
+  // Radar & Trap Blueprint strictly excluded
+  for (const id of ['radar', 'barricade'] as const) {
+    const prof = rendererMod.resolveTurretBarrelVfxProfile(id, id, 'none', 0);
+    assert.equal(prof.enabled, false);
+    assert.equal(prof.glowStyle, 'none');
+    assert.equal(prof.wispStyle, 'none');
+    assert.equal(rendererMod.computeMuzzleWispOrigin(id, 100, 100, 0), null);
+    const rv = rendererMod.createDefaultTurretVisualRuntime();
+    const step = rendererMod.stepTurretVisualState(rv, {
+      archetype: id,
+      towerId: id,
+      dt: 0.05,
+      firedThisStep: true,
+      firingContinuous: true,
+      cooldown: 0,
+      fireInterval: 0.2,
+    });
+    assert.equal(rv.barrelHeat, 0);
+    assert.equal(step.emitVentWisp, false);
+  }
+
+  // Cryo & Acid must use frost/chemical vapor (never grey cordite gun smoke)
+  assert.equal(rendererMod.resolveTurretBarrelVfxProfile('cryo', 'cryo', 'A', 3).wispStyle, 'frost_vapor');
+  assert.equal(rendererMod.resolveTurretBarrelVfxProfile('acid', 'acid', 'A', 3).wispStyle, 'chemical_vapor');
+  assert.equal(rendererMod.resolveTurretBarrelVfxProfile('ripper', 'ripper', 'A', 3).wispStyle, 'none');
+  assert.equal(rendererMod.resolveTurretBarrelVfxProfile('thumper', 'thumper', 'B', 3).wispStyle, 'none');
+  assert.equal(towersMod.TOWER_DEFS.length, 17, 'All 17 roster entries must remain present');
+
+  // 6. Layer Z-order & Zero shadowBlur guard + GameHud narrow wrap guard + Roadmap sync + SF1 save compatibility
+  const engineSrc = fs.readFileSync(path.join(root, 'src/engine/SwarmEngine.ts'), 'utf8');
+  const idxDecals = engineSrc.indexOf('this.renderStreamDecals(ctx);');
+  const idxStreams = engineSrc.indexOf('this.renderSnakingStreams(ctx);');
+  const idxTowers = engineSrc.indexOf('this.renderPlacedTowers(ctx);');
+  const idxEnemies = engineSrc.indexOf('this.renderEnemiesBatched(ctx);');
+  const idxBars = engineSrc.indexOf('this.renderEnemyOverheadBars(ctx);');
+  assert.ok(idxDecals > 0 && idxDecals < idxStreams, 'Ground decals must render before streams');
+  assert.ok(idxStreams < idxTowers && idxTowers < idxEnemies && idxEnemies < idxBars, 'Streams/decals must stay strictly below towers, enemies, and HP bars');
+
+  const streamSrc = fs.readFileSync(path.join(root, 'src/engine/streamVfx.ts'), 'utf8');
+  assert.equal(/\.shadowBlur\s*=\s*[1-9]/.test(streamSrc), false, 'streamVfx.ts must not use shadowBlur');
+
+  const hudSrc = fs.readFileSync(path.join(root, 'src/components/GameHud.tsx'), 'utf8');
+  assert.equal(hudSrc.includes('flex-wrap sm:flex-nowrap'), true, 'TopHudBar must wrap cleanly on narrow 390px screens with Admin Mode active');
+  assert.equal(/#[0-9a-fA-F]{3,8}/.test(hudSrc), false, 'GameHud.tsx must not hardcode hex colors');
+
+  const roadmapVal = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, 'v0.18.4-alpha');
+  assert.equal(roadmapVal.valid, true, `Roadmap validation failed: ${roadmapVal.errors.join('; ')}`);
+
+  const sf1Code = progMod.exportSaveCode(progMod.createDefaultSave());
+  assert.equal(sf1Code.startsWith('SF1:'), true);
+  assert.equal(progMod.importSaveCode(sf1Code).ok, true);
+});
