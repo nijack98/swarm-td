@@ -321,25 +321,43 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     ],
   },
 
-  // =========================================================================
-  // NOW — YOU ARE HERE (`v0.18.7-alpha`)
-  // =========================================================================
   {
     id: 'now-v0187-map-phase2-punch-landscape',
-    phase: 'now',
+    phase: 'history',
     versionOrEra: 'v0.18.7-alpha',
     title: 'Map Visual Punch Pass, Quay Water & Landscape Mobile HUD',
     shortTag: 'Visual Punch & Landscape',
     category: 'Maps',
     status: 'shipped',
     linkedVersion: 'v0.18.7-alpha',
-    progressNote: 'Live on test branch',
     summary:
       'Enforces solid tarmac contrast, procedural ground grit and debris, 2.5D south-extruded obstacles, recessed concrete quay water with guardrail bridges, visual-only blast gates/HQ helipads, dressed border aprons, dark actor outlines, a 64-crater scar buffer, and responsive portrait/landscape phone HUDs.',
     bullets: [
       'Enforced OKLCH contrast separation with textured asphalt roads, quiet build slots, fBm ground grit, slab expansion joints, and Bridson wall/border weathering.',
       '2.5D south-extruded rocks, bunkers, and containers with north roof overhangs, recessed concrete quay basins with submerged caissons/glints, and shadowed guardrail bridges.',
       'Visual-only 3x2 breached blast gates, armored HQ helipad, dressed perimeter apron, dual-contrast dark actor/HP outlines, 64-crater combat scar buffer, and responsive landscape mobile HUD with Rotate button.',
+    ],
+  },
+
+  // =========================================================================
+  // NOW — YOU ARE HERE (`v0.18.8-alpha`)
+  // =========================================================================
+  {
+    id: 'now-v0188-ai-transparency-rules',
+    phase: 'now',
+    versionOrEra: 'v0.18.8-alpha',
+    title: 'AI Transparency Panel, Prompt Counter & Rule Hygiene',
+    shortTag: 'Credits & Prompt Log',
+    category: 'Meta',
+    status: 'shipped',
+    linkedVersion: 'v0.18.8-alpha',
+    progressNote: 'Live on test branch',
+    summary:
+      'Adds a theme-aware "How Swarmfront Is Built" AI transparency and tracked prompt-count panel inside the Update Log, plus refreshed project rule guidelines.',
+    bullets: [
+      'Added AI-assisted vs. human-led breakdown inside the Update Log with the verified pre-tracker commit baseline kept separate from exact prompt counts.',
+      'Added optional per-version promptCount tracking in the changelog (starting at 1 for v0.18.8-alpha; earlier builds remain unmarked).',
+      'Updated project rules to reflect approved public/audio/ MP3 soundtrack files, planned future CDN packs, and mandatory standalone commit output lines.',
     ],
   },
 

@@ -3,7 +3,7 @@ trigger: always_on
 ---
 # Swarmfront Rules
 
-- Engine: 60 FPS Canvas, TypeScript, zero external image/audio assets, mobile-first (48px min touch targets).
+- Engine: 60 FPS Canvas, TypeScript, approved `public/audio/` MP3 tracks (25-track OST) plus planned future CDN Sprite/Effect Packs, mobile-first (48px min touch targets).
 - Themes: All UI colours, borders, overlays, and diagrams must use theme CSS variables or THEME_PALETTES. Never hardcode dark-mode hex colours.
 - Turrets: All turret icons and previews (Build Panel, Armory, Manual, Upgrade Sheet) must reuse `<TowerSpriteCanvas />` / the shared Level 1 Canvas renderer.
 - Persistence: Any new `localStorage` field must include a safe migration fallback so existing saves never crash.
@@ -16,3 +16,4 @@ trigger: always_on
 - Self-Check: Before finishing any task, confirm all tests pass, the game builds cleanly, and no unrelated files or settings were accidentally changed. Report the result as a short pass/fail checklist.
 - Testing Flow: Always upload finished updates to the `test` branch first so I can playtest them on my permanent test link. Only update `main` when I explicitly say "push to live".
 - Scope: Swarmfront is a browser tower-defense game using purely fictional in-game credits and resources, with zero real-money checkout, billing, or payment flows.
+- Commit Output: End every push/commit summary with a single standalone line: `Commit: <7-char lowercase SHA on test>` (from `git rev-parse --short HEAD`).

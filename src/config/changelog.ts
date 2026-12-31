@@ -9,7 +9,31 @@ export interface ChangelogEntry {
   stage: ChangelogStage;
   title: string;
   type: ChangelogType;
+  /** Tracked user prompts logged for this version (omitted for pre-tracker builds). */
+  promptCount?: number;
   changes: string[];
+}
+
+export const PRE_TRACKER_COMMIT_BASELINE =
+  '96 commits on test ahead of main (be378c8 -> 5202897; exact pre-tracker prompt count archived/untracked)';
+
+export interface TrackedPromptSummary {
+  trackedVersions: number;
+  totalTrackedPrompts: number;
+}
+
+export function getTrackedPromptSummary(
+  entries: readonly ChangelogEntry[] = CHANGELOG
+): TrackedPromptSummary {
+  let trackedVersions = 0;
+  let totalTrackedPrompts = 0;
+  for (const entry of entries) {
+    if (typeof entry.promptCount === 'number' && Number.isFinite(entry.promptCount) && entry.promptCount >= 0) {
+      trackedVersions += 1;
+      totalTrackedPrompts += entry.promptCount;
+    }
+  }
+  return { trackedVersions, totalTrackedPrompts };
 }
 
 export type ChangelogHighlightTone = 'plain' | 'combat' | 'system';
@@ -34,7 +58,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.7-alpha';
+export const CURRENT_VERSION = 'v0.18.8-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -340,6 +364,19 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.8-alpha',
+    stage: 'Alpha',
+    title: 'AI Transparency Panel, Prompt Counter & Rule Hygiene',
+    type: 'Update',
+    promptCount: 1,
+    changes: [
+      'Added a compact "How Swarmfront Is Built" AI transparency panel inside the Update Log.',
+      'Added optional per-version promptCount tracking (starting at 1 for v0.18.8-alpha; older builds stay unmarked).',
+      'Recorded the pre-tracker Git commit baseline separately from exact prompt counts.',
+      'Updated project rules for the 25-track OST, future CDN packs, and standalone commit output lines.',
+    ],
+  },
   {
     version: 'v0.18.7-alpha',
     stage: 'Alpha',

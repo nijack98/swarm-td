@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
   ChevronRight,
   Compass,
   Disc,
+  Info,
   ScrollText,
   Sparkles,
   Star,
@@ -16,6 +18,8 @@ import {
   CURRENT_SERIES_NAME,
   CURRENT_VERSION,
   ChangelogType,
+  PRE_TRACKER_COMMIT_BASELINE,
+  getTrackedPromptSummary,
   parseChangelogHighlightSegments,
 } from '../config/changelog';
 import {
@@ -332,10 +336,15 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
     () => getCurrentRoadmapNode(ROADMAP_JOURNEY_NODES, CURRENT_VERSION),
     []
   );
+  const trackedPromptSummary = useMemo(
+    () => getTrackedPromptSummary(CHANGELOG),
+    []
+  );
 
   const [activePane, setActivePane] = useState<'changelog' | 'roadmap'>(() =>
     initialRoadmapNodeId ? 'roadmap' : initialPane
   );
+  const [aiInfoExpanded, setAiInfoExpanded] = useState(true);
   const [activeFilter, setActiveFilter] = useState<RoadmapFilterId>('all');
   const [selectedNodeId, setSelectedNodeId] = useState<string>(
     () => initialRoadmapNodeId ?? currentNode.id
@@ -615,6 +624,88 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
               </span>
             </div>
 
+            {/* Compact AI Transparency & Prompt-Count Panel (How Swarmfront Is Built) */}
+            <section
+              data-testid="ai-transparency-panel"
+              aria-label="How Swarmfront Is Built"
+              className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] overflow-hidden"
+            >
+              <button
+                type="button"
+                data-testid="ai-transparency-toggle"
+                aria-expanded={aiInfoExpanded}
+                onClick={() => {
+                  getSharedAudio().unlockFromGesture();
+                  getSharedAudio().playMenuToggle(!aiInfoExpanded);
+                  getSharedHaptics().uiTap();
+                  setAiInfoExpanded((prev) => !prev);
+                }}
+                className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--sf-surface-hover)] transition-colors"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Info className="w-4 h-4 text-[var(--sf-secondary-text)] shrink-0" aria-hidden="true" />
+                  <span className="font-display text-sm sm:text-base font-bold uppercase tracking-wide text-[var(--sf-text)] truncate">
+                    How Swarmfront Is Built
+                  </span>
+                  <span
+                    data-testid="ai-tracked-prompt-pill"
+                    className="font-mono-num text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-[var(--sf-secondary-border)] bg-[var(--sf-secondary-soft)] text-[var(--sf-secondary-text)] shrink-0 whitespace-nowrap"
+                  >
+                    {trackedPromptSummary.totalTrackedPrompts} tracked prompt{trackedPromptSummary.totalTrackedPrompts === 1 ? '' : 's'}
+                  </span>
+                </div>
+                {aiInfoExpanded ? (
+                  <ChevronDown className="w-4 h-4 text-[var(--sf-text-muted)] shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-[var(--sf-text-muted)] shrink-0" aria-hidden="true" />
+                )}
+              </button>
+
+              {aiInfoExpanded && (
+                <div className="px-3.5 pb-3.5 pt-1 border-t border-[var(--sf-border)] space-y-2 text-xs text-[var(--sf-text-secondary)] leading-relaxed">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="rounded-lg border border-[var(--sf-border)] bg-[var(--sf-surface)] p-2.5">
+                      <div className="text-[10px] font-mono-num font-bold uppercase tracking-wider text-[var(--sf-secondary-text)] mb-0.5">
+                        AI-Assisted
+                      </div>
+                      <p className="text-[11px] sm:text-xs text-[var(--sf-text-secondary)] leading-snug">
+                        Coding/iteration assistants, the 25-track Suno MP3 soundtrack, and drafting/research.
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-[var(--sf-border)] bg-[var(--sf-surface)] p-2.5">
+                      <div className="text-[10px] font-mono-num font-bold uppercase tracking-wider text-[var(--sf-accent-text)] mb-0.5">
+                        Human-Led
+                      </div>
+                      <p className="text-[11px] sm:text-xs text-[var(--sf-text-secondary)] leading-snug">
+                        Game direction, design decisions, balance rules, playtesting, and QA.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--sf-border)] bg-[var(--sf-surface)] px-2.5 py-2 text-[11px] text-[var(--sf-text-muted)] space-y-1">
+                    <div>
+                      <span className="font-mono-num font-bold text-[var(--sf-text)]">
+                        Tracked prompts since tracking began:
+                      </span>{' '}
+                      <span className="font-mono-num text-[var(--sf-secondary-text)] font-bold">
+                        {trackedPromptSummary.totalTrackedPrompts}
+                      </span>{' '}
+                      logged across{' '}
+                      <span className="font-mono-num text-[var(--sf-text)]">
+                        {trackedPromptSummary.trackedVersions}
+                      </span>{' '}
+                      {trackedPromptSummary.trackedVersions === 1 ? 'version' : 'versions'}.
+                    </div>
+                    <div>
+                      <span className="font-mono-num font-bold text-[var(--sf-text)]">
+                        Verified pre-tracker baseline:
+                      </span>{' '}
+                      <span className="font-mono-num">{PRE_TRACKER_COMMIT_BASELINE}</span> — Git commits are tracked separately from exact prompt counts.
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+
             {CHANGELOG.map((entry, idx) => (
               <section
                 key={entry.version}
@@ -638,6 +729,14 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
                     <span className="text-[10px] font-mono-num uppercase tracking-wider text-[var(--sf-text-muted)] bg-[var(--sf-surface-3)] border border-[var(--sf-border)] px-1.5 py-0.5 rounded">
                       {entry.stage}
                     </span>
+                    {typeof entry.promptCount === 'number' && (
+                      <span
+                        data-testid={`changelog-prompts-${entry.version}`}
+                        className="text-[10px] font-mono-num font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border border-[var(--sf-secondary-border)] bg-[var(--sf-secondary-soft)] text-[var(--sf-secondary-text)]"
+                      >
+                        {entry.promptCount} prompt{entry.promptCount === 1 ? '' : 's'}
+                      </span>
+                    )}
                   </div>
                   {idx === 0 && (
                     <span className="text-[10px] font-mono-num font-bold uppercase tracking-wider text-[var(--sf-accent-text)]">

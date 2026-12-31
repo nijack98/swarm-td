@@ -2944,14 +2944,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.7-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.7-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.8-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.8-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 94);
+  assert.equal(CHANGELOG.length, 95);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.8-alpha',
       'v0.18.7-alpha',
       'v0.18.6-alpha',
       'v0.18.5-alpha',
@@ -13763,6 +13764,63 @@ test('v0.18.7-alpha: Map Visual Punch Pass, OKLCH Contrast, fBm/Bridson, 64-Crat
   assert.equal(sf1.startsWith('SF1:'), true);
   assert.equal(progMod.importSaveCode(sf1).ok, true);
 });
+
+test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const clMod = await import('../config/changelog');
+  const roadmapMod = await import('../data/roadmap');
+  const progMod = await import('./progression');
+  const root = process.cwd();
+
+  // 1. Rules file updates (Engine MP3/CDN wording + Commit Output standalone line)
+  const rulesSrc = fs.readFileSync(path.join(root, '.agents/rules/swarmfront.md'), 'utf8');
+  assert.equal(rulesSrc.includes('zero external image/audio assets'), false);
+  assert.equal(rulesSrc.includes('public/audio/'), true);
+  assert.equal(rulesSrc.includes('CDN Sprite/Effect Packs'), true);
+  assert.equal(
+    rulesSrc.includes('Commit Output: End every push/commit summary with a single standalone line: `Commit: <7-char lowercase SHA on test>`'),
+    true
+  );
+
+  // 2. Prompt-count metadata (only v0.18.8-alpha tracked at 1; older builds unmarked)
+  assert.equal(clMod.CURRENT_VERSION, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[0].version, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[0].promptCount, 1);
+  for (let i = 1; i < clMod.CHANGELOG.length; i++) {
+    assert.equal(
+      clMod.CHANGELOG[i].promptCount,
+      undefined,
+      `Pre-tracker entry ${clMod.CHANGELOG[i].version} must remain unmarked`
+    );
+  }
+  const summary = clMod.getTrackedPromptSummary(clMod.CHANGELOG);
+  assert.equal(summary.trackedVersions, 1);
+  assert.equal(summary.totalTrackedPrompts, 1);
+  assert.equal(
+    clMod.PRE_TRACKER_COMMIT_BASELINE,
+    '96 commits on test ahead of main (be378c8 -> 5202897; exact pre-tracker prompt count archived/untracked)'
+  );
+
+  // 3. Theme-aware AI Transparency panel in ChangelogModal (zero hardcoded dark hexes, 48px touch target)
+  const modalSrc = fs.readFileSync(path.join(root, 'src/components/ChangelogModal.tsx'), 'utf8');
+  assert.equal(modalSrc.includes('data-testid="ai-transparency-panel"'), true);
+  assert.equal(modalSrc.includes('How Swarmfront Is Built'), true);
+  assert.equal(modalSrc.includes('25-track Suno MP3 soundtrack'), true);
+  assert.equal(modalSrc.includes('Human-Led'), true);
+  assert.equal(modalSrc.includes('min-h-[48px]'), true);
+  assert.equal(modalSrc.includes('PRE_TRACKER_COMMIT_BASELINE'), true);
+  assert.equal(modalSrc.includes('getTrackedPromptSummary'), true);
+  assert.equal(/#[0-9a-fA-F]{3,6}/.test(modalSrc.slice(modalSrc.indexOf('ai-transparency-panel'), modalSrc.indexOf('{CHANGELOG.map'))), false);
+
+  // 4. Roadmap sync & SF1 save compatibility
+  const rv = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
+  assert.equal(rv.valid, true, `Roadmap invalid: ${rv.errors.join('; ')}`);
+  const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
+  assert.equal(sf1.startsWith('SF1:'), true);
+  assert.equal(progMod.importSaveCode(sf1).ok, true);
+});
+
 
 
 
