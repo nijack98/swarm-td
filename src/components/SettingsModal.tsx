@@ -13,6 +13,7 @@ import {
   Music,
   Palette,
   RotateCcw,
+  RotateCw,
   Settings,
   ShieldCheck,
   Smartphone,
@@ -62,6 +63,7 @@ interface SettingsModalProps {
   bootcampTourStep?: BootcampSettingsTourStep | null;
   onAdvanceBootcampSettingsTour?: () => void;
   onUpdateSettings: (patch: Partial<GameSettings>) => void;
+  onToggleOrientation?: () => void;
   onToggleAdminMode: () => void;
   onOpenResetProgress: () => void;
   onReplayBootcamp?: () => void;
@@ -82,6 +84,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   bootcampTourStep = null,
   onAdvanceBootcampSettingsTour,
   onUpdateSettings,
+  onToggleOrientation,
   onToggleAdminMode,
   onOpenResetProgress,
   onReplayBootcamp,
@@ -581,6 +584,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Cash popups &amp; synergy callouts
                 </div>
               </button>
+
+              {onToggleOrientation && (
+                <button
+                  type="button"
+                  data-testid="settings-rotate-btn"
+                  onClick={() => {
+                    playToggleFeedback(true);
+                    onToggleOrientation();
+                  }}
+                  className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] text-left transition-colors min-h-[60px] sm:col-span-2"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <RotateCw className="w-4 h-4 text-[var(--sf-accent-text)] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-bold text-[var(--sf-text)] leading-tight">
+                        Rotate Screen
+                      </div>
+                      <div className="text-xs text-[var(--sf-text-muted)] leading-snug">
+                        Switch between portrait &amp; landscape view
+                      </div>
+                    </div>
+                  </div>
+                  <span className="font-mono-num text-[11px] font-extrabold uppercase px-2.5 py-1 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] shrink-0">
+                    Rotate
+                  </span>
+                </button>
+              )}
             </div>
           </section>
 

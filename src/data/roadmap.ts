@@ -303,25 +303,43 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     ],
   },
 
-  // =========================================================================
-  // NOW — YOU ARE HERE (`v0.18.6-alpha`)
-  // =========================================================================
   {
     id: 'now-v0186-map-phase1-layers-reaim',
-    phase: 'now',
+    phase: 'history',
     versionOrEra: 'v0.18.6-alpha',
     title: 'Map Phase 1 Visuals, Strict L0–L9 Layers & Free Re-Aim',
     shortTag: 'Map & Layer Pass',
     category: 'Maps',
     status: 'shipped',
     linkedVersion: 'v0.18.6-alpha',
-    progressNote: 'Live on test branch',
     summary:
       'Upgrades battlefield visuals with calibrated OKLCH terrain palettes, smooth 5-pass curved roads, grounded obstacle shadows, bitmap-backed caching, strict L0–L9 draw ordering, free Mortar/Spotlight re-aim, and device-specific Controls.',
     bullets: [
       '15-token OKLCH terrain palette across 5 core themes (Daylight roads darker than sunlit ground, dark themes lifted out of black crush).',
       '5-pass curved road network, 3-step contact AO + SE cast shadows + NW rim bevels, quiet 3px survey ticks, and DPR <= 2.0 ImageBitmap caching.',
       'Strict L0–L9 combat layer order (shots/streams/flashes above turrets & enemies, decals below, HP bars crisp on top) plus free Re-Aim (T) & device-specific Controls.',
+    ],
+  },
+
+  // =========================================================================
+  // NOW — YOU ARE HERE (`v0.18.7-alpha`)
+  // =========================================================================
+  {
+    id: 'now-v0187-map-phase2-punch-landscape',
+    phase: 'now',
+    versionOrEra: 'v0.18.7-alpha',
+    title: 'Map Visual Punch Pass, Quay Water & Landscape Mobile HUD',
+    shortTag: 'Visual Punch & Landscape',
+    category: 'Maps',
+    status: 'shipped',
+    linkedVersion: 'v0.18.7-alpha',
+    progressNote: 'Live on test branch',
+    summary:
+      'Enforces solid tarmac contrast, procedural ground grit and debris, 2.5D south-extruded obstacles, recessed concrete quay water with guardrail bridges, visual-only blast gates/HQ helipads, dressed border aprons, dark actor outlines, a 64-crater scar buffer, and responsive portrait/landscape phone HUDs.',
+    bullets: [
+      'Enforced OKLCH contrast separation with textured asphalt roads, quiet build slots, fBm ground grit, slab expansion joints, and Bridson wall/border weathering.',
+      '2.5D south-extruded rocks, bunkers, and containers with north roof overhangs, recessed concrete quay basins with submerged caissons/glints, and shadowed guardrail bridges.',
+      'Visual-only 3x2 breached blast gates, armored HQ helipad, dressed perimeter apron, dual-contrast dark actor/HP outlines, 64-crater combat scar buffer, and responsive landscape mobile HUD with Rotate button.',
     ],
   },
 

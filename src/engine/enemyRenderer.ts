@@ -280,18 +280,18 @@ export function resolveEnemyThemeReadability(
   packPalette: EnemySpritePackDef,
   primaryFill: string
 ): EnemyThemeReadabilityTokens {
+  const outlineBase = canvasTheme.terrain?.actorOutline || '#1a222e';
   if (themeIsLight) {
-    // Light themes (Daylight, Solar Paper, Arctic Slate, Sandstorm Tan):
-    // Use hue-blended deep charcoal contour (never thick pure-black pasted sticker borders)
+    // Light themes (Daylight, Solar Paper, Sandstorm Tan):
+    // Use dark armored contour token (OKLCH L ~ 0.19-0.22) so silhouettes pop cleanly on bright earth/foam.
     return {
-      outerContourStroke:
-        packPalette.outlineStroke ?? mixHex(primaryFill, '#1e293b', 0.72),
-      outerContourWidth: 1.15,
+      outerContourStroke: packPalette.outlineStroke ?? outlineBase,
+      outerContourWidth: 1.35,
       darkModeRimLight: null,
-      bossOuterFrame: mixHex(primaryFill, '#0f172a', 0.76),
+      bossOuterFrame: mixHex(primaryFill, '#0f172a', 0.8),
       bossCommandTrim: canvasTheme.accent || '#d97706',
-      barTrackFill: 'rgba(15, 23, 42, 0.84)',
-      barBorderStroke: 'rgba(255, 255, 255, 0.72)',
+      barTrackFill: 'rgba(15, 23, 42, 0.90)',
+      barBorderStroke: outlineBase,
       hpFill: '#f59e0b',
       hpLowFill: '#ef4444',
       bossHpFill: '#e11d48',
@@ -301,17 +301,16 @@ export function resolveEnemyThemeReadability(
     };
   }
 
-  // Dark themes (Tactical Dark, Night Ops, Crimson Forge, Obsidian Gold, Ultraviolet):
-  // Pair recessed dark contour with crisp top-left cool specular rim-light so dark units never vanish
+  // Dark themes (Tactical Dark, Night Ops, Amber CRT, Arctic Slate, etc.):
+  // Pair dark armored contour with crisp top-left specular rim-light so units pop over tarmac & fire.
   return {
-    outerContourStroke:
-      packPalette.outlineStroke ?? mixHex(primaryFill, '#020617', 0.78),
-    outerContourWidth: 1.2,
-    darkModeRimLight: 'rgba(241, 245, 249, 0.44)',
-    bossOuterFrame: 'rgba(2, 6, 23, 0.9)',
+    outerContourStroke: packPalette.outlineStroke ?? outlineBase,
+    outerContourWidth: 1.3,
+    darkModeRimLight: 'rgba(241, 245, 249, 0.48)',
+    bossOuterFrame: 'rgba(2, 6, 23, 0.92)',
     bossCommandTrim: packPalette.bossCoreColor || '#fbbf24',
-    barTrackFill: 'rgba(9, 14, 23, 0.88)',
-    barBorderStroke: 'rgba(226, 232, 240, 0.28)',
+    barTrackFill: 'rgba(10, 15, 24, 0.92)',
+    barBorderStroke: 'rgba(226, 232, 240, 0.36)',
     hpFill: '#fbbf24',
     hpLowFill: '#f87171',
     bossHpFill: '#fb7185',
@@ -1717,6 +1716,9 @@ function renderEnemyOverheadBarFast(
   const bx = x - w * 0.5;
   const by = y - radius - (isBoss ? 14 : 8.5);
 
+  // Crisp dark armored outer halo so bars pop on bright Daylight ground, fire, and foam
+  ctx.fillStyle = 'rgba(8, 12, 20, 0.86)';
+  ctx.fillRect(bx - 1.5, by - 1.5, w + 3, totalH + 3);
   ctx.fillStyle = read.barTrackFill;
   ctx.fillRect(bx - 1, by - 1, w + 2, totalH + 2);
   ctx.strokeStyle = read.barBorderStroke;

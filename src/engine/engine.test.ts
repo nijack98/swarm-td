@@ -2944,14 +2944,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.6-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.6-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.7-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.7-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 93);
+  assert.equal(CHANGELOG.length, 94);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.7-alpha',
       'v0.18.6-alpha',
       'v0.18.5-alpha',
       'v0.18.4-alpha',
@@ -13521,5 +13522,247 @@ test('v0.18.6-alpha: 15-token OKLCH terrain palette, DPR/ImageBitmap cleanup, ar
   assert.equal(sf1.startsWith('SF1:'), true);
   assert.equal(progMod.importSaveCode(sf1).ok, true);
 });
+
+test('v0.18.7-alpha: Map Visual Punch Pass, OKLCH Contrast, fBm/Bridson, 64-Crater Buffer & Responsive Orientation', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const themesMod = await import('../config/themes');
+  const mapMod = await import('./mapRenderer');
+  const surfaceMod = await import('./mapSurface');
+  const orientMod = await import('./orientation');
+  const camMod = await import('./camera');
+  const levelsMod = await import('../config/levels');
+  const pfMod = await import('./pathfinding');
+  const towersMod = await import('../config/towers');
+  const roadmapMod = await import('../data/roadmap');
+  const progMod = await import('./progression');
+  const root = process.cwd();
+
+  // 1. Enforced Phase 2 OKLCH contrast separation & chroma caps across all 5 core themes
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  assert.equal(themesMod.PHASE2_TERRAIN_EXTRA_KEYS.length, 7);
+  const coreIds = ['tactical-dark', 'daylight', 'amber-crt', 'arctic-slate', 'night-ops'] as const;
+  for (const tid of coreIds) {
+    const spec = themesMod.PHASE1_TERRAIN_OKLCH_SPECS[tid];
+    assert.ok(spec, `Missing spec for ${tid}`);
+    assert.ok(spec.groundC <= 0.038 && spec.roadC <= 0.038, `${tid} land/road chroma must stay <= 0.038`);
+    assert.ok(spec.waterShallowC <= 0.072 && spec.waterDeepC <= 0.072, `${tid} water chroma must stay <= 0.072`);
+    assert.ok(Math.abs(spec.surfaceAltL - spec.groundL) <= 0.03 + 1e-6, `${tid} buildable fBm ΔL must stay <= 0.03`);
+    if (tid === 'daylight') {
+      assert.ok(Math.abs(spec.groundL - 0.76) <= 0.02);
+      assert.ok(Math.abs(spec.roadL - 0.60) <= 0.02);
+      assert.ok(spec.roadL < spec.groundL, 'Daylight road must be inverted darker than sunlit ground');
+    } else {
+      assert.ok(spec.groundL >= 0.24 && spec.groundL <= 0.27, `${tid} dark groundL=${spec.groundL} out of [0.24, 0.27]`);
+      assert.ok(spec.roadL >= 0.36 && spec.roadL <= 0.39, `${tid} dark roadL=${spec.roadL} out of [0.36, 0.39]`);
+      assert.ok(spec.borderL >= 0.14 && spec.borderL <= 0.17, `${tid} borderL=${spec.borderL} out of [0.14, 0.17]`);
+      assert.ok(spec.roadL - spec.groundL >= 0.10 - 1e-6, `${tid} road vs ground contrast gap too small`);
+    }
+    const okMatch = cssSrc.match(new RegExp(`@supports[\\s\\S]*?\\[data-theme="${tid}"\\]\\s*\\{([^}]+)\\}`));
+    assert.ok(okMatch, `Missing @supports block for ${tid}`);
+    for (const key of themesMod.PHASE2_TERRAIN_EXTRA_KEYS) {
+      assert.equal(okMatch[1].includes(`${key}: oklch(`), true, `${tid} missing oklch() for ${key}`);
+    }
+  }
+
+  // 2. Procedural 3-octave fBm ground noise buffer determinism & non-flat pixel variance
+  const nbA = surfaceMod.synthesizeGroundNoiseBuffer(64, 64, '#1c232d', '#232b36', 12345, { gamma: 1.8 });
+  const nbB = surfaceMod.synthesizeGroundNoiseBuffer(64, 64, '#1c232d', '#232b36', 12345, { gamma: 1.8 });
+  assert.equal(nbA.pixels.length, 64 * 64);
+  assert.deepEqual(nbA.pixels, nbB.pixels, 'fBm ground buffer must be deterministic for same seed');
+  const uniquePixels = new Set<number>(nbA.pixels);
+  assert.ok(uniquePixels.size > 8, `Expected non-flat fBm grit variance, got ${uniquePixels.size} unique colors`);
+  const parsedOklch = surfaceMod.parseColorToRgb('oklch(0.76 0.015 232)');
+  assert.ok(parsedOklch.r > 150 && parsedOklch.g > 160 && parsedOklch.b > 170);
+
+  // 3. Bridson Poisson-disc debris determinism & strict exclusion bounds
+  const s1 = levelsMod.LEVEL_DEFS[0];
+  const g1 = pfMod.compileLevelGraph(s1);
+  const { cols, rows, grid } = mapMod.buildLevelTileGridForDebris(s1, g1, 1000, 620, 50);
+  const debrisA = surfaceMod.generateBridsonDebrisSamples({
+    cols,
+    rows,
+    cellSize: 50,
+    grid,
+    seed: 991,
+    roadExclusionRatio: 0.65,
+    waterExclusionRatio: 0.50,
+    buildCenterExclusionRatio: 0.45,
+    maxSamples: 100,
+  });
+  const debrisB = surfaceMod.generateBridsonDebrisSamples({
+    cols,
+    rows,
+    cellSize: 50,
+    grid,
+    seed: 991,
+    roadExclusionRatio: 0.65,
+    waterExclusionRatio: 0.50,
+    buildCenterExclusionRatio: 0.45,
+    maxSamples: 100,
+  });
+  assert.deepEqual(debrisA, debrisB, 'Bridson debris sampling must be deterministic');
+  for (const s of debrisA) {
+    const c = Math.floor(s.x / 50);
+    const r = Math.floor(s.y / 50);
+    assert.equal(grid[r]?.[c], 'buildable', 'Debris must stay on buildable outer/wall cells');
+    const centerDist = Math.hypot(s.x - (c + 0.5) * 50, s.y - (r + 0.5) * 50);
+    assert.ok(centerDist >= 50 * 0.45 - 1e-4, `Debris violated quiet build-center exclusion: ${centerDist}`);
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        const t = grid[r + dr]?.[c + dc];
+        if (!t) continue;
+        const x0 = (c + dc) * 50;
+        const y0 = (r + dr) * 50;
+        const dRect = Math.hypot(
+          s.x < x0 ? x0 - s.x : s.x > x0 + 50 ? s.x - (x0 + 50) : 0,
+          s.y < y0 ? y0 - s.y : s.y > y0 + 50 ? s.y - (y0 + 50) : 0
+        );
+        if (t === 'path' || t === 'spawn' || t === 'base') {
+          assert.ok(dRect >= 50 * 0.65 - 1e-4, `Debris violated road exclusion: ${dRect}`);
+        } else if (t === 'water' || t === 'water_buildable') {
+          assert.ok(dRect >= 50 * 0.50 - 1e-4, `Debris violated water exclusion: ${dRect}`);
+        }
+      }
+    }
+  }
+
+  // 4. Water bridges, roof overhangs, industrial apron & static map smoke-render (zero BFS/coord mutation)
+  const makeNoopCtx = () => {
+    const grad = { addColorStop: () => {} };
+    return new Proxy(
+      {
+        createLinearGradient: () => grad,
+        createRadialGradient: () => grad,
+        createPattern: () => null,
+        createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      },
+      {
+        get(target, prop) {
+          if (prop in target) return (target as Record<PropertyKey, unknown>)[prop];
+          return () => {};
+        },
+        set() {
+          return true;
+        },
+      }
+    ) as unknown as CanvasRenderingContext2D;
+  };
+  const pal = themesMod.resolveLiveCanvasThemePalette('tactical-dark');
+  for (const lvl of levelsMod.LEVEL_DEFS.slice(0, 4)) {
+    const gBefore = pfMod.compileLevelGraph(lvl);
+    const rtBefore = pfMod.computeRouteTable(gBefore, new Set());
+    const spawnSnapshot = gBefore.spawnNodeIndices.map((i) => ({ x: gBefore.nodes[i].x, y: gBefore.nodes[i].y }));
+    const baseSnapshot = gBefore.baseNodeIndices.map((i) => ({ x: gBefore.nodes[i].x, y: gBefore.nodes[i].y }));
+    const ctx = makeNoopCtx();
+    mapMod.renderStaticMapTerrain(ctx, lvl, gBefore, rtBefore, pal);
+    mapMod.renderTallObstacleRoofOverhangs(ctx, lvl.mapObstacles, pal);
+    mapMod.renderIndustrialApronBackdrop(ctx, 1280, 720, { x: 500, y: 310, zoom: 1 }, 1000, 620, pal, lvl.id);
+    const gAfter = pfMod.compileLevelGraph(lvl);
+    assert.deepEqual(
+      gAfter.spawnNodeIndices.map((i) => ({ x: gAfter.nodes[i].x, y: gAfter.nodes[i].y })),
+      spawnSnapshot
+    );
+    assert.deepEqual(
+      gAfter.baseNodeIndices.map((i) => ({ x: gAfter.nodes[i].x, y: gAfter.nodes[i].y })),
+      baseSnapshot
+    );
+    if (lvl.waterZones.length > 0) {
+      assert.ok(Array.isArray(mapMod.findRoadWaterBridgeSpans(gBefore, lvl.waterZones)));
+    }
+  }
+
+  // 5. Dirty-baked L2 CombatCraterBuffer 64-cap ring buffer & safe bitmap release
+  assert.equal(surfaceMod.MAX_COMBAT_CRATERS, 64);
+  const craters = new surfaceMod.CombatCraterBuffer();
+  for (let i = 0; i < 80; i++) {
+    craters.stamp(50 + i * 5, 100 + (i % 6) * 12, 18, i % 3 === 0 ? 'scorch' : 'blast');
+  }
+  assert.equal(craters.count, 64, 'CombatCraterBuffer must cap strictly at 64 entries');
+  assert.equal(craters.isDirty(), true);
+  craters.releaseBitmap();
+  craters.clear();
+  assert.equal(craters.count, 0);
+  craters.dispose();
+
+  // 6. Strict L0-L9 order including L2 craters & L4 roof overhangs + zero shadowBlur
+  const engineSrc = fs.readFileSync(path.join(root, 'src/engine/SwarmEngine.ts'), 'utf8');
+  const mapSrc = fs.readFileSync(path.join(root, 'src/engine/mapRenderer.ts'), 'utf8');
+  const surfaceSrc = fs.readFileSync(path.join(root, 'src/engine/mapSurface.ts'), 'utf8');
+  assert.equal(/\.shadowBlur\s*=\s*[1-9]/.test(engineSrc), false);
+  assert.equal(/\.shadowBlur\s*=\s*[1-9]/.test(mapSrc), false);
+  assert.equal(/\.shadowBlur\s*=\s*[1-9]/.test(surfaceSrc), false);
+  const idxCraters = engineSrc.indexOf('this.renderCombatCraters(ctx, pal);');
+  const idxDecals = engineSrc.indexOf('this.renderStreamDecals(ctx);');
+  const idxOverhangs = engineSrc.indexOf('this.renderRoofOverhangs(ctx);');
+  const idxTowers = engineSrc.indexOf('this.renderPlacedTowers(ctx);');
+  const idxEnemies = engineSrc.indexOf('this.renderEnemiesBatched(ctx);');
+  const idxFlashes = engineSrc.indexOf('this.renderTowerMuzzleFlashes(ctx);');
+  const idxStreams = engineSrc.indexOf('this.renderSnakingStreams(ctx);');
+  const idxProj = engineSrc.indexOf('this.renderProjectiles(ctx);');
+  const idxBars = engineSrc.indexOf('this.renderEnemyOverheadBars(ctx);');
+  assert.ok(
+    idxCraters > 0 &&
+      idxCraters < idxDecals &&
+      idxDecals < idxOverhangs &&
+      idxOverhangs < idxTowers &&
+      idxTowers < idxEnemies &&
+      idxEnemies < idxFlashes &&
+      idxFlashes < idxStreams &&
+      idxStreams < idxProj &&
+      idxProj < idxBars,
+    'Strict L0-L9 order with craters (L2) and roof overhangs (L4) must be preserved'
+  );
+
+  // 7. Camera2D non-rotation & coordinate round-trip across repeated portrait <-> landscape switches
+  const cam = new camMod.Camera2D();
+  cam.setWorldBounds(1000, 620);
+  for (let i = 0; i < 4; i++) {
+    cam.updateViewport(390, 844, true);
+    assert.equal(cam.worldWidth, 1000);
+    assert.equal(cam.worldHeight, 620);
+    const spP = cam.worldToScreen(240, 310);
+    const wpP = cam.screenToWorld(spP.x, spP.y);
+    assert.ok(Math.abs(wpP.x - 240) < 0.01 && Math.abs(wpP.y - 310) < 0.01);
+
+    cam.updateViewport(844, 390, true);
+    assert.equal(cam.worldWidth, 1000);
+    assert.equal(cam.worldHeight, 620);
+    const spL = cam.worldToScreen(760, 180);
+    const wpL = cam.screenToWorld(spL.x, spL.y);
+    assert.ok(Math.abs(wpL.x - 760) < 0.01 && Math.abs(wpL.y - 180) < 0.01);
+  }
+
+  // 8. viewport-fit=cover, balanced safe-area CSS & graceful orientation lock fallback
+  const htmlSrc = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.equal(htmlSrc.includes('viewport-fit=cover'), true);
+  assert.equal(cssSrc.includes('max(0.5rem, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))'), true);
+  const resFallback = await orientMod.requestOrientationToggle('landscape', {
+    width: 390,
+    height: 844,
+    lockOrientation: async () => {
+      throw new Error('NotSupportedError');
+    },
+  });
+  assert.equal(resFallback.ok, false);
+  assert.equal(resFallback.usedApi, 'fallback');
+  assert.equal(resFallback.message, 'Rotate your device sideways');
+  const resOk = await orientMod.requestOrientationToggle('portrait', {
+    width: 844,
+    height: 390,
+    lockOrientation: async () => {},
+  });
+  assert.equal(resOk.ok, true);
+  assert.equal(resOk.usedApi, 'lock');
+
+  // 9. Roadmap sync, SF1 save round-trip & 17-entry roster HARD FREEZE sanity
+  assert.equal(towersMod.TOWER_DEFS.length, 17);
+  const rv = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
+  assert.equal(rv.valid, true, `Roadmap invalid: ${rv.errors.join('; ')}`);
+  const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
+  assert.equal(sf1.startsWith('SF1:'), true);
+  assert.equal(progMod.importSaveCode(sf1).ok, true);
+});
+
 
 

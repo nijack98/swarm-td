@@ -119,10 +119,13 @@ import {
   createDeterministicRng,
   hashMapSeed,
   releaseBitmapSafely,
+  renderIndustrialApronBackdrop,
   renderStaticMapTerrain,
   renderTallCoverObstacle,
+  renderTallObstacleRoofOverhangs,
   traceStylizedWaterPath,
 } from './mapRenderer';
+import { CombatCraterBuffer } from './mapSurface';
 import { computeSafeBarricadeAllowance } from './mapGenerator';
 import {
   CompiledEdge,
@@ -501,6 +504,12 @@ export class SwarmEngine {
   private viewportBackdropBitmap: ImageBitmap | null = null;
   private backdropBitmapGen = 0;
   private lastBackdropCamKey = '';
+  private roofOverhangCache: HTMLCanvasElement | null = null;
+  private roofOverhangBitmap: ImageBitmap | null = null;
+  private roofOverhangBitmapGen = 0;
+  private readonly combatCraters = new CombatCraterBuffer();
+  private waterGlintStamp: HTMLCanvasElement | null = null;
+  private waterGlintThemeKey = '';
   private placementGridAlpha = 0;
 
   // Full-bleed 2D Camera (pan, pinch-to-zoom, wheel zoom, orientation auto-fit)
@@ -4385,13 +4394,20 @@ export class SwarmEngine {
     this.destroyed = true;
     this.stopLoop();
     this.releaseStaticBitmaps();
+    this.combatCraters.dispose();
     this.terrainCache = null;
     this.viewportBackdropCache = null;
+    this.roofOverhangCache = null;
+    this.waterGlintStamp = null;
+    this.waterGlintThemeKey = '';
     this.audio.setEnabled(false);
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
     }
     window.removeEventListener('orientationchange', this.handleOrientationChange);
+    if (typeof screen !== 'undefined' && screen.orientation?.removeEventListener) {
+      screen.orientation.removeEventListener('change', this.handleOrientationChange);
+    }
     window.removeEventListener('blur', this.handleWindowBlur);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
@@ -4409,9 +4425,11 @@ export class SwarmEngine {
 
   private loadLevelInternal(level: LevelDef, mode: GameMode, isAttract: boolean): void {
     this.releaseStaticBitmaps();
+    this.combatCraters.clear();
     this.level = level;
     this.barricadeSlots = normalizeBarricadeSlots(level);
     this.tallObstacles = level.mapObstacles.filter((o) => o.blocksLOS);
+    this.rebuildWaterGlintPool();
     this.mode = mode;
     this.graph = compileLevelGraph(level);
     this.heatField = createHordeHeatField(this.graph);
@@ -6089,6 +6107,7 @@ export class SwarmEngine {
               sourceArchetype: 'gunboat',
             });
           }
+          this.combatCraters.stamp(zx, zy, 20, 'mine');
           this.particles.spawn(PARTICLE_RING, zx, zy, 0, 0, 0.28, zr, 2);
           for (let s = 0; s < 4; s++) {
             const a = (s / 4) * Math.PI * 2 + 0.3;
@@ -6648,6 +6667,7 @@ export class SwarmEngine {
               synergyDepth: 1,
             });
           }
+          this.combatCraters.stamp(ax, ay, Math.min(26, ar * 0.34), 'blast');
           const pIdx = this.projectiles.allocate();
           if (pIdx !== -1) {
             this.projectiles.kind[pIdx] = PROJ_THUMPER_RING;
@@ -9130,6 +9150,7 @@ export class SwarmEngine {
                 }
               );
             }
+            this.combatCraters.stamp(ix, iy, Math.min(30, splash * 0.36), 'scorch');
             this.particles.spawn(PARTICLE_RING, ix, iy, 0, 0, 0.28, splash, 1);
             for (let s = 0; s < 5; s++) {
               const a = (s / 5) * Math.PI * 2 + 0.2;
@@ -9667,6 +9688,7 @@ export class SwarmEngine {
             iy,
             p.damage[idx] * Math.max(0.5, tStats?.fireRate ?? 0.7)
           );
+          this.combatCraters.stamp(ix, iy, Math.min(28, splash * 0.36), 'torpedo');
           this.particles.spawn(PARTICLE_RING, ix, iy, 0, 0, 0.28, splash, 18);
           for (let s = 0; s < 5; s++) {
             const a = Math.random() * Math.PI * 2;
@@ -9962,6 +9984,7 @@ export class SwarmEngine {
             st.aftershockY = ey;
           }
 
+          this.combatCraters.stamp(ex, ey, Math.min(34, splash * 0.42), 'blast');
           this.particles.spawn(PARTICLE_RING, ex, ey, 0, 0, 0.32, splash, 5);
           for (let i = 0; i < 4; i++) {
             const a = (i / 4) * Math.PI * 2 + Math.random() * 0.65;
@@ -10018,7 +10041,8 @@ export class SwarmEngine {
       });
     }
 
-    // Fiery orange shock-ring + ember sparks
+    // Fiery orange shock-ring + ember sparks + persistent scorch scar
+    this.combatCraters.stamp(x, y, Math.min(30, radius * 0.38), 'scorch');
     this.particles.spawn(PARTICLE_RING, x, y, 0, 0, 0.28, radius, 1);
     for (let s = 0; s < 5; s++) {
       const a = (s / 5) * Math.PI * 2 + Math.random() * 0.5;
@@ -10858,17 +10882,129 @@ export class SwarmEngine {
   private releaseStaticBitmaps(): void {
     this.terrainBitmapGen += 1;
     this.backdropBitmapGen += 1;
+    this.roofOverhangBitmapGen += 1;
     this.terrainBitmap = releaseBitmapSafely(this.terrainBitmap);
     this.viewportBackdropBitmap = releaseBitmapSafely(this.viewportBackdropBitmap);
+    this.roofOverhangBitmap = releaseBitmapSafely(this.roofOverhangBitmap);
+    this.combatCraters.releaseBitmap();
+  }
+
+  /** Deterministically seeds 16–24 pooled water glint sprite coordinates inside water basins. */
+  private rebuildWaterGlintPool(): void {
+    const zones = this.level.waterZones;
+    if (!zones || zones.length === 0) {
+      this.waterShimmerPoints = [];
+      return;
+    }
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    const rng = createDeterministicRng(hashMapSeed(this.level.id, 521));
+    const targetCount = Math.min(24, Math.max(16, zones.length * 8));
+    const pts: { x: number; y: number; len: number; phase: number }[] = [];
+
+    for (let attempt = 0; attempt < 260 && pts.length < targetCount; attempt++) {
+      const wz = zones[attempt % zones.length];
+      let px = 0;
+      let py = 0;
+      if (wz.shape.kind === 'rect') {
+        px = wz.shape.x + 12 + rng() * Math.max(1, wz.shape.width - 24);
+        py = wz.shape.y + 12 + rng() * Math.max(1, wz.shape.height - 24);
+      } else if (wz.shape.kind === 'circle') {
+        const a = rng() * Math.PI * 2;
+        const r = Math.sqrt(rng()) * Math.max(1, wz.shape.radius - 12);
+        px = wz.shape.x + Math.cos(a) * r;
+        py = wz.shape.y + Math.sin(a) * r;
+      } else {
+        const xs = wz.shape.points.map((p) => p.x);
+        const ys = wz.shape.points.map((p) => p.y);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        px = minX + 12 + rng() * Math.max(1, maxX - minX - 24);
+        py = minY + 12 + rng() * Math.max(1, maxY - minY - 24);
+      }
+      if (px < 8 || py < 8 || px > mapW - 8 || py > mapH - 8) continue;
+      if (!circleInsideShape(px, py, 8, wz.shape)) continue;
+      pts.push({
+        x: px,
+        y: py,
+        len: 12 + rng() * 10,
+        phase: rng() * Math.PI * 2,
+      });
+    }
+    this.waterShimmerPoints = pts;
+  }
+
+  /** Pre-renders a single soft water glint sprite once per theme (zero per-frame allocations). */
+  private ensureWaterGlintStamp(
+    pal: CanvasThemePalette & ResolvedCanvasThemeTokens
+  ): HTMLCanvasElement | null {
+    const key = `${this.settings.theme}|${pal.terrain.waterFoam}`;
+    if (this.waterGlintStamp && this.waterGlintThemeKey === key) {
+      return this.waterGlintStamp;
+    }
+    if (typeof document === 'undefined') return null;
+    if (!this.waterGlintStamp) {
+      this.waterGlintStamp = document.createElement('canvas');
+      this.waterGlintStamp.width = 28;
+      this.waterGlintStamp.height = 10;
+    }
+    const g = this.waterGlintStamp.getContext('2d');
+    if (!g) return null;
+    g.clearRect(0, 0, 28, 10);
+    g.strokeStyle = pal.terrain.waterFoam;
+    g.lineWidth = 2.0;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(4, 6);
+    g.quadraticCurveTo(14, 1.5, 24, 6);
+    g.stroke();
+    g.globalAlpha = 0.42;
+    g.lineWidth = 1.1;
+    g.beginPath();
+    g.moveTo(9, 8);
+    g.lineTo(19, 8);
+    g.stroke();
+    this.waterGlintThemeKey = key;
+    return this.waterGlintStamp;
+  }
+
+  private renderCombatCraters(
+    ctx: CanvasRenderingContext2D,
+    pal: CanvasThemePalette & ResolvedCanvasThemeTokens
+  ): void {
+    if (this.combatCraters.count === 0) return;
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    const isLight = getThemePalette(this.settings.theme).isLight;
+    this.combatCraters.renderToContext(
+      ctx,
+      mapW,
+      mapH,
+      clampStaticOffscreenDpr(this.dpr, this.camera.zoom),
+      isLight
+    );
+  }
+
+  private renderRoofOverhangs(ctx: CanvasRenderingContext2D): void {
+    const src = this.roofOverhangBitmap ?? this.roofOverhangCache;
+    if (!src) return;
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    ctx.drawImage(src, 0, 0, Math.round(mapW), Math.round(mapH));
   }
 
   private rebuildTerrainCache(): void {
     this.terrainBitmapGen += 1;
+    this.roofOverhangBitmapGen += 1;
     const gen = this.terrainBitmapGen;
+    const roofGen = this.roofOverhangBitmapGen;
     this.terrainBitmap = releaseBitmapSafely(this.terrainBitmap);
+    this.roofOverhangBitmap = releaseBitmapSafely(this.roofOverhangBitmap);
 
     if (!this.terrainCache) {
       this.terrainCache = document.createElement('canvas');
+    }
+    if (!this.roofOverhangCache) {
+      this.roofOverhangCache = document.createElement('canvas');
     }
     const { width: mapW, height: mapH } = getLevelDimensions(this.level);
     const terrainScale = clampStaticOffscreenDpr(this.dpr, this.camera.zoom);
@@ -10893,6 +11029,19 @@ export class SwarmEngine {
     );
     g.restore();
 
+    // Sparse L4 north roof-overhang wings (-0.08C) so ground decals tuck naturally under tall roofs
+    const rCache = this.roofOverhangCache;
+    if (rCache.width !== targetW) rCache.width = targetW;
+    if (rCache.height !== targetH) rCache.height = targetH;
+    const rg = rCache.getContext('2d');
+    if (rg) {
+      rg.save();
+      rg.setTransform(terrainScale, 0, 0, terrainScale, 0, 0);
+      rg.clearRect(0, 0, mapW, mapH);
+      renderTallObstacleRoofOverhangs(rg, this.level.mapObstacles, pal);
+      rg.restore();
+    }
+
     if (typeof createImageBitmap === 'function') {
       createImageBitmap(cache)
         .then((bmp) => {
@@ -10906,6 +11055,18 @@ export class SwarmEngine {
         .catch(() => {
           // Keep HTMLCanvasElement fallback seamlessly on environments without bitmap support
         });
+      createImageBitmap(rCache)
+        .then((bmp) => {
+          if (this.destroyed || roofGen !== this.roofOverhangBitmapGen) {
+            releaseBitmapSafely(bmp);
+            return;
+          }
+          releaseBitmapSafely(this.roofOverhangBitmap);
+          this.roofOverhangBitmap = bmp;
+        })
+        .catch(() => {
+          // Keep HTMLCanvasElement fallback seamlessly
+        });
     }
 
     this.lastTerrainScale = terrainScale;
@@ -10914,7 +11075,7 @@ export class SwarmEngine {
   }
 
   /**
-   * Bakes opaque backdrop surround + static terrain (with idle 3px L-shaped survey ticks
+   * Bakes dressed industrial apron surround + static terrain (with idle 3px L-shaped survey ticks
    * and border vignette — zero always-on grid lines) into a DPR <= 2.0 offscreen canvas
    * backed by an ImageBitmap when supported.
    */
@@ -10956,8 +11117,16 @@ export class SwarmEngine {
 
     bgCtx.save();
     bgCtx.setTransform(backdropDpr, 0, 0, backdropDpr, 0, 0);
-    bgCtx.fillStyle = pal.terrain.groundSub;
-    bgCtx.fillRect(0, 0, Math.round(this.cssWidth), Math.round(this.cssHeight));
+    renderIndustrialApronBackdrop(
+      bgCtx,
+      this.cssWidth,
+      this.cssHeight,
+      this.camera,
+      mapW,
+      mapH,
+      pal,
+      this.level.id
+    );
 
     bgCtx.translate(this.cssWidth * 0.5, this.cssHeight * 0.5);
     bgCtx.scale(this.camera.zoom, this.camera.zoom);
@@ -11040,7 +11209,7 @@ export class SwarmEngine {
     }
 
     ctx.save();
-    // L0: Static terrain, filleted roads, grounded obstacles & vignette (integer-aligned blit)
+    // L0: Dressed industrial apron, static terrain, filleted roads, 2.5D obstacles & quay water (integer-aligned blit)
     const backdropSource = this.viewportBackdropBitmap ?? this.viewportBackdropCache;
     if (hasBackdrop && backdropSource) {
       const dstW = Math.round(this.canvas.width);
@@ -11077,37 +11246,29 @@ export class SwarmEngine {
       }
     }
 
-    // L1: Water shimmer, placement-only 50u grid fade & water placement shoreline highlight
-    if (this.waterShimmerPoints.length > 0) {
-      const t = this.visualTime * 1.45;
-      ctx.save();
-      ctx.strokeStyle = pal.waterRipple;
-      ctx.lineWidth = 1.4;
-      ctx.lineCap = 'round';
-      for (let bucket = 0; bucket < 2; bucket++) {
-        let countInBucket = 0;
-        ctx.globalAlpha = bucket === 0 ? 0.27 : 0.52;
-        ctx.beginPath();
+    // L1: Pooled pre-rendered water glint sprites (skip under reduced motion), placement grid & water highlights
+    if (this.waterShimmerPoints.length > 0 && !this.isReducedMotion()) {
+      const glintStamp = this.ensureWaterGlintStamp(pal);
+      if (glintStamp) {
+        const t = this.visualTime * 1.35;
+        ctx.save();
         for (let i = 0; i < this.waterShimmerPoints.length; i++) {
           const pt = this.waterShimmerPoints[i];
-          const wave = Math.sin(t + pt.phase);
-          if ((wave >= 0 ? 1 : 0) !== bucket) continue;
-          countInBucket++;
-          const driftX = Math.cos(t * 0.65 + pt.phase) * 2.5;
-          const halfLen = pt.len * 0.5;
-          ctx.moveTo(pt.x + driftX - halfLen, pt.y);
-          ctx.quadraticCurveTo(
-            pt.x + driftX,
-            pt.y - 2.2 * (wave * 0.5 + 0.6),
-            pt.x + driftX + halfLen,
-            pt.y
+          const wave = Math.sin(t + pt.phase) * 0.5 + 0.5;
+          if (wave < 0.25) continue;
+          const driftX = Math.cos(t * 0.6 + pt.phase) * 2.5;
+          ctx.globalAlpha = 0.14 + wave * 0.34;
+          const dw = Math.round(pt.len);
+          ctx.drawImage(
+            glintStamp,
+            Math.round(pt.x + driftX - dw * 0.5),
+            Math.round(pt.y - 5),
+            dw,
+            10
           );
         }
-        if (countInBucket > 0) {
-          ctx.stroke();
-        }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
     this.renderPlacementGridOverlay(ctx, pal);
@@ -11130,7 +11291,8 @@ export class SwarmEngine {
       }
     }
 
-    // L2: Subtle Danger Heat ground wash & animated directional route chevrons
+    // L2: Dirty-baked 64-crater combat scar buffer, Danger Heat wash & animated directional route chevrons
+    this.renderCombatCraters(ctx, pal);
     this.renderDangerHeatOverlay(ctx);
     this.renderOpenRouteChevrons(ctx);
 
@@ -11139,7 +11301,8 @@ export class SwarmEngine {
     this.renderHazardZones(ctx);
     this.renderStreamDecals(ctx);
 
-    // L4: Range/LOS overlays, open barricade sockets & setup highlights
+    // L4: Tall obstacle north roof overhangs (-0.08C), range/LOS overlays, open barricade sockets & highlights
+    this.renderRoofOverhangs(ctx);
     this.renderRangeAndLosOverlays(ctx);
     this.renderBarricadeSlots(ctx);
     if (this.isBarricadeSetupPhase) {
@@ -13645,12 +13808,20 @@ export class SwarmEngine {
     }, 60);
   };
 
+  private onResizeCache(w: number, h: number): boolean {
+    const firstInit = !this.viewportInitialized;
+    if (!firstInit && (Math.abs(w - this.cssWidth) > 0.5 || Math.abs(h - this.cssHeight) > 0.5)) {
+      this.releaseStaticBitmaps();
+    }
+    this.viewportInitialized = true;
+    this.cssWidth = w;
+    this.cssHeight = h;
+    return firstInit;
+  }
+
   /** Caps backing pixel area at 3.6M px so 1080p+ Retina stays locked at 60 FPS. */
   private applyCanvasResize(width: number, height: number, forceFit: boolean): void {
-    const firstInit = !this.viewportInitialized;
-    this.viewportInitialized = true;
-    this.cssWidth = width;
-    this.cssHeight = height;
+    const firstInit = this.onResizeCache(width, height);
     const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
     const areaDpr = Math.sqrt(3.6e6 / Math.max(1, width * height));
     this.dpr = Math.max(1, Math.min(rawDpr, Number(areaDpr.toFixed(2))));
@@ -13662,9 +13833,7 @@ export class SwarmEngine {
     if (this.screen === 'title') {
       this.clearCanvasToStaticGround();
     } else {
-      if (this.inspectedTowerId !== null) {
-        this.emitInspector();
-      }
+      if (this.inspectedTowerId !== null) this.emitInspector();
       this.render();
     }
   }
@@ -13680,6 +13849,9 @@ export class SwarmEngine {
     this.resizeObserver = new ResizeObserver(updateSize);
     this.resizeObserver.observe(this.canvas);
     window.addEventListener('orientationchange', this.handleOrientationChange);
+    if (typeof screen !== 'undefined' && screen.orientation?.addEventListener) {
+      screen.orientation.addEventListener('change', this.handleOrientationChange);
+    }
   }
 
   private clientToWorld(clientX: number, clientY: number): { x: number; y: number } {

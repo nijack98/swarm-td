@@ -34,7 +34,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.6-alpha';
+export const CURRENT_VERSION = 'v0.18.7-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -340,6 +340,21 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.7-alpha',
+    stage: 'Alpha',
+    title: 'Map Visual Punch Pass, Quay Water & Landscape Mobile HUD',
+    type: 'Update',
+    changes: [
+      'Enforced stronger contrast with solid filled tarmac roads, quiet build slots, and recessed borders.',
+      'Added procedural surface grit, concrete slab joints, and deterministic wall/border weathering debris.',
+      'Added 2.5D south-extruded rocks, containers, and bunkers plus north roof eaves above ground decals.',
+      'Rebuilt water basins as recessed concrete quays with caisson footings, broken foam, glints, and bridges.',
+      'Added breached blast gates, armored HQ helipads, dressed border aprons, and a 64-crater scar buffer.',
+      'Strengthened dark armored outlines on enemies and HP bars across Daylight and Dark themes.',
+      'Added responsive portrait and landscape phone HUD layouts with safe-area padding and a Rotate button.',
+    ],
+  },
   {
     version: 'v0.18.6-alpha',
     stage: 'Alpha',

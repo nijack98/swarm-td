@@ -51,6 +51,7 @@ import {
 import { SwarmEngine } from './engine/SwarmEngine';
 import { getSharedAudio } from './engine/audio';
 import { getSharedHaptics } from './engine/haptics';
+import { requestOrientationToggle } from './engine/orientation';
 import {
   detectFinePointerDesktop,
   shouldUsePcSingleClick,
@@ -488,6 +489,13 @@ export default function App() {
 
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
+
+  const handleToggleOrientation = useCallback(async () => {
+    const res = await requestOrientationToggle();
+    if (!res.ok && res.message) {
+      showToastRef.current(res.message, 'info');
+    }
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -2199,6 +2207,7 @@ export default function App() {
             getSharedHaptics().uiTap();
             setConfirmingQuickRestart(true);
           }}
+          onToggleOrientation={handleToggleOrientation}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onOpenFieldManual={handleOpenFieldManualInMatch}
           onOpenMenu={handleOpenMenu}
@@ -3130,6 +3139,7 @@ export default function App() {
             setBootcampSettingsTourStage((prev) => Math.min(3, prev + 1));
           }}
           onUpdateSettings={handleUpdateSettings}
+          onToggleOrientation={handleToggleOrientation}
           onToggleAdminMode={handleToggleAdminMode}
           onOpenResetProgress={() => setActiveOverlay('reset')}
           onReplayBootcamp={hud.isTutorial ? undefined : handleStartBootcamp}

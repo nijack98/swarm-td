@@ -229,9 +229,9 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
       ref={trayRef}
       aria-label="Tower Tray"
       data-testid="tower-tray"
-      className="relative z-20 shrink-0 bg-[var(--sf-surface)] border-t border-[var(--sf-border)] [@media(min-aspect-ratio:115/100)]:border-t-0 [@media(min-aspect-ratio:115/100)]:border-l [@media(min-aspect-ratio:115/100)]:w-[92px] sm:[@media(min-aspect-ratio:115/100)]:w-[104px] overflow-x-auto [@media(min-aspect-ratio:115/100)]:overflow-x-hidden [@media(min-aspect-ratio:115/100)]:overflow-y-auto touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y overscroll-contain select-none"
+      className="relative z-20 shrink-0 bg-[var(--sf-surface)] border-t border-[var(--sf-border)] [@media(min-aspect-ratio:115/100)]:border-t-0 [@media(min-aspect-ratio:115/100)]:border-l [@media(min-aspect-ratio:115/100)]:w-[92px] sm:[@media(min-aspect-ratio:115/100)]:w-[104px] [@media(min-aspect-ratio:115/100)_and_(max-height:500px)]:w-[76px] [@media(min-aspect-ratio:115/100)]:sf-safe-right-rail overflow-x-auto [@media(min-aspect-ratio:115/100)]:overflow-x-hidden [@media(min-aspect-ratio:115/100)]:overflow-y-auto touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y overscroll-contain select-none"
     >
-      <div className="flex flex-row [@media(min-aspect-ratio:115/100)]:flex-col gap-1.5 p-1.5 sm:p-2 w-max [@media(min-aspect-ratio:115/100)]:w-full touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y">
+      <div className="flex flex-row [@media(min-aspect-ratio:115/100)]:flex-col gap-1.5 [@media(min-aspect-ratio:115/100)_and_(max-height:500px)]:gap-1 p-1.5 sm:p-2 [@media(min-aspect-ratio:115/100)_and_(max-height:500px)]:p-1 w-max [@media(min-aspect-ratio:115/100)]:w-full touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y">
         {trayTowers.map((tower, idx) => {
           const unlocked = unlockedTowers.includes(tower.id);
           const cost = getEffectiveCost(tower.id);
@@ -260,7 +260,7 @@ export const TowerTray: React.FC<TowerTrayProps> = ({
                   ? `Place ${tower.name} ($${cost}${hotkeyNum ? `, Hotkey ${hotkeyNum}` : ''}${tower.placementType === 'water' ? ', Water only' : tower.placementType === 'barricade' ? ', Trap Blueprint slot' : ''})`
                   : `Classified turret locked (${tower.starUnlockCost} Stars in Armoury)`
               }
-              className={`relative flex flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 w-[68px] [@media(min-aspect-ratio:115/100)]:w-full min-h-[64px] transition-colors shrink-0 touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y ${
+              className={`relative flex flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 [@media(min-aspect-ratio:115/100)_and_(max-height:500px)]:px-1 [@media(min-aspect-ratio:115/100)_and_(max-height:500px)]:py-1 w-[68px] [@media(min-aspect-ratio:115/100)]:w-full min-h-[64px] [@media(min-aspect-ratio:115/100)_and_(max-height:500px)]:min-h-[52px] transition-colors shrink-0 touch-pan-x [@media(min-aspect-ratio:115/100)]:touch-pan-y ${
                 !unlocked
                   ? 'bg-[var(--sf-surface-3)]/80 border-[var(--sf-border)] opacity-65 cursor-not-allowed'
                   : isActive

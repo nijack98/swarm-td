@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  RotateCw,
   Shield,
   Undo2,
   Volume2,
@@ -31,6 +32,7 @@ interface TopHudBarProps {
   showUndo?: boolean;
   onUndo?: () => void;
   onRequestRestart?: () => void;
+  onToggleOrientation?: () => void;
   onToggleMute: () => void;
   onOpenFieldManual: () => void;
   onOpenMenu: () => void;
@@ -42,6 +44,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
   showUndo = false,
   onUndo,
   onRequestRestart,
+  onToggleOrientation,
   onToggleMute,
   onOpenFieldManual,
   onOpenMenu,
@@ -50,7 +53,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
   const isEndless = hud.mode === 'endless';
 
   return (
-    <div className="relative z-20 shrink-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1 sm:gap-2 px-2 sm:px-4 min-h-10 sm:h-10 py-1 sm:py-0 [@media(max-height:460px)]:min-h-9 bg-[var(--sf-surface)] border-b border-[var(--sf-border)]">
+    <div className="sf-safe-top-bar sf-safe-x-sym relative z-20 shrink-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1 sm:gap-2 sm:px-4 min-h-10 sm:h-10 py-1 sm:py-0 [@media(max-height:500px)]:min-h-8 [@media(max-height:500px)]:py-0.5 bg-[var(--sf-surface)] border-b border-[var(--sf-border)]">
       {/* Left: Base HP, Cash, Wave / Endless status, Biomass (md+) */}
       <div className="flex items-center gap-2 sm:gap-4 shrink-0 min-w-0">
         <div
@@ -247,6 +250,23 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           </span>
         </button>
 
+        {onToggleOrientation && (
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-rotate-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleOrientation();
+            }}
+            title="Switch Portrait / Landscape"
+            aria-label="Switch Portrait or Landscape orientation"
+            className="lg:hidden w-8 h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 flex items-center justify-center rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)] transition-colors whitespace-nowrap"
+          >
+            <RotateCw className="w-4 h-4 [@media(max-height:500px)]:w-3.5 [@media(max-height:500px)]:h-3.5 shrink-0" aria-hidden="true" />
+          </button>
+        )}
+
         <button
           type="button"
           tabIndex={-1}
@@ -258,7 +278,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           }}
           title={hud.muted ? 'Unmute all audio (M)' : 'Mute all audio (M)'}
           aria-label={hud.muted ? 'Unmute all audio' : 'Mute all audio'}
-          className={`w-8 md:w-auto md:px-2.5 h-8 flex items-center justify-center gap-1 rounded-md border transition-colors whitespace-nowrap ${
+          className={`w-8 md:w-auto md:px-2.5 h-8 [@media(max-height:500px)]:h-7 flex items-center justify-center gap-1 rounded-md border transition-colors whitespace-nowrap ${
             hud.muted
               ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] text-[var(--sf-danger-text)]'
               : 'bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border-[var(--sf-border)] text-[var(--sf-text)]'
@@ -284,7 +304,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           }}
           title="Open sector menu (Esc)"
           aria-label="Open sector menu"
-          className="w-8 md:w-auto md:px-2.5 h-8 flex items-center justify-center gap-1 rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors whitespace-nowrap"
+          className="w-8 md:w-auto md:px-2.5 h-8 [@media(max-height:500px)]:h-7 flex items-center justify-center gap-1 rounded-md bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] text-[var(--sf-text)] transition-colors whitespace-nowrap"
         >
           <Menu className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span className="hidden md:inline font-display text-xs font-bold uppercase tracking-wide">
@@ -342,7 +362,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
         : `Call next wave (${callWaveKeyLabel}) · Bonus +$${hud.earlyCallBonus}`;
 
   return (
-    <div className="relative z-30 shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 h-12 [@media(max-height:460px)]:h-10 bg-[var(--sf-surface)] border-t border-[var(--sf-border)]">
+    <div className="sf-safe-bottom-bar sf-safe-x-sym relative z-30 shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 sm:px-4 h-12 [@media(max-height:500px)]:h-10 bg-[var(--sf-surface)] border-t border-[var(--sf-border)]">
       {/* Bottom-Left Cluster: Radial Speed Dial + 1-Tap Emergency Pause Button */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <SpeedDial
