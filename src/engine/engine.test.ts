@@ -2944,14 +2944,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.4-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.4-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.5-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.5-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 91);
+  assert.equal(CHANGELOG.length, 92);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.5-alpha',
       'v0.18.4-alpha',
       'v0.18.3-alpha',
       'v0.18.2-alpha',
@@ -13157,10 +13158,219 @@ test('v0.18.4-alpha: Pooled snaking streams, short-lived decals, layer z-order, 
   assert.equal(hudSrc.includes('flex-wrap sm:flex-nowrap'), true, 'TopHudBar must wrap cleanly on narrow 390px screens with Admin Mode active');
   assert.equal(/#[0-9a-fA-F]{3,8}/.test(hudSrc), false, 'GameHud.tsx must not hardcode hex colors');
 
-  const roadmapVal = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, 'v0.18.4-alpha');
+  const roadmapVal = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
   assert.equal(roadmapVal.valid, true, `Roadmap validation failed: ${roadmapVal.errors.join('; ')}`);
 
   const sf1Code = progMod.exportSaveCode(progMod.createDefaultSave());
   assert.equal(sf1Code.startsWith('SF1:'), true);
   assert.equal(progMod.importSaveCode(sf1Code).ok, true);
 });
+
+// =============================================================================
+// v0.18.5-alpha — TURN SPEEDS, STICKY TARGETING, STREAM SEVER & RULES CLARIFICATION
+// =============================================================================
+test('v0.18.5-alpha: Shortest-arc rotation, overshoot clamping, sticky targeting, fire-gate, stream severing, 17-entry config & rules line', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(process.cwd());
+
+  const aimingMod = await import('./towerAiming');
+  const streamMod = await import('./streamVfx');
+  const poolsMod = await import('./pools');
+  const towersMod = await import('../config/towers');
+  const roadmapMod = await import('../data/roadmap');
+  const progMod = await import('./progression');
+
+  // 1. Shortest-arc -PI / +PI wraparound (+170° -> -170° crosses seam by +20°, never -340°)
+  const startRad = (170 * Math.PI) / 180;
+  const targetRad = (-170 * Math.PI) / 180;
+  const stepRes = aimingMod.stepTurretRotation(startRad, targetRad, 200, 0.05); // max 10° step
+  const stepDeg = (aimingMod.normalizeAngleDelta(stepRes.angle, startRad) * 180) / Math.PI;
+  assert.ok(stepDeg > 9.5 && stepDeg < 10.5, `Expected +10° shortest-arc step across seam, got ${stepDeg.toFixed(2)}°`);
+  assert.ok(
+    Math.abs((stepRes.remainingDeltaRad * 180) / Math.PI - 10) < 0.25,
+    'Remaining delta after +10° step of 20° gap must be ~10°'
+  );
+
+  // 2. Fixed-step overshoot clamping under large dt / 5x speed
+  const clamped = aimingMod.stepTurretRotation(0, 0.35, 360, 2.0);
+  assert.ok(Math.abs(clamped.angle - 0.35) < 1e-6, 'Rotation must clamp tightly at target without overshoot');
+  assert.equal(clamped.remainingDeltaRad, 0);
+
+  // 3. Fire-gate cone holds shots on 180° flips until barrel rotates within aimToleranceDeg
+  const flipRot = aimingMod.stepTurretRotation(0, Math.PI, 220, 0.1); // turns 22°, leaves 158°
+  assert.equal(aimingMod.isWithinAimTolerance(flipRot.remainingDeltaRad, 22), false);
+  const almostThere = aimingMod.stepTurretRotation(0, (18 * Math.PI) / 180, 220, 0.02);
+  assert.equal(aimingMod.isWithinAimTolerance(almostThere.remainingDeltaRad, 22), true);
+
+  // 4. Sticky targeting: immediate re-acquire on kill/exit, anti-flicker hold, margin/dwell switch, manual override
+  assert.equal(
+    aimingMod.shouldSwitchStickyTarget({
+      priority: 'first',
+      lockedValid: false,
+      lockedIdx: 5,
+      challengerIdx: 8,
+      lockedMetric: 100,
+      challengerMetric: 120,
+      dwellElapsed: 0.01,
+      stickyLeadMargin: 0.12,
+      stickyDwellSec: 0.3,
+    }),
+    true,
+    'Dead/exited target must immediately re-acquire with zero pause'
+  );
+  assert.equal(
+    aimingMod.shouldSwitchStickyTarget({
+      priority: 'first',
+      lockedValid: true,
+      lockedIdx: 5,
+      challengerIdx: 8,
+      lockedMetric: 200,
+      challengerMetric: 190, // only 5% ahead (< 12% margin)
+      dwellElapsed: 0.1, // < 0.30s dwell
+      stickyLeadMargin: 0.12,
+      stickyDwellSec: 0.3,
+    }),
+    false,
+    'Must hold current target against minor 5% overlap challenger within dwell'
+  );
+  assert.equal(
+    aimingMod.shouldSwitchStickyTarget({
+      priority: 'first',
+      lockedValid: true,
+      lockedIdx: 5,
+      challengerIdx: 8,
+      lockedMetric: 200,
+      challengerMetric: 160, // 20% ahead (>= 12% margin)
+      dwellElapsed: 0.05,
+      stickyLeadMargin: 0.12,
+      stickyDwellSec: 0.3,
+    }),
+    true,
+    'Must switch immediately when challenger leads by >= margin'
+  );
+  assert.equal(
+    aimingMod.shouldSwitchStickyTarget({
+      priority: 'strongest',
+      lockedValid: true,
+      lockedIdx: 5,
+      challengerIdx: 8,
+      lockedMetric: 100,
+      challengerMetric: 104,
+      dwellElapsed: 0.35, // >= 0.30s dwell
+      stickyLeadMargin: 0.12,
+      stickyDwellSec: 0.3,
+    }),
+    true,
+    'Must switch once dwell time elapses'
+  );
+  assert.equal(
+    aimingMod.shouldSwitchStickyTarget({
+      priority: 'strongest',
+      lockedValid: true,
+      lockedIdx: 5,
+      challengerIdx: 8,
+      lockedMetric: 100,
+      challengerMetric: 102,
+      dwellElapsed: 0.01,
+      stickyLeadMargin: 0.12,
+      stickyDwellSec: 0.3,
+      manualOverride: true,
+    }),
+    true,
+    'Manual priority override must bypass dwell/hysteresis immediately'
+  );
+
+  // EnemyPool generation tracking guarantees recycled slot identity never aliases old lock
+  const ep = new poolsMod.EnemyPool(8);
+  const eIdx0 = ep.allocate();
+  const gen0 = ep.generation[eIdx0];
+  assert.ok(gen0 > 0);
+  ep.release(eIdx0);
+  const eIdx1 = ep.allocate();
+  assert.equal(eIdx1, eIdx0);
+  assert.notEqual(ep.generation[eIdx1], gen0, 'Reused enemy slot must receive a fresh generation ID');
+
+  // 5. Stream-ribbon Option 1: sweep-spray on small turns, clean sever on big flips (zero node leaks)
+  assert.equal(aimingMod.evaluateStreamTurnAction((28 * Math.PI) / 180, 22, 40, false), 'emit');
+  assert.equal(aimingMod.evaluateStreamTurnAction((65 * Math.PI) / 180, 22, 40, false), 'sever_and_hold');
+  assert.equal(aimingMod.evaluateStreamTurnAction((30 * Math.PI) / 180, 22, 40, true), 'sever_and_hold');
+  assert.equal(aimingMod.evaluateStreamTurnAction((18 * Math.PI) / 180, 22, 40, true), 'emit');
+
+  const sp = new streamMod.SnakingStreamPool(8, 24);
+  const sSlot = sp.emitNozzleSample({
+    towerInstanceId: 42,
+    nozzleIndex: 0,
+    presetId: 'fire',
+    muzzleX: 100,
+    muzzleY: 100,
+    launchAngle: 0,
+    maxReach: 115,
+    streamWidth: 14,
+    nozzleWidth: 7,
+    decalRadius: 18,
+    ignoresLos: true,
+    dt: 0.03,
+    time: 0.03,
+  });
+  const segBefore = sp.slotSegmentId[sSlot];
+  const nodesBefore = sp.getTotalActiveNodes();
+  assert.ok(nodesBefore > 0);
+  sp.severTowerStreams(42);
+  assert.equal(sp.slotSegmentId[sSlot], segBefore + 1, 'severTowerStreams must bump segment ID');
+  assert.equal(sp.getTotalActiveNodes(), nodesBefore, 'Severing must leave old nodes alive to fade naturally');
+  // Emit fresh node after flip -> stamped with new segment ID
+  sp.emitNozzleSample({
+    towerInstanceId: 42,
+    nozzleIndex: 0,
+    presetId: 'fire',
+    muzzleX: 100,
+    muzzleY: 100,
+    launchAngle: Math.PI,
+    maxReach: 115,
+    streamWidth: 14,
+    nozzleWidth: 7,
+    decalRadius: 18,
+    ignoresLos: true,
+    dt: 0.03,
+    time: 0.2,
+  });
+  const headIdx = sSlot * sp.nodesPerStream + sp.slotHead[sSlot];
+  assert.equal(sp.nodeSegmentId[headIdx], segBefore + 1);
+  // Step long enough for all nodes to expire -> zero leaks
+  for (let k = 0; k < 40; k++) sp.step(0.05, [], null);
+  assert.equal(sp.getTotalActiveNodes(), 0, 'All severed and new nodes must fade out cleanly');
+
+  // 6. Config coverage across all 17 roster entries & exempt checks
+  assert.equal(towersMod.TOWER_DEFS.length, 17);
+  for (const def of towersMod.TOWER_DEFS) {
+    const baseCfg = aimingMod.resolveTurretAimConfig(def.id, 'none', 0);
+    assert.ok(baseCfg.stickyLeadMargin > 0 && baseCfg.stickyDwellSec > 0);
+    if (['radar', 'barricade', 'thumper', 'emp', 'cryo'].includes(def.id)) {
+      assert.equal(baseCfg.exempt, true, `${def.id} base must be exempt`);
+    } else {
+      assert.equal(baseCfg.exempt, false, `${def.id} base must have turn speed`);
+      assert.ok(baseCfg.turnSpeedDeg >= 120 && baseCfg.turnSpeedDeg <= 540);
+    }
+  }
+  assert.equal(aimingMod.resolveTurretAimConfig('cryo', 'A', 3).exempt, false);
+  assert.equal(aimingMod.resolveTurretAimConfig('cryo', 'B', 3).exempt, true);
+  assert.equal(aimingMod.resolveTurretAimConfig('pyro', 'A', 3).streamSweepAngleDeg, 40);
+  assert.equal(aimingMod.resolveTurretAimConfig('pyro', 'B', 3).streamSweepAngleDeg, 0);
+  assert.equal(aimingMod.resolveTurretAimConfig('acid', 'B', 3).streamSweepAngleDeg, 42);
+  assert.equal(aimingMod.resolveTurretAimConfig('tesla', 'A', 3).instantVisualSnap, true);
+  assert.equal(aimingMod.resolveTurretAimConfig('tesla', 'B', 3).instantVisualSnap, false);
+
+  // 7. Rules clarification line, roadmap sync & SF1 save compatibility
+  const rulesSrc = fs.readFileSync(path.join(root, '.agents/rules/swarmfront.md'), 'utf8');
+  assert.equal(rulesSrc.includes('fictional in-game credits'), true);
+  assert.equal(rulesSrc.includes('zero real-money checkout'), true);
+
+  const roadmapVal = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, 'v0.18.5-alpha');
+  assert.equal(roadmapVal.valid, true, `Roadmap validation failed: ${roadmapVal.errors.join('; ')}`);
+
+  const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
+  assert.equal(sf1.startsWith('SF1:'), true);
+  assert.equal(progMod.importSaveCode(sf1).ok, true);
+});
+

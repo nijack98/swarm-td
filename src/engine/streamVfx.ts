@@ -736,6 +736,7 @@ export class SnakingStreamPool {
   readonly slotOriginX: Float32Array;
   readonly slotOriginY: Float32Array;
   readonly slotSeed: Float32Array;
+  readonly slotSegmentId: Uint32Array;
 
   // Flat SoA node ring buffers: index = slot * nodesPerStream + nodeIdx
   readonly nodeActive: Uint8Array;
@@ -749,6 +750,7 @@ export class SnakingStreamPool {
   readonly nodePhase: Float32Array;
   readonly nodeStartX: Float32Array;
   readonly nodeStartY: Float32Array;
+  readonly nodeSegmentId: Uint32Array;
 
   activeCount = 0;
 
@@ -772,6 +774,8 @@ export class SnakingStreamPool {
     this.slotOriginX = new Float32Array(maxSlots);
     this.slotOriginY = new Float32Array(maxSlots);
     this.slotSeed = new Float32Array(maxSlots);
+    this.slotSegmentId = new Uint32Array(maxSlots);
+    this.slotSegmentId.fill(1);
 
     this.nodeActive = new Uint8Array(totalNodes);
     this.nodeX = new Float32Array(totalNodes);
@@ -784,6 +788,7 @@ export class SnakingStreamPool {
     this.nodePhase = new Float32Array(totalNodes);
     this.nodeStartX = new Float32Array(totalNodes);
     this.nodeStartY = new Float32Array(totalNodes);
+    this.nodeSegmentId = new Uint32Array(totalNodes);
   }
 
   reset(): void {
@@ -794,8 +799,26 @@ export class SnakingStreamPool {
     this.slotEmitAccum.fill(0);
     this.slotDecalCooldown.fill(0);
     this.slotIdleTimer.fill(0);
+    this.slotSegmentId.fill(1);
     this.nodeActive.fill(0);
+    this.nodeSegmentId.fill(0);
     this.activeCount = 0;
+  }
+
+  /**
+   * Cleanly severs all active ribbon segments owned by `towerInstanceId`.
+   * Already-emitted nodes finish fading naturally in place while future emissions
+   * start a fresh segment ID — zero cross-lane bridge lines and zero node leaks.
+   */
+  severTowerStreams(towerInstanceId: number): void {
+    if (this.activeCount <= 0) return;
+    for (let s = 0; s < this.maxSlots; s++) {
+      if (this.slotActive[s] === 1 && this.slotTowerId[s] === towerInstanceId) {
+        const nextSeg = this.slotSegmentId[s] + 1;
+        this.slotSegmentId[s] = nextSeg === 0 ? 1 : nextSeg;
+        this.slotEmitAccum[s] = 0;
+      }
+    }
   }
 
   findOrAcquireSlot(towerInstanceId: number, nozzleIndex: number): number {
@@ -835,6 +858,7 @@ export class SnakingStreamPool {
     this.slotEmitAccum[chosen] = 0;
     this.slotDecalCooldown[chosen] = 0;
     this.slotIdleTimer[chosen] = 0;
+    this.slotSegmentId[chosen] = 1;
     this.slotSeed[chosen] = ((towerInstanceId * 1.37 + nozzleIndex * 2.13) % 6.283);
     return chosen;
   }
@@ -864,6 +888,7 @@ export class SnakingStreamPool {
     this.nodeMaxAge[nIdx] = maxAge;
     this.nodeBaseW[nIdx] = width;
     this.nodePhase[nIdx] = phase;
+    this.nodeSegmentId[nIdx] = this.slotSegmentId[slot];
     if (this.slotCount[slot] < cap) {
       this.slotCount[slot]++;
     }
@@ -1111,6 +1136,7 @@ export class SnakingStreamPool {
       let prevX = 0;
       let prevY = 0;
       let prevAgeFrac = 0;
+      let prevSegId = 0;
 
       // Walk from newest (head) -> oldest so core draws tightly near nozzle and widens downstream
       for (let k = 0; k < cap; k++) {
@@ -1118,6 +1144,8 @@ export class SnakingStreamPool {
         const nIdx = base + ringIdx;
         if (this.nodeActive[nIdx] === 0) continue;
 
+        const segId = this.nodeSegmentId[nIdx];
+        const sameSeg = hasPrev && segId === prevSegId;
         const ageFrac = Math.min(1, this.nodeAge[nIdx] / Math.max(0.05, this.nodeMaxAge[nIdx]));
         const fade = ageFrac < 0.72 ? 1 : Math.max(0, (1 - ageFrac) / 0.28);
         const rawX = this.nodeX[nIdx];
@@ -1156,7 +1184,7 @@ export class SnakingStreamPool {
             ctx.globalAlpha = fade * (isLightTheme ? 0.32 : 0.38) * Math.min(1, (ageFrac - 0.38) * 2.2);
             ctx.drawImage(sootStamp, Math.floor(x - sr), Math.floor(y - sr), sr * 2, sr * 2);
           }
-          if (hasPrev) {
+          if (sameSeg) {
             ctx.globalAlpha = fade * (isLightTheme ? 0.78 : 0.72);
             ctx.strokeStyle = ageFrac < 0.55 ? colors.mid : colors.outer;
             ctx.lineWidth = Math.max(2, segW);
@@ -1188,7 +1216,7 @@ export class SnakingStreamPool {
           }
         } else if (preset.mode === 'viscousJet') {
           // ACID JET (Base & Path A): chunkier olive-lime drooping stream + bright chartreuse core + droplets
-          if (hasPrev) {
+          if (sameSeg) {
             ctx.globalAlpha = fade * (isLightTheme ? 0.76 : 0.7);
             ctx.strokeStyle = colors.outer;
             ctx.lineWidth = Math.max(2.6, segW * 1.05);
@@ -1236,7 +1264,7 @@ export class SnakingStreamPool {
             ctx.arc(x, y, r, 0, Math.PI * 2);
             ctx.fill();
           }
-          if (hasPrev && ageFrac < 0.45) {
+          if (sameSeg && ageFrac < 0.45) {
             ctx.globalAlpha = fade * (1 - ageFrac * 1.4) * 0.52;
             ctx.strokeStyle = colors.core;
             ctx.lineWidth = Math.max(1.2, segW * 0.28);
@@ -1259,7 +1287,7 @@ export class SnakingStreamPool {
           if (glowStamp) {
             ctx.drawImage(glowStamp, Math.floor(x - r), Math.floor(y - r), r * 2, r * 2);
           }
-          if (hasPrev && Math.abs(ageFrac - prevAgeFrac) < 0.4) {
+          if (sameSeg && Math.abs(ageFrac - prevAgeFrac) < 0.4) {
             ctx.globalAlpha = fade * 0.58;
             ctx.strokeStyle = colors.core;
             ctx.lineWidth = Math.max(1.2, segW * 0.32);
@@ -1273,6 +1301,7 @@ export class SnakingStreamPool {
         prevX = x;
         prevY = y;
         prevAgeFrac = ageFrac;
+        prevSegId = segId;
         hasPrev = true;
       }
     }

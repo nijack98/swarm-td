@@ -126,9 +126,11 @@ export class EnemyPool {
   readonly stridePhase: Float32Array;
 
   readonly activeList: Int32Array;
+  readonly generation: Uint32Array;
   private readonly posInActive: Int32Array;
   private readonly freeStack: Int32Array;
   private freeTop: number;
+  private nextGeneration = 1;
   activeCount = 0;
   aliveCount = 0; // excludes enemies currently playing KO pop
 
@@ -205,12 +207,14 @@ export class EnemyPool {
     this.activeList = new Int32Array(capacity);
     this.posInActive = new Int32Array(capacity);
     this.freeStack = new Int32Array(capacity);
+    this.generation = new Uint32Array(capacity);
     this.freeTop = capacity;
     this.reset();
   }
 
   reset(): void {
     this.active.fill(0);
+    this.generation.fill(0);
     this.activeCount = 0;
     this.aliveCount = 0;
     this.freeTop = this.capacity;
@@ -223,6 +227,8 @@ export class EnemyPool {
     if (this.freeTop <= 0) return -1;
     const idx = this.freeStack[--this.freeTop];
     this.active[idx] = 1;
+    this.generation[idx] = this.nextGeneration++;
+    if (this.nextGeneration === 0) this.nextGeneration = 1;
     this.isBoss[idx] = 0;
     this.koTimer[idx] = 0;
     this.hitFlash[idx] = 0;

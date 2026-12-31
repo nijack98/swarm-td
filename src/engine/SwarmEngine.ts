@@ -223,16 +223,22 @@ import {
 import {
   MORTAR_DEFAULT_MIN_RANGE,
   RAILGUN_CORE_RATIO,
+  TurretAimConfig,
   clampMortarTargetPoint,
   computeDefaultRailgunAimAngle,
   computeInitialMortarTargetPoint,
   computeMortarDistanceScatterRadius,
+  evaluateStreamTurnAction,
   getRailgunAcquisitionRange,
   getRailgunDamageFalloffMultiplier,
   isPointInRailgunAcquisitionCore,
   isPointInRailgunCone,
+  isWithinAimTolerance,
   normalizeAngleDelta,
+  resolveTurretAimConfig,
   sampleMortarImpactPoint,
+  shouldSwitchStickyTarget,
+  stepTurretRotation,
   validateMortarTargetPoint,
 } from './towerAiming';
 import {
@@ -312,6 +318,11 @@ interface PlacedTower {
   shotCounter: number;
   flameVisualTimer: number;
   streamTargetDist?: number;
+  lockedTargetIdx?: number;
+  lockedTargetGen?: number;
+  targetDwellTimer?: number;
+  streamSevered?: boolean;
+  aimReady?: boolean;
   targetPriority: TargetPriority;
   kills: number;
   totalInvested: number;
@@ -3527,7 +3538,9 @@ export class SwarmEngine {
     }
     st.mortarTargetX = this.retargetDraftWorld.x;
     st.mortarTargetY = this.retargetDraftWorld.y;
-    st.angle = Math.atan2(st.mortarTargetY - st.y, st.mortarTargetX - st.x);
+    if (this.isPrepPhase) {
+      st.angle = Math.atan2(st.mortarTargetY - st.y, st.mortarTargetX - st.x);
+    }
     this.retargetingMortar = false;
     this.retargetDraftWorld = null;
     this.audio.playBuild();
@@ -3551,7 +3564,9 @@ export class SwarmEngine {
     }
     st.mortarTargetX = clamped.x;
     st.mortarTargetY = clamped.y;
-    st.angle = Math.atan2(clamped.y - st.y, clamped.x - st.x);
+    if (this.isPrepPhase) {
+      st.angle = Math.atan2(clamped.y - st.y, clamped.x - st.x);
+    }
     this.retargetingMortar = false;
     this.retargetDraftWorld = null;
     this.emitInspector();
@@ -3720,6 +3735,9 @@ export class SwarmEngine {
     }
     const curIdx = PRIORITY_CYCLE.indexOf(st.targetPriority);
     st.targetPriority = PRIORITY_CYCLE[(curIdx + 1) % PRIORITY_CYCLE.length];
+    st.lockedTargetIdx = -1;
+    st.lockedTargetGen = 0;
+    st.targetDwellTimer = 0;
     this.audio.playMenuToggle(true);
     this.haptics.uiTap();
     this.emitInspector();
@@ -6245,6 +6263,135 @@ export class SwarmEngine {
     st.recoil = Math.max(st.recoil, 0.72);
   }
 
+  private getTargetPriorityMetric(
+    eIdx: number,
+    priority: TargetPriority,
+    sx: number,
+    sy: number,
+    clusterRadius: number
+  ): number {
+    switch (priority) {
+      case 'first':
+        return this.enemies.distToBase[eIdx];
+      case 'closest':
+        return Math.hypot(this.enemies.x[eIdx] - sx, this.enemies.y[eIdx] - sy);
+      case 'strongest':
+        return this.enemies.hp[eIdx];
+      case 'armored':
+        return this.enemies.armor[eIdx] + (this.enemies.isBoss[eIdx] === 1 ? 0.5 : 0);
+      case 'densest':
+        return this.spatialGrid.countInRadius(
+          this.enemies.x[eIdx],
+          this.enemies.y[eIdx],
+          clusterRadius,
+          this.enemies
+        );
+    }
+  }
+
+  /**
+   * Two-path sticky targeting (`v0.18.5-alpha`):
+   * 1. Immediate re-acquire on kill, despawn, burrow, LOS break, or range exit (zero pause).
+   * 2. Anti-flicker retention while locked target remains valid inside range.
+   */
+  private resolveStickyTargetForTower(
+    st: PlacedTower,
+    sx: number,
+    sy: number,
+    effRange: number,
+    clusterRadius: number,
+    needsLos: boolean,
+    tallObs: readonly MapObstacleDef[],
+    aimCfg: TurretAimConfig,
+    dt: number,
+    allowGridChallenge: boolean
+  ): number {
+    st.targetDwellTimer = (st.targetDwellTimer ?? 0) + dt;
+    const pool = this.enemies;
+    const lockedIdx = st.lockedTargetIdx ?? -1;
+    const lockedGen = st.lockedTargetGen ?? 0;
+    const rSq = effRange * effRange;
+
+    let lockedValid = false;
+    if (
+      lockedIdx >= 0 &&
+      lockedIdx < pool.capacity &&
+      pool.active[lockedIdx] === 1 &&
+      pool.koTimer[lockedIdx] <= 0 &&
+      pool.burrowed[lockedIdx] === 0 &&
+      pool.generation[lockedIdx] === lockedGen
+    ) {
+      const dx = pool.x[lockedIdx] - sx;
+      const dy = pool.y[lockedIdx] - sy;
+      if (
+        dx * dx + dy * dy <= rSq &&
+        (!needsLos || hasLineOfSight(sx, sy, pool.x[lockedIdx], pool.y[lockedIdx], tallObs))
+      ) {
+        lockedValid = true;
+      }
+    }
+
+    // Fast path while cooling down: stay locked with zero spatial grid overhead
+    if (lockedValid && !allowGridChallenge) {
+      return lockedIdx;
+    }
+
+    // If locked target died/exited OR we're ready to evaluate challengers:
+    const challengerIdx = this.spatialGrid.findBestTarget(
+      sx,
+      sy,
+      effRange,
+      st.targetPriority,
+      pool,
+      clusterRadius,
+      needsLos ? tallObs : undefined
+    );
+
+    if (!lockedValid) {
+      st.lockedTargetIdx = challengerIdx;
+      st.lockedTargetGen = challengerIdx >= 0 ? pool.generation[challengerIdx] : 0;
+      st.targetDwellTimer = 0;
+      return challengerIdx;
+    }
+
+    if (challengerIdx < 0 || challengerIdx === lockedIdx) {
+      return lockedIdx;
+    }
+
+    const lockedMetric = this.getTargetPriorityMetric(
+      lockedIdx,
+      st.targetPriority,
+      sx,
+      sy,
+      clusterRadius
+    );
+    const challengerMetric = this.getTargetPriorityMetric(
+      challengerIdx,
+      st.targetPriority,
+      sx,
+      sy,
+      clusterRadius
+    );
+    const doSwitch = shouldSwitchStickyTarget({
+      priority: st.targetPriority,
+      lockedValid: true,
+      lockedIdx,
+      challengerIdx,
+      lockedMetric,
+      challengerMetric,
+      dwellElapsed: st.targetDwellTimer,
+      stickyLeadMargin: aimCfg.stickyLeadMargin,
+      stickyDwellSec: aimCfg.stickyDwellSec,
+    });
+    if (doSwitch) {
+      st.lockedTargetIdx = challengerIdx;
+      st.lockedTargetGen = pool.generation[challengerIdx];
+      st.targetDwellTimer = 0;
+      return challengerIdx;
+    }
+    return lockedIdx;
+  }
+
   private stepTurrets(dt: number): void {
     const mods = this.modifiers;
     const ex = this.enemies.x;
@@ -6524,10 +6671,12 @@ export class SwarmEngine {
 
       if (st.cooldown > 0) st.cooldown -= dt;
 
-      // High-performance gate: NEVER run spatial or LOS queries until ready to fire!
-      if (st.cooldown > 0) continue;
-
       const stats = resolveTowerCombatStats(def, st.trackRanks, mods);
+      const aimCfg = resolveTurretAimConfig(
+        st.towerId,
+        stats.activePathId,
+        stats.perkRank
+      );
       const extBuff = this.getTowerExternalBuffs(st);
       const effRange = def.archetype === 'mortar' ? stats.range : stats.range * extBuff.rangeMult;
       const effFireRate = Math.max(0.1, stats.fireRate * extBuff.fireRateMult);
@@ -6538,22 +6687,49 @@ export class SwarmEngine {
       const sx = st.x;
       const sy = st.y;
 
+      // Mortar rotates chassis smoothly toward its placed target zone every tick (even on cooldown)
+      let mortarRemainingRad = 0;
+      if (def.archetype === 'mortar' && !aimCfg.exempt) {
+        const minR = def.minRange ?? MORTAR_DEFAULT_MIN_RANGE;
+        const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+        const fallback = computeInitialMortarTargetPoint(sx, sy, minR, mapW, mapH);
+        const targetX = st.mortarTargetX ?? fallback.x;
+        const targetY = st.mortarTargetY ?? fallback.y;
+        const desiredAngle = Math.atan2(targetY - sy, targetX - sx);
+        const rot = stepTurretRotation(st.angle, desiredAngle, aimCfg.turnSpeedDeg, dt);
+        st.angle = rot.angle;
+        mortarRemainingRad = rot.remainingDeltaRad;
+        st.aimReady = isWithinAimTolerance(mortarRemainingRad, aimCfg.aimToleranceDeg);
+      }
+
+      // High-performance gate: exempt omni towers skip spatial queries while cooling down;
+      // non-exempt directional turrets continue rotating smoothly toward their sticky target!
+      if (st.cooldown > 0 && (aimCfg.exempt || def.archetype === 'mortar')) continue;
+
       // Cryo Emitter: Path A = Aimed Piercing Ice-Lances; Base/Path B = 360° Blizzard Pulse + Gale Pushback
       if (def.archetype === 'cryo') {
         if (stats.deliveryMode === 'ice_lance') {
-          const lanceTarget = this.spatialGrid.findBestTarget(
+          const lanceTarget = this.resolveStickyTargetForTower(
+            st,
             sx,
             sy,
             effRange,
-            st.targetPriority,
-            this.enemies,
             24,
-            needsLos ? tallObs : undefined
+            needsLos,
+            tallObs,
+            aimCfg,
+            dt,
+            st.cooldown <= 0
           );
           if (lanceTarget === -1) continue;
           const pSpeed = stats.projectileSpeed || 680;
           const aimPt = this.computePredictedTargetPoint(lanceTarget, sx, sy, pSpeed);
-          st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
+          const desiredAngle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
+          const rot = stepTurretRotation(st.angle, desiredAngle, aimCfg.turnSpeedDeg, dt);
+          st.angle = rot.angle;
+          st.aimReady = isWithinAimTolerance(rot.remainingDeltaRad, aimCfg.aimToleranceDeg);
+          if (st.cooldown > 0 || !st.aimReady) continue;
+
           st.cooldown = 1 / effFireRate;
           st.recoil = 1;
           st.shotCounter += 1;
@@ -6948,9 +7124,10 @@ export class SwarmEngine {
           this.enemies,
           this.queryBuf
         );
-        if (nearbyCount === 0) continue;
+        if (nearbyCount === 0 || !isWithinAimTolerance(mortarRemainingRad, aimCfg.aimToleranceDeg)) {
+          continue;
+        }
 
-        st.angle = Math.atan2(targetY - sy, targetX - sx);
         st.cooldown = 1 / effFireRate;
         st.recoil = 1;
         st.shotCounter += 1;
@@ -7047,12 +7224,22 @@ export class SwarmEngine {
             bestIdx = eIdx;
           }
         }
-        if (bestIdx === -1) continue;
+        if (bestIdx === -1) {
+          const rotIdle = stepTurretRotation(st.angle, lockedAngle, aimCfg.turnSpeedDeg, dt);
+          st.angle = rotIdle.angle;
+          st.aimReady = isWithinAimTolerance(rotIdle.remainingDeltaRad, aimCfg.aimToleranceDeg);
+          continue;
+        }
 
         const tx = ex[bestIdx];
         const ty = ey[bestIdx];
-        const fireAngle = Math.atan2(ty - sy, tx - sx);
-        st.angle = fireAngle;
+        const desiredRailAngle = Math.atan2(ty - sy, tx - sx);
+        const railRot = stepTurretRotation(st.angle, desiredRailAngle, aimCfg.turnSpeedDeg, dt);
+        st.angle = railRot.angle;
+        st.aimReady = isWithinAimTolerance(railRot.remainingDeltaRad, aimCfg.aimToleranceDeg);
+        if (st.cooldown > 0 || !st.aimReady) continue;
+
+        const fireAngle = st.angle;
         st.cooldown = 1 / effFireRate;
         st.recoil = 1;
         st.shotCounter += 1;
@@ -7306,20 +7493,69 @@ export class SwarmEngine {
         continue;
       }
 
-      const targetIdx = this.spatialGrid.findBestTarget(
+      const targetIdx = this.resolveStickyTargetForTower(
+        st,
         sx,
         sy,
         effRange,
-        st.targetPriority,
-        this.enemies,
         effSplash,
-        needsLos ? tallObs : undefined
+        needsLos,
+        tallObs,
+        aimCfg,
+        dt,
+        st.cooldown <= 0
       );
-      if (targetIdx === -1) continue;
+      if (targetIdx === -1) {
+        if (aimCfg.streamSweepAngleDeg > 0 && st.flameVisualTimer > 0) {
+          this.streams.severTowerStreams(st.instanceId);
+          st.flameVisualTimer = 0;
+          st.streamSevered = false;
+        }
+        continue;
+      }
 
       const tx = ex[targetIdx];
       const ty = ey[targetIdx];
-      st.angle = Math.atan2(ty - sy, tx - sx);
+      const desiredAngle = Math.atan2(ty - sy, tx - sx);
+      let remainingDeltaRad = 0;
+      if (aimCfg.exempt || aimCfg.instantVisualSnap) {
+        st.angle = desiredAngle;
+      } else {
+        const rot = stepTurretRotation(st.angle, desiredAngle, aimCfg.turnSpeedDeg, dt);
+        st.angle = rot.angle;
+        remainingDeltaRad = rot.remainingDeltaRad;
+      }
+
+      // Stream-ribbon Option 1: sweep-spray continuously on small turns, cleanly sever on large flips
+      if (aimCfg.streamSweepAngleDeg > 0) {
+        const streamAction = evaluateStreamTurnAction(
+          remainingDeltaRad,
+          aimCfg.aimToleranceDeg,
+          aimCfg.streamSweepAngleDeg,
+          Boolean(st.streamSevered)
+        );
+        if (streamAction === 'sever_and_hold') {
+          if (!st.streamSevered) {
+            this.streams.severTowerStreams(st.instanceId);
+          }
+          st.streamSevered = true;
+          st.flameVisualTimer = 0;
+          st.aimReady = false;
+          continue;
+        }
+        st.streamSevered = false;
+      }
+
+      const canFireStreamWhileSweeping =
+        aimCfg.streamSweepAngleDeg > 0 && !st.streamSevered;
+      st.aimReady =
+        aimCfg.exempt ||
+        Boolean(aimCfg.instantVisualSnap) ||
+        isWithinAimTolerance(remainingDeltaRad, aimCfg.aimToleranceDeg) ||
+        canFireStreamWhileSweeping;
+
+      if (st.cooldown > 0 || !st.aimReady) continue;
+
       st.cooldown = 1 / effFireRate;
       st.recoil = 1;
       st.shotCounter += 1;
@@ -7327,7 +7563,6 @@ export class SwarmEngine {
       if (def.archetype === 'kinetic') {
         const pSpeed = stats.projectileSpeed || 700;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
-        st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
         const muzzles = getTowerMuzzleWorldPositions(
           st.towerId,
           sx,
@@ -7383,7 +7618,6 @@ export class SwarmEngine {
       } else if (def.archetype === 'gunboat') {
         const pSpeed = stats.projectileSpeed || 760;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
-        st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
         const muzzles = getTowerMuzzleWorldPositions(
           st.towerId,
           sx,
@@ -7440,8 +7674,7 @@ export class SwarmEngine {
         if (stats.deliveryMode === 'thermobaric_rocket') {
           const pSpeed = stats.projectileSpeed || 500;
           const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
-          st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
-          const muzzles = getTowerMuzzleWorldPositions(
+            const muzzles = getTowerMuzzleWorldPositions(
             st.towerId,
             sx,
             sy,
@@ -7592,8 +7825,7 @@ export class SwarmEngine {
         if (stats.deliveryMode === 'ball_lightning') {
           const pSpeed = Math.min(340, stats.projectileSpeed || 280);
           const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
-          st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
-          const shots = stats.shotsPerCycle;
+            const shots = stats.shotsPerCycle;
           for (let i = 0; i < shots; i++) {
             const pIdx = this.projectiles.allocate();
             if (pIdx === -1) break;
@@ -7785,7 +8017,6 @@ export class SwarmEngine {
       } else if (def.archetype === 'acid') {
         const pSpeed = stats.projectileSpeed || 480;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
-        st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
         const muzzles = getTowerMuzzleWorldPositions(
           st.towerId,
           sx,
@@ -7864,7 +8095,6 @@ export class SwarmEngine {
 
         const pSpeed = stats.projectileSpeed || 760;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
-        st.angle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
         const muzzles = getTowerMuzzleWorldPositions(
           st.towerId,
           sx,
@@ -7914,7 +8144,6 @@ export class SwarmEngine {
       } else if (def.archetype === 'marksman') {
         const aimX = ex[targetIdx];
         const aimY = ey[targetIdx];
-        st.angle = Math.atan2(aimY - sy, aimX - sx);
         const muzzles = getTowerMuzzleWorldPositions(
           st.towerId,
           sx,
@@ -8133,7 +8362,6 @@ export class SwarmEngine {
       } else if (def.archetype === 'helios') {
         const aimX = ex[targetIdx];
         const aimY = ey[targetIdx];
-        st.angle = Math.atan2(aimY - sy, aimX - sx);
         st.flameVisualTimer = 0.16;
         st.activeMuzzleMask = 0xffff;
         const muzzles = getTowerMuzzleWorldPositions(
@@ -8320,8 +8548,6 @@ export class SwarmEngine {
       } else if (def.archetype === 'ripper') {
         const pSpeed = stats.projectileSpeed || 540;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
-        const baseAngle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
-        st.angle = baseAngle;
         const muzzles = getTowerMuzzleWorldPositions(
           st.towerId,
           sx,
@@ -8405,8 +8631,6 @@ export class SwarmEngine {
       } else if (def.archetype === 'torpedo_barge') {
         const pSpeed = stats.projectileSpeed || 390;
         const aimPt = this.computePredictedTargetPoint(targetIdx, sx, sy, pSpeed);
-        const baseAngle = Math.atan2(aimPt.y - sy, aimPt.x - sx);
-        st.angle = baseAngle;
         const muzzles = getTowerMuzzleWorldPositions(
           st.towerId,
           sx,
@@ -10404,7 +10628,7 @@ export class SwarmEngine {
       });
 
       // Continuous world-space snaking stream / spray emission from exact physical nozzle tips
-      if (streamPresetId && st.flameVisualTimer > 0) {
+      if (streamPresetId && st.flameVisualTimer > 0 && !st.streamSevered) {
         const muzzles = getTowerMuzzleWorldPositions(
           st.towerId,
           st.x,

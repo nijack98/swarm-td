@@ -267,25 +267,43 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     ],
   },
 
-  // =========================================================================
-  // NOW — YOU ARE HERE (`v0.18.4-alpha`)
-  // =========================================================================
   {
     id: 'now-v0184-snaking-streams-barrel-vfx',
-    phase: 'now',
+    phase: 'history',
     versionOrEra: 'v0.18.4-alpha',
     title: 'Snaking Fluid/Spray Streams, Tip-to-Base Barrel Glow & HUD Fix',
     shortTag: 'Stream & Barrel VFX',
     category: 'Visuals',
     status: 'shipped',
     linkedVersion: 'v0.18.4-alpha',
-    progressNote: 'Live on test branch',
     summary:
       'Introduces a shared pooled snaking fluid/spray stream engine for Pyro and Acid Spitter, gradual tip-to-base barrel thermal glow with exact muzzle-tip wisps, and a narrow mobile Admin HUD fix.',
     bullets: [
       'Pooled ring-buffer snaking streams retaining launch velocity so swivelling turrets organically bend fire ribbons, acid jets, and caustic mist.',
       'Short-lived ground puddles/patches strictly below enemies & HP bars, with zero turret stat changes ahead of v0.19.0-alpha Bosses.',
       'Gradual muzzle-tip-to-receiver thermal/energy glow strips and delicate muzzle-tip wisps across combat turrets (Radar & Trap Blueprint excluded).',
+    ],
+  },
+
+  // =========================================================================
+  // NOW — YOU ARE HERE (`v0.18.5-alpha`)
+  // =========================================================================
+  {
+    id: 'now-v0185-turret-turn-sticky-targeting',
+    phase: 'now',
+    versionOrEra: 'v0.18.5-alpha',
+    title: 'Tiered Turret Turn Speeds, Sticky Targeting & Stream Severing',
+    shortTag: 'Turn & Sticky Aim',
+    category: 'Turrets',
+    status: 'shipped',
+    linkedVersion: 'v0.18.5-alpha',
+    progressNote: 'Live on test branch',
+    summary:
+      'Adds fixed-step, shortest-arc turret rotation speeds across all 17 roster entries, anti-flicker sticky targeting with zero post-kill pause, and clean ribbon severing on big stream flips.',
+    bullets: [
+      'Data-driven turnSpeedDeg, aimToleranceDeg, and sticky hysteresis tiers keeping turning identical across 1x/3x/5x speeds and 30/60/120 FPS caps.',
+      'Immediate target re-acquire on kill/exit, anti-flicker lock dwell on overlapping crowds, and instant bypass on manual priority changes.',
+      'Stream-ribbon Option 1: organic sweep-spray on small turns (<= 40–42°), clean segment sever on large flips with zero cross-lane bridges.',
     ],
   },
 

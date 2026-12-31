@@ -15,3 +15,4 @@ trigger: always_on
 - Communication: The user is a game designer, not a coder. Explain every change, check, and error in plain English with zero coding jargon.
 - Self-Check: Before finishing any task, confirm all tests pass, the game builds cleanly, and no unrelated files or settings were accidentally changed. Report the result as a short pass/fail checklist.
 - Testing Flow: Always upload finished updates to the `test` branch first so I can playtest them on my permanent test link. Only update `main` when I explicitly say "push to live".
+- Scope: Swarmfront is a browser tower-defense game using purely fictional in-game credits and resources, with zero real-money checkout, billing, or payment flows.

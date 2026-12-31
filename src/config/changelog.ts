@@ -34,7 +34,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.4-alpha';
+export const CURRENT_VERSION = 'v0.18.5-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -340,6 +340,18 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.5-alpha',
+    stage: 'Alpha',
+    title: 'Tiered Turret Turn Speeds, Sticky Targeting & Clean Stream Severing',
+    type: 'Update',
+    changes: [
+      'Turrets: Added fixed-step turn speeds & fire-gate cones across all 17 roster entries (zero stat changes).',
+      'Targeting: Added sticky target lock with anti-flicker hysteresis and instant re-acquire on kill or exit.',
+      'Streams: Small turns sweep smoothly; big target flips cleanly sever ribbons with zero cross-lane bridges.',
+      'Controls: Changing target priority manually bypasses lock dwell immediately; previews stay upright.',
+    ],
+  },
   {
     version: 'v0.18.4-alpha',
     stage: 'Alpha',
