@@ -137,6 +137,10 @@ import { BarricadeSetupBar } from './components/BarricadeSetupBar';
 import { BootcampOverlay } from './components/BootcampOverlay';
 import { BossHpBar } from './components/BossHpBar';
 import { ChangelogModal } from './components/ChangelogModal';
+import {
+  CompactLandscapeLeftRail,
+  CompactLandscapeRightRail,
+} from './components/CompactLandscapeHud';
 import { OutcomeModal, PauseModal } from './components/EndModal';
 import { EnemyIntelAlert } from './components/FieldManualModal';
 import { BottomHudBar, ResetViewButton, TopHudBar } from './components/GameHud';
@@ -237,6 +241,11 @@ export default function App() {
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(min-width: 1024px) and (min-aspect-ratio: 115/100)').matches
+      : false
+  );
+  const [isCompactLandscape, setIsCompactLandscape] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches
       : false
   );
   const [isPcSingleClick, setIsPcSingleClick] = useState<boolean>(() =>
@@ -427,25 +436,32 @@ export default function App() {
     }
     const mqDesktop = window.matchMedia('(min-width: 1024px)');
     const mqLandscape = window.matchMedia('(min-aspect-ratio: 115/100)');
+    const mqCompactLandscape = window.matchMedia(
+      '(orientation: landscape) and (max-height: 600px)'
+    );
     const mqFine = window.matchMedia('(pointer: fine)');
     const sync = () => {
+      const compactLandscape = mqCompactLandscape.matches;
       const wideDesktop = mqDesktop.matches;
       const dockedDesktop = wideDesktop && mqLandscape.matches;
       const pcSingle = shouldUsePcSingleClick(wideDesktop, mqFine.matches);
+      setIsCompactLandscape(compactLandscape);
       setIsDesktop(dockedDesktop);
       setIsPcSingleClick(pcSingle);
       engineRef.current?.setPcSingleClickEnabled(pcSingle);
-      if (dockedDesktop) {
+      if (dockedDesktop && !compactLandscape) {
         setUpgradeSheetOpen(false);
       }
     };
     sync();
     mqDesktop.addEventListener?.('change', sync);
     mqLandscape.addEventListener?.('change', sync);
+    mqCompactLandscape.addEventListener?.('change', sync);
     mqFine.addEventListener?.('change', sync);
     return () => {
       mqDesktop.removeEventListener?.('change', sync);
       mqLandscape.removeEventListener?.('change', sync);
+      mqCompactLandscape.removeEventListener?.('change', sync);
       mqFine.removeEventListener?.('change', sync);
     };
   }, []);
@@ -1207,6 +1223,15 @@ export default function App() {
     getSharedHaptics().uiTap();
     engineRef.current?.setPaused(true);
     setActiveOverlay('menu');
+  }, []);
+
+  const handleOpenSettingsInMatch = useCallback(() => {
+    const audio = getSharedAudio();
+    audio.unlockFromGesture();
+    audio.playMenuModal(true);
+    getSharedHaptics().uiTap();
+    engineRef.current?.setPaused(true);
+    setActiveOverlay('settings');
   }, []);
 
   const handleAcknowledgeIntel = useCallback(() => {
@@ -2192,11 +2217,14 @@ export default function App() {
     [equippedCosmetics, gameSettings.theme, effectiveSave.turretUpgradeRanks]
   );
 
+  const useCompactLandscapeHud =
+    showGameplayHud && isCompactLandscape && !hud.isBarricadeSetupPhase;
+
   return (
     <CosmeticsProvider value={cosmeticsContextValue}>
       <main className="relative flex flex-col w-full h-full overflow-hidden bg-[var(--sf-canvas-bg)]">
-      {/* Compact Top HUD Bar */}
-      {showGameplayHud && (
+      {/* Compact Top HUD Bar (hidden in compact landscape docked-rail mode) */}
+      {showGameplayHud && !useCompactLandscapeHud && (
         <TopHudBar
           hud={hud}
           adminMode={adminMode}
@@ -2214,8 +2242,37 @@ export default function App() {
         />
       )}
 
-      {/* Middle Playfield + Responsive Tower Tray (Bottom strip in Portrait, Right sidebar in Landscape) */}
-      <div className="relative flex-1 min-h-0 w-full flex flex-col [@media(min-aspect-ratio:115/100)]:flex-row overflow-hidden">
+      {/* Middle Playfield + Responsive Tower Tray / Compact Landscape Docked Rails */}
+      <div
+        className={`relative flex-1 min-h-0 w-full flex overflow-hidden ${
+          useCompactLandscapeHud
+            ? 'flex-row h-full'
+            : 'flex-col [@media(min-aspect-ratio:115/100)]:flex-row'
+        }`}
+      >
+        {useCompactLandscapeHud && (
+          <CompactLandscapeLeftRail
+            cash={hud.cash}
+            unlockedTowers={matchUnlockedTowers}
+            equippedLoadoutIds={isBootcampActive ? undefined : equippedLoadoutIds}
+            activeTowerId={pendingPlacement?.towerId ?? null}
+            multiPlaceActive={Boolean(hud.multiPlaceEnabled || pendingPlacement?.multiPlace)}
+            cameraZoom={hud.cameraZoom}
+            cameraPanned={hud.cameraPanned}
+            getEffectiveCost={getEffectiveCost}
+            onBeginDrag={(id, x, y) => engineRef.current?.beginTrayDrag(id, x, y)}
+            onUpdateDrag={(x, y) => engineRef.current?.updateTrayDrag(x, y)}
+            onEndDrag={(x, y, pt) => engineRef.current?.endTrayDrag(x, y, pt)}
+            onCancelDrag={() => engineRef.current?.cancelOrDeselectActiveAction()}
+            onQuickSelect={(id) => engineRef.current?.startPendingPlacement(id)}
+            onLockedTap={(_name, stars) =>
+              showToast(`Classified turret — unlock in Armoury for ${stars}★`, 'info')
+            }
+            onToggleMultiPlace={() => engineRef.current?.toggleMultiPlace()}
+            onResetView={() => engineRef.current?.resetCameraView()}
+          />
+        )}
+
         <div
           ref={playfieldRef}
           onContextMenu={(e) => {
@@ -2287,7 +2344,7 @@ export default function App() {
                 </div>
               )}
 
-              {!hud.isBarricadeSetupPhase && (
+              {!hud.isBarricadeSetupPhase && !useCompactLandscapeHud && (
                 <NextWavePreview
                   preview={nextWavePreview}
                   expanded={nextWaveExpanded}
@@ -2336,8 +2393,8 @@ export default function App() {
             <BossHpBar boss={hud.activeBoss} shiftedDown={true} />
           )}
 
-          {/* Corner Reset View Button (active during both Playing and Tactical Pause) */}
-          {showGameplayHud && (
+          {/* Corner Reset View Button (hidden in compact landscape where zoom reset sits in left rail) */}
+          {showGameplayHud && !useCompactLandscapeHud && (
             <ResetViewButton
               cameraZoom={hud.cameraZoom}
               cameraPanned={hud.cameraPanned}
@@ -2360,12 +2417,15 @@ export default function App() {
             />
           )}
 
-          {/* 3-Button Canvas-Anchored Radial Wheel & Unified Mortar Retarget Bar (Mobile / Compact only) */}
+          {/* 3-Button Canvas-Anchored Radial Wheel & Unified Mortar Retarget Bar (Mobile / Compact; in compact landscape only shown while re-aiming Mortar/Spotlight) */}
           {showGameplayHud &&
             !isDesktop &&
             !pendingPlacement &&
             inspectedTower &&
-            !upgradeSheetOpen && (
+            !upgradeSheetOpen &&
+            (!useCompactLandscapeHud ||
+              inspectedTower.retargetingMortar ||
+              inspectedTower.reaimingSpotlight) && (
               <TowerRadialWheel
                 inspected={inspectedTower}
                 cash={hud.cash}
@@ -2409,6 +2469,7 @@ export default function App() {
         {/* Non-Pausing Docked Desktop Side Panel (PC >= 1024px) */}
         {showGameplayHud &&
           isDesktop &&
+          !useCompactLandscapeHud &&
           inspectedTower &&
           !pendingPlacement &&
           !hud.isBarricadeSetupPhase && (
@@ -2478,8 +2539,8 @@ export default function App() {
             />
           )}
 
-        {/* Scrollable Bloons-style Tower Tray */}
-        {showGameplayHud && !hud.isBarricadeSetupPhase && (
+        {/* Scrollable Bloons-style Tower Tray (hidden in compact landscape docked-rail mode) */}
+        {showGameplayHud && !hud.isBarricadeSetupPhase && !useCompactLandscapeHud && (
           <TowerTray
             cash={hud.cash}
             unlockedTowers={matchUnlockedTowers}
@@ -2497,6 +2558,50 @@ export default function App() {
             }
           />
         )}
+
+        {/* Compact Mobile Landscape Right Rail (zero top/bottom bars) */}
+        {useCompactLandscapeHud && (
+          <CompactLandscapeRightRail
+            hud={hud}
+            adminMode={adminMode}
+            nextWavePreview={nextWavePreview}
+            nextWaveExpanded={nextWaveExpanded}
+            onToggleNextWave={() => setNextWaveExpanded((prev) => !prev)}
+            onOpenSettings={handleOpenSettingsInMatch}
+            onOpenFieldManual={handleOpenFieldManualInMatch}
+            onToggleOrientation={handleToggleOrientation}
+            onToggleMute={() => engineRef.current?.toggleMute()}
+            onOpenMenu={handleOpenMenu}
+            onCallWave={() => {
+              const now = performance.now();
+              if (now - lastAudioNavMsRef.current < 200) return;
+              lastAudioNavMsRef.current = now;
+              engineRef.current?.callNextWaveEarly();
+            }}
+            onToggleAutoWave={() => {
+              getSharedAudio().playMenuToggle(!hud.autoWave);
+              getSharedHaptics().uiTap();
+              engineRef.current?.toggleAutoWave();
+            }}
+            onSetSpeed={(spd) => {
+              getSharedAudio().playMenuToggle(true);
+              getSharedHaptics().uiTap();
+              engineRef.current?.setSpeed(spd);
+            }}
+            onTogglePause={() => {
+              getSharedAudio().playMenuModal(hud.screen !== 'paused');
+              getSharedHaptics().uiTap();
+              engineRef.current?.togglePause();
+            }}
+            inspectedTower={inspectedTower}
+            onOpenUpgrades={handleOpenUpgradeSheet}
+            onCyclePriority={() => engineRef.current?.cycleInspectedPriority()}
+            onBeginMortarRetarget={() => engineRef.current?.beginMortarRetarget()}
+            onBeginSpotlightReaim={() => engineRef.current?.beginSpotlightReaim()}
+            onSellTower={() => engineRef.current?.sellInspectedTower()}
+            onCloseInspection={() => engineRef.current?.clearInspection()}
+          />
+        )}
       </div>
 
       {/* Player-Chosen Barricade Setup Bar (Generated Maps, before Wave 1) */}
@@ -2509,8 +2614,8 @@ export default function App() {
         />
       )}
 
-      {/* Compact Bottom HUD Bar (Speed Dial, 1-Tap Emergency Pause, Auto-Wave, Call Wave) */}
-      {showGameplayHud && !hud.isBarricadeSetupPhase && (
+      {/* Compact Bottom HUD Bar (hidden in compact landscape docked-rail mode) */}
+      {showGameplayHud && !hud.isBarricadeSetupPhase && !useCompactLandscapeHud && (
         <BottomHudBar
           hud={hud}
           speedDialOpen={speedDialOpen}
@@ -2715,7 +2820,7 @@ export default function App() {
       )}
 
       {/* Paused Tower Info & Independent 4-Track Upgrade Sheet Modal (Mobile / Compact only) */}
-      {showGameplayHud && !isDesktop && inspectedTower && upgradeSheetOpen && (
+      {showGameplayHud && (!isDesktop || useCompactLandscapeHud) && inspectedTower && upgradeSheetOpen && (
         <TowerUpgradeSheetModal
           inspected={inspectedTower}
           cash={hud.cash}

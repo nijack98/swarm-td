@@ -30,7 +30,7 @@
   --sf-obs-ao: #060a10;
   --sf-obs-shadow: rgba(4, 8, 14, 0.50);
   --sf-obs-rim: rgba(226, 236, 248, 0.42);
-  --sf-obs-side: #151c25;
+  --sf-obs-side: #111720;
   --sf-water-shallow: #1c4b68;
   --sf-water-deep: #0d263b;
   --sf-water-quay: #27313e;
@@ -101,7 +101,7 @@
   --sf-obs-ao: #1e2936;
   --sf-obs-shadow: rgba(18, 28, 42, 0.32);
   --sf-obs-rim: rgba(244, 248, 252, 0.68);
-  --sf-obs-side: #4f5a67;
+  --sf-obs-side: #404b58;
   --sf-water-shallow: #6fa7cf;
   --sf-water-deep: #417199;
   --sf-water-quay: #6f7984;
@@ -730,7 +730,7 @@
     --sf-obs-ao: oklch(0.08 0.010 245);
     --sf-obs-shadow: oklch(0.08 0.010 245 / 0.50);
     --sf-obs-rim: oklch(0.93 0.016 242 / 0.42);
-    --sf-obs-side: oklch(0.21 0.016 244);
+    --sf-obs-side: oklch(0.18 0.016 244);
     --sf-water-shallow: oklch(0.38 0.062 230);
     --sf-water-deep: oklch(0.24 0.056 238);
     --sf-water-quay: oklch(0.30 0.018 242);
@@ -756,7 +756,7 @@
     --sf-obs-ao: oklch(0.24 0.018 248);
     --sf-obs-shadow: oklch(0.22 0.020 250 / 0.32);
     --sf-obs-rim: oklch(0.97 0.008 235 / 0.68);
-    --sf-obs-side: oklch(0.45 0.018 242);
+    --sf-obs-side: oklch(0.39 0.018 242);
     --sf-water-shallow: oklch(0.67 0.068 230);
     --sf-water-deep: oklch(0.51 0.064 238);
     --sf-water-quay: oklch(0.56 0.016 238);
@@ -910,6 +910,20 @@
 
 .sf-safe-right-rail {
   padding-right: max(0px, env(safe-area-inset-right, 0px));
+}
+
+.sf-landscape-rail-left {
+  padding-left: max(6px, env(safe-area-inset-left, 0px));
+  padding-right: 6px;
+  padding-top: max(4px, env(safe-area-inset-top, 0px));
+  padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
+}
+
+.sf-landscape-rail-right {
+  padding-left: 6px;
+  padding-right: max(6px, env(safe-area-inset-right, 0px));
+  padding-top: max(4px, env(safe-area-inset-top, 0px));
+  padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
 }
 
 .sf-menu-backdrop {

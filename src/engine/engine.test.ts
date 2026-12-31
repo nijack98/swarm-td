@@ -2944,14 +2944,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.8-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.8-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.9-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.9-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 95);
+  assert.equal(CHANGELOG.length, 96);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.9-alpha',
       'v0.18.8-alpha',
       'v0.18.7-alpha',
       'v0.18.6-alpha',
@@ -13783,11 +13784,13 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
     true
   );
 
-  // 2. Prompt-count metadata (only v0.18.8-alpha tracked at 1; older builds unmarked)
-  assert.equal(clMod.CURRENT_VERSION, 'v0.18.8-alpha');
-  assert.equal(clMod.CHANGELOG[0].version, 'v0.18.8-alpha');
+  // 2. Prompt-count metadata (v0.18.8-alpha & v0.18.9-alpha tracked at 1 each; older builds unmarked)
+  assert.equal(clMod.CURRENT_VERSION, 'v0.18.9-alpha');
+  assert.equal(clMod.CHANGELOG[0].version, 'v0.18.9-alpha');
   assert.equal(clMod.CHANGELOG[0].promptCount, 1);
-  for (let i = 1; i < clMod.CHANGELOG.length; i++) {
+  assert.equal(clMod.CHANGELOG[1].version, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[1].promptCount, 1);
+  for (let i = 2; i < clMod.CHANGELOG.length; i++) {
     assert.equal(
       clMod.CHANGELOG[i].promptCount,
       undefined,
@@ -13795,8 +13798,8 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
     );
   }
   const summary = clMod.getTrackedPromptSummary(clMod.CHANGELOG);
-  assert.equal(summary.trackedVersions, 1);
-  assert.equal(summary.totalTrackedPrompts, 1);
+  assert.equal(summary.trackedVersions, 2);
+  assert.equal(summary.totalTrackedPrompts, 2);
   assert.equal(
     clMod.PRE_TRACKER_COMMIT_BASELINE,
     '96 commits on test ahead of main (be378c8 -> 5202897; exact pre-tracker prompt count archived/untracked)'
@@ -13820,6 +13823,86 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
   assert.equal(sf1.startsWith('SF1:'), true);
   assert.equal(progMod.importSaveCode(sf1).ok, true);
 });
+
+test('v0.18.9-alpha: Map Visual Cleanup & Compact Landscape Docked Side-Panel HUD', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const mapRendMod = await import('./mapRenderer');
+  const levelsMod = await import('../config/levels');
+  const themesMod = await import('../config/themes');
+  const roadmapMod = await import('../data/roadmap');
+  const progMod = await import('./progression');
+  const root = process.cwd();
+
+  // 1. Sector 1 obs_1_bulkhead_c classifies as 'rock' and roof overhangs skip rocks & circles
+  const lvl1 = levelsMod.LEVEL_DEFS[0];
+  const rockObs = lvl1.mapObstacles.find((o) => o.id === 'obs_1_bulkhead_c');
+  assert.ok(rockObs, 'Expected Sector 1 obs_1_bulkhead_c');
+  assert.equal(mapRendMod.classifyTallObstacleArchetype(rockObs), 'rock');
+  const circleObs = lvl1.mapObstacles.find((o) => o.kind === 'tall' && o.shape.kind === 'circle');
+  assert.ok(circleObs, 'Expected Sector 1 circular tall obstacle');
+
+  const drawnCalls: string[] = [];
+  const fakeCtx = {
+    save() {},
+    restore() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() { drawnCalls.push('arc'); },
+    stroke() { drawnCalls.push('stroke'); },
+    fillRect() { drawnCalls.push('fillRect'); },
+    strokeRect() { drawnCalls.push('strokeRect'); },
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+  } as unknown as CanvasRenderingContext2D;
+  mapRendMod.renderTallObstacleRoofOverhangs(
+    fakeCtx,
+    [rockObs, circleObs],
+    themesMod.THEME_PALETTES['tactical-dark'].canvas
+  );
+  assert.equal(drawnCalls.length, 0, 'Rocks and circular obstacles must produce zero roof overhang flaps');
+
+  // 2. Water zones clip interior, use circleInsidePolygon, no glaring cyan/white caisson slabs, no outerProps stamps
+  const mrSrc = fs.readFileSync(path.join(root, 'src/engine/mapRenderer.ts'), 'utf8');
+  assert.equal(mrSrc.includes('circleInsidePolygon(px, py, 16, pts)'), true);
+  assert.equal(mrSrc.includes('rgba(218, 238, 250, 0.24)'), false);
+  assert.equal(mrSrc.includes('rgba(138, 198, 224, 0.16)'), false);
+  assert.equal(mrSrc.includes('outerProps'), false);
+  assert.equal(mrSrc.includes('traceJunctionCornerFillets'), true);
+
+  // 3. CompactLandscapeHud uses --sf-* tokens only (zero hardcoded hexes), TowerSpriteCanvas, single-copy utility icons, STAMP & zoom
+  const railSrc = fs.readFileSync(path.join(root, 'src/components/CompactLandscapeHud.tsx'), 'utf8');
+  assert.equal(/#[0-9a-fA-F]{3,6}/.test(railSrc), false, 'CompactLandscapeHud must not contain hardcoded hex colours');
+  assert.equal(railSrc.includes('<TowerSpriteCanvas'), true);
+  assert.equal(railSrc.includes('data-testid="landscape-stamp-btn"'), true);
+  assert.equal(railSrc.includes('data-testid="landscape-zoom-btn"'), true);
+  assert.equal(railSrc.includes('data-testid="landscape-settings-btn"'), true);
+  assert.equal(railSrc.includes('data-testid="open-field-manual-btn"'), true);
+  assert.equal(railSrc.includes('data-testid="hud-rotate-btn"'), true);
+  assert.equal(railSrc.includes('data-testid="hud-mute-btn"'), true);
+  assert.equal(railSrc.includes('data-testid="hud-menu-btn"'), true);
+  assert.equal(railSrc.includes('data-testid="landscape-selected-tower"'), true);
+  assert.equal((railSrc.match(/data-testid="hud-rotate-btn"/g) ?? []).length, 1);
+  assert.equal((railSrc.match(/data-testid="hud-mute-btn"/g) ?? []).length, 1);
+  assert.equal((railSrc.match(/data-testid="hud-menu-btn"/g) ?? []).length, 1);
+
+  // 4. App.tsx gates compact landscape strictly on (orientation: landscape) and (max-height: 600px)
+  const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  assert.equal(appSrc.includes('(orientation: landscape) and (max-height: 600px)'), true);
+  assert.equal(appSrc.includes('useCompactLandscapeHud'), true);
+  assert.equal(appSrc.includes('CompactLandscapeLeftRail'), true);
+  assert.equal(appSrc.includes('CompactLandscapeRightRail'), true);
+
+  // 5. Roadmap & SF1 save compatibility
+  const rv = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
+  assert.equal(rv.valid, true, `Roadmap invalid: ${rv.errors.join('; ')}`);
+  const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
+  assert.equal(sf1.startsWith('SF1:'), true);
+  assert.equal(progMod.importSaveCode(sf1).ok, true);
+});
+
 
 
 

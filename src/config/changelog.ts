@@ -58,7 +58,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.8-alpha';
+export const CURRENT_VERSION = 'v0.18.9-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -364,6 +364,20 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.9-alpha',
+    stage: 'Alpha',
+    title: 'Map Visual Cleanup & Compact Landscape Docked Rails',
+    type: 'Update',
+    promptCount: 1,
+    changes: [
+      'Clipped water details inside pool curves and softened submerged footings beneath deep water.',
+      'Removed stray radar crosshair and crate stamps from outer portrait and landscape margins.',
+      'Fixed the detached dark north flap on boulders by skipping roof eaves on rocks and circles.',
+      'Deepened 2.5D south walls and SE shadows, boosted border debris, and smoothed spawn corners.',
+      'Added full-height docked side rails for compact landscape phones with zero top/bottom bars.',
+    ],
+  },
   {
     version: 'v0.18.8-alpha',
     stage: 'Alpha',

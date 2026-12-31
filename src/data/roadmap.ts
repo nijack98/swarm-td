@@ -339,25 +339,43 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     ],
   },
 
-  // =========================================================================
-  // NOW — YOU ARE HERE (`v0.18.8-alpha`)
-  // =========================================================================
   {
-    id: 'now-v0188-ai-transparency-rules',
-    phase: 'now',
+    id: 'history-v0188-ai-transparency-rules',
+    phase: 'history',
     versionOrEra: 'v0.18.8-alpha',
     title: 'AI Transparency Panel, Prompt Counter & Rule Hygiene',
     shortTag: 'Credits & Prompt Log',
     category: 'Meta',
     status: 'shipped',
     linkedVersion: 'v0.18.8-alpha',
-    progressNote: 'Live on test branch',
     summary:
       'Adds a theme-aware "How Swarmfront Is Built" AI transparency and tracked prompt-count panel inside the Update Log, plus refreshed project rule guidelines.',
     bullets: [
       'Added AI-assisted vs. human-led breakdown inside the Update Log with the verified pre-tracker commit baseline kept separate from exact prompt counts.',
       'Added optional per-version promptCount tracking in the changelog (starting at 1 for v0.18.8-alpha; earlier builds remain unmarked).',
       'Updated project rules to reflect approved public/audio/ MP3 soundtrack files, planned future CDN packs, and mandatory standalone commit output lines.',
+    ],
+  },
+
+  // =========================================================================
+  // NOW — YOU ARE HERE (`v0.18.9-alpha`)
+  // =========================================================================
+  {
+    id: 'now-v0189-map-cleanup-landscape-rails',
+    phase: 'now',
+    versionOrEra: 'v0.18.9-alpha',
+    title: 'Map Visual Cleanup & Compact Landscape Docked Rails',
+    shortTag: 'Map Polish & Side Rails',
+    category: 'Visuals',
+    status: 'shipped',
+    linkedVersion: 'v0.18.9-alpha',
+    progressNote: 'Live on test branch',
+    summary:
+      'Clips and softens submerged water footings, removes stray outer-margin ghost stamps, fixes rock roof-flap artifacts, deepens 2.5D south walls and shadows, smooths spawn-link corners, and introduces full-height docked side-rail HUDs for compact landscape phones.',
+    bullets: [
+      'Clipped all interior water details to exact curved shorelines and replaced bright caisson squares with subtle dark submerged footings beneath the depth veil.',
+      'Removed stray outer-margin radar crosshair and crate stamps, fixed the north-flap overhang bug on boulders, deepened 2.5D south walls and SE cast shadows, fixed debris alpha washout, and visually filleted spawn-link Y/T corners.',
+      'Added docked Left/Right side-rail HUDs for compact horizontal phones (max-height 600px) with zero top/bottom bars, full 100dvh canvas height, scrollable turrets, STAMP/zoom footer, single-copy utility icons, and contextual selected-tower controls.',
     ],
   },
 

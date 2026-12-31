@@ -1196,6 +1196,8 @@ export interface HudSnapshot {
   isTutorial?: boolean;
   /** Live tutorial completion counters pushed to the Bootcamp overlay. */
   tutorialSummary?: TutorialRuntimeSummary | null;
+  /** True when multi-place stamp mode is active (used by compact landscape rail toggle). */
+  multiPlaceEnabled?: boolean;
 }
 
 /** Real-time cooldown (seconds) applied after manually calling a wave to prevent spam-calling bonuses. */

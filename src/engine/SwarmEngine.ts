@@ -1065,6 +1065,7 @@ export class SwarmEngine {
       this.revalidatePendingPlacement(true);
       this.render();
     }
+    this.emitHud(true);
   }
 
   toggleMultiPlace(): void {
@@ -14925,7 +14926,8 @@ export class SwarmEngine {
       ? this.computeTutorialRuntimeSummary()
       : null;
 
-    const hudSig = `${this.screen}|${this.level.id}|${this.mode}|${cashRound}|${baseHpRound}/${maxBaseHpRound}|${this.currentWaveIdx}|${this.isPrepPhase}|${this.isBarricadeSetupPhase}|${this.barricadeSetupEdgeIds.length}|${this.enemies.aliveCount}|${this.totalKills}|${bioRound}|${this.endlessStarEarnedThisRun}|${this.currentFps}|${this.speed}|${Math.floor(this.elapsedSeconds)}|${Math.ceil(this.nextWaveCountdown * 10)}|${Math.ceil(this.callWaveCooldown * 10)}|${canCallWave}|${liveBonus.bonus}|${Math.round(liveBonus.progress * 100)}|${this.autoWave}|${this.waitingBetweenWaves}|${this.activeStreams.length}|${this.audio.isMuted()}|${Math.round(this.camera.getRelativeZoom() * 100)}|${this.camera.isMovedFromDefault()}|${activeBoss ? `${activeBoss.archetype}:${activeBoss.hp}:${activeBoss.shieldHp}:${activeBoss.extraBossCount}` : ''}|${bossWarnActive ? Math.ceil(this.bossWarningTimer * 10) : 0}|${undoCount}|${tutorialSummary ? `${tutorialSummary.placedCombatCount}:${tutorialSummary.upgradedTurretCount}:${tutorialSummary.clonesPlacedCount}` : ''}`;
+    const multiPlaceActive = this.isEffectiveMultiPlace();
+    const hudSig = `${this.screen}|${this.level.id}|${this.mode}|${cashRound}|${baseHpRound}/${maxBaseHpRound}|${this.currentWaveIdx}|${this.isPrepPhase}|${this.isBarricadeSetupPhase}|${this.barricadeSetupEdgeIds.length}|${this.enemies.aliveCount}|${this.totalKills}|${bioRound}|${this.endlessStarEarnedThisRun}|${this.currentFps}|${this.speed}|${Math.floor(this.elapsedSeconds)}|${Math.ceil(this.nextWaveCountdown * 10)}|${Math.ceil(this.callWaveCooldown * 10)}|${canCallWave}|${liveBonus.bonus}|${Math.round(liveBonus.progress * 100)}|${this.autoWave}|${this.waitingBetweenWaves}|${this.activeStreams.length}|${this.audio.isMuted()}|${Math.round(this.camera.getRelativeZoom() * 100)}|${this.camera.isMovedFromDefault()}|${activeBoss ? `${activeBoss.archetype}:${activeBoss.hp}:${activeBoss.shieldHp}:${activeBoss.extraBossCount}` : ''}|${bossWarnActive ? Math.ceil(this.bossWarningTimer * 10) : 0}|${undoCount}|${tutorialSummary ? `${tutorialSummary.placedCombatCount}:${tutorialSummary.upgradedTurretCount}:${tutorialSummary.clonesPlacedCount}` : ''}|${multiPlaceActive ? 1 : 0}`;
     if (!force && hudSig === this.lastEmittedHudSignature) {
       return;
     }
@@ -14985,6 +14987,7 @@ export class SwarmEngine {
       undoLabel: this.getTopUndoLabel(),
       isTutorial: Boolean(this.level.isTutorial),
       tutorialSummary,
+      multiPlaceEnabled: multiPlaceActive,
     });
   }
 

@@ -11,6 +11,7 @@ import {
   getLevelDimensions,
 } from '../config/types';
 import {
+  circleInsidePolygon,
   circleIntersectsShape,
   distSqPointToSegment,
   getWaterZoneShorelinePolygon,
@@ -27,7 +28,7 @@ import { CompiledGraph, RouteTable } from './pathfinding';
 export const MAX_STATIC_OFFSCREEN_DPR = 2.0;
 export const ROAD_TILE_SIZE = 50;
 export const ROAD_COLLISION_HALF_WIDTH = 21;
-export const OBSTACLE_SOUTH_EXTRUDE_TALL = 12; // 0.24 * 50u
+export const OBSTACLE_SOUTH_EXTRUDE_TALL = 11; // 0.22 * 50u
 export const OBSTACLE_SOUTH_EXTRUDE_LOW = 5;
 export const ROOF_OVERHANG_NORTH_WING = 4; // 0.08 * 50u
 
@@ -251,35 +252,35 @@ function renderBridsonDebris(
     g.translate(s.x, s.y);
     g.rotate(s.angle);
     if (s.kind === 'stain') {
-      g.fillStyle = isLight ? 'rgba(42, 52, 64, 0.14)' : 'rgba(6, 10, 14, 0.24)';
-      g.globalAlpha = s.alpha;
+      g.fillStyle = isLight ? '#2a3440' : '#060a10';
+      g.globalAlpha = Math.min(0.28, Math.max(0.10, s.alpha * (isLight ? 0.58 : 0.85)));
       g.beginPath();
-      g.ellipse(0, 0, s.radius * 1.25, s.radius * 0.82, 0, 0, Math.PI * 2);
+      g.ellipse(0, 0, s.radius * 1.32, s.radius * 0.86, 0, 0, Math.PI * 2);
       g.fill();
     } else if (s.kind === 'oil') {
-      g.fillStyle = isLight ? 'rgba(28, 34, 42, 0.20)' : 'rgba(4, 6, 10, 0.34)';
-      g.globalAlpha = s.alpha;
+      g.fillStyle = isLight ? '#1c232b' : '#030508';
+      g.globalAlpha = Math.min(0.34, Math.max(0.14, s.alpha * (isLight ? 0.72 : 0.95)));
       g.beginPath();
-      g.ellipse(0, 0, s.radius * 1.15, s.radius * 0.72, 0, 0, Math.PI * 2);
+      g.ellipse(0, 0, s.radius * 1.22, s.radius * 0.76, 0, 0, Math.PI * 2);
       g.fill();
     } else if (s.kind === 'rubble') {
       g.fillStyle = t.obsSide;
       g.strokeStyle = t.obsAo;
-      g.globalAlpha = Math.min(0.68, s.alpha);
-      g.lineWidth = 0.7;
+      g.globalAlpha = Math.min(0.86, Math.max(0.42, s.alpha * 1.45));
+      g.lineWidth = 0.8;
       g.beginPath();
-      g.moveTo(-s.radius, -s.radius * 0.35);
-      g.lineTo(s.radius * 0.4, -s.radius * 0.85);
-      g.lineTo(s.radius, s.radius * 0.25);
-      g.lineTo(-s.radius * 0.25, s.radius * 0.78);
+      g.moveTo(-s.radius * 1.05, -s.radius * 0.35);
+      g.lineTo(s.radius * 0.42, -s.radius * 0.88);
+      g.lineTo(s.radius * 1.05, s.radius * 0.28);
+      g.lineTo(-s.radius * 0.25, s.radius * 0.82);
       g.closePath();
       g.fill();
       g.stroke();
     } else {
-      g.fillStyle = t.groundTick;
-      g.globalAlpha = Math.min(0.55, s.alpha);
+      g.fillStyle = isLight ? '#384654' : t.groundTick;
+      g.globalAlpha = Math.min(0.72, Math.max(0.36, s.alpha * 1.35));
       g.beginPath();
-      g.arc(0, 0, Math.max(1.2, s.radius), 0, Math.PI * 2);
+      g.arc(0, 0, Math.max(1.3, s.radius), 0, Math.PI * 2);
       g.fill();
     }
     g.restore();
@@ -753,10 +754,44 @@ function renderWaterZones(
     g.fillStyle = t.waterShallow;
     g.fill();
 
-    // 4. Clipped interior: vertical quay walls, deep channel shelf, caissons, broken foam
+    // 4. Clipped interior: subtle underwater footings, deep channel shelf, vertical quay walls, broken foam
+    g.save();
+    traceClosedPolyline(g, pts);
     g.clip();
 
-    // Deep water radial darkening + stepped deep channel shelf (unbuildable deep read vs shallow)
+    // Subtle dark submerged concrete footings along the buildable shallow zone
+    // Drawn BEFORE the deep-water veil & shelves so they sit realistically underwater (~10–18% delta)
+    g.save();
+    g.fillStyle = isLight ? 'rgba(18, 44, 66, 0.12)' : 'rgba(3, 12, 22, 0.18)';
+    g.strokeStyle = isLight ? 'rgba(12, 34, 54, 0.15)' : 'rgba(2, 8, 16, 0.22)';
+    g.lineWidth = 1;
+    const caissonStep = 50;
+    const startCx = Math.floor(bounds.minX / caissonStep) * caissonStep;
+    const startCy = Math.floor(bounds.minY / caissonStep) * caissonStep;
+    for (let gy = startCy; gy <= bounds.maxY; gy += caissonStep) {
+      for (let gx = startCx; gx <= bounds.maxX; gx += caissonStep) {
+        const px = gx + 25;
+        const py = gy + 25;
+        if (!circleInsidePolygon(px, py, 16, pts)) continue;
+        const rFoot = 9.5;
+        const chFoot = 3.2;
+        g.beginPath();
+        g.moveTo(px - rFoot + chFoot, py - rFoot);
+        g.lineTo(px + rFoot - chFoot, py - rFoot);
+        g.lineTo(px + rFoot, py - rFoot + chFoot);
+        g.lineTo(px + rFoot, py + rFoot - chFoot);
+        g.lineTo(px + rFoot - chFoot, py + rFoot);
+        g.lineTo(px - rFoot + chFoot, py + rFoot);
+        g.lineTo(px - rFoot, py + rFoot - chFoot);
+        g.lineTo(px - rFoot, py - rFoot + chFoot);
+        g.closePath();
+        g.fill();
+        g.stroke();
+      }
+    }
+    g.restore();
+
+    // Deep water radial darkening + stepped deep channel shelf (over submerged footings)
     if (typeof g.createRadialGradient === 'function') {
       const gradR = Math.max(24, Math.min(w, h) * 0.72);
       const grad = g.createRadialGradient(cx, cy, gradR * 0.10, cx, cy, gradR);
@@ -784,30 +819,6 @@ function renderWaterZones(
       g.fill();
       g.restore();
     }
-
-    // Faint submerged concrete caisson footings along the buildable shallow zone
-    g.save();
-    g.strokeStyle = isLight ? 'rgba(218, 238, 250, 0.24)' : 'rgba(138, 198, 224, 0.16)';
-    g.fillStyle = isLight ? 'rgba(204, 226, 240, 0.12)' : 'rgba(92, 148, 178, 0.08)';
-    g.lineWidth = 1;
-    const caissonStep = 50;
-    const startCx = Math.floor(bounds.minX / caissonStep) * caissonStep;
-    const startCy = Math.floor(bounds.minY / caissonStep) * caissonStep;
-    for (let gy = startCy; gy <= bounds.maxY; gy += caissonStep) {
-      for (let gx = startCx; gx <= bounds.maxX; gx += caissonStep) {
-        const px = gx + 25;
-        const py = gy + 25;
-        if (!circleIntersectsShape(px, py, 14, wz.shape)) continue;
-        g.fillRect(px - 11, py - 11, 22, 22);
-        g.strokeRect(px - 11, py - 11, 22, 22);
-        // Tiny submerged corner anchor piers
-        g.fillRect(px - 13, py - 13, 3, 3);
-        g.fillRect(px + 10, py - 13, 3, 3);
-        g.fillRect(px - 13, py + 10, 3, 3);
-        g.fillRect(px + 10, py + 10, 3, 3);
-      }
-    }
-    g.restore();
 
     // Exposed vertical concrete quay walls along North & West faces (exact evenodd SE cutout)
     if (pts.length >= 3) {
@@ -923,6 +934,8 @@ function renderWaterZones(
     g.lineWidth = 1.2;
     traceClosedPolyline(g, pts);
     g.stroke();
+    g.restore();
+
     g.restore();
   }
 }
@@ -1095,6 +1108,66 @@ function traceFilletedChain(
 }
 
 /**
+ * Traces smooth visual-only `arcTo` corner fillets between adjacent incident edges
+ * at `deg >= 3` junction nodes (e.g., smoothing left spawn-link Y/T corners like W1/W2)
+ * without altering BFS paths, edge lengths, or collision hitboxes.
+ */
+function traceJunctionCornerFillets(
+  g: CanvasRenderingContext2D,
+  graph: CompiledGraph,
+  blockedMask: Uint8Array,
+  blockedFilter: boolean | 'any',
+  tileSize = ROAD_TILE_SIZE
+): boolean {
+  let any = false;
+  const edges = graph.edges;
+  const nodes = graph.nodes;
+  for (let nIdx = 0; nIdx < nodes.length; nIdx++) {
+    const node = nodes[nIdx];
+    if (node.kind !== 'junction' || node.incidentEdges.length < 3) continue;
+    const arms: { ux: number; uy: number; len: number; angle: number; blocked: boolean }[] = [];
+    for (let k = 0; k < node.incidentEdges.length; k++) {
+      const eIdx = node.incidentEdges[k];
+      const e = edges[eIdx];
+      const forward = e.fromIdx === nIdx;
+      const ux = forward ? e.ux : -e.ux;
+      const uy = forward ? e.uy : -e.uy;
+      arms.push({
+        ux,
+        uy,
+        len: e.length,
+        angle: Math.atan2(uy, ux),
+        blocked: blockedMask[eIdx] === 1,
+      });
+    }
+    arms.sort((a, b) => a.angle - b.angle);
+    for (let k = 0; k < arms.length; k++) {
+      const a = arms[k];
+      const b = arms[(k + 1) % arms.length];
+      let interior = b.angle - a.angle;
+      if (interior < 0) interior += Math.PI * 2;
+      if (interior < 0.35 || interior > Math.PI - 0.14) continue;
+      if (blockedFilter !== 'any') {
+        const pairBlocked = a.blocked && b.blocked;
+        if (pairBlocked !== blockedFilter) continue;
+      }
+      const deflection = Math.PI - interior;
+      const { tangentDist } = computeRoadFilletRadius(deflection, a.len, b.len, tileSize);
+      const d = Math.min(tangentDist, Math.min(a.len, b.len) * 0.34, 24);
+      if (d < 4) continue;
+      const tanHalf = Math.tan(deflection * 0.5);
+      const r = tanHalf > 1e-4 ? d / tanHalf : 0;
+      if (r < 2 || typeof g.arcTo !== 'function') continue;
+      any = true;
+      g.moveTo(node.x + a.ux * d, node.y + a.uy * d);
+      g.arcTo(node.x, node.y, node.x + b.ux * d, node.y + b.uy * d, r);
+      g.lineTo(node.x + b.ux * d, node.y + b.uy * d);
+    }
+  }
+  return any;
+}
+
+/**
  * 5-pass global `arcTo` filleted road graph renderer:
  * 1) Shoulder, 2) AO + Curb, 3) Asphalt Core, 4) Tire Ruts,
  * 5) Junction-trimmed Markings, Drainage Grates & Stop-Bars.
@@ -1111,19 +1184,44 @@ function renderDetailedTracks(
   const blockedMask = routeTable.blockedEdgeMask;
   const t = resolveTerrainTokens(pal);
   const chains = buildFilletedRoadChains(graph, blockedMask, ROAD_TILE_SIZE);
+  const isLightRoad = isLightTerrainColor(t.groundBase);
 
   g.save();
   g.lineCap = 'round';
   g.lineJoin = 'round';
 
-  // Pass 1: Global road shoulder base
+  // Pass 1: Global road shoulder base + smooth junction fillets
   g.strokeStyle = t.roadShoulder;
   g.lineWidth = 45;
   g.beginPath();
   for (let i = 0; i < chains.length; i++) {
     traceFilletedChain(g, chains[i]);
   }
+  traceJunctionCornerFillets(g, graph, blockedMask, 'any', ROAD_TILE_SIZE);
   g.stroke();
+
+  // Subtle deterministic curb-edge gravel & scuff specks hugging outer road shoulders
+  g.save();
+  g.fillStyle = isLightRoad ? '#34414f' : '#090e15';
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    if (e.length < 48) continue;
+    const rng = createDeterministicRng(hashMapSeed(level.id, i * 193 + 41));
+    const count = Math.min(12, Math.floor(e.length / 26));
+    for (let k = 0; k < count; k++) {
+      const dist = 16 + rng() * Math.max(4, e.length - 32);
+      const side = rng() < 0.5 ? -1 : 1;
+      const lateral = side * (20.5 + rng() * 3.8);
+      const sx = e.ax + e.ux * dist + e.nx * lateral;
+      const sy = e.ay + e.uy * dist + e.ny * lateral;
+      const sr = 1.0 + rng() * 1.4;
+      g.globalAlpha = isLightRoad ? 0.16 + rng() * 0.14 : 0.24 + rng() * 0.18;
+      g.beginPath();
+      g.arc(sx, sy, sr, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  g.restore();
 
   // Pass 2: Recessed ambient occlusion lip + outer curb + bevel trim
   g.strokeStyle = t.roadAo;
@@ -1132,6 +1230,7 @@ function renderDetailedTracks(
   for (let i = 0; i < chains.length; i++) {
     traceFilletedChain(g, chains[i]);
   }
+  traceJunctionCornerFillets(g, graph, blockedMask, 'any', ROAD_TILE_SIZE);
   g.stroke();
 
   for (const blockedState of [false, true]) {
@@ -1141,6 +1240,9 @@ function renderDetailedTracks(
       if (chains[i].blocked !== blockedState) continue;
       any = true;
       traceFilletedChain(g, chains[i]);
+    }
+    if (traceJunctionCornerFillets(g, graph, blockedMask, blockedState, ROAD_TILE_SIZE)) {
+      any = true;
     }
     if (any) {
       g.strokeStyle = blockedState ? pal.roadOuterBlocked : t.roadCurb;
@@ -1155,10 +1257,10 @@ function renderDetailedTracks(
   for (let i = 0; i < chains.length; i++) {
     traceFilletedChain(g, chains[i]);
   }
+  traceJunctionCornerFillets(g, graph, blockedMask, 'any', ROAD_TILE_SIZE);
   g.stroke();
 
   // Pass 3: Continuous solid tarmac asphalt core (procedural aggregate pattern) + trimmed concrete seams
-  const isLightRoad = isLightTerrainColor(t.groundBase);
   const asphaltTile = getCachedAsphaltTile(t.roadAsphalt, hashMapSeed(level.id, 71), isLightRoad);
   const asphaltPattern =
     asphaltTile && typeof g.createPattern === 'function'
@@ -1172,6 +1274,9 @@ function renderDetailedTracks(
       if (chains[i].blocked !== blockedState) continue;
       any = true;
       traceFilletedChain(g, chains[i]);
+    }
+    if (traceJunctionCornerFillets(g, graph, blockedMask, blockedState, ROAD_TILE_SIZE)) {
+      any = true;
     }
     if (any) {
       g.strokeStyle = blockedState ? t.roadBlocked : (asphaltPattern ?? t.roadAsphalt);
@@ -1365,10 +1470,10 @@ function renderObstacleContactAoAndShadow(
   t: TerrainPaletteTokens,
   isTall: boolean
 ): void {
-  const dx = isTall ? 5.5 : 2.5;
-  const dy = isTall ? 6.5 : 3.0;
+  const dx = isTall ? 7.5 : 4.0;
+  const dy = isTall ? 14.5 : 7.0;
 
-  // 1. Unified SE cast shadow
+  // 1. Unified SE cast shadow clearing the extruded south wall
   g.save();
   g.translate(dx, dy);
   traceShape();
@@ -1376,8 +1481,9 @@ function renderObstacleContactAoAndShadow(
   g.fill();
   g.restore();
 
-  // 2. 3-step contact ambient occlusion rings right around footprint base
+  // 2. 3-step contact ambient occlusion rings hugging the grounded base
   g.save();
+  g.translate(0, isTall ? 5 : 2);
   g.strokeStyle = t.obsAo;
   g.lineJoin = 'round';
   const rings: readonly [number, number][] = isTall
@@ -2054,6 +2160,23 @@ function renderShippingContainer(
   g.fillRect(x + width - cSize - 1, y + height - cSize - 1, cSize, cSize);
 }
 
+export type TallObstacleArchetype = 'rock' | 'bunker' | 'container';
+
+/**
+ * Deterministic shared archetype classifier so tall cover rendering and `L4`
+ * roof overhangs always agree (e.g., boulders never receive rectangular eaves).
+ */
+export function classifyTallObstacleArchetype(obs: MapObstacleDef): TallObstacleArchetype {
+  const seed = hashMapSeed(obs.id + ':' + (obs.label ?? ''), 73);
+  if (obs.shape.kind === 'circle') {
+    return seed % 2 === 0 ? 'rock' : 'bunker';
+  }
+  const pick = seed % 3;
+  if (pick === 0) return 'rock';
+  if (pick === 1) return 'bunker';
+  return 'container';
+}
+
 /**
  * Renders Tall LOS Cover obstacles as illustrated, grounded top-down terrain:
  * jagged rock formations, reinforced concrete bunkers/pillboxes, or industrial
@@ -2066,32 +2189,25 @@ export function renderTallCoverObstacle(
 ): void {
   const seed = hashMapSeed(obs.id + ':' + (obs.label ?? ''), 73);
   const rng = createDeterministicRng(seed);
+  const archetype = classifyTallObstacleArchetype(obs);
   g.save();
 
-  if (obs.shape.kind === 'circle') {
-    if (seed % 2 === 0) {
-      renderRockFormation(g, obs, pal, rng);
-    } else {
-      renderConcreteBunker(g, obs, pal, rng);
-    }
+  if (archetype === 'rock') {
+    renderRockFormation(g, obs, pal, rng);
+  } else if (archetype === 'bunker') {
+    renderConcreteBunker(g, obs, pal, rng);
   } else {
-    const pick = seed % 3;
-    if (pick === 0) {
-      renderRockFormation(g, obs, pal, rng);
-    } else if (pick === 1) {
-      renderConcreteBunker(g, obs, pal, rng);
-    } else {
-      renderShippingContainer(g, obs, pal);
-    }
+    renderShippingContainer(g, obs, pal);
   }
 
   g.restore();
 }
 
 /**
- * Pre-bakes a sparse `L4` north roof-overhang wing (`-0.08C` = 4px) for tall obstacles
- * onto a transparent overlay canvas so ground decals and combat craters tuck naturally
- * beneath tall roofs.
+ * Pre-bakes a sparse `L4` north roof-overhang wing for rectangular bunkers &
+ * shipping containers onto a transparent overlay canvas so ground decals and
+ * combat craters tuck naturally beneath flat industrial roofs. Rocks and
+ * circular pillboxes are intentionally excluded so silhouettes stay clean.
  */
 export function renderTallObstacleRoofOverhangs(
   g: CanvasRenderingContext2D,
@@ -2099,44 +2215,29 @@ export function renderTallObstacleRoofOverhangs(
   pal: CanvasThemePalette
 ): void {
   const t = resolveTerrainTokens(pal);
-  const wing = ROOF_OVERHANG_NORTH_WING;
+  const flushWing = Math.min(2, ROOF_OVERHANG_NORTH_WING);
   g.save();
   for (let i = 0; i < obstacles.length; i++) {
     const obs = obstacles[i];
     if (obs.kind !== 'tall') continue;
-    if (obs.shape.kind === 'rect') {
-      const { x, y, width, height } = obs.shape;
-      const eaveH = Math.min(wing + 3, height * 0.35);
-      // Soft overhang shadow strip tucked along the northern edge
-      g.fillStyle = t.obsAo;
-      g.globalAlpha = 0.24;
-      g.fillRect(x + 2, y - wing - 1, width - 4, 2.5);
-      // Eave roof lip protruding -4px north
-      g.globalAlpha = 1;
-      g.fillStyle = pal.tallObsFill;
-      g.fillRect(x + 1, y - wing, width - 2, eaveH);
-      g.strokeStyle = pal.tallObsStroke;
-      g.lineWidth = 1.4;
-      g.strokeRect(x + 1, y - wing, width - 2, eaveH);
-      g.strokeStyle = t.obsRim;
-      g.lineWidth = 1.1;
-      g.beginPath();
-      g.moveTo(x + 2, y - wing + 1);
-      g.lineTo(x + width - 2, y - wing + 1);
-      g.stroke();
-    } else {
-      const { x, y, radius } = obs.shape;
-      g.fillStyle = pal.tallObsFill;
-      g.beginPath();
-      g.arc(x, y - wing * 0.75, radius * 0.88, Math.PI * 1.08, Math.PI * 1.92);
-      g.closePath();
-      g.fill();
-      g.strokeStyle = t.obsRim;
-      g.lineWidth = 1.1;
-      g.beginPath();
-      g.arc(x, y - wing * 0.75, radius * 0.84, Math.PI * 1.14, Math.PI * 1.86);
-      g.stroke();
-    }
+    if (obs.shape.kind !== 'rect') continue;
+    const archetype = classifyTallObstacleArchetype(obs);
+    if (archetype === 'rock') continue;
+
+    const { x, y, width, height } = obs.shape;
+    const eaveH = Math.min(flushWing + 2.5, height * 0.25);
+    // Flush overhang eave sitting directly on the northern roof edge
+    g.fillStyle = pal.tallObsFill;
+    g.fillRect(x + 1, y - flushWing, width - 2, eaveH);
+    g.strokeStyle = pal.tallObsStroke;
+    g.lineWidth = 1.3;
+    g.strokeRect(x + 1, y - flushWing, width - 2, eaveH);
+    g.strokeStyle = t.obsRim;
+    g.lineWidth = 1.05;
+    g.beginPath();
+    g.moveTo(x + 2, y - flushWing + 1);
+    g.lineTo(x + width - 2, y - flushWing + 1);
+    g.stroke();
   }
   g.restore();
 }
@@ -2471,8 +2572,8 @@ function renderCoreBastion(
 /**
  * Renders the dressed industrial apron backdrop surrounding the playable arena
  * (perimeter fence with inward diagonal shadows, retaining curb, utility pipes,
- * radar/crate silhouettes, apron expansion grid, and soft radial edge vignette)
- * so portrait top/bottom bands and widescreen flanks feel grounded rather than blank void.
+ * apron expansion grid, and soft radial edge vignette) so portrait top/bottom
+ * bands and widescreen flanks feel grounded with clean outer margins.
  */
 export function renderIndustrialApronBackdrop(
   ctx: CanvasRenderingContext2D,
@@ -2482,7 +2583,7 @@ export function renderIndustrialApronBackdrop(
   mapW: number,
   mapH: number,
   pal: CanvasThemePalette,
-  levelId: string
+  _levelId: string
 ): void {
   const t = resolveTerrainTokens(pal);
   const isLight = isLightTerrainColor(t.groundBase);
@@ -2572,47 +2673,9 @@ export function renderIndustrialApronBackdrop(
     ctx.fillRect(fx1 - 2, y - 2, 4, 4);
   }
 
-  // 6. Deterministic outer margin industrial silhouettes (radar pads, supply crates)
-  const rng = createDeterministicRng(hashMapSeed(levelId, 777));
-  ctx.fillStyle = isLight ? 'rgba(42, 54, 68, 0.20)' : 'rgba(8, 14, 22, 0.48)';
-  ctx.strokeStyle = isLight ? 'rgba(42, 54, 68, 0.24)' : 'rgba(138, 158, 182, 0.14)';
-  ctx.lineWidth = 1.2;
-
-  // Radar dish pads placed in top/bottom apron flanks (visible especially on portrait mobile)
-  const outerProps: { x: number; y: number; kind: 'radar' | 'crates' }[] = [
-    { x: mapW * 0.14, y: -96, kind: 'radar' },
-    { x: mapW * 0.84, y: -96, kind: 'crates' },
-    { x: mapW * 0.16, y: mapH + 96, kind: 'crates' },
-    { x: mapW * 0.82, y: mapH + 96, kind: 'radar' },
-  ];
-  for (const prop of outerProps) {
-    const jx = (rng() - 0.5) * 36;
-    const px = prop.x + jx;
-    const py = prop.y;
-    if (prop.kind === 'radar') {
-      ctx.beginPath();
-      ctx.arc(px, py, 20, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(px, py, 10, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(px - 14, py);
-      ctx.lineTo(px + 14, py);
-      ctx.moveTo(px, py - 14);
-      ctx.lineTo(px, py + 14);
-      ctx.stroke();
-    } else {
-      ctx.fillRect(px - 26, py - 11, 24, 20);
-      ctx.strokeRect(px - 26, py - 11, 24, 20);
-      ctx.fillRect(px + 4, py - 8, 22, 18);
-      ctx.strokeRect(px + 4, py - 8, 22, 18);
-    }
-  }
   ctx.restore();
 
-  // 7. Soft screen-space radial edge vignette framing viewport corners
+  // 6. Soft screen-space radial edge vignette framing viewport corners
   if (typeof ctx.createRadialGradient === 'function') {
     const rx = cssWidth * 0.5;
     const ry = cssHeight * 0.5;
