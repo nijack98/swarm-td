@@ -115,8 +115,10 @@ import {
   getTowerCollisionHitboxRadius,
 } from './hitboxes';
 import {
+  clampStaticOffscreenDpr,
   createDeterministicRng,
   hashMapSeed,
+  releaseBitmapSafely,
   renderStaticMapTerrain,
   renderTallCoverObstacle,
   traceStylizedWaterPath,
@@ -489,12 +491,17 @@ export class SwarmEngine {
   private readonly wispMuzzleBuf: TurretMuzzlePoint[] = [];
   private readonly chainVisitedBuf = new Int32Array(32);
 
-  // Offscreen static terrain cache + 1:1 viewport backdrop cache (background + grid + terrain)
+  // Offscreen static terrain cache + 1:1 viewport backdrop cache (ImageBitmap-backed with canvas fallback)
   private terrainCache: HTMLCanvasElement | null = null;
+  private terrainBitmap: ImageBitmap | null = null;
+  private terrainBitmapGen = 0;
   private terrainDirty = true;
   private lastTerrainScale = 1;
   private viewportBackdropCache: HTMLCanvasElement | null = null;
+  private viewportBackdropBitmap: ImageBitmap | null = null;
+  private backdropBitmapGen = 0;
   private lastBackdropCamKey = '';
+  private placementGridAlpha = 0;
 
   // Full-bleed 2D Camera (pan, pinch-to-zoom, wheel zoom, orientation auto-fit)
   private readonly camera = new Camera2D();
@@ -781,6 +788,7 @@ export class SwarmEngine {
     if (themeChanged) {
       this.themePalette = getThemePalette(sanitized.theme);
       clearTowerStampCache();
+      this.releaseStaticBitmaps();
       this.terrainDirty = true;
       this.lastBackdropCamKey = '';
       if (this.screen === 'title') {
@@ -4376,6 +4384,9 @@ export class SwarmEngine {
   destroy(): void {
     this.destroyed = true;
     this.stopLoop();
+    this.releaseStaticBitmaps();
+    this.terrainCache = null;
+    this.viewportBackdropCache = null;
     this.audio.setEnabled(false);
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
@@ -4397,6 +4408,7 @@ export class SwarmEngine {
   // -------------------------------------------------------------------------
 
   private loadLevelInternal(level: LevelDef, mode: GameMode, isAttract: boolean): void {
+    this.releaseStaticBitmaps();
     this.level = level;
     this.barricadeSlots = normalizeBarricadeSlots(level);
     this.tallObstacles = level.mapObstacles.filter((o) => o.blocksLOS);
@@ -10843,15 +10855,23 @@ export class SwarmEngine {
     }
   }
 
+  private releaseStaticBitmaps(): void {
+    this.terrainBitmapGen += 1;
+    this.backdropBitmapGen += 1;
+    this.terrainBitmap = releaseBitmapSafely(this.terrainBitmap);
+    this.viewportBackdropBitmap = releaseBitmapSafely(this.viewportBackdropBitmap);
+  }
+
   private rebuildTerrainCache(): void {
+    this.terrainBitmapGen += 1;
+    const gen = this.terrainBitmapGen;
+    this.terrainBitmap = releaseBitmapSafely(this.terrainBitmap);
+
     if (!this.terrainCache) {
       this.terrainCache = document.createElement('canvas');
     }
     const { width: mapW, height: mapH } = getLevelDimensions(this.level);
-    const terrainScale = Math.min(
-      2,
-      Math.max(1, quantizeDprBucket(this.dpr * this.camera.zoom))
-    );
+    const terrainScale = clampStaticOffscreenDpr(this.dpr, this.camera.zoom);
     const targetW = Math.max(1, Math.round(mapW * terrainScale));
     const targetH = Math.max(1, Math.round(mapH * terrainScale));
     const cache = this.terrainCache;
@@ -10873,83 +10893,137 @@ export class SwarmEngine {
     );
     g.restore();
 
+    if (typeof createImageBitmap === 'function') {
+      createImageBitmap(cache)
+        .then((bmp) => {
+          if (this.destroyed || gen !== this.terrainBitmapGen) {
+            releaseBitmapSafely(bmp);
+            return;
+          }
+          releaseBitmapSafely(this.terrainBitmap);
+          this.terrainBitmap = bmp;
+        })
+        .catch(() => {
+          // Keep HTMLCanvasElement fallback seamlessly on environments without bitmap support
+        });
+    }
+
     this.lastTerrainScale = terrainScale;
     this.lastBackdropCamKey = '';
     this.terrainDirty = false;
   }
 
   /**
-   * Bakes background fill + world-aligned 50u grid + static terrain into an opaque
-   * 1:1 viewport-resolution offscreen canvas. Re-baked ONLY on resize, theme switch,
-   * terrain rebuild, or camera pan/zoom change—eliminating fractional-scale multi-megapixel
-   * alpha resampling on every animation frame.
+   * Bakes opaque backdrop surround + static terrain (with idle 3px L-shaped survey ticks
+   * and border vignette — zero always-on grid lines) into a DPR <= 2.0 offscreen canvas
+   * backed by an ImageBitmap when supported.
    */
   private ensureViewportBackdropCache(
     pal: CanvasThemePalette & ResolvedCanvasThemeTokens
   ): boolean {
-    const cw = this.canvas.width;
-    const ch = this.canvas.height;
-    if (cw <= 0 || ch <= 0) return false;
+    const backdropDpr = clampStaticOffscreenDpr(this.dpr, 1);
+    const bw = Math.max(1, Math.round(this.cssWidth * backdropDpr));
+    const bh = Math.max(1, Math.round(this.cssHeight * backdropDpr));
+    if (this.canvas.width <= 0 || this.canvas.height <= 0 || bw <= 0 || bh <= 0) {
+      return false;
+    }
 
-    const desiredScale = Math.min(
-      2,
-      Math.max(1, quantizeDprBucket(this.dpr * this.camera.zoom))
-    );
+    const desiredScale = clampStaticOffscreenDpr(this.dpr, this.camera.zoom);
     if (this.terrainDirty || desiredScale !== this.lastTerrainScale) {
       this.rebuildTerrainCache();
     }
 
-    const camKey = `${cw}x${ch}|${this.dpr}|${this.settings.theme}|${this.camera.x.toFixed(2)},${this.camera.y.toFixed(2)},${this.camera.zoom.toFixed(4)}|${this.lastTerrainScale}`;
+    const camKey = `${bw}x${bh}|${backdropDpr}|${this.settings.theme}|${this.camera.x.toFixed(2)},${this.camera.y.toFixed(2)},${this.camera.zoom.toFixed(4)}|${this.lastTerrainScale}`;
     if (this.viewportBackdropCache && this.lastBackdropCamKey === camKey) {
       return true;
     }
+
+    this.backdropBitmapGen += 1;
+    const gen = this.backdropBitmapGen;
+    this.viewportBackdropBitmap = releaseBitmapSafely(this.viewportBackdropBitmap);
 
     if (!this.viewportBackdropCache) {
       this.viewportBackdropCache = document.createElement('canvas');
     }
     const bgCanvas = this.viewportBackdropCache;
-    if (bgCanvas.width !== cw) bgCanvas.width = cw;
-    if (bgCanvas.height !== ch) bgCanvas.height = ch;
+    if (bgCanvas.width !== bw) bgCanvas.width = bw;
+    if (bgCanvas.height !== bh) bgCanvas.height = bh;
     const bgCtx = bgCanvas.getContext('2d', { alpha: false });
     if (!bgCtx) return false;
 
+    const terrainSrc = this.terrainBitmap ?? this.terrainCache;
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+
     bgCtx.save();
-    bgCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    bgCtx.fillStyle = pal.background;
-    bgCtx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+    bgCtx.setTransform(backdropDpr, 0, 0, backdropDpr, 0, 0);
+    bgCtx.fillStyle = pal.terrain.groundSub;
+    bgCtx.fillRect(0, 0, Math.round(this.cssWidth), Math.round(this.cssHeight));
 
     bgCtx.translate(this.cssWidth * 0.5, this.cssHeight * 0.5);
     bgCtx.scale(this.camera.zoom, this.camera.zoom);
     bgCtx.translate(-this.camera.x, -this.camera.y);
 
-    // World-aligned 50u tactical grid baked into static backdrop
-    const vis = this.camera.getVisibleWorldBounds();
-    const gridStep = 50;
-    const startX = Math.floor(vis.minX / gridStep) * gridStep;
-    const endX = Math.ceil(vis.maxX / gridStep) * gridStep;
-    const startY = Math.floor(vis.minY / gridStep) * gridStep;
-    const endY = Math.ceil(vis.maxY / gridStep) * gridStep;
-    bgCtx.strokeStyle = pal.gridLine;
-    bgCtx.lineWidth = 1 / this.camera.zoom;
-    bgCtx.beginPath();
-    for (let gx = startX; gx <= endX; gx += gridStep) {
-      bgCtx.moveTo(gx, startY);
-      bgCtx.lineTo(gx, endY);
-    }
-    for (let gy = startY; gy <= endY; gy += gridStep) {
-      bgCtx.moveTo(startX, gy);
-      bgCtx.lineTo(endX, gy);
-    }
-    bgCtx.stroke();
-
-    if (this.terrainCache) {
-      const { width: mapW, height: mapH } = getLevelDimensions(this.level);
-      bgCtx.drawImage(this.terrainCache, 0, 0, mapW, mapH);
+    if (terrainSrc) {
+      bgCtx.drawImage(terrainSrc, 0, 0, Math.round(mapW), Math.round(mapH));
     }
     bgCtx.restore();
 
+    if (typeof createImageBitmap === 'function') {
+      createImageBitmap(bgCanvas)
+        .then((bmp) => {
+          if (this.destroyed || gen !== this.backdropBitmapGen) {
+            releaseBitmapSafely(bmp);
+            return;
+          }
+          releaseBitmapSafely(this.viewportBackdropBitmap);
+          this.viewportBackdropBitmap = bmp;
+        })
+        .catch(() => {
+          // Keep HTMLCanvasElement fallback seamlessly
+        });
+    }
+
     this.lastBackdropCamKey = camKey;
     return true;
+  }
+
+  /**
+   * Full 50u build grid fades in strictly during placement / barricade setup so the
+   * idle battlefield stays calm and legible with only 3px corner survey ticks.
+   */
+  private renderPlacementGridOverlay(
+    ctx: CanvasRenderingContext2D,
+    pal: CanvasThemePalette & ResolvedCanvasThemeTokens
+  ): void {
+    const wantsGrid = this.pendingPlacement !== null || this.isBarricadeSetupPhase;
+    const targetAlpha = wantsGrid ? 1 : 0;
+    if (this.isReducedMotion()) {
+      this.placementGridAlpha = targetAlpha;
+    } else {
+      const rate = wantsGrid ? 0.24 : 0.18;
+      this.placementGridAlpha += (targetAlpha - this.placementGridAlpha) * rate;
+      if (Math.abs(targetAlpha - this.placementGridAlpha) < 0.015) {
+        this.placementGridAlpha = targetAlpha;
+      }
+    }
+    if (this.placementGridAlpha <= 0.01) return;
+
+    const { width: mapW, height: mapH } = getLevelDimensions(this.level);
+    ctx.save();
+    ctx.globalAlpha = this.placementGridAlpha;
+    ctx.strokeStyle = pal.terrain.groundGrid;
+    ctx.lineWidth = 1 / Math.max(0.5, this.camera.zoom);
+    ctx.beginPath();
+    for (let gx = 0; gx <= mapW; gx += 50) {
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, mapH);
+    }
+    for (let gy = 0; gy <= mapH; gy += 50) {
+      ctx.moveTo(0, gy);
+      ctx.lineTo(mapW, gy);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   private render(): void {
@@ -10966,26 +11040,24 @@ export class SwarmEngine {
     }
 
     ctx.save();
-    if (hasBackdrop && this.viewportBackdropCache) {
+    // L0: Static terrain, filleted roads, grounded obstacles & vignette (integer-aligned blit)
+    const backdropSource = this.viewportBackdropBitmap ?? this.viewportBackdropCache;
+    if (hasBackdrop && backdropSource) {
+      const dstW = Math.round(this.canvas.width);
+      const dstH = Math.round(this.canvas.height);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       if (shakeX !== 0 || shakeY !== 0) {
-        ctx.fillStyle = pal.background;
-        ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        ctx.fillStyle = pal.terrain.groundSub;
+        ctx.fillRect(0, 0, dstW, dstH);
         ctx.drawImage(
-          this.viewportBackdropCache,
+          backdropSource,
           Math.round(shakeX * this.dpr),
           Math.round(shakeY * this.dpr),
-          this.viewportBackdropCache.width,
-          this.viewportBackdropCache.height
+          dstW,
+          dstH
         );
       } else {
-        ctx.drawImage(
-          this.viewportBackdropCache,
-          0,
-          0,
-          this.viewportBackdropCache.width,
-          this.viewportBackdropCache.height
-        );
+        ctx.drawImage(backdropSource, 0, 0, dstW, dstH);
       }
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.translate(this.cssWidth * 0.5 + shakeX, this.cssHeight * 0.5 + shakeY);
@@ -10993,18 +11065,19 @@ export class SwarmEngine {
       ctx.translate(-this.camera.x, -this.camera.y);
     } else {
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      ctx.fillStyle = pal.background;
-      ctx.fillRect(0, 0, this.cssWidth, this.cssHeight);
+      ctx.fillStyle = pal.terrain.groundSub;
+      ctx.fillRect(0, 0, Math.round(this.cssWidth), Math.round(this.cssHeight));
       ctx.translate(this.cssWidth * 0.5 + shakeX, this.cssHeight * 0.5 + shakeY);
       ctx.scale(this.camera.zoom, this.camera.zoom);
       ctx.translate(-this.camera.x, -this.camera.y);
-      if (this.terrainCache) {
+      const terrainSrc = this.terrainBitmap ?? this.terrainCache;
+      if (terrainSrc) {
         const { width: mapW, height: mapH } = getLevelDimensions(this.level);
-        ctx.drawImage(this.terrainCache, 0, 0, mapW, mapH);
+        ctx.drawImage(terrainSrc, 0, 0, Math.round(mapW), Math.round(mapH));
       }
     }
 
-    // 1b. Subtle animated surface ripples / shimmer over open water (2-bucket batched stroke)
+    // L1: Water shimmer, placement-only 50u grid fade & water placement shoreline highlight
     if (this.waterShimmerPoints.length > 0) {
       const t = this.visualTime * 1.45;
       ctx.save();
@@ -11037,7 +11110,8 @@ export class SwarmEngine {
       ctx.restore();
     }
 
-    // 2. Highlight water shorelines softly when placing a Water tower
+    this.renderPlacementGridOverlay(ctx, pal);
+
     if (this.pendingPlacement) {
       const pDef = TOWER_BY_ID[this.pendingPlacement.towerId];
       if (pDef && pDef.placementType === 'water') {
@@ -11056,74 +11130,57 @@ export class SwarmEngine {
       }
     }
 
-    // 2b. Subtle theme-aware Danger Heat ground wash on active kill-zone segments
+    // L2: Subtle Danger Heat ground wash & animated directional route chevrons
     this.renderDangerHeatOverlay(ctx);
-
-    // 3. Animated directional chevrons along open BFS routes
     this.renderOpenRouteChevrons(ctx);
 
-    // 3b. Active 2.5D Spike/Slime lane hazards, Radar auras, Spotlight vision cones, specialization Hazard Zones & Stream Ground Decals
+    // L3: Ground decals strictly BELOW towers & enemies (napalm, blight_pool, caustic_mist, hazard zones, lane traps)
     this.renderLaneHazardsAndAuras(ctx);
     this.renderHazardZones(ctx);
     this.renderStreamDecals(ctx);
 
-    // 4. Range & LOS dead-zone overlay for inspected tower OR pending ghost (under towers so footprints stay crisp)
+    // L4: Range/LOS overlays, open barricade sockets & setup highlights
     this.renderRangeAndLosOverlays(ctx);
+    this.renderBarricadeSlots(ctx);
+    if (this.isBarricadeSetupPhase) {
+      this.renderBarricadeSetupOverlay(ctx);
+    }
+    this.renderTutorialCanvasHighlights(ctx);
 
-    // 4b. World-space snaking fluid/spray streams rendered strictly UNDER Tall LOS blocks, enemies, and HP bars
+    // L5: Placed Barricades & Combat Turret bodies (muzzle flashes promoted to L8)
+    this.renderPlacedTowers(ctx);
+
+    // L6: Batched 2.5D Swarm Enemy bodies (always above ground decals)
+    this.renderEnemiesBatched(ctx);
+
+    // L8: Airborne shots, projectiles, beams, rockets, muzzle flashes & fire/acid/cryo streams
+    // strictly ABOVE terrain, decals, props, enemies, and turrets
     const hasActiveStreams = this.streams.activeCount > 0;
     const hasFlameParticles =
       this.particles.activeCount > 0 &&
       this.particles.countActiveByKind(PARTICLE_FLAME) > 0;
+    this.renderTowerMuzzleFlashes(ctx);
     if (hasActiveStreams) {
       this.renderSnakingStreams(ctx);
     }
     if (hasFlameParticles) {
       this.renderFlameParticles(ctx);
     }
-
-    // 4c. Tall LOS Obstacles are ALREADY baked into viewportBackdropCache; only re-mask them
-    // on frames where an active stream or flame particle could overlap a wall.
-    if ((hasActiveStreams || hasFlameParticles) && this.tallObstacles.length > 0) {
-      for (const obs of this.tallObstacles) {
-        this.renderTallObstacle(ctx, obs);
-      }
-    }
-
-    // 5. Fixed # Barricade Slots (open sockets) & All Placed Towers
-    this.renderBarricadeSlots(ctx);
-    if (this.isBarricadeSetupPhase) {
-      this.renderBarricadeSetupOverlay(ctx);
-    }
-    this.renderTutorialCanvasHighlights(ctx);
-    this.renderPlacedTowers(ctx);
-
-    // 6. Batched 2.5D Swarm Enemy bodies (always crisp above ground hazard zones & Pyro flames)
-    this.renderEnemiesBatched(ctx);
-
-    // 7. Projectiles, spinning Ripper blades, Railgun/Helios beams, Cryo/EMP rings, Mortar shells
     this.renderProjectiles(ctx);
-
-    // 8. Non-flame Pooled Particles (impacts, casings, steam wisps, explosion rings)
     if (this.particles.activeCount > 0) {
       this.renderParticles(ctx);
     }
 
-    // 8b. Enemy overhead HP/Armor/Bio-Shield bars & Floating Cash/Combo Pops — strictly above all blades/projectiles/VFX!
+    // L9: Enemy overhead HP/Armor/Bio-Shield bars & Floating Cash/Combo Pops strictly ON TOP
     this.renderEnemyOverheadBars(ctx);
     if (this.settings.floatingLabels) {
       this.renderFloatingTexts(ctx);
     }
-
-    // 9. Ghost Tower & exact footprint outline in PENDING_PLACEMENT / tray-drag
     this.renderPendingPlacementGhost(ctx);
-
-    // 9b. Alpha / Dev Tools: DEBUG_HITBOXES wireframe audit overlay (collision core vs sprite bounds)
     if (this.settings.debugHitboxes) {
       this.renderDebugHitboxesOverlay(ctx);
     }
 
-    // 10. Peripheral damage flash
     if (this.baseHitFlash > 0) {
       const { width: mapW, height: mapH } = getLevelDimensions(this.level);
       ctx.strokeStyle = `rgba(239, 68, 68, ${this.baseHitFlash * 1.1})`;
@@ -11510,30 +11567,6 @@ export class SwarmEngine {
         lod,
         dprBucket
       );
-      // Shooting muzzle flashes drawn at exact physical barrel/tube/VLS/lens tips
-      const activePathId = getActivePathId(displayRanks);
-      const isContinuousFlameCone =
-        def?.archetype === 'flamethrower' && activePathId !== 'B';
-      if (
-        flashAmt > 0 &&
-        def &&
-        def.archetype !== 'radar' &&
-        !isContinuousFlameCone
-      ) {
-        drawMultiBarrelMuzzleFlashes(
-          ctx,
-          st.towerId,
-          st.x,
-          st.y,
-          st.angle,
-          activePathId,
-          displayRanks.uniquePerk,
-          flashAmt,
-          st.activeMuzzleMask ?? 0xffff,
-          this.effectSet.muzzleFlash.glowColor,
-          this.effectSet.muzzleFlash.coreColor
-        );
-      }
       if (showAllFootprints || isSelected) {
         ctx.save();
         ctx.strokeStyle = isSelected ? pal.selectionRing : pal.footprintRing;
@@ -11543,6 +11576,45 @@ export class SwarmEngine {
         ctx.stroke();
         ctx.restore();
       }
+    }
+  }
+
+  /**
+   * L8: Renders active multi-barrel muzzle flashes strictly ABOVE terrain, props,
+   * placed towers, and enemy bodies, and strictly BELOW L9 enemy HP bars.
+   */
+  private renderTowerMuzzleFlashes(ctx: CanvasRenderingContext2D): void {
+    for (const st of this.placedTowers) {
+      if (st.barricadeSlotId !== null) continue;
+      const flashAmt =
+        st.recoil > 0.35 ? Math.min(1, (st.recoil - 0.35) / 0.65) : 0;
+      if (flashAmt <= 0) continue;
+      const def = TOWER_BY_ID[st.towerId];
+      if (!def || def.archetype === 'radar') continue;
+      const normRanks = normalizeTrackRanks(st.trackRanks);
+      const activePreviewTrack =
+        st.instanceId === this.inspectedTowerId ? this.previewUpgradeTrack : null;
+      const displayRanks = activePreviewTrack
+        ? getPreviewTrackRanks(normRanks, activePreviewTrack)
+        : normRanks;
+      const activePathId = getActivePathId(displayRanks);
+      const isContinuousFlameCone =
+        def.archetype === 'flamethrower' && activePathId !== 'B';
+      if (isContinuousFlameCone) continue;
+
+      drawMultiBarrelMuzzleFlashes(
+        ctx,
+        st.towerId,
+        st.x,
+        st.y,
+        st.angle,
+        activePathId,
+        displayRanks.uniquePerk,
+        flashAmt,
+        st.activeMuzzleMask ?? 0xffff,
+        this.effectSet.muzzleFlash.glowColor,
+        this.effectSet.muzzleFlash.coreColor
+      );
     }
   }
 

@@ -13,7 +13,22 @@
 :root,
 [data-theme="tactical-dark"] {
   --sf-bg: #0b1016;
-  --sf-canvas-bg: #0e151d;
+  --sf-canvas-bg: #1b222b;
+  --sf-ground-base: #1b222b;
+  --sf-ground-sub: #151b22;
+  --sf-ground-tick: rgba(168, 184, 204, 0.22);
+  --sf-ground-grid: rgba(168, 184, 204, 0.14);
+  --sf-ground-vignette: rgba(8, 12, 18, 0.42);
+  --sf-road-shoulder: #222b36;
+  --sf-road-ao: rgba(4, 8, 14, 0.44);
+  --sf-road-curb: #3a4654;
+  --sf-road-asphalt: #27313d;
+  --sf-road-rut: rgba(10, 14, 20, 0.34);
+  --sf-road-marking: rgba(196, 209, 224, 0.24);
+  --sf-road-blocked: #2a181e;
+  --sf-obs-ao: #060a10;
+  --sf-obs-shadow: rgba(4, 8, 14, 0.50);
+  --sf-obs-rim: rgba(220, 232, 245, 0.36);
   --sf-surface: #101822;
   --sf-surface-2: #131d29;
   --sf-surface-3: #182330;
@@ -62,7 +77,22 @@
 
 [data-theme="daylight"] {
   --sf-bg: #e7eef5;
-  --sf-canvas-bg: #dfe7ef;
+  --sf-canvas-bg: #adb7c2;
+  --sf-ground-base: #adb7c2;
+  --sf-ground-sub: #9ca7b2;
+  --sf-ground-tick: rgba(34, 46, 62, 0.24);
+  --sf-ground-grid: rgba(34, 46, 62, 0.16);
+  --sf-ground-vignette: rgba(52, 64, 78, 0.28);
+  --sf-road-shoulder: #949da6;
+  --sf-road-ao: rgba(24, 34, 46, 0.26);
+  --sf-road-curb: #a1aab4;
+  --sf-road-asphalt: #7a838e;
+  --sf-road-rut: rgba(36, 44, 54, 0.20);
+  --sf-road-marking: rgba(232, 238, 244, 0.52);
+  --sf-road-blocked: #9f7979;
+  --sf-obs-ao: #1e2936;
+  --sf-obs-shadow: rgba(18, 28, 42, 0.32);
+  --sf-obs-rim: rgba(244, 248, 252, 0.62);
   --sf-surface: #ffffff;
   --sf-surface-2: #f4f7fb;
   --sf-surface-3: #e8eff7;
@@ -111,7 +141,22 @@
 
 [data-theme="amber-crt"] {
   --sf-bg: #0f0b05;
-  --sf-canvas-bg: #141008;
+  --sf-canvas-bg: #221b11;
+  --sf-ground-base: #221b11;
+  --sf-ground-sub: #1a140c;
+  --sf-ground-tick: rgba(232, 198, 128, 0.22);
+  --sf-ground-grid: rgba(232, 198, 128, 0.14);
+  --sf-ground-vignette: rgba(10, 7, 2, 0.46);
+  --sf-road-shoulder: #2c2316;
+  --sf-road-ao: rgba(8, 5, 2, 0.46);
+  --sf-road-curb: #4a3a24;
+  --sf-road-asphalt: #332819;
+  --sf-road-rut: rgba(12, 8, 3, 0.36);
+  --sf-road-marking: rgba(245, 206, 118, 0.28);
+  --sf-road-blocked: #361d17;
+  --sf-obs-ao: #090602;
+  --sf-obs-shadow: rgba(8, 5, 2, 0.50);
+  --sf-obs-rim: rgba(248, 224, 152, 0.32);
   --sf-surface: #191208;
   --sf-surface-2: #21180b;
   --sf-surface-3: #2a1e0e;
@@ -160,7 +205,22 @@
 
 [data-theme="arctic-slate"] {
   --sf-bg: #0c1522;
-  --sf-canvas-bg: #101b29;
+  --sf-canvas-bg: #192535;
+  --sf-ground-base: #192535;
+  --sf-ground-sub: #131c29;
+  --sf-ground-tick: rgba(186, 220, 248, 0.22);
+  --sf-ground-grid: rgba(186, 220, 248, 0.14);
+  --sf-ground-vignette: rgba(4, 10, 18, 0.44);
+  --sf-road-shoulder: #223144;
+  --sf-road-ao: rgba(4, 10, 18, 0.42);
+  --sf-road-curb: #3d526b;
+  --sf-road-asphalt: #293a50;
+  --sf-road-rut: rgba(10, 18, 28, 0.34);
+  --sf-road-marking: rgba(196, 226, 248, 0.26);
+  --sf-road-blocked: #31202c;
+  --sf-obs-ao: #060d18;
+  --sf-obs-shadow: rgba(4, 10, 18, 0.48);
+  --sf-obs-rim: rgba(220, 240, 255, 0.38);
   --sf-surface: #132132;
   --sf-surface-2: #18293d;
   --sf-surface-3: #1f334a;
@@ -209,7 +269,22 @@
 
 [data-theme="night-ops"] {
   --sf-bg: #020403;
-  --sf-canvas-bg: #050907;
+  --sf-canvas-bg: #101b14;
+  --sf-ground-base: #101b14;
+  --sf-ground-sub: #0b130e;
+  --sf-ground-tick: rgba(134, 214, 162, 0.22);
+  --sf-ground-grid: rgba(134, 214, 162, 0.14);
+  --sf-ground-vignette: rgba(2, 8, 5, 0.48);
+  --sf-road-shoulder: #15231b;
+  --sf-road-ao: rgba(2, 8, 5, 0.48);
+  --sf-road-curb: #284031;
+  --sf-road-asphalt: #1a2b21;
+  --sf-road-rut: rgba(5, 12, 8, 0.38);
+  --sf-road-marking: rgba(134, 224, 166, 0.24);
+  --sf-road-blocked: #2a1418;
+  --sf-obs-ao: #020704;
+  --sf-obs-shadow: rgba(2, 8, 5, 0.52);
+  --sf-obs-rim: rgba(154, 232, 180, 0.34);
   --sf-surface: #09100c;
   --sf-surface-2: #0e1812;
   --sf-surface-3: #132219;
@@ -597,6 +672,105 @@
   --sf-diagram-track: #24242b;
   --sf-dial-track: #202026;
   --sf-dial-tick: #726842;
+}
+
+/* Phase 1 perceptual OKLCH 15-token terrain palette overrides (with sRGB fallbacks above) */
+@supports (color: oklch(0.5 0.01 240)) {
+  :root,
+  [data-theme="tactical-dark"] {
+    --sf-canvas-bg: oklch(0.24 0.016 242);
+    --sf-ground-base: oklch(0.24 0.016 242);
+    --sf-ground-sub: oklch(0.20 0.014 242);
+    --sf-ground-tick: oklch(0.76 0.020 242 / 0.22);
+    --sf-ground-grid: oklch(0.76 0.020 242 / 0.14);
+    --sf-ground-vignette: oklch(0.10 0.012 245 / 0.42);
+    --sf-road-shoulder: oklch(0.27 0.016 242);
+    --sf-road-ao: oklch(0.08 0.010 245 / 0.44);
+    --sf-road-curb: oklch(0.38 0.018 242);
+    --sf-road-asphalt: oklch(0.30 0.018 242);
+    --sf-road-rut: oklch(0.16 0.012 242 / 0.34);
+    --sf-road-marking: oklch(0.84 0.016 242 / 0.24);
+    --sf-road-blocked: oklch(0.25 0.028 18);
+    --sf-obs-ao: oklch(0.08 0.010 245);
+    --sf-obs-shadow: oklch(0.08 0.010 245 / 0.50);
+    --sf-obs-rim: oklch(0.92 0.016 242 / 0.36);
+  }
+
+  [data-theme="daylight"] {
+    --sf-canvas-bg: oklch(0.76 0.014 235);
+    --sf-ground-base: oklch(0.76 0.014 235);
+    --sf-ground-sub: oklch(0.71 0.014 235);
+    --sf-ground-tick: oklch(0.30 0.020 245 / 0.24);
+    --sf-ground-grid: oklch(0.30 0.020 245 / 0.16);
+    --sf-ground-vignette: oklch(0.42 0.018 240 / 0.28);
+    --sf-road-shoulder: oklch(0.68 0.015 230);
+    --sf-road-ao: oklch(0.24 0.018 245 / 0.26);
+    --sf-road-curb: oklch(0.72 0.010 238);
+    --sf-road-asphalt: oklch(0.60 0.012 242);
+    --sf-road-rut: oklch(0.34 0.014 242 / 0.20);
+    --sf-road-marking: oklch(0.94 0.008 235 / 0.52);
+    --sf-road-blocked: oklch(0.60 0.032 20);
+    --sf-obs-ao: oklch(0.26 0.018 248);
+    --sf-obs-shadow: oklch(0.22 0.020 250 / 0.32);
+    --sf-obs-rim: oklch(0.97 0.008 235 / 0.62);
+  }
+
+  [data-theme="amber-crt"] {
+    --sf-canvas-bg: oklch(0.22 0.020 75);
+    --sf-ground-base: oklch(0.22 0.020 75);
+    --sf-ground-sub: oklch(0.18 0.018 75);
+    --sf-ground-tick: oklch(0.80 0.028 80 / 0.22);
+    --sf-ground-grid: oklch(0.80 0.028 80 / 0.14);
+    --sf-ground-vignette: oklch(0.10 0.014 72 / 0.46);
+    --sf-road-shoulder: oklch(0.26 0.022 75);
+    --sf-road-ao: oklch(0.08 0.012 72 / 0.46);
+    --sf-road-curb: oklch(0.36 0.026 75);
+    --sf-road-asphalt: oklch(0.29 0.026 75);
+    --sf-road-rut: oklch(0.16 0.016 74 / 0.36);
+    --sf-road-marking: oklch(0.84 0.030 82 / 0.28);
+    --sf-road-blocked: oklch(0.26 0.030 32);
+    --sf-obs-ao: oklch(0.08 0.012 72);
+    --sf-obs-shadow: oklch(0.08 0.012 72 / 0.50);
+    --sf-obs-rim: oklch(0.91 0.028 84 / 0.32);
+  }
+
+  [data-theme="arctic-slate"] {
+    --sf-canvas-bg: oklch(0.25 0.020 248);
+    --sf-ground-base: oklch(0.25 0.020 248);
+    --sf-ground-sub: oklch(0.21 0.018 248);
+    --sf-ground-tick: oklch(0.86 0.024 235 / 0.22);
+    --sf-ground-grid: oklch(0.86 0.024 235 / 0.14);
+    --sf-ground-vignette: oklch(0.10 0.014 250 / 0.44);
+    --sf-road-shoulder: oklch(0.29 0.022 246);
+    --sf-road-ao: oklch(0.08 0.014 250 / 0.42);
+    --sf-road-curb: oklch(0.41 0.024 244);
+    --sf-road-asphalt: oklch(0.33 0.024 246);
+    --sf-road-rut: oklch(0.18 0.016 248 / 0.34);
+    --sf-road-marking: oklch(0.89 0.020 232 / 0.26);
+    --sf-road-blocked: oklch(0.27 0.028 335);
+    --sf-obs-ao: oklch(0.08 0.014 250);
+    --sf-obs-shadow: oklch(0.08 0.014 250 / 0.48);
+    --sf-obs-rim: oklch(0.94 0.018 232 / 0.38);
+  }
+
+  [data-theme="night-ops"] {
+    --sf-canvas-bg: oklch(0.19 0.018 155);
+    --sf-ground-base: oklch(0.19 0.018 155);
+    --sf-ground-sub: oklch(0.15 0.016 155);
+    --sf-ground-tick: oklch(0.80 0.028 155 / 0.22);
+    --sf-ground-grid: oklch(0.80 0.028 155 / 0.14);
+    --sf-ground-vignette: oklch(0.07 0.012 155 / 0.48);
+    --sf-road-shoulder: oklch(0.22 0.020 155);
+    --sf-road-ao: oklch(0.06 0.010 155 / 0.48);
+    --sf-road-curb: oklch(0.32 0.024 155);
+    --sf-road-asphalt: oklch(0.25 0.022 155);
+    --sf-road-rut: oklch(0.13 0.014 155 / 0.38);
+    --sf-road-marking: oklch(0.82 0.028 155 / 0.24);
+    --sf-road-blocked: oklch(0.23 0.028 18);
+    --sf-obs-ao: oklch(0.06 0.010 155);
+    --sf-obs-shadow: oklch(0.06 0.010 155 / 0.52);
+    --sf-obs-rim: oklch(0.88 0.024 155 / 0.34);
+  }
 }
 
 /* Changelog keyword highlight & roadmap status tokens (always true readable red & blue across all 12 themes) */

@@ -32,7 +32,8 @@ export type PcKeybindActionId =
   | 'call_wave'
   | 'mute'
   | 'manual'
-  | 'reset_view';
+  | 'reset_view'
+  | 'reaim_tower';
 
 export interface PcKeybindSpec {
   code?: string;
@@ -127,6 +128,13 @@ export const PC_KEYBIND_DEFS: readonly PcKeybindDef[] = [
     label: 'Reset Camera View',
     description: 'Recenters the battlefield camera and zoom level.',
     defaultSpec: { code: 'KeyR', key: 'r' },
+  },
+  {
+    id: 'reaim_tower',
+    group: 'tactical',
+    label: 'Re-Aim Target Zone / Cone',
+    description: 'Enters free target-reticle mode for an inspected aimed turret or beacon.',
+    defaultSpec: { code: 'KeyT', key: 't' },
   },
   // Loadout Slots 1–8
   {
@@ -268,6 +276,13 @@ export const MOBILE_CONTROL_BINDINGS: readonly MobileControlBindingDef[] = [
     actionTitle: 'Compact Upgrade Sheet',
     description:
       'Tap any placed turret or barricade to inspect upgrades, switch target priority, or sell.',
+  },
+  {
+    id: 'touch_reaim',
+    gestureLabel: 'Tap Re-Aim',
+    actionTitle: 'Free Re-Aim (Zone / Cone)',
+    description:
+      'Tap Re-Aim on an aimed turret or beacon, then tap or drag the map to reposition for free.',
   },
 ] as const;
 
@@ -578,6 +593,13 @@ export function buildPcControlBindings(
       actionTitle: 'Undo Last 2 Actions (100% Refund)',
       description:
         'Reverts your last 2 reversible single-click placements, clones, or upgrades with a full cash refund (PC only).',
+    },
+    {
+      id: 'reaim_tower',
+      keysLabel: formatKeybindLabel(keybinds.reaim_tower),
+      actionTitle: 'Free Re-Aim (Zone / Cone)',
+      description:
+        'While inspecting an aimed turret or beacon, enter target-reticle mode for free.',
     },
     {
       id: 'tactical_shortcuts',

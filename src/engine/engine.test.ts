@@ -2944,14 +2944,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.5-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.5-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.6-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.6-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 92);
+  assert.equal(CHANGELOG.length, 93);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.6-alpha',
       'v0.18.5-alpha',
       'v0.18.4-alpha',
       'v0.18.3-alpha',
@@ -6485,8 +6486,8 @@ test('v0.11.10-alpha Seen Notifications Overhaul: Fresh-Start Launch Notificatio
 });
 
 test('v0.11.12-alpha Device-Specific Controls & Rebindable PC Keybinds', () => {
-  // 1. Default keybinds cover all 18 actions with zero duplicate defaults
-  assert.equal(PC_KEYBIND_DEFS.length, 18);
+  // 1. Default keybinds cover all 19 actions with zero duplicate defaults
+  assert.equal(PC_KEYBIND_DEFS.length, 19);
   for (const def of PC_KEYBIND_DEFS) {
     assert.equal(findKeybindConflict(DEFAULT_PC_KEYBINDS, def.id, DEFAULT_PC_KEYBINDS[def.id]), null);
   }
@@ -13148,8 +13149,8 @@ test('v0.18.4-alpha: Pooled snaking streams, short-lived decals, layer z-order, 
   const idxTowers = engineSrc.indexOf('this.renderPlacedTowers(ctx);');
   const idxEnemies = engineSrc.indexOf('this.renderEnemiesBatched(ctx);');
   const idxBars = engineSrc.indexOf('this.renderEnemyOverheadBars(ctx);');
-  assert.ok(idxDecals > 0 && idxDecals < idxStreams, 'Ground decals must render before streams');
-  assert.ok(idxStreams < idxTowers && idxTowers < idxEnemies && idxEnemies < idxBars, 'Streams/decals must stay strictly below towers, enemies, and HP bars');
+  assert.ok(idxDecals > 0 && idxDecals < idxTowers && idxTowers < idxEnemies, 'Ground decals must stay strictly below towers and enemies');
+  assert.ok(idxEnemies < idxStreams && idxStreams < idxBars, 'Airborne L8 streams must render strictly above enemies/towers and below L9 HP bars');
 
   const streamSrc = fs.readFileSync(path.join(root, 'src/engine/streamVfx.ts'), 'utf8');
   assert.equal(/\.shadowBlur\s*=\s*[1-9]/.test(streamSrc), false, 'streamVfx.ts must not use shadowBlur');
@@ -13366,11 +13367,159 @@ test('v0.18.5-alpha: Shortest-arc rotation, overshoot clamping, sticky targeting
   assert.equal(rulesSrc.includes('fictional in-game credits'), true);
   assert.equal(rulesSrc.includes('zero real-money checkout'), true);
 
-  const roadmapVal = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, 'v0.18.5-alpha');
+  const roadmapVal = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
   assert.equal(roadmapVal.valid, true, `Roadmap validation failed: ${roadmapVal.errors.join('; ')}`);
 
   const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
   assert.equal(sf1.startsWith('SF1:'), true);
   assert.equal(progMod.importSaveCode(sf1).ok, true);
 });
+
+// =============================================================================
+// v0.18.6-alpha — MAP PHASE 1, STRICT L0-L9 LAYERS, FREE RE-AIM & CONTROLS
+// =============================================================================
+test('v0.18.6-alpha: 15-token OKLCH terrain palette, DPR/ImageBitmap cleanup, arcTo fillet bounds, L0-L9 z-order, Re-Aim (T) & device controls', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(process.cwd());
+
+  const themesMod = await import('../config/themes');
+  const mapMod = await import('./mapRenderer');
+  const levelsMod = await import('../config/levels');
+  const pfMod = await import('./pathfinding');
+  const hotkeysMod = await import('../config/hotkeys');
+  const towersMod = await import('../config/towers');
+  const roadmapMod = await import('../data/roadmap');
+  const progMod = await import('./progression');
+
+  // 1. 15-token OKLCH terrain palette & Daylight dark-road polarity across 5 Phase-1 themes
+  const cssSrc = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  assert.equal(themesMod.TERRAIN_TOKEN_KEYS.length, 15);
+  assert.equal(cssSrc.includes('@supports (color: oklch('), true, 'index.css must include @supports OKLCH block');
+
+  const phase1Ids = ['tactical-dark', 'daylight', 'amber-crt', 'arctic-slate', 'night-ops'] as const;
+  for (const tid of phase1Ids) {
+    const spec = themesMod.PHASE1_TERRAIN_OKLCH_SPECS[tid];
+    assert.ok(spec, `Missing OKLCH spec for ${tid}`);
+    assert.ok(spec.groundC <= 0.035 && spec.roadC <= 0.035, `${tid} terrain chroma must stay low`);
+    if (tid === 'daylight') {
+      assert.ok(Math.abs(spec.groundL - 0.76) <= 0.02, `Daylight ground L should be ~0.76, got ${spec.groundL}`);
+      assert.ok(Math.abs(spec.roadL - 0.60) <= 0.02, `Daylight road L should be ~0.60, got ${spec.roadL}`);
+      assert.ok(spec.roadL < spec.groundL, 'Daylight road must be darker than sunlit ground');
+      assert.ok(Math.abs(spec.shadowAlpha - 0.32) <= 0.03, 'Daylight SE shadow alpha must be ~0.32');
+    } else {
+      assert.ok(spec.groundL >= 0.17, `${tid} dark ground must be lifted out of black crush`);
+      assert.ok(spec.shadowAlpha >= 0.46 && spec.shadowAlpha <= 0.54, `${tid} SE shadow alpha must be ~0.48-0.52`);
+    }
+    for (const token of themesMod.TERRAIN_TOKEN_KEYS) {
+      assert.equal(cssSrc.includes(`${token}:`), true, `Missing CSS token ${token}`);
+    }
+    const okMatch = cssSrc.match(
+      new RegExp(`@supports[\\s\\S]*?\\[data-theme="${tid}"\\]\\s*\\{([^}]+)\\}`)
+    );
+    assert.ok(okMatch, `Missing OKLCH @supports override for ${tid}`);
+    for (const token of themesMod.TERRAIN_TOKEN_KEYS) {
+      assert.equal(
+        okMatch[1].includes(`${token}: oklch(`),
+        true,
+        `${tid} @supports block missing oklch() for ${token}`
+      );
+    }
+    const resolved = themesMod.resolveLiveCanvasThemePalette(tid);
+    assert.equal(resolved.terrain.groundBase, spec.fallback.groundBase);
+    assert.equal(resolved.terrain.roadAsphalt, spec.fallback.roadAsphalt);
+  }
+
+  // 2. Static offscreen DPR <= 2.0 clamp & ImageBitmap .close() cleanup
+  assert.equal(mapMod.MAX_STATIC_OFFSCREEN_DPR, 2.0);
+  assert.equal(mapMod.clampStaticOffscreenDpr(3, 2), 2.0);
+  assert.equal(mapMod.clampStaticOffscreenDpr(2.5, 1.5), 2.0);
+  assert.equal(mapMod.clampStaticOffscreenDpr(1, 0.5), 1.0);
+  let closeCalls = 0;
+  const mockBitmap = { close: () => { closeCalls += 1; } };
+  assert.equal(mapMod.releaseBitmapSafely(mockBitmap), null);
+  assert.equal(closeCalls, 1, 'releaseBitmapSafely must invoke .close() exactly once');
+  assert.equal(mapMod.releaseBitmapSafely(null), null);
+
+  // 3. arcTo road fillet radius targets & clamping (zero hitbox encroachment) across all 10 campaign maps
+  const f90 = mapMod.computeRoadFilletRadius(Math.PI * 0.5, 120, 120, 50);
+  assert.ok(Math.abs(f90.radius - 22.5) < 0.01, `Expected 90° Rc = 22.5 (0.45C), got ${f90.radius}`);
+  const f135 = mapMod.computeRoadFilletRadius(Math.PI * 0.25, 200, 200, 50);
+  assert.ok(Math.abs(f135.radius - 37.5) < 0.01, `Expected 135°/45° Rc = 37.5 (0.75C), got ${f135.radius}`);
+  const fShort = mapMod.computeRoadFilletRadius(Math.PI * 0.5, 24, 100, 50);
+  assert.ok(fShort.tangentDist <= 24 * 0.45 + 1e-6, 'Short edges must clamp fillet tangent strictly <= 0.45 * minLen');
+
+  for (const level of levelsMod.LEVEL_DEFS) {
+    const graph = pfMod.compileLevelGraph(level);
+    const chains = mapMod.buildFilletedRoadChains(graph, undefined, 50);
+    assert.ok(chains.length > 0, `${level.id} must produce filleted road chains`);
+    for (const c of chains) {
+      for (const r of c.radii) {
+        assert.ok(Number.isFinite(r) && r >= 0, `${level.id} has non-finite fillet radius ${r}`);
+      }
+    }
+  }
+
+  // 4. Strict L0-L9 draw order, { alpha: false }, integer blits, bitmap teardown & zero shadowBlur
+  const engineSrc = fs.readFileSync(path.join(root, 'src/engine/SwarmEngine.ts'), 'utf8');
+  const mapSrc = fs.readFileSync(path.join(root, 'src/engine/mapRenderer.ts'), 'utf8');
+  assert.equal(engineSrc.includes("getContext('2d', { alpha: false })"), true);
+  assert.equal(engineSrc.includes('this.releaseStaticBitmaps();'), true);
+  assert.equal(engineSrc.includes('clampStaticOffscreenDpr('), true);
+  assert.equal(/\.shadowBlur\s*=\s*[1-9]/.test(mapSrc), false, 'mapRenderer.ts must not use shadowBlur');
+  assert.equal(/\.shadowBlur\s*=\s*[1-9]/.test(engineSrc), false, 'SwarmEngine.ts must not use shadowBlur');
+
+  const idxDecals = engineSrc.indexOf('this.renderStreamDecals(ctx);');
+  const idxHazards = engineSrc.indexOf('this.renderHazardZones(ctx);');
+  const idxTowers = engineSrc.indexOf('this.renderPlacedTowers(ctx);');
+  const idxEnemies = engineSrc.indexOf('this.renderEnemiesBatched(ctx);');
+  const idxFlashes = engineSrc.indexOf('this.renderTowerMuzzleFlashes(ctx);');
+  const idxStreams = engineSrc.indexOf('this.renderSnakingStreams(ctx);');
+  const idxProj = engineSrc.indexOf('this.renderProjectiles(ctx);');
+  const idxBars = engineSrc.indexOf('this.renderEnemyOverheadBars(ctx);');
+  assert.ok(
+    idxHazards > 0 && idxDecals > 0 && idxHazards < idxTowers && idxDecals < idxTowers,
+    'L3 ground decals/hazards must render strictly below L5 towers'
+  );
+  assert.ok(
+    idxTowers < idxEnemies &&
+      idxEnemies < idxFlashes &&
+      idxFlashes < idxStreams &&
+      idxStreams < idxProj &&
+      idxProj < idxBars,
+    'Strict L0-L9 order violated: L5 towers < L6 enemies < L8 flashes/streams/projectiles < L9 HP bars'
+  );
+
+  // 5. Free Re-Aim hotkey (T), device-specific Controls isolation, roadmap sync, SF1 & 17-entry roster
+  assert.equal(hotkeysMod.DEFAULT_PC_KEYBINDS.reaim_tower.code, 'KeyT');
+  assert.equal(
+    hotkeysMod.findKeybindConflict(
+      hotkeysMod.DEFAULT_PC_KEYBINDS,
+      'reaim_tower',
+      hotkeysMod.DEFAULT_PC_KEYBINDS.reaim_tower
+    ),
+    null
+  );
+  const pcControls = hotkeysMod.buildPcControlBindings(hotkeysMod.DEFAULT_PC_KEYBINDS);
+  assert.equal(pcControls.some((b) => b.id === 'reaim_tower'), true);
+  assert.equal(hotkeysMod.MOBILE_CONTROL_BINDINGS.some((b) => b.id === 'touch_reaim'), true);
+  for (const b of pcControls) {
+    assert.equal(/\bpinch\b|\b2-finger\b|\bshort-hold\b/i.test(`${b.keysLabel} ${b.actionTitle} ${b.description}`), false, `PC controls leaked mobile term: ${b.id}`);
+  }
+  for (const b of hotkeysMod.MOBILE_CONTROL_BINDINGS) {
+    assert.equal(/\bshift\b|\bctrl\b|\bright-click\b|\bhotkey\b|\bkeybind\b/i.test(`${b.gestureLabel} ${b.actionTitle} ${b.description}`), false, `Mobile controls leaked PC term: ${b.id}`);
+  }
+
+  const demoSrc = fs.readFileSync(path.join(root, 'src/components/ManualInteractiveDemos.tsx'), 'utf8');
+  assert.equal(demoSrc.includes('data-testid="manual-controls-section"'), true);
+  assert.equal(demoSrc.includes('useState(true)'), true, 'Manual controls section must default visible');
+
+  assert.equal(towersMod.TOWER_DEFS.length, 17);
+  const roadmapVal = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
+  assert.equal(roadmapVal.valid, true, `Roadmap validation failed: ${roadmapVal.errors.join('; ')}`);
+  const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
+  assert.equal(sf1.startsWith('SF1:'), true);
+  assert.equal(progMod.importSaveCode(sf1).ok, true);
+});
+
 

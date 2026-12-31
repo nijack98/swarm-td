@@ -285,25 +285,43 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     ],
   },
 
-  // =========================================================================
-  // NOW — YOU ARE HERE (`v0.18.5-alpha`)
-  // =========================================================================
   {
     id: 'now-v0185-turret-turn-sticky-targeting',
-    phase: 'now',
+    phase: 'history',
     versionOrEra: 'v0.18.5-alpha',
     title: 'Tiered Turret Turn Speeds, Sticky Targeting & Stream Severing',
     shortTag: 'Turn & Sticky Aim',
     category: 'Turrets',
     status: 'shipped',
     linkedVersion: 'v0.18.5-alpha',
-    progressNote: 'Live on test branch',
     summary:
       'Adds fixed-step, shortest-arc turret rotation speeds across all 17 roster entries, anti-flicker sticky targeting with zero post-kill pause, and clean ribbon severing on big stream flips.',
     bullets: [
       'Data-driven turnSpeedDeg, aimToleranceDeg, and sticky hysteresis tiers keeping turning identical across 1x/3x/5x speeds and 30/60/120 FPS caps.',
       'Immediate target re-acquire on kill/exit, anti-flicker lock dwell on overlapping crowds, and instant bypass on manual priority changes.',
       'Stream-ribbon Option 1: organic sweep-spray on small turns (<= 40–42°), clean segment sever on large flips with zero cross-lane bridges.',
+    ],
+  },
+
+  // =========================================================================
+  // NOW — YOU ARE HERE (`v0.18.6-alpha`)
+  // =========================================================================
+  {
+    id: 'now-v0186-map-phase1-layers-reaim',
+    phase: 'now',
+    versionOrEra: 'v0.18.6-alpha',
+    title: 'Map Phase 1 Visuals, Strict L0–L9 Layers & Free Re-Aim',
+    shortTag: 'Map & Layer Pass',
+    category: 'Maps',
+    status: 'shipped',
+    linkedVersion: 'v0.18.6-alpha',
+    progressNote: 'Live on test branch',
+    summary:
+      'Upgrades battlefield visuals with calibrated OKLCH terrain palettes, smooth 5-pass curved roads, grounded obstacle shadows, bitmap-backed caching, strict L0–L9 draw ordering, free Mortar/Spotlight re-aim, and device-specific Controls.',
+    bullets: [
+      '15-token OKLCH terrain palette across 5 core themes (Daylight roads darker than sunlit ground, dark themes lifted out of black crush).',
+      '5-pass curved road network, 3-step contact AO + SE cast shadows + NW rim bevels, quiet 3px survey ticks, and DPR <= 2.0 ImageBitmap caching.',
+      'Strict L0–L9 combat layer order (shots/streams/flashes above turrets & enemies, decals below, HP bars crisp on top) plus free Re-Aim (T) & device-specific Controls.',
     ],
   },
 

@@ -20,6 +20,7 @@ interface TowerRadialWheelProps {
   cash: number;
   containerWidth: number;
   containerHeight: number;
+  reaimHotkeyLabel?: string;
   onOpenUpgrades: () => void;
   onCyclePriority: () => void;
   onBeginMortarRetarget: () => void;
@@ -56,6 +57,7 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
   cash,
   containerWidth,
   containerHeight,
+  reaimHotkeyLabel,
   onOpenUpgrades,
   onCyclePriority,
   onBeginMortarRetarget,
@@ -394,13 +396,15 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
             e.currentTarget.blur();
             onBeginMortarRetarget();
           }}
-          aria-label="Retarget Mortar blast zone"
+          aria-label="Re-aim Mortar blast zone for free"
           className="pointer-events-auto absolute translate-x-[30px] -translate-y-1/2 flex flex-col items-center justify-center min-w-[82px] min-h-[48px] px-2.5 py-1.5 rounded-xl bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)] shadow-2xl transition-transform active:scale-95"
         >
           <Crosshair className="w-4 h-4 mb-0.5 text-[var(--sf-success-text)]" />
-          <span className="text-[11px] font-bold leading-none">Retarget</span>
+          <span className="text-[11px] font-bold leading-none">
+            Re-Aim{reaimHotkeyLabel ? ` (${reaimHotkeyLabel})` : ''}
+          </span>
           <span className="font-mono-num text-[9px] mt-0.5 opacity-90 whitespace-nowrap">
-            ±{inspected.mortarScatterRadius ?? 70}u
+            Free · ±{inspected.mortarScatterRadius ?? 70}u
           </span>
         </button>
       ) : isRailgun ? (
@@ -520,12 +524,18 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
               e.currentTarget.blur();
               onBeginSpotlightReaim?.();
             }}
+            aria-label="Re-aim Spotlight cone for free"
             className="flex items-center gap-1 min-h-[48px] px-3 rounded-xl bg-[var(--sf-surface)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] shadow-2xl transition-transform active:scale-95 whitespace-nowrap"
           >
             <Compass className="w-3.5 h-3.5 shrink-0" />
             <span className="text-[11px] font-bold">
-              {inspected.spotlightLockedAngle !== null ? 'Re-Aim' : 'Aim Cone'}
+              Re-Aim · Free
             </span>
+            {reaimHotkeyLabel && (
+              <span className="font-mono-num text-[10px] font-bold px-1 py-0.5 rounded bg-[var(--sf-surface-2)] border border-[var(--sf-border)] text-[var(--sf-text-secondary)]">
+                {reaimHotkeyLabel}
+              </span>
+            )}
           </button>
         )}
         <button

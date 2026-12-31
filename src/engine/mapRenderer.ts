@@ -1,4 +1,8 @@
-import { CanvasThemePalette } from '../config/themes';
+import {
+  CanvasThemePalette,
+  TerrainPaletteTokens,
+  resolveTerrainTokens,
+} from '../config/themes';
 import {
   LevelDef,
   MapObstacleDef,
@@ -8,6 +12,39 @@ import {
 } from '../config/types';
 import { getWaterZoneShorelinePolygon } from './mapGeometry';
 import { CompiledGraph, RouteTable } from './pathfinding';
+
+export const MAX_STATIC_OFFSCREEN_DPR = 2.0;
+export const ROAD_TILE_SIZE = 50;
+export const ROAD_COLLISION_HALF_WIDTH = 21;
+
+/**
+ * Clamps static offscreen terrain/backdrop DPR strictly to [1.0, 2.0] so high-DPI
+ * mobile GPUs stay fast and crisp without multi-megapixel memory bloat.
+ */
+export function clampStaticOffscreenDpr(dpr: number, zoom = 1): number {
+  const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const raw = Math.max(1, safeDpr * Math.max(0.5, safeZoom));
+  const quantized = Math.round(raw * 4) / 4;
+  return Math.min(MAX_STATIC_OFFSCREEN_DPR, Math.max(1, quantized));
+}
+
+/**
+ * Safely releases an ImageBitmap (if supported & present) to free GPU textures on
+ * teardown, level reload, or theme re-bake. Always returns null for inline assignment.
+ */
+export function releaseBitmapSafely(
+  bitmap: { close?: () => void } | null | undefined
+): null {
+  if (bitmap && typeof bitmap.close === 'function') {
+    try {
+      bitmap.close();
+    } catch {
+      // Ignore already-closed bitmap errors safely
+    }
+  }
+  return null;
+}
 
 /**
  * Deterministic 32-bit FNV-1a string hash for per-map procedural detail seeding
@@ -72,8 +109,9 @@ export function getTerrainShapeCenter(shape: TerrainShape): { x: number; y: numb
 }
 
 /**
- * Renders the Proving Ground / Test Room blueprint ticks, subtle perimeter ruler marks,
- * and corner registration brackets onto the cached static terrain canvas.
+ * Renders the Proving Ground / Test Room idle floor: faint 3 px L-shaped corner
+ * survey ticks (zero noisy grid lines), recessed border vignette, and subtle
+ * registration brackets onto the cached static terrain canvas.
  */
 function renderProvingGroundFloor(
   g: CanvasRenderingContext2D,
@@ -82,47 +120,79 @@ function renderProvingGroundFloor(
   mapW: number,
   mapH: number
 ): void {
+  const t = resolveTerrainTokens(pal);
   g.save();
 
-  // Outer perimeter tactical border + subtle inset blueprint hairline
-  g.strokeStyle = pal.perimeterStroke;
-  g.lineWidth = 1.5;
-  g.strokeRect(4, 4, mapW - 8, mapH - 8);
+  // Base terrain tone fill (lifts dark themes out of black crush & clamps Daylight ~L=0.76)
+  g.fillStyle = t.groundBase;
+  g.fillRect(0, 0, mapW, mapH);
 
-  g.strokeStyle = pal.provingTick;
+  // Faint 3 px L-shaped corner survey ticks at 50u buildable grid intersections
+  g.strokeStyle = t.groundTick;
   g.lineWidth = 1;
-  g.setLineDash([4, 8]);
-  g.strokeRect(12, 12, mapW - 24, mapH - 24);
-  g.setLineDash([]);
-
-  // Faint blueprint '+' registration ticks at 100u buildable-floor intersections
-  g.strokeStyle = pal.provingTick;
-  g.lineWidth = 1;
+  g.lineCap = 'square';
   g.beginPath();
-  for (let gx = 100; gx <= mapW - 100; gx += 100) {
-    for (let gy = 100; gy <= mapH - 100; gy += 100) {
-      g.moveTo(gx - 3.5, gy);
-      g.lineTo(gx + 3.5, gy);
-      g.moveTo(gx, gy - 3.5);
-      g.lineTo(gx, gy + 3.5);
+  for (let gx = 50; gx <= mapW - 50; gx += 50) {
+    for (let gy = 50; gy <= mapH - 50; gy += 50) {
+      g.moveTo(gx, gy + 3);
+      g.lineTo(gx, gy);
+      g.lineTo(gx + 3, gy);
     }
   }
   // Tiny perimeter ruler ticks every 50u along all 4 edges
   for (let rx = 50; rx < mapW; rx += 50) {
-    const len = rx % 100 === 0 ? 5.5 : 3;
+    const len = rx % 100 === 0 ? 5 : 3;
     g.moveTo(rx, 4);
     g.lineTo(rx, 4 + len);
     g.moveTo(rx, mapH - 4);
     g.lineTo(rx, mapH - 4 - len);
   }
   for (let ry = 50; ry < mapH; ry += 50) {
-    const len = ry % 100 === 0 ? 5.5 : 3;
+    const len = ry % 100 === 0 ? 5 : 3;
     g.moveTo(4, ry);
     g.lineTo(4 + len, ry);
     g.moveTo(mapW - 4, ry);
     g.lineTo(mapW - 4 - len, ry);
   }
   g.stroke();
+
+  // Recessed border vignette framing the playable arena cleanly
+  const vig = 38;
+  if (typeof g.createLinearGradient === 'function') {
+    const topG = g.createLinearGradient(0, 0, 0, vig);
+    if (topG && typeof topG.addColorStop === 'function') {
+      topG.addColorStop(0, t.groundVignette);
+      topG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      g.fillStyle = topG;
+      g.fillRect(0, 0, mapW, vig);
+    }
+    const botG = g.createLinearGradient(0, mapH, 0, mapH - vig);
+    if (botG && typeof botG.addColorStop === 'function') {
+      botG.addColorStop(0, t.groundVignette);
+      botG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      g.fillStyle = botG;
+      g.fillRect(0, mapH - vig, mapW, vig);
+    }
+    const leftG = g.createLinearGradient(0, 0, vig, 0);
+    if (leftG && typeof leftG.addColorStop === 'function') {
+      leftG.addColorStop(0, t.groundVignette);
+      leftG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      g.fillStyle = leftG;
+      g.fillRect(0, 0, vig, mapH);
+    }
+    const rightG = g.createLinearGradient(mapW, 0, mapW - vig, 0);
+    if (rightG && typeof rightG.addColorStop === 'function') {
+      rightG.addColorStop(0, t.groundVignette);
+      rightG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      g.fillStyle = rightG;
+      g.fillRect(mapW - vig, 0, vig, mapH);
+    }
+  }
+
+  // Outer perimeter tactical border hairline
+  g.strokeStyle = pal.perimeterStroke;
+  g.lineWidth = 1.5;
+  g.strokeRect(4, 4, mapW - 8, mapH - 8);
 
   // Crisp subtle corner registration brackets (L-marks + tiny fiducial dots)
   const pad = 16;
@@ -332,6 +402,173 @@ function renderWaterZones(
  * expansion joint seams, deterministic edge grime/cracks, light dashed center markings,
  * reinforced junction plates, and faint spawn-opening directional flow arrows.
  */
+export interface FilletedRoadChain {
+  points: { x: number; y: number }[];
+  radii: number[];
+  edgeIndices: number[];
+  blocked: boolean;
+}
+
+/**
+ * Computes a clamped `arcTo` corner fillet radius and tangent offset at a road bend:
+ * - ~90° turns target `Rc = 0.45 * C`
+ * - Gentler ~135° interior / 45° deflection bends target `Rc = 0.75 * C`
+ * - Tangent offset is strictly clamped to `<= 0.45 * min(lenA, lenB)` so adjacent
+ *   corners never overlap and roads never encroach into turret hitboxes.
+ */
+export function computeRoadFilletRadius(
+  turnDeflectionRad: number,
+  lenA: number,
+  lenB: number,
+  tileSize = ROAD_TILE_SIZE
+): { radius: number; tangentDist: number } {
+  if (
+    !Number.isFinite(turnDeflectionRad) ||
+    !Number.isFinite(lenA) ||
+    !Number.isFinite(lenB) ||
+    lenA <= 1 ||
+    lenB <= 1 ||
+    turnDeflectionRad < 0.08 ||
+    turnDeflectionRad > Math.PI - 0.05
+  ) {
+    return { radius: 0, tangentDist: 0 };
+  }
+  const tanHalf = Math.tan(turnDeflectionRad * 0.5);
+  if (!Number.isFinite(tanHalf) || tanHalf <= 1e-4) {
+    return { radius: 0, tangentDist: 0 };
+  }
+  let targetR = 0.45 * tileSize;
+  if (turnDeflectionRad < Math.PI * 0.5 - 0.35) {
+    targetR = 0.75 * tileSize;
+  } else if (turnDeflectionRad > Math.PI * 0.5 + 0.35) {
+    targetR = 0.34 * tileSize;
+  }
+  const rawT = targetR * tanHalf;
+  const maxT = Math.min(lenA, lenB) * 0.45;
+  const tangentDist = Math.min(rawT, maxT);
+  const radius = tangentDist / tanHalf;
+  if (!Number.isFinite(radius) || radius < 0.5) {
+    return { radius: 0, tangentDist: 0 };
+  }
+  return { radius, tangentDist };
+}
+
+/**
+ * Walks the level road graph and merges consecutive degree-2 interior bend edges
+ * of matching open/blocked state into smooth continuous polyline chains for global
+ * `arcTo` filleting. Splits cleanly at junctions (deg >= 3), spawns, bases, and block borders.
+ */
+export function buildFilletedRoadChains(
+  graph: CompiledGraph,
+  blockedMask?: Uint8Array,
+  tileSize = ROAD_TILE_SIZE
+): FilletedRoadChain[] {
+  const edges = graph.edges;
+  const nodes = graph.nodes;
+  const visited = new Uint8Array(edges.length);
+  const chains: FilletedRoadChain[] = [];
+
+  const isEdgeBlocked = (edgeIdx: number): boolean =>
+    blockedMask ? blockedMask[edgeIdx] === 1 : false;
+
+  const isPassThroughNode = (nodeIdx: number, edgeBlocked: boolean): boolean => {
+    const node = nodes[nodeIdx];
+    if (!node || node.kind === 'spawn' || node.kind === 'base') return false;
+    if (node.incidentEdges.length !== 2) return false;
+    return isEdgeBlocked(node.incidentEdges[0]) === isEdgeBlocked(node.incidentEdges[1]) &&
+      isEdgeBlocked(node.incidentEdges[0]) === edgeBlocked;
+  };
+
+  const traceFrom = (startEdgeIdx: number, startNodeIdx: number) => {
+    const blocked = isEdgeBlocked(startEdgeIdx);
+    const points: { x: number; y: number }[] = [
+      { x: nodes[startNodeIdx].x, y: nodes[startNodeIdx].y },
+    ];
+    const edgeIndices: number[] = [];
+
+    let curNodeIdx = startNodeIdx;
+    let curEdgeIdx = startEdgeIdx;
+
+    while (curEdgeIdx >= 0 && visited[curEdgeIdx] === 0) {
+      visited[curEdgeIdx] = 1;
+      edgeIndices.push(curEdgeIdx);
+      const e = edges[curEdgeIdx];
+      const nextNodeIdx = e.fromIdx === curNodeIdx ? e.toIdx : e.fromIdx;
+      points.push({ x: nodes[nextNodeIdx].x, y: nodes[nextNodeIdx].y });
+
+      if (!isPassThroughNode(nextNodeIdx, blocked)) break;
+      const inc = nodes[nextNodeIdx].incidentEdges;
+      const nextEdgeIdx = inc[0] === curEdgeIdx ? inc[1] : inc[0];
+      if (visited[nextEdgeIdx] === 1) break;
+      curNodeIdx = nextNodeIdx;
+      curEdgeIdx = nextEdgeIdx;
+    }
+
+    const radii = new Array<number>(points.length).fill(0);
+    for (let i = 1; i < points.length - 1; i++) {
+      const p0 = points[i - 1];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const v1x = p1.x - p0.x;
+      const v1y = p1.y - p0.y;
+      const v2x = p2.x - p1.x;
+      const v2y = p2.y - p1.y;
+      const lenA = Math.hypot(v1x, v1y);
+      const lenB = Math.hypot(v2x, v2y);
+      if (lenA <= 1 || lenB <= 1) continue;
+      const cosA = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (lenA * lenB)));
+      const deflection = Math.acos(cosA);
+      radii[i] = computeRoadFilletRadius(deflection, lenA, lenB, tileSize).radius;
+    }
+
+    chains.push({ points, radii, edgeIndices, blocked });
+  };
+
+  // Start from non-pass-through anchor nodes first (spawns, bases, deg-1, deg-3+, blocked seams)
+  for (let nIdx = 0; nIdx < nodes.length; nIdx++) {
+    const node = nodes[nIdx];
+    for (const eIdx of node.incidentEdges) {
+      if (visited[eIdx] === 1) continue;
+      const blocked = isEdgeBlocked(eIdx);
+      if (!isPassThroughNode(nIdx, blocked)) {
+        traceFrom(eIdx, nIdx);
+      }
+    }
+  }
+
+  // Fallback for any closed pure deg-2 loop
+  for (let eIdx = 0; eIdx < edges.length; eIdx++) {
+    if (visited[eIdx] === 1) continue;
+    traceFrom(eIdx, edges[eIdx].fromIdx);
+  }
+
+  return chains;
+}
+
+function traceFilletedChain(
+  g: CanvasRenderingContext2D,
+  chain: FilletedRoadChain
+): void {
+  const pts = chain.points;
+  if (pts.length < 2) return;
+  g.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const r = chain.radii[i];
+    if (r > 0.5 && typeof g.arcTo === 'function') {
+      g.arcTo(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, r);
+    } else {
+      g.lineTo(pts[i].x, pts[i].y);
+    }
+  }
+  const last = pts[pts.length - 1];
+  g.lineTo(last.x, last.y);
+}
+
+/**
+ * 5-pass global `arcTo` filleted road graph renderer:
+ * 1) Shoulder, 2) AO + Curb, 3) Asphalt Core, 4) Tire Ruts,
+ * 5) Junction-trimmed Markings, Drainage Grates & Stop-Bars.
+ */
 function renderDetailedTracks(
   g: CanvasRenderingContext2D,
   level: LevelDef,
@@ -340,188 +577,224 @@ function renderDetailedTracks(
   pal: CanvasThemePalette
 ): void {
   const edges = graph.edges;
+  const nodes = graph.nodes;
   const blockedMask = routeTable.blockedEdgeMask;
+  const t = resolveTerrainTokens(pal);
+  const chains = buildFilletedRoadChains(graph, blockedMask, ROAD_TILE_SIZE);
 
   g.save();
   g.lineCap = 'round';
   g.lineJoin = 'round';
 
-  // Pass 1: Recessed outer ground shadow lip under kerbs
-  g.strokeStyle = pal.roadRecess;
-  g.lineWidth = 46;
+  // Pass 1: Global road shoulder base
+  g.strokeStyle = t.roadShoulder;
+  g.lineWidth = 45;
   g.beginPath();
-  for (let i = 0; i < edges.length; i++) {
-    const e = edges[i];
-    g.moveTo(e.ax, e.ay);
-    g.lineTo(e.bx, e.by);
+  for (let i = 0; i < chains.length; i++) {
+    traceFilletedChain(g, chains[i]);
   }
   g.stroke();
 
-  // Pass 2: Outer concrete kerb / shoulder body
-  for (let i = 0; i < edges.length; i++) {
-    const e = edges[i];
-    const blocked = blockedMask[i] === 1;
-    g.strokeStyle = blocked ? pal.roadOuterBlocked : pal.roadOuter;
-    g.lineWidth = 42;
-    g.beginPath();
-    g.moveTo(e.ax, e.ay);
-    g.lineTo(e.bx, e.by);
-    g.stroke();
-  }
-
-  // Pass 3: Subtle outer kerb bevel trim highlight
-  g.strokeStyle = pal.roadKerbTrim;
-  g.lineWidth = 36.5;
+  // Pass 2: Recessed ambient occlusion lip + outer curb + bevel trim
+  g.strokeStyle = t.roadAo;
+  g.lineWidth = 42.5;
   g.beginPath();
-  for (let i = 0; i < edges.length; i++) {
-    const e = edges[i];
-    g.moveTo(e.ax, e.ay);
-    g.lineTo(e.bx, e.by);
+  for (let i = 0; i < chains.length; i++) {
+    traceFilletedChain(g, chains[i]);
   }
   g.stroke();
 
-  // Pass 4: Inner asphalt/concrete lane surface
-  for (let i = 0; i < edges.length; i++) {
-    const e = edges[i];
-    const blocked = blockedMask[i] === 1;
-    g.strokeStyle = blocked ? pal.roadInnerBlocked : pal.roadInner;
-    g.lineWidth = 34;
+  for (const blockedState of [false, true]) {
+    let any = false;
     g.beginPath();
-    g.moveTo(e.ax, e.ay);
-    g.lineTo(e.bx, e.by);
-    g.stroke();
-  }
-
-  // Pass 5: Crisp parallel inner kerb edge trim lines + perpendicular expansion joint seams
-  // + deterministic seeded edge grime & hairline cracks
-  g.lineCap = 'butt';
-  for (let i = 0; i < edges.length; i++) {
-    const e = edges[i];
-    const rng = createDeterministicRng(hashMapSeed(level.id, i * 131 + 17));
-    const trimStart = Math.min(18, e.length * 0.12);
-    const trimEnd = Math.max(trimStart, e.length - Math.min(18, e.length * 0.12));
-
-    if (trimEnd > trimStart + 6) {
-      // Subtle parallel shoulder trim lines (±14.5u from centerline)
-      g.strokeStyle = pal.roadKerbTrim;
-      g.lineWidth = 1;
-      g.beginPath();
-      for (const side of [-14.5, 14.5]) {
-        const ox = e.nx * side;
-        const oy = e.ny * side;
-        g.moveTo(e.ax + e.ux * trimStart + ox, e.ay + e.uy * trimStart + oy);
-        g.lineTo(e.ax + e.ux * trimEnd + ox, e.ay + e.uy * trimEnd + oy);
-      }
+    for (let i = 0; i < chains.length; i++) {
+      if (chains[i].blocked !== blockedState) continue;
+      any = true;
+      traceFilletedChain(g, chains[i]);
+    }
+    if (any) {
+      g.strokeStyle = blockedState ? pal.roadOuterBlocked : t.roadCurb;
+      g.lineWidth = 40.5;
       g.stroke();
     }
+  }
 
-    // Subtle transverse expansion joint seams every ~48u along the slab
-    g.strokeStyle = pal.roadSeam;
-    g.lineWidth = 1.1;
+  g.strokeStyle = pal.roadKerbTrim;
+  g.lineWidth = 36;
+  g.beginPath();
+  for (let i = 0; i < chains.length; i++) {
+    traceFilletedChain(g, chains[i]);
+  }
+  g.stroke();
+
+  // Pass 3: Continuous asphalt core + subtle trimmed concrete seams
+  for (const blockedState of [false, true]) {
+    let any = false;
     g.beginPath();
-    const seamSpacing = 46 + Math.round(rng() * 8);
-    for (let d = 28; d < e.length - 26; d += seamSpacing) {
-      const px = e.ax + e.ux * d;
-      const py = e.ay + e.uy * d;
-      g.moveTo(px - e.nx * 16, py - e.ny * 16);
-      g.lineTo(px + e.nx * 16, py + e.ny * 16);
+    for (let i = 0; i < chains.length; i++) {
+      if (chains[i].blocked !== blockedState) continue;
+      any = true;
+      traceFilletedChain(g, chains[i]);
     }
-    g.stroke();
-
-    // Deterministic faint edge grime & hairline surface cracks (never flickers)
-    const detailCount = Math.max(1, Math.min(6, Math.floor(e.length / 68)));
-    g.strokeStyle = pal.roadGrime;
-    g.fillStyle = pal.roadGrime;
-    g.lineWidth = 1;
-    for (let k = 0; k < detailCount; k++) {
-      const d = 24 + rng() * Math.max(4, e.length - 48);
-      const side = rng() < 0.5 ? -1 : 1;
-      const lateral = side * (11.5 + rng() * 4.2);
-      const gx = e.ax + e.ux * d + e.nx * lateral;
-      const gy = e.ay + e.uy * d + e.ny * lateral;
-
-      // Subtle elongated shoulder scuff / grime patch
-      g.save();
-      g.translate(gx, gy);
-      g.rotate(Math.atan2(e.uy, e.ux));
-      g.beginPath();
-      g.ellipse(0, 0, 5 + rng() * 5, 1.4 + rng() * 1.1, 0, 0, Math.PI * 2);
-      g.fill();
-      g.restore();
-
-      // Occasional delicate hairline concrete crack branching inward from the kerb
-      if (rng() < 0.55) {
-        const cd = 26 + rng() * Math.max(4, e.length - 52);
-        const cSide = rng() < 0.5 ? -1 : 1;
-        const sx = e.ax + e.ux * cd + e.nx * (cSide * 15.5);
-        const sy = e.ay + e.uy * cd + e.ny * (cSide * 15.5);
-        const midX = sx + e.ux * (rng() * 8 - 4) - e.nx * (cSide * (4 + rng() * 3.5));
-        const midY = sy + e.uy * (rng() * 8 - 4) - e.ny * (cSide * (4 + rng() * 3.5));
-        const endX = midX + e.ux * (rng() * 7 - 3.5) - e.nx * (cSide * (2.5 + rng() * 3));
-        const endY = midY + e.uy * (rng() * 7 - 3.5) - e.ny * (cSide * (2.5 + rng() * 3));
-        g.beginPath();
-        g.moveTo(sx, sy);
-        g.lineTo(midX, midY);
-        g.lineTo(endX, endY);
-        g.stroke();
-      }
+    if (any) {
+      g.strokeStyle = blockedState ? t.roadBlocked : t.roadAsphalt;
+      g.lineWidth = 34;
+      g.stroke();
     }
   }
 
-  // Pass 6: Light dashed center markings
-  g.lineCap = 'round';
+  // Subtle transverse expansion seams trimmed away from junctions & curves
+  g.lineCap = 'butt';
+  g.strokeStyle = pal.roadSeam;
+  g.lineWidth = 1.05;
+  g.beginPath();
   for (let i = 0; i < edges.length; i++) {
     const e = edges[i];
-    const blocked = blockedMask[i] === 1;
+    if (e.length < 64) continue;
+    const rng = createDeterministicRng(hashMapSeed(level.id, i * 131 + 17));
+    const seamSpacing = 48 + Math.round(rng() * 10);
+    for (let d = 28; d < e.length - 28; d += seamSpacing) {
+      const px = e.ax + e.ux * d;
+      const py = e.ay + e.uy * d;
+      g.moveTo(px - e.nx * 15.5, py - e.ny * 15.5);
+      g.lineTo(px + e.nx * 15.5, py + e.ny * 15.5);
+    }
+  }
+  g.stroke();
+
+  // Pass 4: Parallel wheel/tire ruts along straight open lane segments
+  g.lineCap = 'round';
+  g.strokeStyle = t.roadRut;
+  g.lineWidth = 3.2;
+  g.beginPath();
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    const startTrim = nodes[e.fromIdx].incidentEdges.length >= 2 ? 22 : 12;
+    const endTrim = nodes[e.toIdx].incidentEdges.length >= 2 ? 22 : 12;
+    if (e.length <= startTrim + endTrim + 10) continue;
+    const t0 = startTrim;
+    const t1 = e.length - endTrim;
+    for (const side of [-7.5, 7.5]) {
+      const ox = e.nx * side;
+      const oy = e.ny * side;
+      g.moveTo(e.ax + e.ux * t0 + ox, e.ay + e.uy * t0 + oy);
+      g.lineTo(e.ax + e.ux * t1 + ox, e.ay + e.uy * t1 + oy);
+    }
+  }
+  g.stroke();
+
+  // Pass 5: Junction-trimmed dashed center markings, curb grates, stop-bars & flow arrows
+  const isAnchor = (nodeIdx: number): boolean => {
+    const n = nodes[nodeIdx];
+    return n.kind === 'spawn' || n.kind === 'base' || n.incidentEdges.length >= 3;
+  };
+
+  for (const blockedState of [false, true]) {
+    let any = false;
     g.save();
     g.setLineDash([9, 13]);
-    g.strokeStyle = blocked ? pal.roadDashBlocked : pal.roadDash;
     g.lineWidth = 1.9;
+    g.strokeStyle = blockedState ? pal.roadDashBlocked : t.roadMarking;
     g.beginPath();
-    g.moveTo(e.ax, e.ay);
-    g.lineTo(e.bx, e.by);
+    for (let i = 0; i < edges.length; i++) {
+      if ((blockedMask[i] === 1) !== blockedState) continue;
+      const e = edges[i];
+      const trimA = isAnchor(e.fromIdx) ? 24 : 10;
+      const trimB = isAnchor(e.toIdx) ? 24 : 10;
+      if (e.length <= trimA + trimB + 8) continue;
+      any = true;
+      g.moveTo(e.ax + e.ux * trimA, e.ay + e.uy * trimA);
+      g.lineTo(e.ax + e.ux * (e.length - trimB), e.ay + e.uy * (e.length - trimB));
+    }
+    if (any) g.stroke();
+    g.restore();
+  }
+
+  // Painted transverse stop-bars pulled back cleanly before multi-lane junctions
+  g.lineCap = 'butt';
+  g.strokeStyle = t.roadMarking;
+  g.lineWidth = 2.6;
+  g.beginPath();
+  for (let i = 0; i < edges.length; i++) {
+    if (blockedMask[i] === 1) continue;
+    const e = edges[i];
+    if (e.length < 56) continue;
+    if (nodes[e.fromIdx].incidentEdges.length >= 3) {
+      const sx = e.ax + e.ux * 21;
+      const sy = e.ay + e.uy * 21;
+      g.moveTo(sx - e.nx * 12.5, sy - e.ny * 12.5);
+      g.lineTo(sx + e.nx * 12.5, sy + e.ny * 12.5);
+    }
+    if (nodes[e.toIdx].incidentEdges.length >= 3) {
+      const sx = e.bx - e.ux * 21;
+      const sy = e.by - e.uy * 21;
+      g.moveTo(sx - e.nx * 12.5, sy - e.ny * 12.5);
+      g.lineTo(sx + e.nx * 12.5, sy + e.ny * 12.5);
+    }
+  }
+  g.stroke();
+
+  // Deterministic curb-side storm drainage grates on longer straight segments
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    if (e.length < 130) continue;
+    const rng = createDeterministicRng(hashMapSeed(level.id, i * 257 + 91));
+    const d = e.length * (0.35 + rng() * 0.3);
+    const side = rng() < 0.5 ? -1 : 1;
+    const gx = e.ax + e.ux * d + e.nx * (side * 13.2);
+    const gy = e.ay + e.uy * d + e.ny * (side * 13.2);
+    const angle = Math.atan2(e.uy, e.ux);
+    g.save();
+    g.translate(gx, gy);
+    g.rotate(angle);
+    g.fillStyle = t.roadAo;
+    g.fillRect(-5, -2.2, 10, 4.4);
+    g.strokeStyle = t.roadCurb;
+    g.lineWidth = 0.8;
+    g.beginPath();
+    for (let sx = -3.2; sx <= 3.2; sx += 2.1) {
+      g.moveTo(sx, -1.8);
+      g.lineTo(sx, 1.8);
+    }
     g.stroke();
     g.restore();
   }
 
-  // Pass 7: Reinforced junction pads (smoothly caps multi-lane seams & dashes)
-  for (const node of graph.nodes) {
-    if (node.kind !== 'junction') continue;
+  // Reinforced junction pads for deg >= 3 intersections (keeps curves clean & seamless)
+  for (const node of nodes) {
+    if (node.kind !== 'junction' || node.incidentEdges.length < 3) continue;
     g.save();
-    g.fillStyle = pal.junctionFill;
+    g.fillStyle = t.roadAsphalt;
     g.beginPath();
-    g.arc(node.x, node.y, 17.5, 0, Math.PI * 2);
+    g.arc(node.x, node.y, 16.5, 0, Math.PI * 2);
     g.fill();
 
-    // Crisp outer kerb ring + faint inner expansion ring
-    g.strokeStyle = pal.junctionStroke;
-    g.lineWidth = 1.6;
+    g.strokeStyle = t.roadRut;
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.arc(node.x, node.y, 11.5, 0, Math.PI * 2);
     g.stroke();
 
+    // Subtle maintenance hatch cross-ticks
     g.strokeStyle = pal.roadSeam;
     g.lineWidth = 1;
     g.beginPath();
-    g.arc(node.x, node.y, 12.2, 0, Math.PI * 2);
-    g.stroke();
-
-    // Subtle cross-seam ticks
-    g.beginPath();
-    g.moveTo(node.x - 4.5, node.y);
-    g.lineTo(node.x + 4.5, node.y);
-    g.moveTo(node.x, node.y - 4.5);
-    g.lineTo(node.x, node.y + 4.5);
+    g.moveTo(node.x - 4, node.y);
+    g.lineTo(node.x + 4, node.y);
+    g.moveTo(node.x, node.y - 4);
+    g.lineTo(node.x, node.y + 4);
     g.stroke();
     g.restore();
   }
 
-  // Pass 8: Faint painted directional flow arrows along lane openings leaving each Spawn Gate
-  g.strokeStyle = pal.roadDash;
+  // Faint painted directional flow arrows leaving each Spawn Gate
+  g.strokeStyle = t.roadMarking;
   g.lineWidth = 1.8;
   g.lineCap = 'round';
   g.lineJoin = 'round';
   g.beginPath();
   for (const spawnIdx of graph.spawnNodeIndices) {
-    const sNode = graph.nodes[spawnIdx];
+    const sNode = nodes[spawnIdx];
     for (const edgeIdx of sNode.incidentEdges) {
       const e = edges[edgeIdx];
       const forward = e.fromIdx === spawnIdx;
@@ -545,6 +818,52 @@ function renderDetailedTracks(
 }
 
 /**
+ * Shared Phase-1 grounding helper: bakes a unified SE cast shadow (Daylight ~0.32,
+ * Dark ~0.48–0.52 alpha) plus a 3-step contact ambient occlusion ring directly under
+ * every obstacle footprint with zero per-frame shadowBlur.
+ */
+function renderObstacleContactAoAndShadow(
+  g: CanvasRenderingContext2D,
+  traceShape: () => void,
+  t: TerrainPaletteTokens,
+  isTall: boolean
+): void {
+  const dx = isTall ? 5.5 : 2.5;
+  const dy = isTall ? 6.5 : 3.0;
+
+  // 1. Unified SE cast shadow
+  g.save();
+  g.translate(dx, dy);
+  traceShape();
+  g.fillStyle = t.obsShadow;
+  g.fill();
+  g.restore();
+
+  // 2. 3-step contact ambient occlusion rings right around footprint base
+  g.save();
+  g.strokeStyle = t.obsAo;
+  g.lineJoin = 'round';
+  const rings: readonly [number, number][] = isTall
+    ? [
+        [10, 0.08],
+        [6, 0.15],
+        [2.8, 0.24],
+      ]
+    : [
+        [6.5, 0.06],
+        [4, 0.12],
+        [1.8, 0.18],
+      ];
+  for (const [lw, alpha] of rings) {
+    g.globalAlpha = alpha;
+    g.lineWidth = lw;
+    traceShape();
+    g.stroke();
+  }
+  g.restore();
+}
+
+/**
  * Renders low obstacles (shoot-over cover: supply pallets/crates & sandbag/rubble clusters)
  * with subtle low ground shadow and grounded detail — no dashed wireframe boxes.
  */
@@ -554,6 +873,7 @@ function renderLowObstacle(
   pal: CanvasThemePalette
 ): void {
   const rng = createDeterministicRng(hashMapSeed(obs.id + ':' + (obs.label ?? ''), 29));
+  const t = resolveTerrainTokens(pal);
   g.save();
 
   if (obs.shape.kind === 'rect') {
@@ -572,13 +892,8 @@ function renderLowObstacle(
       g.closePath();
     };
 
-    // Subtle low drop shadow
-    g.save();
-    g.translate(2.5, 3);
-    tracePallet();
-    g.fillStyle = pal.roadRecess;
-    g.fill();
-    g.restore();
+    // Unified SE cast shadow + 3-step contact AO ring
+    renderObstacleContactAoAndShadow(g, tracePallet, t, false);
 
     // Base crate/pallet body
     tracePallet();
@@ -610,9 +925,9 @@ function renderLowObstacle(
     g.stroke();
     g.restore();
 
-    // Strapping bands + top-left catchlight
-    g.strokeStyle = pal.coverHighlight;
-    g.lineWidth = 1.2;
+    // NW specular rim bevel catchlight
+    g.strokeStyle = t.obsRim;
+    g.lineWidth = 1.35;
     g.beginPath();
     g.moveTo(x + ch, y + 1.2);
     g.lineTo(x + width - ch, y + 1.2);
@@ -633,13 +948,11 @@ function renderLowObstacle(
     // Low sandbag / rubble cluster inside circular footprint
     const { x, y, radius } = obs.shape;
     const bagCount = radius >= 15 ? 4 : 3;
-    g.save();
-    g.translate(2.5, 3);
-    g.fillStyle = pal.roadRecess;
-    g.beginPath();
-    g.arc(x, y, radius * 0.96, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
+    const traceBase = () => {
+      g.beginPath();
+      g.arc(x, y, radius * 0.94, 0, Math.PI * 2);
+    };
+    renderObstacleContactAoAndShadow(g, traceBase, t, false);
 
     // Outer rubble ring
     g.fillStyle = pal.lowObsFill;
@@ -667,8 +980,8 @@ function renderLowObstacle(
       g.strokeStyle = pal.lowObsStroke;
       g.lineWidth = 1.1;
       g.stroke();
-      g.strokeStyle = pal.coverHighlight;
-      g.lineWidth = 0.9;
+      g.strokeStyle = t.obsRim;
+      g.lineWidth = 0.95;
       g.beginPath();
       g.ellipse(0, -rh * 0.25, rw * 0.55, rh * 0.22, 0, Math.PI, Math.PI * 2);
       g.stroke();
@@ -685,6 +998,7 @@ function renderRockFormation(
   pal: CanvasThemePalette,
   rng: () => number
 ): void {
+  const t = resolveTerrainTokens(pal);
   const c = getTerrainShapeCenter(obs.shape);
   const rx = obs.shape.kind === 'rect' ? obs.shape.width * 0.5 : obs.shape.radius;
   const ry = obs.shape.kind === 'rect' ? obs.shape.height * 0.5 : obs.shape.radius;
@@ -705,13 +1019,8 @@ function renderRockFormation(
     g.closePath();
   };
 
-  // Grounded drop shadow
-  g.save();
-  g.translate(5, 6);
-  traceRock(outerPts);
-  g.fillStyle = pal.tallObsShadow;
-  g.fill();
-  g.restore();
+  // Unified SE cast shadow + 3-step contact AO ring
+  renderObstacleContactAoAndShadow(g, () => traceRock(outerPts), t, true);
 
   // Main rock body
   traceRock(outerPts);
@@ -741,8 +1050,8 @@ function renderRockFormation(
   g.fill();
 
   // Highlighted NW plateau facet
-  g.fillStyle = pal.coverHighlight;
-  g.globalAlpha = 0.28;
+  g.fillStyle = t.obsRim;
+  g.globalAlpha = 0.30;
   g.beginPath();
   g.moveTo(ridgeX, ridgeY);
   for (let i = Math.floor(verts * 0.45); i < verts; i++) {
@@ -765,9 +1074,9 @@ function renderRockFormation(
   g.stroke();
   g.restore();
 
-  // Crisp highlight crest along ridge
-  g.strokeStyle = pal.coverHighlight;
-  g.lineWidth = 1.25;
+  // Crisp NW specular rim crest along ridge
+  g.strokeStyle = t.obsRim;
+  g.lineWidth = 1.35;
   g.beginPath();
   g.moveTo(ridgeX - rx * 0.25, ridgeY - ry * 0.15);
   g.lineTo(ridgeX, ridgeY);
@@ -795,6 +1104,7 @@ function renderConcreteBunker(
   pal: CanvasThemePalette,
   rng: () => number
 ): void {
+  const t = resolveTerrainTokens(pal);
   const drawBolt = (bx: number, by: number) => {
     g.fillStyle = pal.coverShadowRim;
     g.beginPath();
@@ -822,13 +1132,8 @@ function renderConcreteBunker(
       g.closePath();
     };
 
-    // Drop shadow
-    g.save();
-    g.translate(5, 6);
-    traceCasemate();
-    g.fillStyle = pal.tallObsShadow;
-    g.fill();
-    g.restore();
+    // Unified SE cast shadow + 3-step contact AO ring
+    renderObstacleContactAoAndShadow(g, traceCasemate, t, true);
 
     // Concrete casemate body
     traceCasemate();
@@ -839,9 +1144,9 @@ function renderConcreteBunker(
     g.lineJoin = 'round';
     g.stroke();
 
-    // Bevel catchlight & shadow rim
-    g.strokeStyle = pal.coverHighlight;
-    g.lineWidth = 1.6;
+    // NW specular rim bevel catchlight & SE shadow rim
+    g.strokeStyle = t.obsRim;
+    g.lineWidth = 1.65;
     g.beginPath();
     g.moveTo(x + 1.5, y + height - ch);
     g.lineTo(x + 1.5, y + ch);
@@ -906,25 +1211,22 @@ function renderConcreteBunker(
   } else {
     // Circular fortified concrete pillbox turret base
     const { x, y, radius } = obs.shape;
-    g.save();
-    g.translate(5, 6);
-    g.fillStyle = pal.tallObsShadow;
-    g.beginPath();
-    g.arc(x, y, radius, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
+    const tracePillbox = () => {
+      g.beginPath();
+      g.arc(x, y, radius, 0, Math.PI * 2);
+    };
+    renderObstacleContactAoAndShadow(g, tracePillbox, t, true);
 
     g.fillStyle = pal.tallObsFill;
-    g.beginPath();
-    g.arc(x, y, radius, 0, Math.PI * 2);
+    tracePillbox();
     g.fill();
     g.strokeStyle = pal.tallObsStroke;
     g.lineWidth = 2.1;
     g.stroke();
 
-    // Directional rim highlight/shadow
-    g.strokeStyle = pal.coverHighlight;
-    g.lineWidth = 1.8;
+    // Directional NW specular rim bevel / SE shadow rim
+    g.strokeStyle = t.obsRim;
+    g.lineWidth = 1.85;
     g.beginPath();
     g.arc(x, y, Math.max(2, radius - 1.6), Math.PI * 0.85, Math.PI * 1.85);
     g.stroke();
@@ -978,6 +1280,7 @@ function renderShippingContainer(
     renderConcreteBunker(g, obs, pal, createDeterministicRng(hashMapSeed(obs.id, 13)));
     return;
   }
+  const t = resolveTerrainTokens(pal);
   const { x, y, width, height } = obs.shape;
   const r = Math.min(3.5, Math.min(width, height) * 0.14);
   const traceBox = () => {
@@ -994,13 +1297,8 @@ function renderShippingContainer(
     g.closePath();
   };
 
-  // Grounded drop shadow
-  g.save();
-  g.translate(5, 6);
-  traceBox();
-  g.fillStyle = pal.tallObsShadow;
-  g.fill();
-  g.restore();
+  // Unified SE cast shadow + 3-step contact AO ring
+  renderObstacleContactAoAndShadow(g, traceBox, t, true);
 
   // Container hull
   traceBox();
@@ -1057,9 +1355,9 @@ function renderShippingContainer(
   }
   g.restore();
 
-  // Top-left catchlight & lower-right edge shade
-  g.strokeStyle = pal.coverHighlight;
-  g.lineWidth = 1.4;
+  // NW specular rim bevel catchlight
+  g.strokeStyle = t.obsRim;
+  g.lineWidth = 1.5;
   g.beginPath();
   g.moveTo(x + 1.5, y + height - r);
   g.lineTo(x + 1.5, y + r);

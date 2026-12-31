@@ -43,7 +43,7 @@ export const DeploymentDemo: React.FC<DeploymentDemoProps> = ({
 }) => {
   const isMobile = deviceMode === 'mobile';
   const [mode, setMode] = useState<DeployDemoMode>('place');
-  const [showControls, setShowControls] = useState(false);
+  const [showControls, setShowControls] = useState(true);
 
   const cycleMode = () => {
     pingUi(true);
@@ -315,22 +315,33 @@ export const DeploymentDemo: React.FC<DeploymentDemoProps> = ({
 
       {showControls && highlights.length > 0 && (
         <div
-          data-testid="demo-deploy-keys-list"
-          className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]"
+          data-testid="manual-controls-section"
+          aria-label={isMobile ? 'Mobile Touch Controls' : 'PC Controls'}
+          className="space-y-1.5"
         >
-          {highlights.map((hl) => (
-            <div
-              key={hl.title}
-              className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-2.5 py-2"
-            >
-              <div className="font-mono-num font-bold text-[var(--sf-text)]">
-                {hl.title}
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono-num text-[10px] font-extrabold uppercase tracking-wider text-[var(--sf-text-muted)]">
+              {isMobile ? 'Mobile Touch Controls' : 'PC Controls'}
+            </span>
+          </div>
+          <div
+            data-testid="demo-deploy-keys-list"
+            className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]"
+          >
+            {highlights.map((hl) => (
+              <div
+                key={hl.title}
+                className="rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] px-2.5 py-2"
+              >
+                <div className="font-mono-num font-bold text-[var(--sf-text)]">
+                  {hl.title}
+                </div>
+                <div className="text-[var(--sf-text-muted)] leading-snug mt-0.5">
+                  {hl.detail}
+                </div>
               </div>
-              <div className="text-[var(--sf-text-muted)] leading-snug mt-0.5">
-                {hl.detail}
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
     </div>

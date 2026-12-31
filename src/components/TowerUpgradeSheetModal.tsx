@@ -78,6 +78,7 @@ interface TowerUpgradeSheetModalProps {
   themeId?: ThemeId;
   docked?: boolean;
   pcSingleClick?: boolean;
+  reaimHotkeyLabel?: string;
   unlockedTrapBranches?: readonly BarricadeBranchId[];
   adminMode?: boolean;
   onUpgradeTrack: (trackId: TowerTrackId) => void;
@@ -153,6 +154,7 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
   themeId,
   docked = false,
   pcSingleClick = false,
+  reaimHotkeyLabel,
   unlockedTrapBranches,
   adminMode = false,
   onUpgradeTrack,
@@ -508,11 +510,14 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                       type="button"
                       data-testid="sheet-spotlight-aim-btn"
                       onClick={onBeginSpotlightReaim}
-                      className="flex-1 min-h-[48px] px-3 rounded-xl bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] text-xs font-bold"
+                      className="inline-flex items-center justify-center gap-1.5 flex-1 min-h-[48px] px-3 rounded-xl bg-[var(--sf-warning-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-warning-border)] text-[var(--sf-warning-text)] text-xs font-bold"
                     >
-                      {inspected.spotlightLockedAngle !== null
-                        ? 'Re-Aim Cone'
-                        : 'Lock Cone Aim'}
+                      <span>Re-Aim Cone · Free</span>
+                      {reaimHotkeyLabel && (
+                        <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--sf-surface)] border border-[var(--sf-warning-border)] text-[var(--sf-text)]">
+                          {reaimHotkeyLabel}
+                        </span>
+                      )}
                     </button>
                     {inspected.reaimingSpotlight && (
                       <>
@@ -1030,7 +1035,12 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                     className="flex items-center justify-center gap-1.5 flex-1 min-h-[48px] px-3 rounded-xl bg-[var(--sf-secondary-soft)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)] text-xs font-bold transition-colors"
                   >
                     <Crosshair className="w-4 h-4 shrink-0" />
-                    <span>Retarget Blast Zone</span>
+                    <span>Re-Aim Target Zone · Free</span>
+                    {reaimHotkeyLabel && (
+                      <span className="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--sf-surface)] border border-[var(--sf-secondary-border)] text-[var(--sf-text)]">
+                        {reaimHotkeyLabel}
+                      </span>
+                    )}
                   </button>
                 )
               ) : (

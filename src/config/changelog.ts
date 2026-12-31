@@ -34,7 +34,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.5-alpha';
+export const CURRENT_VERSION = 'v0.18.6-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -340,6 +340,22 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.6-alpha',
+    stage: 'Alpha',
+    title: 'Map Phase 1 Visuals, Strict Combat Layers & Free Re-Aim',
+    type: 'Update',
+    changes: [
+      'Added 15-token OKLCH terrain palettes with darker Daylight roads and lifted dark-theme ground.',
+      'Upgraded roads to a smooth 5-pass curved graph with shoulders, curbs, tire ruts, and stop-bars.',
+      'Added 3-step contact shadows, unified SE cast shadows, and NW rim bevels to all map obstacles.',
+      'Replaced noisy idle grid lines with faint 3px survey ticks and a border vignette (grid fades in when placing).',
+      'Capped static map cache DPR at 2.0 with clean ImageBitmap release and strict integer screen blits.',
+      'Enforced strict L0-L9 draw order: shots, streams, and flashes render above units; HP bars stay on top.',
+      'Added free Re-Aim buttons (hotkey T on PC) for Mortar and Spotlight Beacon with zero credit cost.',
+      'Controls in Settings and Manual now clearly show only PC controls on desktop and touch controls on mobile.',
+    ],
+  },
   {
     version: 'v0.18.5-alpha',
     stage: 'Alpha',

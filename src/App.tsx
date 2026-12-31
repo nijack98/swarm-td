@@ -7,6 +7,7 @@ import { CosmeticsProvider } from './config/cosmeticsContext';
 import {
   PC_KEYBIND_SLOT_IDS,
   PcKeybindMap,
+  formatKeybindLabel,
   inspectKeyboardEventTarget,
   loadPcKeybinds,
   matchesKeybind,
@@ -15,7 +16,7 @@ import {
 } from './config/hotkeys';
 import { LEVEL_BY_ID, LEVEL_DEFS } from './config/levels';
 import { DEFAULT_THEME_ID, applyThemeToDocument } from './config/themes';
-import { TOWER_DEFS } from './config/towers';
+import { TOWER_BY_ID, TOWER_DEFS } from './config/towers';
 import {
   BOOTCAMP_LEVEL_DEF,
   BootcampActiveModal,
@@ -2000,6 +2001,44 @@ export default function App() {
           return;
         }
 
+        // Free Re-Aim hotkey (T by default) works on inspected Mortar or Spotlight Beacon
+        // whether the radial wheel, docked desktop panel, or mobile sheet is open.
+        if (
+          inspectedTower &&
+          matchesKeybind(e, pcKeybinds.reaim_tower) &&
+          !shouldIgnoreGameplayHotkey({
+            screen: hud.screen,
+            activeOverlay,
+            upgradeSheetOpen: false,
+            hasActiveIntelAlert: Boolean(activeIntelEnemy),
+            isBarricadeSetupPhase: Boolean(hud.isBarricadeSetupPhase),
+            isResetDraining: Boolean(resetDrain),
+            ctrlKey: e.ctrlKey,
+            metaKey: e.metaKey,
+            altKey: e.altKey,
+            ...targetMeta,
+            isInsideModalDialog: false,
+          })
+        ) {
+          const isMortarTower =
+            TOWER_BY_ID[inspectedTower.towerId]?.archetype === 'mortar';
+          const isSpotlightTower =
+            inspectedTower.isBarricade &&
+            inspectedTower.barricadeBranch === 'spotlight';
+          if (isMortarTower && !inspectedTower.retargetingMortar) {
+            e.preventDefault();
+            if (upgradeSheetOpen) setUpgradeSheetOpen(false);
+            engineRef.current?.beginMortarRetarget();
+            return;
+          }
+          if (isSpotlightTower && !inspectedTower.reaimingSpotlight) {
+            e.preventDefault();
+            if (upgradeSheetOpen) setUpgradeSheetOpen(false);
+            engineRef.current?.beginSpotlightReaim();
+            return;
+          }
+        }
+
         // Strict guardrail: ignore all gameplay hotkeys whenever any text input, seed field, slider, dialog, or setup bar is active
         if (
           shouldIgnoreGameplayHotkey({
@@ -2323,6 +2362,11 @@ export default function App() {
                 cash={hud.cash}
                 containerWidth={playfieldSize.width}
                 containerHeight={playfieldSize.height}
+                reaimHotkeyLabel={
+                  isPcSingleClick
+                    ? formatKeybindLabel(pcKeybinds.reaim_tower)
+                    : undefined
+                }
                 onOpenUpgrades={handleOpenUpgradeSheet}
                 onCyclePriority={() => engineRef.current?.cycleInspectedPriority()}
                 onBeginMortarRetarget={() => engineRef.current?.beginMortarRetarget()}
@@ -2362,6 +2406,11 @@ export default function App() {
             <TowerUpgradeSheetModal
               docked
               pcSingleClick={isPcSingleClick}
+              reaimHotkeyLabel={
+                isPcSingleClick
+                  ? formatKeybindLabel(pcKeybinds.reaim_tower)
+                  : undefined
+              }
               inspected={inspectedTower}
               cash={hud.cash}
               modifiers={playerModifiers}
@@ -2681,6 +2730,10 @@ export default function App() {
           }}
           onCyclePriority={() => {
             engineRef.current?.cycleInspectedPriority();
+          }}
+          onBeginMortarRetarget={() => {
+            setUpgradeSheetOpen(false);
+            engineRef.current?.beginMortarRetarget();
           }}
           onBeginSpotlightReaim={() => {
             setUpgradeSheetOpen(false);
