@@ -362,20 +362,42 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
   // =========================================================================
   {
     id: 'now-v0189-map-cleanup-landscape-rails',
-    phase: 'now',
+    phase: 'history',
     versionOrEra: 'v0.18.9-alpha',
     title: 'Map Visual Cleanup & Compact Landscape Docked Rails',
     shortTag: 'Map Polish & Side Rails',
     category: 'Visuals',
     status: 'shipped',
     linkedVersion: 'v0.18.9-alpha',
-    progressNote: 'Live on test branch',
+    progressNote: 'Shipped on test branch',
     summary:
       'Clips and softens submerged water footings, removes stray outer-margin ghost stamps, fixes rock roof-flap artifacts, deepens 2.5D south walls and shadows, smooths spawn-link corners, and introduces full-height docked side-rail HUDs for compact landscape phones.',
     bullets: [
       'Clipped all interior water details to exact curved shorelines and replaced bright caisson squares with subtle dark submerged footings beneath the depth veil.',
       'Removed stray outer-margin radar crosshair and crate stamps, fixed the north-flap overhang bug on boulders, deepened 2.5D south walls and SE cast shadows, fixed debris alpha washout, and visually filleted spawn-link Y/T corners.',
       'Added docked Left/Right side-rail HUDs for compact horizontal phones (max-height 600px) with zero top/bottom bars, full 100dvh canvas height, scrollable turrets, STAMP/zoom footer, single-copy utility icons, and contextual selected-tower controls.',
+    ],
+  },
+
+  // =========================================================================
+  // NOW — YOU ARE HERE (`v0.18.10-alpha`)
+  // =========================================================================
+  {
+    id: 'now-v01810-plain-english-units',
+    phase: 'now',
+    versionOrEra: 'v0.18.10-alpha',
+    title: 'Plain-English Turret Stat & Range Clarity Pass',
+    shortTag: 'Readable Units',
+    category: 'Turrets',
+    status: 'shipped',
+    linkedVersion: 'v0.18.10-alpha',
+    progressNote: 'Live on test branch',
+    summary:
+      'Replaces every player-facing raw coordinate unit across all 16 combat turrets and the Trap Blueprint with dynamic tactical-tile readouts and consistent blast/splash size tiers, keeping all combat math untouched.',
+    bullets: [
+      'Added one shared formatting helper (`src/config/units.ts`) anchored to the real 50-unit tactical tile size and 42-unit lane width.',
+      'Swept Armoury, Upgrade Sheet, Radial Wheel, Placement badges, Manual, Synergies, and live canvas preview ring labels to remove all raw `u` distances.',
+      'Ensured docked side-rail telemetry chips wrap cleanly without clipping across portrait and compact landscape screens.',
     ],
   },
 

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { TOWER_BY_ID } from '../config/towers';
 import { PendingPlacementInfo } from '../config/types';
+import { formatDistanceTiles } from '../config/units';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
 interface PlacementControlsProps {
@@ -174,7 +175,7 @@ export const PlacementControls: React.FC<PlacementControlsProps> = ({
                   data-testid="placement-min-range-badge"
                   className="font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shrink-0"
                 >
-                  MIN {Math.round(pending.minRange)}u
+                  MIN {formatDistanceTiles(pending.minRange)}
                 </span>
               )}
               <span

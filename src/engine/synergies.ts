@@ -1,5 +1,6 @@
 import { ENEMY_BY_ID } from '../config/enemies';
 import { BarricadeBranchId, TowerArchetype, TowerTrackRanks } from '../config/types';
+import { formatBlastLabel } from '../config/units';
 
 /**
  * Pure, decoupled Combined Arms Synergies math & Field Manual registry (`v0.11.0-alpha`).
@@ -99,7 +100,7 @@ export const COMBINED_ARMS_SYNERGIES: readonly CombinedArmsSynergyDef[] = [
     requiredTowerIds: ['cryo', 'vulcan'],
     shortSummary: 'Vulcan finishing chilled enemies bursts icy shrapnel.',
     summary:
-      'Killing a chilled or slowed zombie with rapid-fire Vulcan rounds shatters it into icy shrapnel that damages up to 4 nearby zombies in a 62u radius.',
+      `Killing a chilled or slowed zombie with rapid-fire Vulcan rounds shatters it into icy shrapnel that damages up to 4 nearby zombies in a ${formatBlastLabel(62)} radius.`,
     tacticalNote:
       'Keep Cryo pulses overlapping compact Vulcan kill-boxes to turn fast sprinter rushes into cascading shrapnel bursts.',
   },

@@ -1,4 +1,5 @@
 import { BarricadeBranchDef, BarricadeBranchId } from './types';
+import { formatDistanceTiles } from './units';
 
 export const MAX_BARRICADE_TIER = 4;
 
@@ -148,27 +149,27 @@ export const BARRICADE_BRANCHES: readonly BarricadeBranchDef[] = [
     unlockedByDefault: false,
     starUnlockCost: 2,
     chooseCost: 60,
-    baseTag: 'Sealed · 195u cone · +18% mark',
+    baseTag: `Sealed · ${formatDistanceTiles(195)} cone · +18% mark`,
     upgrades: [
       {
         tier: 2,
         name: 'Wider & Longer Cone',
-        shortTag: '255u · 68° Cone',
-        description: 'Expands the spotlight cone to 255u range and 68° width.',
+        shortTag: `${formatDistanceTiles(255)} · 68° Cone`,
+        description: `Expands the spotlight cone to ${formatDistanceTiles(255)} range and 68° width.`,
         cost: 100,
       },
       {
         tier: 3,
         name: 'Stronger Damage Mark',
         shortTag: '+32% Damage Mark',
-        description: 'Marked enemies take +32% damage (265u · 72° cone).',
+        description: `Marked enemies take +32% damage (${formatDistanceTiles(265)} · 72° cone).`,
         cost: 210,
       },
       {
         tier: 4,
         name: 'Armor Shred Mark',
         shortTag: '+38% Mark · 35% Shred',
-        description: 'Marked enemies take +38% damage and lose 35% armor (280u · 76° cone).',
+        description: `Marked enemies take +38% damage and lose 35% armor (${formatDistanceTiles(280)} · 76° cone).`,
         cost: 380,
       },
     ],
@@ -328,7 +329,7 @@ export function formatBarricadeSummaryLine(
   }
   const deg = Math.round((s.spotlightConeAngleRad * 180) / Math.PI);
   const parts = [
-    `${s.spotlightRange}u / ${deg}°`,
+    `${formatDistanceTiles(s.spotlightRange)} / ${deg}°`,
     `+${Math.round(s.spotlightMarkBonus * 100)}% mark`,
   ];
   if (s.spotlightShredAmount > 0) {

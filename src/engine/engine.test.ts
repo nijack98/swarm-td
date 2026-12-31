@@ -11,6 +11,16 @@ import {
   parseChangelogHighlightSegments,
 } from '../config/changelog';
 import {
+  WORLD_LANE_WIDTH,
+  WORLD_TILE_SIZE,
+  formatBlastLabel,
+  formatDeltaTiles,
+  formatDistanceRangeTiles,
+  formatDistanceTiles,
+  formatScatterLabel,
+  getRadiusSizeTier,
+} from '../config/units';
+import {
   DEFAULT_THEME_ID,
   DEFAULT_UNLOCKED_THEMES,
   SECTOR_THEME_REWARDS,
@@ -2944,14 +2954,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.9-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.9-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.10-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.10-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 96);
+  assert.equal(CHANGELOG.length, 97);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.10-alpha',
       'v0.18.9-alpha',
       'v0.18.8-alpha',
       'v0.18.7-alpha',
@@ -6999,7 +7010,7 @@ test('v0.12.6-alpha Acid Spitter Chain-Reaction Nerf & Trap Blueprint Ghost Setu
   // 5. Acid Spitter Path A T3 perk text stays auto-synced directly from config effects
   const perk3 = TOWER_BY_ID.acid.tracks!.paths.A.tiers[2];
   assert.equal(perk3.effects.deathBurstRadius, 36);
-  assert.ok(perk3.description.includes(`${perk3.effects.deathBurstRadius}u`));
+  assert.ok(perk3.description.includes(formatBlastLabel(perk3.effects.deathBurstRadius)));
   assert.ok(perk3.description.includes('max 5'));
 
   // 6. Trap Blueprint summary clearly communicates ghost non-blocking state
@@ -12375,9 +12386,9 @@ test('v0.18.2-alpha: Ripper blade scale & hollow ring parity, full-roster AoE cl
               prevEff.hazardZone.radius !== tDef.effects.hazardZone.radius)
           ) {
             assert.equal(
-              tDef.description.includes(`${tDef.effects.hazardZone.radius}u`),
+              tDef.description.includes(formatBlastLabel(tDef.effects.hazardZone.radius)),
               true,
-              `${def.id} Path ${pathId} T${tier} tooltip ("${tDef.description}") missing exact ${tDef.effects.hazardZone.radius}u zone radius`
+              `${def.id} Path ${pathId} T${tier} tooltip ("${tDef.description}") missing formatted ${formatBlastLabel(tDef.effects.hazardZone.radius)} zone radius`
             );
           }
           // Base (unmodified) combat stats match tooltip authored hazard radius 1-to-1
@@ -13784,13 +13795,15 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
     true
   );
 
-  // 2. Prompt-count metadata (v0.18.8-alpha & v0.18.9-alpha tracked at 1 each; older builds unmarked)
-  assert.equal(clMod.CURRENT_VERSION, 'v0.18.9-alpha');
-  assert.equal(clMod.CHANGELOG[0].version, 'v0.18.9-alpha');
+  // 2. Prompt-count metadata (v0.18.8-alpha, v0.18.9-alpha & v0.18.10-alpha tracked at 1 each; older builds unmarked)
+  assert.equal(clMod.CURRENT_VERSION, 'v0.18.10-alpha');
+  assert.equal(clMod.CHANGELOG[0].version, 'v0.18.10-alpha');
   assert.equal(clMod.CHANGELOG[0].promptCount, 1);
-  assert.equal(clMod.CHANGELOG[1].version, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[1].version, 'v0.18.9-alpha');
   assert.equal(clMod.CHANGELOG[1].promptCount, 1);
-  for (let i = 2; i < clMod.CHANGELOG.length; i++) {
+  assert.equal(clMod.CHANGELOG[2].version, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[2].promptCount, 1);
+  for (let i = 3; i < clMod.CHANGELOG.length; i++) {
     assert.equal(
       clMod.CHANGELOG[i].promptCount,
       undefined,
@@ -13798,8 +13811,8 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
     );
   }
   const summary = clMod.getTrackedPromptSummary(clMod.CHANGELOG);
-  assert.equal(summary.trackedVersions, 2);
-  assert.equal(summary.totalTrackedPrompts, 2);
+  assert.equal(summary.trackedVersions, 3);
+  assert.equal(summary.totalTrackedPrompts, 3);
   assert.equal(
     clMod.PRE_TRACKER_COMMIT_BASELINE,
     '96 commits on test ahead of main (be378c8 -> 5202897; exact pre-tracker prompt count archived/untracked)'
@@ -13901,6 +13914,99 @@ test('v0.18.9-alpha: Map Visual Cleanup & Compact Landscape Docked Side-Panel HU
   const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
   assert.equal(sf1.startsWith('SF1:'), true);
   assert.equal(progMod.importSaveCode(sf1).ok, true);
+});
+
+test('v0.18.10-alpha: Plain-English Turret Stat & Range Clarity Pass', async () => {
+  const hitboxesMod = await import('./hitboxes');
+  const mapRendMod = await import('./mapRenderer');
+  const mapGeomMod = await import('./mapGeometry');
+  const tracksMod = await import('./towerTracks');
+  const synMod = await import('./synergies');
+  const roadmapMod = await import('../data/roadmap');
+
+  // 1. Single source of truth anchored to real world-space tile size & lane width
+  assert.equal(WORLD_TILE_SIZE, hitboxesMod.TACTICAL_TILE_SIZE);
+  assert.equal(WORLD_TILE_SIZE, mapRendMod.ROAD_TILE_SIZE);
+  assert.equal(WORLD_LANE_WIDTH, mapGeomMod.PATH_VISUAL_WIDTH);
+
+  // 2. Sample conversions into player-readable tiles & consistent size tiers
+  assert.equal(formatDistanceTiles(0), '0 tiles');
+  assert.equal(formatDistanceTiles(50), '1 tile');
+  assert.equal(formatDistanceTiles(120), '2.4 tiles');
+  assert.equal(formatDistanceTiles(122), '~2.4 tiles');
+  assert.equal(formatDistanceTiles(36), '~0.7 tiles');
+  assert.equal(formatDistanceRangeTiles(22, 38), '~0.4–0.8 tiles');
+  assert.equal(formatScatterLabel(0), 'Pinpoint');
+  assert.equal(formatScatterLabel(70, { signed: true }), '±1.4 tiles');
+  assert.equal(formatBlastLabel(68), '~1.4 tiles (Wide)');
+  assert.equal(formatDeltaTiles(40), '+0.8 tiles');
+  assert.equal(getRadiusSizeTier(0), 'Pinpoint');
+  assert.equal(getRadiusSizeTier(18), 'Tight');
+  assert.equal(getRadiusSizeTier(36), 'Small');
+  assert.equal(getRadiusSizeTier(56), 'Medium');
+  assert.equal(getRadiusSizeTier(68), 'Wide');
+  assert.equal(getRadiusSizeTier(145), 'Massive');
+  assert.equal(getRadiusSizeTier(215), 'Full-Lane');
+
+  // 3. Zero stray raw `\d+u\b` tokens in player-facing tower/path/barricade/synergy strings
+  const rawUnitRe = /\b\d+(?:\.\d+)?u\b/;
+  const offenders: string[] = [];
+
+  for (const def of TOWER_DEFS) {
+    const check = (label: string, text: string | undefined) => {
+      if (text && rawUnitRe.test(text)) {
+        offenders.push(`${def.id} ${label}: "${text}"`);
+      }
+    };
+    check('description', def.description);
+    check('manual.placementTip', def.manual?.placementTip);
+    check('manual.strength', def.manual?.strength);
+    check('manual.weakness', def.manual?.weakness);
+    if (def.tracks) {
+      for (const trackId of ['damage', 'fireRate', 'coreStat'] as const) {
+        for (let rank = 1; rank <= 5; rank++) {
+          check(
+            `track.${trackId}.r${rank}`,
+            tracksMod.formatTrackStatValue(def, trackId, rank)
+          );
+        }
+      }
+      for (const pathId of ['A', 'B'] as const) {
+        const p = def.tracks.paths[pathId];
+        check(`path.${pathId}.roleTag`, p.roleTag);
+        check(`path.${pathId}.playstyleLine`, p.playstyleLine);
+        check(`path.${pathId}.divergenceAxes.synergy`, p.divergenceAxes.synergy);
+        for (let idx = 0; idx < p.tiers.length; idx++) {
+          const t = p.tiers[idx];
+          check(`path.${pathId}.T${idx + 1}.shortTag`, t.shortTag);
+          check(`path.${pathId}.T${idx + 1}.description`, t.description);
+        }
+      }
+    }
+  }
+
+  for (const b of BARRICADE_BRANCHES) {
+    if (rawUnitRe.test(b.baseTag)) offenders.push(`barricade.${b.id}.baseTag: "${b.baseTag}"`);
+    if (rawUnitRe.test(b.description)) offenders.push(`barricade.${b.id}.description: "${b.description}"`);
+    for (const u of b.upgrades) {
+      if (rawUnitRe.test(u.shortTag)) offenders.push(`barricade.${b.id}.T${u.tier}.shortTag: "${u.shortTag}"`);
+      if (rawUnitRe.test(u.description)) offenders.push(`barricade.${b.id}.T${u.tier}.description: "${u.description}"`);
+    }
+  }
+
+  for (const s of synMod.COMBINED_ARMS_SYNERGIES) {
+    if (rawUnitRe.test(s.shortSummary)) offenders.push(`synergy.${s.id}.shortSummary: "${s.shortSummary}"`);
+    if (rawUnitRe.test(s.summary)) offenders.push(`synergy.${s.id}.summary: "${s.summary}"`);
+    if (rawUnitRe.test(s.tacticalNote)) offenders.push(`synergy.${s.id}.tacticalNote: "${s.tacticalNote}"`);
+  }
+
+  assert.deepEqual(offenders, [], `Found stray raw u tokens:\n${offenders.join('\n')}`);
+
+  // 4. Roadmap keeps v0.19.0-alpha as up_next and validates cleanly
+  const rv = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
+  assert.equal(rv.valid, true, `Roadmap invalid: ${rv.errors.join('; ')}`);
+  const nextNode = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.19.0-alpha');
+  assert.equal(nextNode?.status, 'up_next');
 });
 
 

@@ -10,6 +10,7 @@ import {
   TowerPathTierRank,
   TowerPerkTierDef,
 } from './types';
+import { formatBlastLabel, formatDeltaTiles, formatDistanceRangeTiles, formatDistanceTiles } from './units';
 
 const ZONE_LABELS: Record<HazardZoneKind, string> = {
   napalm: 'Napalm Pool',
@@ -155,8 +156,8 @@ export function extractTierEffectClauses(
   // 2. Pinpoint scatter / Line pierce / Chain & Ricochet targets
   if (effects.scatterMult !== undefined && changed(effects.scatterMult, prevEffects?.scatterMult ?? 1)) {
     if (effects.scatterMult <= 0.01) {
-      tags.push('0u Pinpoint');
-      descs.push('locks 0u pinpoint accuracy');
+      tags.push('Pinpoint');
+      descs.push('locks pinpoint accuracy');
     } else {
       const cut = Math.round((1 - effects.scatterMult) * 100);
       tags.push(`-${cut}% Scatter`);
@@ -202,8 +203,9 @@ export function extractTierEffectClauses(
     if (!prevHz || hz.radius !== prevHz.radius || hz.kind !== prevHz.kind) {
       const zName = ZONE_LABELS[hz.kind];
       const dur = hz.duration.toFixed(1).replace(/\.0$/, '');
-      tags.push(`${hz.radius}u ${zName}`);
-      descs.push(`spawns ${hz.radius}u ${zName} (${dur}s)`);
+      const radLabel = formatBlastLabel(hz.radius);
+      tags.push(`${radLabel} ${zName}`);
+      descs.push(`spawns ${radLabel} ${zName} (${dur}s)`);
     }
   }
 
@@ -231,8 +233,9 @@ export function extractTierEffectClauses(
   ) {
     const mult = (effects.periodicNovaMult ?? 1.6).toFixed(1).replace(/\.0$/, '');
     const r = effects.periodicNovaRadius ?? 58;
-    tags.push(`${r}u Burst (${mult}x)`);
-    descs.push(`erupts in a ${r}u burst (${mult}x DMG) every ${effects.periodicNovaEveryN} hits`);
+    const rLabel = formatBlastLabel(r);
+    tags.push(`${rLabel} Burst (${mult}x)`);
+    descs.push(`erupts in a ${rLabel} burst (${mult}x DMG) every ${effects.periodicNovaEveryN} hits`);
   }
 
   if (
@@ -241,19 +244,23 @@ export function extractTierEffectClauses(
       changed(effects.deathBurstMult, prevEffects?.deathBurstMult))
   ) {
     const maxT = effects.deathBurstMaxTargets ?? 5;
-    tags.push(`${effects.deathBurstRadius}u Death Burst`);
-    descs.push(`infected kills burst in ${effects.deathBurstRadius}u (max ${maxT} foes)`);
+    const rLabel = formatBlastLabel(effects.deathBurstRadius);
+    tags.push(`${rLabel} Death Burst`);
+    descs.push(`infected kills burst in ${rLabel} (max ${maxT} foes)`);
   }
 
   if (effects.lanePushUnits !== undefined && changed(effects.lanePushUnits, prevEffects?.lanePushUnits)) {
-    tags.push(`${effects.lanePushUnits}u Knockback`);
-    descs.push(`pushes foes back ${effects.lanePushUnits}u along lane`);
+    const pushLabel = formatDistanceTiles(effects.lanePushUnits);
+    tags.push(`${pushLabel} Knockback`);
+    descs.push(`pushes foes back ${pushLabel} along lane`);
   }
 
   if (effects.lanePullUnits !== undefined && changed(effects.lanePullUnits, prevEffects?.lanePullUnits)) {
     const r = effects.lanePullRadius ?? 68;
-    tags.push(`${effects.lanePullUnits}u Pull (${r}u)`);
-    descs.push(`pulls foes ${effects.lanePullUnits}u inward (${r}u)`);
+    const pullLabel = formatDistanceTiles(effects.lanePullUnits);
+    const rLabel = formatBlastLabel(r);
+    tags.push(`${pullLabel} Pull (${rLabel})`);
+    descs.push(`pulls foes ${pullLabel} inward (${rLabel})`);
   }
 
   // 5. Armor Pierce, Shred, Slow, Stun, Bleed, Burn, Acid, Vulnerability, Mark, Shield, Silence
@@ -521,8 +528,9 @@ export function extractTierEffectClauses(
     effects.splashBonusUnits !== undefined &&
     changed(effects.splashBonusUnits, prevEffects?.splashBonusUnits)
   ) {
-    tags.push(`+${effects.splashBonusUnits}u AoE`);
-    descs.push(`+${effects.splashBonusUnits}u blast radius`);
+    const deltaLabel = formatDeltaTiles(effects.splashBonusUnits);
+    tags.push(`${deltaLabel} AoE`);
+    descs.push(`${deltaLabel} blast radius`);
   } else if (
     effects.splashMult !== undefined &&
     effects.splashMult > 1.01 &&
@@ -602,8 +610,9 @@ export function extractTierEffectClauses(
     effects.radarUnburrowRadius !== undefined &&
     changed(effects.radarUnburrowRadius, prevEffects?.radarUnburrowRadius)
   ) {
-    tags.push(`${effects.radarUnburrowRadius}u Unburrow`);
-    descs.push(`reveals burrowers in ${effects.radarUnburrowRadius}u`);
+    const rLabel = formatBlastLabel(effects.radarUnburrowRadius);
+    tags.push(`${rLabel} Unburrow`);
+    descs.push(`reveals burrowers in ${rLabel}`);
   }
   if (
     effects.radarFireRateExtraPct !== undefined &&
@@ -1387,7 +1396,7 @@ export const TOWER_DUAL_PATHS: Record<
       divergenceAxes: {
         delivery: 'Aimed long-range directional piercing Ice-Lance projectiles',
         role: 'Corridor freeze-sniper & Brittle Shatter damage amplifier',
-        synergy: 'Brittle Mark (+20%..+42% ally DMG), freeze stun & 48u icy death shatters',
+        synergy: `Brittle Mark (+20%..+42% ally DMG), freeze stun & ${formatBlastLabel(48)} icy death shatters`,
         silhouette: 'Rotating crystal-rail lance head, twin cryo tanks & prism emitter barrels',
       },
       tiers: [
@@ -1477,7 +1486,7 @@ export const TOWER_DUAL_PATHS: Record<
       divergenceAxes: {
         delivery: '360° radial cryogenic storm + persistent Frost Fields & Gale pushback',
         role: 'Junction crowd-staller & lane-pushback anchor',
-        synergy: 'Pushes non-bosses 22u..38u backward into allied AoE & strips 15%..35% armor',
+        synergy: `Pushes non-bosses ${formatDistanceRangeTiles(22, 38)} backward into allied AoE & strips 15%..35% armor`,
         silhouette: 'Tall 12-blade counter-rotating cryo turbine spire & floating frost halo',
       },
       tiers: [
@@ -1682,7 +1691,7 @@ export const TOWER_DUAL_PATHS: Record<
       divergenceAxes: {
         delivery: 'Single-impact overcharged gravity slug triggering AoE implosion & Gravity Well',
         role: 'Boss/Shield executioner & magnetic clump-maker for splash turrets',
-        synergy: 'Pulls enemies 20u..36u inward along lane, crushes Bio-Shields (4x) & stuns',
+        synergy: `Pulls enemies ${formatDistanceRangeTiles(20, 36)} inward along lane, crushes Bio-Shields (4x) & stuns`,
         silhouette: 'Wide-shouldered quad-capacitor Gauss breech & stubby heavy singularity bore',
       },
       tiers: [
@@ -1781,7 +1790,7 @@ export const TOWER_DUAL_PATHS: Record<
     A: buildBranchPath({
       id: 'A',
       name: 'Bunker-Buster Howitzer',
-      roleTag: '0u PINPOINT · SLAG',
+      roleTag: 'PINPOINT · SLAG',
       playstyleLine: 'Laser-guided 0-scatter siege cannon leaving armor-melting slag craters.',
       deliveryMode: 'pinpoint_howitzer',
       baseBarrelCount: 1,
@@ -2613,7 +2622,7 @@ export const TOWER_DUAL_PATHS: Record<
       divergenceAxes: {
         delivery: 'Wide multi-pellet airburst shotgun salvos (3-to-6 explosive flak shells)',
         role: 'Crowd-clearing shotgun wall & swarmer pushback screen',
-        synergy: 'Knocks rushing swarmers back 14u..26u so snipers/rails never get swamped',
+        synergy: `Knocks rushing swarmers back ${formatDistanceRangeTiles(14, 26)} so snipers/rails never get swamped`,
         silhouette: 'Wide boxy 6-barrel AA flak casemate, dual drum hoppers & blast shields',
       },
       tiers: [
@@ -2844,7 +2853,7 @@ export const TOWER_DUAL_PATHS: Record<
       divergenceAxes: {
         delivery: 'Focused single-target thermal plasma beam + periodic max-heat Solar Flares',
         role: 'Supreme single-target Boss, Siege-Walker & ERA-cap melter',
-        synergy: 'Bypasses 100% ERA & Fire Resist, shreds 50% armor & erupts in 50u flares',
+        synergy: `Bypasses 100% ERA & Fire Resist, shreds 50% armor & erupts in ${formatBlastLabel(50)} flares`,
         silhouette: 'Wide golden parabolic solar wings, white-hot central lens & rear radiator stack',
       },
       tiers: [
@@ -3301,7 +3310,7 @@ export const TOWER_DUAL_PATHS: Record<
       divergenceAxes: {
         delivery: 'Heavy high-blast depth-charge shells spawning persistent Whirlpool Zones',
         role: 'Shoreline vortex trapper, heavy stunner & conductive drencher',
-        synergy: 'Tidal pull drags foes backward 20u..32u & drenches for +18%..+28% ally DMG',
+        synergy: `Tidal pull drags foes backward ${formatDistanceRangeTiles(20, 32)} & drenches for +18%..+28% ally DMG`,
         silhouette: 'Armored pontoon siege barge, oversized depth-charge mortar(s) & crane davit',
       },
       tiers: [
@@ -3417,7 +3426,7 @@ export const TOWER_DUAL_PATHS: Record<
       divergenceAxes: {
         delivery: 'Heavy anvil slam + 1-to-2 genuine time-delayed echoing Aftershock rings',
         role: 'Frontline stun-lock crusher, burrow-hunter & crowd knockback wall',
-        synergy: 'Staggered aftershocks chain stun/slow while pushing packs 20u..34u backward',
+        synergy: `Staggered aftershocks chain stun/slow while pushing packs ${formatDistanceRangeTiles(20, 34)} backward`,
         silhouette: 'Quad hydraulic gantry frame, massive octagonal drop-anvil & hazard pistons',
       },
       tiers: [

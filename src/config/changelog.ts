@@ -58,7 +58,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.9-alpha';
+export const CURRENT_VERSION = 'v0.18.10-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -364,6 +364,19 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.10-alpha',
+    stage: 'Alpha',
+    title: 'Plain-English Turret Stat & Range Clarity Pass',
+    type: 'Update',
+    promptCount: 1,
+    changes: [
+      'Added a shared unit-formatting helper anchored to the real tactical tile size and lane width.',
+      'Replaced player-facing raw coordinate units with readable tile distances and blast size tiers across all 16 turrets and Trap Blueprint.',
+      'Updated live canvas range, blast, scatter, and minimum-range preview labels to use plain-English tile readouts.',
+      'Allowed docked side-rail telemetry chips to wrap cleanly without clipping at narrow portrait or landscape widths.',
+    ],
+  },
   {
     version: 'v0.18.9-alpha',
     stage: 'Alpha',

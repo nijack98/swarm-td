@@ -23,6 +23,11 @@ import {
   getNextBarricadeUpgradeCost,
   isTrapBranchUnlocked,
 } from '../config/barricades';
+import {
+  formatBlastLabel,
+  formatDistanceTiles,
+  formatScatterLabel,
+} from '../config/units';
 import { TOWER_BY_ID } from '../config/towers';
 import {
   BarricadeBranchId,
@@ -1064,14 +1069,16 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
           <div
             data-testid="sheet-telemetry-slot"
             className={`flex flex-wrap items-center content-start gap-1.5 text-[11px] font-mono-num ${
-              docked ? 'h-[48px] min-h-[48px] overflow-hidden' : 'min-h-[24px]'
+              docked ? 'min-h-[48px]' : 'min-h-[24px]'
             }`}
           >
             {isMortar ? (
               <>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)]">
+                <span className="inline-flex flex-wrap items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-success-soft)] border border-[var(--sf-success-border)] text-[var(--sf-success-text)]">
                   <Crosshair className="w-3 h-3 shrink-0" />
-                  Scatter ±{inspected.mortarScatterRadius ?? 70}u
+                  <span>
+                    Scatter {formatScatterLabel(inspected.mortarScatterRadius ?? 70, { signed: true })}
+                  </span>
                   {activeDelta?.scatterChanged && (() => {
                     const tx = inspected.retargetingMortar
                       ? inspected.retargetDraftX ?? inspected.mortarTargetX
@@ -1092,14 +1099,16 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                         : Math.round(activeDelta.previewStats.scatterRadius);
                     return (
                       <span className="font-bold text-[var(--sf-warning-text)]">
-                        → ±{previewDistScatter}u
+                        → {formatScatterLabel(previewDistScatter, { signed: true })}
                       </span>
                     );
                   })()}
-                  {' · '}Splash {inspected.mortarSplashRadius ?? 68}u
+                  <span>
+                    · Splash {formatBlastLabel(inspected.mortarSplashRadius ?? 68)}
+                  </span>
                   {activeDelta?.splashExpanded && (
                     <span className="font-bold">
-                      → {Math.round(activeDelta.previewStats.splashRadius)}u
+                      → {formatBlastLabel(activeDelta.previewStats.splashRadius)}
                     </span>
                   )}
                 </span>
@@ -1108,27 +1117,27 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
                     data-testid="sheet-mortar-min-range"
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] font-bold"
                   >
-                    Min Range: {Math.round(inspected.minRange)}u
+                    Min Range: {formatDistanceTiles(inspected.minRange)}
                   </span>
                 )}
               </>
             ) : isRailgun ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-secondary-soft)] border border-[var(--sf-secondary-border)] text-[var(--sf-secondary-text)]">
                 <Crosshair className="w-3 h-3 shrink-0" />
-                Locked Cone · {Math.round(baseRange)}u
+                Locked Cone · {formatDistanceTiles(baseRange)}
                 {activeDelta?.rangeExpanded && (
                   <span className="font-bold text-[var(--sf-warning-text)]">
-                    → {Math.round(activeDelta.previewStats.range)}u
+                    → {formatDistanceTiles(activeDelta.previewStats.range)}
                   </span>
                 )}
               </span>
             ) : def.archetype === 'flamethrower' && activePathId !== 'B' ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)]">
                 <Flame className="w-3 h-3 shrink-0" />
-                Thermal Cone · {Math.round(baseRange)}u
+                Thermal Cone · {formatDistanceTiles(baseRange)}
                 {activeDelta?.rangeExpanded && (
                   <span className="font-bold text-[var(--sf-success-text)]">
-                    → {Math.round(activeDelta.previewStats.range)}u
+                    → {formatDistanceTiles(activeDelta.previewStats.range)}
                   </span>
                 )}
               </span>
@@ -1142,15 +1151,14 @@ export const TowerUpgradeSheetModal: React.FC<TowerUpgradeSheetModalProps> = ({
               >
                 <Crosshair className="w-3 h-3 shrink-0" />
                 Range{' '}
-                {Math.round(
+                {formatDistanceTiles(
                   activeDelta?.rangeExpanded
                     ? activeDelta.currentStats.range
                     : baseRange
                 )}
-                u
                 {activeDelta?.rangeExpanded && (
                   <span className="text-[var(--sf-success-text)]">
-                    → {Math.round(activeDelta.previewStats.range)}u
+                    → {formatDistanceTiles(activeDelta.previewStats.range)}
                   </span>
                 )}
               </span>

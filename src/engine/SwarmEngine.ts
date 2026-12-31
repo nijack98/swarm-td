@@ -21,6 +21,12 @@ import {
   resolveBarricadeBranchStats,
 } from '../config/barricades';
 import {
+  formatBlastLabel,
+  formatDeltaTiles,
+  formatDistanceTiles,
+  formatScatterLabel,
+} from '../config/units';
+import {
   ActiveBossHudInfo,
   BarricadeBranchId,
   BarricadeSlotDef,
@@ -12178,7 +12184,7 @@ export class SwarmEngine {
       ctx.fillStyle = targetValid
         ? 'rgba(252, 165, 165, 0.85)'
         : 'rgba(254, 202, 202, 0.98)';
-      ctx.fillText(`MIN ${Math.round(minRange)}u`, x, y - minRange - 8);
+      ctx.fillText(`MIN ${formatDistanceTiles(minRange)}`, x, y - minRange - 8);
 
       if (targetX !== null && targetY !== null) {
         // Dashed trajectory arc line from Mortar to Target
@@ -12234,7 +12240,7 @@ export class SwarmEngine {
           ctx.setLineDash([6, 4]);
           ctx.stroke();
           ctx.setLineDash([]);
-          const blastLabel = `BLAST ${Math.round(previewSplashRadius)}u`;
+          const blastLabel = `BLAST ${formatBlastLabel(previewSplashRadius)}`;
           const bw = ctx.measureText(blastLabel).width + 10;
           const overlayPal = this.getLiveCanvasPalette();
           ctx.fillStyle = overlayPal.uiSurface;
@@ -12254,7 +12260,7 @@ export class SwarmEngine {
           ctx.setLineDash([5, 4]);
           ctx.stroke();
           ctx.setLineDash([]);
-          const scatLabel = `SCATTER ${Math.round(previewScatterRadius)}u`;
+          const scatLabel = `SCATTER ${formatScatterLabel(previewScatterRadius)}`;
           const sw = ctx.measureText(scatLabel).width + 10;
           const ly = targetY + Math.max(outerR, tightR) + 12;
           const overlayPal = this.getLiveCanvasPalette();
@@ -12588,8 +12594,7 @@ export class SwarmEngine {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      const deltaU = Math.round(previewRange - range);
-      const label = `+${deltaU}u RANGE`;
+      const label = `${formatDeltaTiles(previewRange - range)} RANGE`;
       ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';

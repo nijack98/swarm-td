@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { BARRICADE_BRANCHES, BARRICADE_BRANCH_BY_ID } from '../config/barricades';
+import { formatDistanceTiles } from '../config/units';
 import { ENEMY_DEFS } from '../config/enemies';
 import { DEFAULT_PC_KEYBINDS, PcKeybindMap } from '../config/hotkeys';
 import {
@@ -750,8 +751,8 @@ export const TutorialManualPanel: React.FC<TutorialManualPanelProps> = ({
                         {tower.archetype === 'barricade'
                           ? `· 100% Invincible · ${BARRICADE_BRANCHES.length} Branches`
                           : tower.archetype === 'radar'
-                            ? `· AURA ${t1.range}u · Support Relay`
-                            : `· DMG ${t1.damage} · RNG ${t1.range >= 900 ? 'GLOBAL' : t1.range} · ROF ${t1.fireRate.toFixed(1)}/s`}
+                            ? `· AURA ${formatDistanceTiles(t1.range)} · Support Relay`
+                            : `· DMG ${t1.damage} · RNG ${t1.range >= 900 ? 'GLOBAL' : formatDistanceTiles(t1.range)} · ROF ${t1.fireRate.toFixed(1)}/s`}
                       </div>
                     </div>
                   </div>

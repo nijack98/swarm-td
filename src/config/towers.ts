@@ -8,6 +8,7 @@ import {
   getTowerActiveBarrelCount,
 } from './towerPaths';
 import { TowerDef, TowerTracksConfig } from './types';
+import { formatDistanceTiles } from './units';
 
 export {
   TOWER_BASE_BARREL_COUNTS,
@@ -530,7 +531,7 @@ export const TOWER_DEFS: TowerDef[] = [
     }),
     manual: {
       placementTip:
-        'Tuck safely behind tall cover outside the 72u minimum range and lock aim onto key choke intersections.',
+        `Tuck safely behind tall cover outside the ${formatDistanceTiles(72)} minimum range and lock aim onto key choke intersections.`,
       strength:
         'Global cover-ignoring reach; branches into a 0-scatter Thermite Bunker-Buster or a 6-cell MLRS Minefield pod.',
       weakness:

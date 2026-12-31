@@ -19,6 +19,11 @@ import {
   clampLanePullRadius,
   clampStackedAoeMult,
 } from './hitboxes';
+import {
+  formatBlastLabel,
+  formatDistanceTiles,
+  formatScatterLabel,
+} from '../config/units';
 
 export const MAX_STAT_TRACK_RANK = 5;
 export const MAX_PERK_TRACK_RANK = 5;
@@ -931,7 +936,7 @@ export function formatTrackStatValue(
   if (def.archetype === 'radar') {
     if (trackId === 'damage') return `+${Math.round(primary)}% RNG`;
     if (trackId === 'fireRate') return `+${Math.round(primary)}% ROF`;
-    return `${Math.round(primary)}u Aura`;
+    return `${formatDistanceTiles(primary)} Aura`;
   }
 
   if (trackId === 'damage') {
@@ -942,52 +947,52 @@ export function formatTrackStatValue(
   }
 
   if (def.archetype === 'kinetic') {
-    return `${Math.round(primary)}u`;
+    return formatDistanceTiles(primary);
   }
   if (def.archetype === 'flamethrower') {
-    return `${Math.round(primary)}/s · ${Math.round(secondary ?? 115)}u`;
+    return `${Math.round(primary)}/s · ${formatDistanceTiles(secondary ?? 115)}`;
   }
   if (def.archetype === 'gunboat') {
     return secondary && secondary > 0
-      ? `${Math.round(primary)}u · ${Math.round(secondary)}u AoE`
-      : `${Math.round(primary)}u`;
+      ? `${formatDistanceTiles(primary)} · ${formatBlastLabel(secondary)} AoE`
+      : formatDistanceTiles(primary);
   }
   if (def.archetype === 'cryo') {
-    return `${Math.round(primary)}% · ${Math.round(secondary ?? 132)}u`;
+    return `${Math.round(primary)}% · ${formatDistanceTiles(secondary ?? 132)}`;
   }
   if (def.archetype === 'railgun') {
     const shredPct = 35 + idx * 5;
     return `${Math.round(primary)} Pierce · ${shredPct}% Shred`;
   }
   if (def.archetype === 'mortar') {
-    return `±${Math.round(primary)}u · ${Math.round(secondary ?? 68)}u AoE`;
+    return `${formatScatterLabel(primary, { signed: true })} · ${formatBlastLabel(secondary ?? 68)} AoE`;
   }
   if (def.archetype === 'tesla') {
-    return `${Math.round(primary)} Jumps · ${Math.round(secondary ?? 150)}u`;
+    return `${Math.round(primary)} Jumps · ${formatDistanceTiles(secondary ?? 150)}`;
   }
   if (def.archetype === 'acid') {
-    return `${Math.round(primary)}% Shred · ${Math.round(secondary ?? 44)}u AoE`;
+    return `${Math.round(primary)}% Shred · ${formatBlastLabel(secondary ?? 44)} AoE`;
   }
   if (def.archetype === 'flak') {
-    return `+${Math.round(primary)}% Ramp · ${Math.round(secondary ?? 175)}u`;
+    return `+${Math.round(primary)}% Ramp · ${formatDistanceTiles(secondary ?? 175)}`;
   }
   if (def.archetype === 'marksman') {
-    return `${Math.round(primary)}u · +${Math.round(secondary ?? 25)}% Crit`;
+    return `${formatDistanceTiles(primary)} · +${Math.round(secondary ?? 25)}% Crit`;
   }
   if (def.archetype === 'helios') {
-    return `+${Math.round(primary)}% Heat · ${Math.round(secondary ?? 185)}u`;
+    return `+${Math.round(primary)}% Heat · ${formatDistanceTiles(secondary ?? 185)}`;
   }
   if (def.archetype === 'ripper') {
-    return `${Math.round(primary)} Bounces · ${Math.round(secondary ?? 155)}u`;
+    return `${Math.round(primary)} Bounces · ${formatDistanceTiles(secondary ?? 155)}`;
   }
   if (def.archetype === 'torpedo_barge') {
-    return `${Math.round(primary)}u · ${Math.round(secondary ?? 56)}u AoE`;
+    return `${formatDistanceTiles(primary)} · ${formatBlastLabel(secondary ?? 56)} AoE`;
   }
   if (def.archetype === 'thumper') {
-    return `${Math.round(primary)}u · ${(secondary ?? 0.35).toFixed(2)}s Stun`;
+    return `${formatDistanceTiles(primary)} · ${(secondary ?? 0.35).toFixed(2)}s Stun`;
   }
   if (def.archetype === 'emp') {
-    return `${primary.toFixed(1)}s Silence · ${Math.round(secondary ?? 165)}u`;
+    return `${primary.toFixed(1)}s Silence · ${formatDistanceTiles(secondary ?? 165)}`;
   }
   return `${primary}`;
 }

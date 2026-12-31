@@ -12,6 +12,7 @@ import {
 import { BARRICADE_BRANCH_BY_ID } from '../config/barricades';
 import { TOWER_BY_ID } from '../config/towers';
 import { InspectedTowerInfo, TargetPriority } from '../config/types';
+import { formatDistanceTiles, formatScatterLabel } from '../config/units';
 import { computeRadialWheelCenter } from '../engine/towerAiming';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 
@@ -186,7 +187,7 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
                 </span>
                 {inspected.minRange !== null && (
                   <span className="font-mono-num text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--sf-danger-soft)] border border-[var(--sf-danger-border)] text-[var(--sf-danger-text)] shrink-0">
-                    MIN {Math.round(inspected.minRange)}u
+                    MIN {formatDistanceTiles(inspected.minRange)}
                   </span>
                 )}
               </div>
@@ -404,7 +405,7 @@ export const TowerRadialWheel: React.FC<TowerRadialWheelProps> = ({
             Re-Aim{reaimHotkeyLabel ? ` (${reaimHotkeyLabel})` : ''}
           </span>
           <span className="font-mono-num text-[9px] mt-0.5 opacity-90 whitespace-nowrap">
-            Free · ±{inspected.mortarScatterRadius ?? 70}u
+            Free · {formatScatterLabel(inspected.mortarScatterRadius ?? 70, { signed: true })}
           </span>
         </button>
       ) : isRailgun ? (
