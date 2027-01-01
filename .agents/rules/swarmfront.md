@@ -3,7 +3,7 @@ trigger: always_on
 ---
 # Swarmfront Rules
 
-- Engine: 60 FPS Canvas, TypeScript, approved `public/audio/` MP3 tracks (25-track OST) plus planned future CDN Sprite/Effect Packs, mobile-first (48px min touch targets).
+- Engine: 60 FPS Canvas, TypeScript, approved `public/audio/` MP3 tracks (25-track OST) and approved `public/intro.mp4` boot video plus planned future CDN Sprite/Effect Packs, mobile-first (48px min touch targets).
 - Themes: All UI colours, borders, overlays, and diagrams must use theme CSS variables or THEME_PALETTES. Never hardcode dark-mode hex colours.
 - Turrets: All turret icons and previews (Build Panel, Armory, Manual, Upgrade Sheet) must reuse `<TowerSpriteCanvas />` / the shared Level 1 Canvas renderer.
 - Persistence: Any new `localStorage` field must include a safe migration fallback so existing saves never crash.

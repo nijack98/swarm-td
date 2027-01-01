@@ -132,9 +132,16 @@ import {
   markAllBucketNotificationsSeenInSave,
   markMenuNotificationSeenInSave,
 } from './engine/seenNotifications';
+import {
+  BootPhase,
+  clearIntroSeenInSession,
+  getInitialBootPhase,
+} from './config/authProviders';
 import { ArmoryContext, ArmoryLiveSubTab, ArmoryModal } from './components/ArmoryModal';
+import { AuthGateScreen } from './components/AuthGateScreen';
 import { BarricadeSetupBar } from './components/BarricadeSetupBar';
 import { BootcampOverlay } from './components/BootcampOverlay';
+import { BootIntroScreen } from './components/BootIntroScreen';
 import { BossHpBar } from './components/BossHpBar';
 import { ChangelogModal } from './components/ChangelogModal';
 import {
@@ -236,6 +243,10 @@ export default function App() {
     openedFromStash: boolean;
   } | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [bootPhase, setBootPhase] = useState<BootPhase>(() => getInitialBootPhase());
+  const [bootReplayKey, setBootReplayKey] = useState(0);
+  const bootPhaseRef = useRef<BootPhase>(bootPhase);
+  bootPhaseRef.current = bootPhase;
   const [inspectedTower, setInspectedTower] = useState<InspectedTowerInfo | null>(null);
   const [upgradeSheetOpen, setUpgradeSheetOpen] = useState(false);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
@@ -345,8 +356,10 @@ export default function App() {
     getSharedHaptics().setEnabled(gameSettings.hapticsEnabled);
   }, [gameSettings]);
 
-  // Keep 25-track dual-deck OST smoothly crossfaded across Main Menu, Rooms (R1/R2/R3), Combat Stages (C1–C3), Bosses (B1–B3), and Aftermath (M5)
+  // Keep 25-track dual-deck OST smoothly crossfaded across Main Menu, Rooms (R1/R2/R3), Combat Stages (C1–C3), Bosses (B1–B3), and Aftermath (M5).
+  // Held strictly silent during boot intro (`intro` / `tap_to_start`) and Login/Register (`auth`).
   useEffect(() => {
+    if (bootPhase !== 'menu') return;
     getSharedAudio().syncOstState({
       screen: hud.screen,
       mode: hud.mode,
@@ -364,6 +377,7 @@ export default function App() {
       preLevelSetupOpen: Boolean(pendingPreLevelSetup),
     });
   }, [
+    bootPhase,
     hud.screen,
     hud.mode,
     hud.wave,
@@ -379,9 +393,10 @@ export default function App() {
     pendingPreLevelSetup,
   ]);
 
-  // Unlock/resume Web Audio on the very first pointer, touch, or keyboard gesture anywhere (Main Menu + Match)
+  // Unlock/resume Web Audio on the very first pointer, touch, or keyboard gesture once inside Main Menu / Match
   useEffect(() => {
     const unlock = () => {
+      if (bootPhaseRef.current !== 'menu') return;
       getSharedAudio().unlockFromGesture();
     };
     window.addEventListener('pointerdown', unlock, { passive: true, capture: true });
@@ -392,6 +407,25 @@ export default function App() {
       window.removeEventListener('touchstart', unlock, { capture: true });
       window.removeEventListener('keydown', unlock, { capture: true });
     };
+  }, []);
+
+  const handleIntroPhaseChange = useCallback((phase: 'intro' | 'tap_to_start') => {
+    setBootPhase((prev) => (prev === 'auth' || prev === 'menu' ? prev : phase));
+  }, []);
+
+  const handleIntroComplete = useCallback(() => {
+    setBootPhase('auth');
+  }, []);
+
+  const handleLoginAsTester = useCallback(() => {
+    getSharedAudio().unlockFromGesture();
+    setBootPhase('menu');
+  }, []);
+
+  const handleReplayIntro = useCallback(() => {
+    clearIntroSeenInSession();
+    setBootReplayKey((k) => k + 1);
+    setBootPhase('intro');
   }, []);
 
   const effectiveSave = useMemo(
@@ -2645,8 +2679,8 @@ export default function App() {
         />
       )}
 
-      {/* Mobile-First Tabbed Main Menu (Zero background sim / Menu UI audio active on first tap) */}
-      {hud.screen === 'title' && (
+      {/* Mobile-First Tabbed Main Menu (Zero background sim / Menu UI audio active once in menu) */}
+      {bootPhase === 'menu' && hud.screen === 'title' && (
         <TitleScreen
           save={effectiveLoadoutSave}
           notificationSave={save}
@@ -3333,6 +3367,22 @@ export default function App() {
             <span className="break-words">{toast.text}</span>
           </div>
         )}
+      {/* Boot Login / Register Front Page */}
+      {bootPhase === 'auth' && (
+        <AuthGateScreen
+          onLoginAsTester={handleLoginAsTester}
+          onReplayIntro={handleReplayIntro}
+        />
+      )}
+
+      {/* Skippable Boot Intro Video (/intro.mp4 -> auth) */}
+      {(bootPhase === 'intro' || bootPhase === 'tap_to_start') && (
+        <BootIntroScreen
+          key={bootReplayKey}
+          onPhaseChange={handleIntroPhaseChange}
+          onComplete={handleIntroComplete}
+        />
+      )}
       </main>
     </CosmeticsProvider>
   );

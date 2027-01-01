@@ -2954,14 +2954,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.10-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.10-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.11-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.11-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 97);
+  assert.equal(CHANGELOG.length, 98);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.11-alpha',
       'v0.18.10-alpha',
       'v0.18.9-alpha',
       'v0.18.8-alpha',
@@ -13795,15 +13796,17 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
     true
   );
 
-  // 2. Prompt-count metadata (v0.18.8-alpha, v0.18.9-alpha & v0.18.10-alpha tracked at 1 each; older builds unmarked)
-  assert.equal(clMod.CURRENT_VERSION, 'v0.18.10-alpha');
-  assert.equal(clMod.CHANGELOG[0].version, 'v0.18.10-alpha');
+  // 2. Prompt-count metadata (v0.18.8-alpha through v0.18.11-alpha tracked at 1 each; older builds unmarked)
+  assert.equal(clMod.CURRENT_VERSION, 'v0.18.11-alpha');
+  assert.equal(clMod.CHANGELOG[0].version, 'v0.18.11-alpha');
   assert.equal(clMod.CHANGELOG[0].promptCount, 1);
-  assert.equal(clMod.CHANGELOG[1].version, 'v0.18.9-alpha');
+  assert.equal(clMod.CHANGELOG[1].version, 'v0.18.10-alpha');
   assert.equal(clMod.CHANGELOG[1].promptCount, 1);
-  assert.equal(clMod.CHANGELOG[2].version, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[2].version, 'v0.18.9-alpha');
   assert.equal(clMod.CHANGELOG[2].promptCount, 1);
-  for (let i = 3; i < clMod.CHANGELOG.length; i++) {
+  assert.equal(clMod.CHANGELOG[3].version, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[3].promptCount, 1);
+  for (let i = 4; i < clMod.CHANGELOG.length; i++) {
     assert.equal(
       clMod.CHANGELOG[i].promptCount,
       undefined,
@@ -13811,8 +13814,8 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
     );
   }
   const summary = clMod.getTrackedPromptSummary(clMod.CHANGELOG);
-  assert.equal(summary.trackedVersions, 3);
-  assert.equal(summary.totalTrackedPrompts, 3);
+  assert.equal(summary.trackedVersions, 4);
+  assert.equal(summary.totalTrackedPrompts, 4);
   assert.equal(
     clMod.PRE_TRACKER_COMMIT_BASELINE,
     '96 commits on test ahead of main (be378c8 -> 5202897; exact pre-tracker prompt count archived/untracked)'
@@ -14008,6 +14011,93 @@ test('v0.18.10-alpha: Plain-English Turret Stat & Range Clarity Pass', async () 
   const nextNode = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.19.0-alpha');
   assert.equal(nextNode?.status, 'up_next');
 });
+
+test('v0.18.11-alpha: Skippable Boot Intro Video & Placeholder Auth Front Page', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const authMod = await import('../config/authProviders');
+  const roadmapMod = await import('../data/roadmap');
+  const progMod = await import('./progression');
+  const root = process.cwd();
+
+  // 1. Auth provider stub config: tester active, google/apple/email disabled Coming Soon
+  assert.equal(authMod.AUTH_PROVIDER_SLOTS.length, 4);
+  const tester = authMod.getAuthProviderSlot('tester');
+  assert.equal(tester.label, 'Login as Tester');
+  assert.equal(tester.enabled, true);
+  assert.equal(tester.comingSoon, false);
+  for (const [id, expectedLabel] of [
+    ['google', 'Continue with Google'],
+    ['apple', 'Sign in with Apple'],
+    ['email', 'Register with Email'],
+  ] as const) {
+    const slot = authMod.getAuthProviderSlot(id);
+    assert.equal(slot.label, expectedLabel);
+    assert.equal(slot.enabled, false);
+    assert.equal(slot.comingSoon, true);
+  }
+
+  // 2. Intro sessionStorage flag helpers (safe with mock storage & null storage)
+  const mem = new Map<string, string>();
+  const mockStorage: import('../config/authProviders').MinimalSessionStorage = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => {
+      mem.set(k, v);
+    },
+    removeItem: (k) => {
+      mem.delete(k);
+    },
+  };
+  assert.equal(authMod.hasSeenIntroInSession(null), false);
+  assert.equal(authMod.getInitialBootPhase(null), 'intro');
+  assert.equal(authMod.getInitialBootPhase(mockStorage), 'intro');
+  authMod.markIntroSeenInSession(mockStorage);
+  assert.equal(authMod.hasSeenIntroInSession(mockStorage), true);
+  assert.equal(authMod.getInitialBootPhase(mockStorage), 'auth');
+  authMod.clearIntroSeenInSession(mockStorage);
+  assert.equal(authMod.hasSeenIntroInSession(mockStorage), false);
+  assert.equal(authMod.getInitialBootPhase(mockStorage), 'intro');
+
+  // 3. public/intro.mp4 stays directly in public/ and rules mention it
+  assert.equal(authMod.INTRO_VIDEO_SRC, '/intro.mp4');
+  assert.equal(fs.existsSync(path.join(root, 'public/intro.mp4')), true);
+  const rulesSrc = fs.readFileSync(path.join(root, '.agents/rules/swarmfront.md'), 'utf8');
+  assert.equal(rulesSrc.includes('public/intro.mp4'), true);
+  assert.equal(rulesSrc.includes('public/audio/'), true);
+
+  // 4. AuthGateScreen uses --sf-* tokens only (zero hardcoded hex colours), disabled Coming Soon & Replay Intro
+  const authSrc = fs.readFileSync(path.join(root, 'src/components/AuthGateScreen.tsx'), 'utf8');
+  assert.equal(/#[0-9a-fA-F]{3,6}/.test(authSrc), false, 'AuthGateScreen must use theme tokens only');
+  assert.equal(authSrc.includes('data-testid="auth-login-tester-btn"'), true);
+  assert.equal(authSrc.includes('data-testid="auth-replay-intro-btn"'), true);
+  assert.equal(authSrc.includes('Coming Soon'), true);
+  assert.equal(authSrc.includes('aria-disabled="true"'), true);
+
+  // 5. BootIntroScreen uses /intro.mp4, matte #14181E backdrop, playsInline, unmuted first, Skip & Tap to Start
+  const introSrc = fs.readFileSync(path.join(root, 'src/components/BootIntroScreen.tsx'), 'utf8');
+  assert.equal(introSrc.includes('#14181E'), true);
+  assert.equal(introSrc.includes('playsInline'), true);
+  assert.equal(introSrc.includes('preload="auto"'), true);
+  assert.equal(introSrc.includes('video.muted = false'), true);
+  assert.equal(introSrc.includes('Tap to Start'), true);
+  assert.equal(introSrc.includes('Skip'), true);
+
+  // 6. App.tsx holds menu music & TitleScreen until bootPhase === 'menu'
+  const appSrc = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  assert.equal(appSrc.includes("if (bootPhase !== 'menu') return;"), true);
+  assert.equal(appSrc.includes("if (bootPhaseRef.current !== 'menu') return;"), true);
+  assert.equal(appSrc.includes("bootPhase === 'menu' && hud.screen === 'title'"), true);
+
+  // 7. Roadmap sync & SF1 save compatibility
+  const rv = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
+  assert.equal(rv.valid, true, `Roadmap invalid: ${rv.errors.join('; ')}`);
+  const nextNode = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.19.0-alpha');
+  assert.equal(nextNode?.status, 'up_next');
+  const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
+  assert.equal(sf1.startsWith('SF1:'), true);
+  assert.equal(progMod.importSaveCode(sf1).ok, true);
+});
+
 
 
 

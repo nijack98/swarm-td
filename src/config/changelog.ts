@@ -58,7 +58,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.10-alpha';
+export const CURRENT_VERSION = 'v0.18.11-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -364,6 +364,20 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.11-alpha',
+    stage: 'Alpha',
+    title: 'Skippable Boot Intro Video & Auth Front Page',
+    type: 'Update',
+    promptCount: 1,
+    changes: [
+      'Added skippable /intro.mp4 boot video with Tap to Start fallback for unmuted mobile playback.',
+      'Skipped or finished intro fades out over 400ms with audio ramp straight into the Login screen.',
+      'Added Login as Tester front page with Google, Apple, and Email slots marked Coming Soon.',
+      'Held M1–M5 menu music silent during intro and auth screens until entering the Main Menu.',
+      'Added once-per-session skip memory and a Replay Intro button on the front page.',
+    ],
+  },
   {
     version: 'v0.18.10-alpha',
     stage: 'Alpha',

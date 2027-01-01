@@ -379,25 +379,43 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     ],
   },
 
-  // =========================================================================
-  // NOW — YOU ARE HERE (`v0.18.10-alpha`)
-  // =========================================================================
   {
-    id: 'now-v01810-plain-english-units',
-    phase: 'now',
+    id: 'history-v01810-plain-english-units',
+    phase: 'history',
     versionOrEra: 'v0.18.10-alpha',
     title: 'Plain-English Turret Stat & Range Clarity Pass',
     shortTag: 'Readable Units',
     category: 'Turrets',
     status: 'shipped',
     linkedVersion: 'v0.18.10-alpha',
-    progressNote: 'Live on test branch',
     summary:
       'Replaces every player-facing raw coordinate unit across all 16 combat turrets and the Trap Blueprint with dynamic tactical-tile readouts and consistent blast/splash size tiers, keeping all combat math untouched.',
     bullets: [
       'Added one shared formatting helper (`src/config/units.ts`) anchored to the real 50-unit tactical tile size and 42-unit lane width.',
       'Swept Armoury, Upgrade Sheet, Radial Wheel, Placement badges, Manual, Synergies, and live canvas preview ring labels to remove all raw `u` distances.',
       'Ensured docked side-rail telemetry chips wrap cleanly without clipping across portrait and compact landscape screens.',
+    ],
+  },
+
+  // =========================================================================
+  // NOW — YOU ARE HERE (`v0.18.11-alpha`)
+  // =========================================================================
+  {
+    id: 'now-v01811-boot-intro-auth-gate',
+    phase: 'now',
+    versionOrEra: 'v0.18.11-alpha',
+    title: 'Skippable Boot Intro Video & Auth Front Page',
+    shortTag: 'Boot Intro & Auth',
+    category: 'Meta',
+    status: 'shipped',
+    linkedVersion: 'v0.18.11-alpha',
+    progressNote: 'Live on test branch',
+    summary:
+      'Adds a skippable /intro.mp4 boot intro video with unmuted playback fallback and a theme-aware Login / Register front page featuring active Login as Tester and three Coming Soon account slots.',
+    bullets: [
+      'Plays /intro.mp4 unmuted with Tap to Start fallback, Skip pill, Escape/Space skip, 400ms audio fade-out, error/stall guard, and once-per-session flag.',
+      'Holds all M1–M5 menu music silent throughout both intro and auth screens, unlocking playback only after entering the Main Menu.',
+      'Adds typed auth provider slots (Login as Tester active; Google, Apple, Email marked Coming Soon) plus Replay Intro and full portrait/landscape safe-area fit.',
     ],
   },
 
