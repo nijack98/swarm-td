@@ -46,6 +46,11 @@ import { getSharedAudio } from '../engine/audio';
 import { getAvailableBiomass } from '../engine/progression';
 import { BiomassOrbBurst, BiomassOrbBurstRequest } from './BiomassOrbBurst';
 import { IndustrialCrate3D } from './IndustrialCrate3D';
+import {
+  ClassifiedBeaconBadge,
+  ClassifiedIntelPeek,
+  triggerRadarFeedback,
+} from './WarRoomRadarKit';
 
 interface BlackMarketPanelProps {
   save: SaveData;
@@ -94,6 +99,7 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
   onEquipCrateCosmetic,
 }) => {
   const [showOddsDetails, setShowOddsDetails] = useState(false);
+  const [peekedRelicId, setPeekedRelicId] = useState<BlackMarketRelicId | null>(null);
   const [pillPop, setPillPop] = useState(false);
   const [burst, setBurst] = useState<BiomassOrbBurstRequest | null>(null);
   const [displayedBiomassOverride, setDisplayedBiomassOverride] = useState<number | null>(null);
@@ -834,13 +840,26 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {lockedRelicsSorted.map((relic) => {
                 const tier = SUPPLY_CRATE_TIER_BY_ID[relic.tier];
+                const tierOdd =
+                  SINGLE_CRATE_TIER_ODDS.find((o) => o.tierId === relic.tier)?.pct ?? 0;
+                const isPeeked = peekedRelicId === relic.id;
                 return (
-                  <div
+                  <button
                     key={relic.id}
+                    type="button"
                     data-testid={`relic-locked-${relic.id}`}
-                    className="min-h-[56px] p-2.5 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)]/55 opacity-75 flex flex-col justify-between gap-1"
+                    aria-pressed={isPeeked}
+                    onClick={() => {
+                      triggerRadarFeedback();
+                      setPeekedRelicId((prev) => (prev === relic.id ? null : relic.id));
+                    }}
+                    className={`min-h-[56px] p-2.5 rounded-xl border bg-[var(--sf-surface)]/75 text-left flex flex-col justify-between gap-1.5 transition-colors ${
+                      isPeeked
+                        ? 'border-[var(--sf-accent)]'
+                        : 'border-[var(--sf-border)] hover:border-[var(--sf-accent-border)]'
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="w-full flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[var(--sf-text)] truncate">
                         {relic.name}
                       </span>
@@ -857,7 +876,19 @@ export const BlackMarketPanel: React.FC<BlackMarketPanelProps> = ({
                     <span className="text-[10px] font-semibold text-[var(--sf-text-muted)] truncate">
                       {relic.shortEffect}
                     </span>
-                  </div>
+                    <ClassifiedBeaconBadge active={isPeeked} className="self-start" />
+                    {isPeeked && (
+                      <ClassifiedIntelPeek
+                        testId={`relic-locked-intel-${relic.id}`}
+                        tag="CLASSIFIED · SUPPLY DROP"
+                        subtitle={`${tier.code} · ${tier.rarity} (${tierOdd}%)`}
+                        title={relic.name}
+                        detail={`Drops from ${tier.code} ${tier.name} Supply Crates (${tierOdd}% tier roll chance; 20-roll pity boosts T4/T5). Effect: ${relic.shortEffect}.`}
+                        triggerKey={`relic:${relic.id}`}
+                        className="w-full"
+                      />
+                    )}
+                  </button>
                 );
               })}
             </div>

@@ -3012,6 +3012,87 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   border-bottom-right-radius: 3px;
 }
 
+/* ============================================================================
+   War-Room Tactical Radar Utilities (v0.18.12-alpha, transform/opacity only)
+   ============================================================================ */
+.sf-radar-grid {
+  background-color: var(--sf-surface-2);
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--sf-border-strong) 34%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--sf-border-strong) 34%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 28px 28px;
+}
+
+@keyframes sfRadarPing {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+.sf-radar-ping {
+  animation: sfRadarPing 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes sfRadarSweep {
+  0% {
+    transform: translate3d(-120%, 0, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.22;
+  }
+  82% {
+    opacity: 0.22;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0);
+    opacity: 0;
+  }
+}
+
+.sf-radar-sweep {
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--sf-accent) 42%, transparent) 50%,
+    transparent 100%
+  );
+  animation: sfRadarSweep 5.2s linear infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes sfRadarDashFlow {
+  0% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.55;
+  }
+}
+
+.sf-radar-dash-flow {
+  animation: sfRadarDashFlow 2.2s ease-in-out infinite;
+  will-change: opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .manual-aim-sweep,
   .manual-water-ripple,
@@ -3042,7 +3123,10 @@ html[data-bootcamp-scroll-lock="true"] input[type="range"] {
   .sf-victory-pill-punch,
   .sf-victory-crest-pop,
   .sf-victory-shimmer-sweep,
-  .sf-victory-confetti-spark {
+  .sf-victory-confetti-spark,
+  .sf-radar-ping,
+  .sf-radar-sweep,
+  .sf-radar-dash-flow {
     animation: none !important;
   }
 

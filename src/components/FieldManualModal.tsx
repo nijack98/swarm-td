@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { BookOpen, Check, Flame, GraduationCap, Lock, ShieldAlert, Snowflake, X, Zap } from 'lucide-react';
 import { ENEMY_BY_ID, ENEMY_DEFS } from '../config/enemies';
 import {
@@ -14,6 +14,11 @@ import {
 } from '../engine/synergies';
 import { EnemyGlyph } from './EnemyGlyph';
 import { NewItemPill } from './NotificationDot';
+import {
+  ClassifiedBeaconBadge,
+  ClassifiedIntelPeek,
+  triggerRadarFeedback,
+} from './WarRoomRadarKit';
 
 interface EnemyIntelAlertProps {
   enemyId: EnemyArchetype;
@@ -194,6 +199,8 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
   onReplayBootcamp,
   onClose,
 }) => {
+  const [peekedSynergyId, setPeekedSynergyId] = useState<string | null>(null);
+  const [peekedEnemyId, setPeekedEnemyId] = useState<string | null>(null);
   const seenSet = new Set<EnemyArchetype>(seenEnemies);
   const unlockedCount = ENEMY_DEFS.filter((e) => seenSet.has(e.id)).length;
   const unlockedSynCount = COMBINED_ARMS_SYNERGIES.filter((s) =>
@@ -299,23 +306,47 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
                 const synUnlocked = isSynergyUnlocked(syn, unlockedTowers, adminMode);
                 if (!synUnlocked) {
                   const missing = getMissingTowerCountForSynergy(syn, unlockedTowers, adminMode);
+                  const isPeeked = peekedSynergyId === syn.id;
                   return (
-                    <div
+                    <button
                       key={syn.id}
+                      type="button"
                       data-testid={`synergy-card-${syn.id}`}
                       data-unlocked="false"
-                      className="rounded-lg border border-[var(--sf-border)] bg-[var(--sf-surface)]/75 p-3 flex items-center gap-2.5"
+                      aria-pressed={isPeeked}
+                      onClick={() => {
+                        triggerRadarFeedback();
+                        setPeekedSynergyId((prev) => (prev === syn.id ? null : syn.id));
+                      }}
+                      className={`rounded-lg border bg-[var(--sf-surface)]/80 p-3 min-h-[48px] text-left flex flex-col gap-2 transition-colors ${
+                        isPeeked
+                          ? 'border-[var(--sf-accent)]'
+                          : 'border-[var(--sf-border)] hover:border-[var(--sf-accent-border)]'
+                      }`}
                     >
-                      <Lock className="w-4 h-4 text-[var(--sf-text-dim)] shrink-0" />
-                      <div className="min-w-0">
-                        <div className="font-mono-num text-xs font-extrabold uppercase tracking-wider text-[var(--sf-text-muted)]">
-                          [ CLASSIFIED ]
-                        </div>
-                        <div className="text-xs text-[var(--sf-text-dim)]">
-                          Unlock {missing} more turret{missing === 1 ? '' : 's'} in Armory
+                      <div className="flex items-center gap-2.5">
+                        <Lock className="w-4 h-4 text-[var(--sf-text-dim)] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-mono-num text-xs font-extrabold uppercase tracking-wider text-[var(--sf-text-muted)]">
+                            [ CLASSIFIED ]
+                          </div>
+                          <div className="text-xs text-[var(--sf-text-dim)]">
+                            Unlock {missing} more turret{missing === 1 ? '' : 's'} in Armory
+                          </div>
                         </div>
                       </div>
-                    </div>
+                      <ClassifiedBeaconBadge active={isPeeked} className="self-start" />
+                      {isPeeked && (
+                        <ClassifiedIntelPeek
+                          testId={`synergy-intel-${syn.id}`}
+                          tag="CLASSIFIED · SYNERGY"
+                          subtitle={`${missing} turret${missing === 1 ? '' : 's'} needed`}
+                          title="Redacted Combined-Arms Combo"
+                          detail={`Unlock ${missing} more required turret${missing === 1 ? '' : 's'} in the Armoury to reveal this synergy formula, bonus tag, and live combat trigger.`}
+                          triggerKey={`syn:${syn.id}`}
+                        />
+                      )}
+                    </button>
                   );
                 }
                 return (
@@ -466,19 +497,43 @@ export const FieldManualModal: React.FC<FieldManualModalProps> = ({
                         {enemy.tacticalTip}
                       </p>
                     </div>
-                  ) : (
-                    <div className="flex-1 min-w-0 py-1">
-                      <div className="flex items-center gap-1.5 text-[var(--sf-text-dim)] mb-1">
-                        <Lock className="w-3.5 h-3.5 shrink-0" />
-                        <span className="font-mono-num text-xs font-extrabold uppercase tracking-wider">
-                          [ UNDISCOVERED THREAT ]
-                        </span>
+                  ) : (() => {
+                    const isPeeked = peekedEnemyId === enemy.id;
+                    return (
+                      <div className="flex-1 min-w-0 py-1 space-y-2">
+                        <button
+                          type="button"
+                          aria-pressed={isPeeked}
+                          onClick={() => {
+                            triggerRadarFeedback();
+                            setPeekedEnemyId((prev) => (prev === enemy.id ? null : enemy.id));
+                          }}
+                          className="w-full min-h-[48px] text-left flex flex-col gap-1.5"
+                        >
+                          <div className="flex items-center gap-1.5 text-[var(--sf-text-dim)]">
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span className="font-mono-num text-xs font-extrabold uppercase tracking-wider">
+                              [ UNDISCOVERED THREAT ]
+                            </span>
+                          </div>
+                          <p className="text-[13px] text-[var(--sf-text-dim)]">
+                            Encounter this hostile in active combat to unlock full anatomical stats and tactical intel.
+                          </p>
+                          <ClassifiedBeaconBadge active={isPeeked} className="self-start" />
+                        </button>
+                        {isPeeked && (
+                          <ClassifiedIntelPeek
+                            testId={`manual-enemy-intel-${enemy.id}`}
+                            tag={enemy.isBoss ? 'CLASSIFIED · BOSS CONTACT' : 'CLASSIFIED · HOSTILE'}
+                            subtitle="Field Scan Pending"
+                            title={enemy.isBoss ? 'Heavy Command Threat' : enemy.classification}
+                            detail="Intercept this hostile in active combat to decrypt its HP, movement speed, Biomass value, and counter-play dossier."
+                            triggerKey={`enemy:${enemy.id}`}
+                          />
+                        )}
                       </div>
-                      <p className="text-[13px] text-[var(--sf-text-dim)]">
-                        Encounter this hostile in active combat to unlock full anatomical stats and tactical intel.
-                      </p>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               </div>
             );

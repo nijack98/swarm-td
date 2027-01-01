@@ -21,12 +21,27 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
 }) => {
   const [visible, setVisible] = useState(false);
   const [exiting, setExiting] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  );
   const exitTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const raf = window.requestAnimationFrame(() => setVisible(true));
+    let mq: MediaQueryList | null = null;
+    const sync = () => {
+      if (mq) setReducedMotion(mq.matches);
+    };
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      sync();
+      mq.addEventListener?.('change', sync);
+    }
     return () => {
       window.cancelAnimationFrame(raf);
+      mq?.removeEventListener?.('change', sync);
       if (exitTimerRef.current !== null) {
         window.clearTimeout(exitTimerRef.current);
       }
@@ -36,16 +51,12 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   const handleTesterClick = useCallback(() => {
     if (exiting) return;
     setExiting(true);
-    const reduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const delay = reduced ? 80 : 220;
+    const delay = reducedMotion ? 80 : 220;
     exitTimerRef.current = window.setTimeout(() => {
       exitTimerRef.current = null;
       onLoginAsTester();
     }, delay);
-  }, [exiting, onLoginAsTester]);
+  }, [exiting, onLoginAsTester, reducedMotion]);
 
   const testerSlot = AUTH_PROVIDER_SLOTS.find((s) => s.id === 'tester')!;
   const upcomingSlots = AUTH_PROVIDER_SLOTS.filter((s) => s.id !== 'tester');
@@ -59,7 +70,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
         paddingLeft: 'max(12px, env(safe-area-inset-left, 0px))',
         paddingRight: 'max(12px, env(safe-area-inset-right, 0px))',
         opacity: exiting ? 0 : visible ? 1 : 0,
-        transition: 'opacity 280ms ease-out',
+        transition: `opacity ${reducedMotion ? 80 : 280}ms ease-out`,
       }}
       className="fixed inset-0 z-40 h-[100dvh] w-full overflow-y-auto bg-[var(--sf-bg)] text-[var(--sf-text)] flex flex-col items-center justify-center"
     >

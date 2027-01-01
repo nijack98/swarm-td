@@ -81,8 +81,14 @@ import {
   ReadAllNotificationsButton,
 } from './NotificationDot';
 import { DEFAULT_PC_KEYBINDS, PcKeybindMap } from '../config/hotkeys';
+import { buildBiomeReconGraph } from '../data/radarGraph';
 import { StarGlyph, SwarmfrontEmblem } from './TowerGlyph';
 import { TutorialManualPanel } from './TutorialManualPanel';
+import {
+  ClassifiedIntelPeek,
+  RadarCrosshairBrackets,
+  triggerRadarFeedback,
+} from './WarRoomRadarKit';
 
 export type MainMenuTab = 'play' | 'armory' | 'cosmetics' | 'manual' | 'account';
 export type PlayStage = 'biome' | 'level' | 'mode';
@@ -202,6 +208,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [playStage, setPlayStage] = useState<PlayStage>('biome');
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [upcomingBiomesOpen, setUpcomingBiomesOpen] = useState(false);
+  const [selectedReconBiomeId, setSelectedReconBiomeId] = useState<string | null>(null);
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [mapGenSelected, setMapGenSelected] = useState(false);
   const [manualJumpTarget, setManualJumpTarget] =
@@ -456,9 +463,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         data-testid="title-slim-header"
         className="shrink-0 w-full border-b border-[var(--sf-border)] sf-glass-bar"
       >
-        <div className="w-full px-2 sm:px-4 lg:px-5 h-13 min-h-[52px] flex items-center justify-between gap-1.5 sm:gap-3">
+        <div className="w-full px-2.5 sm:px-4 lg:px-5 min-h-[54px] py-1 flex items-center justify-between gap-1.5 sm:gap-3">
           {/* Left: Non-floating Desktop Rail Toggle + Compact SWARMFRONT Mark + Optional Admin Chip */}
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 pl-0.5 sm:pl-0">
             <button
               type="button"
               data-testid="desktop-rail-toggle-btn"
@@ -480,7 +487,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               )}
             </button>
 
-            <SwarmfrontEmblem className="w-[82px] sm:w-[132px] h-auto shrink-0" />
+            <SwarmfrontEmblem className="w-[100px] min-[380px]:w-[112px] sm:w-[138px] max-w-full h-auto shrink-0" />
 
             {showAdminInfinity && (
               <span
@@ -494,7 +501,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
 
           {/* Right: Stars + Biomass Capsule, Ranks, Updates (with dot), Settings */}
-          <div className="flex items-center justify-end gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center justify-end gap-0.5 min-[380px]:gap-1 sm:gap-1.5 shrink-0">
             {isDraining && (
               <span
                 data-testid="reset-drain-banner"
@@ -506,7 +513,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
             {/* Combined Stars & Biomass Capsule */}
             <div
-              className={`flex items-center rounded-xl px-1.5 sm:px-2.5 min-h-[38px] sm:min-h-[40px] border transition-colors ${
+              className={`flex items-center rounded-xl px-1.5 sm:px-2.5 min-h-[38px] sm:min-h-[42px] border transition-colors ${
                 isDraining
                   ? 'bg-[var(--sf-danger-soft)] border-[var(--sf-danger-border)] animate-pulse'
                   : 'bg-[var(--sf-surface-2)] border-[var(--sf-border)]'
@@ -526,7 +533,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"
                 />
                 <span
-                  className={`font-mono-num text-[11px] sm:text-sm font-bold whitespace-nowrap ${
+                  className={`font-mono-num text-[10.5px] sm:text-sm font-bold whitespace-nowrap ${
                     isDraining
                       ? 'text-[var(--sf-danger-text)]'
                       : showAdminInfinity
@@ -557,7 +564,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   }`}
                 />
                 <span
-                  className={`font-mono-num text-[11px] sm:text-sm font-bold whitespace-nowrap ${
+                  className={`font-mono-num text-[10.5px] sm:text-sm font-bold whitespace-nowrap ${
                     isDraining
                       ? 'text-[var(--sf-accent-text)]'
                       : showAdminInfinity
@@ -578,10 +585,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenLeaderboards}
               aria-label="Open Leaderboards"
               title="Leaderboards (Top Biomass Runs)"
-              className="min-w-[44px] sm:min-w-[48px] min-h-[44px] sm:min-h-[44px] h-11 px-1 sm:px-2.5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
+              className="min-w-[40px] min-[380px]:min-w-[44px] sm:min-w-[48px] min-h-[48px] px-0.5 min-[380px]:px-1 sm:px-2.5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
             >
               <Trophy className="w-4 h-4 shrink-0 text-[var(--sf-star-text)]" aria-hidden="true" />
-              <span className="font-display text-[9px] sm:text-xs font-bold uppercase tracking-wide leading-none">
+              <span className="font-display text-[8.5px] min-[380px]:text-[9px] sm:text-xs font-bold uppercase tracking-wide leading-none">
                 Ranks
               </span>
             </button>
@@ -594,10 +601,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenChangelog}
               aria-label={`Open Update Log and Visual Roadmap (${CURRENT_VERSION} — ${CURRENT_SERIES_NAME})`}
               title={`Update Log & Visual Roadmap (${CURRENT_VERSION} — ${CURRENT_SERIES_NAME})`}
-              className="relative min-w-[44px] sm:min-w-[48px] min-h-[44px] h-11 px-1 sm:px-2.5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
+              className="relative min-w-[40px] min-[380px]:min-w-[44px] sm:min-w-[48px] min-h-[48px] px-0.5 min-[380px]:px-1 sm:px-2.5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-secondary-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
             >
               <ScrollText className="w-4 h-4 shrink-0 text-[var(--sf-secondary-text)]" aria-hidden="true" />
-              <span className="font-display text-[9px] sm:text-xs font-bold uppercase tracking-wide leading-none">
+              <span className="font-display text-[8.5px] min-[380px]:text-[9px] sm:text-xs font-bold uppercase tracking-wide leading-none">
                 Updates
               </span>
               {!isDraining && unseenCounts.changelog > 0 && (
@@ -616,10 +623,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={onOpenSettings}
               aria-label="Open Settings"
               title="Settings, Audio, FPS Cap & Build Info"
-              className="min-w-[44px] sm:min-w-[48px] min-h-[44px] h-11 px-1 sm:px-2.5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
+              className="min-w-[40px] min-[380px]:min-w-[44px] sm:min-w-[48px] min-h-[48px] px-0.5 min-[380px]:px-1 sm:px-2.5 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl bg-[var(--sf-surface-2)] hover:bg-[var(--sf-surface-hover)] border border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] text-[var(--sf-text)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--sf-accent)] disabled:opacity-40 whitespace-nowrap"
             >
               <Settings className="w-4 h-4 shrink-0 text-[var(--sf-text-secondary)]" aria-hidden="true" />
-              <span className="font-display text-[9px] sm:text-xs font-bold uppercase tracking-wide leading-none">
+              <span className="font-display text-[8.5px] min-[380px]:text-[9px] sm:text-xs font-bold uppercase tracking-wide leading-none">
                 Settings
               </span>
             </button>
@@ -957,16 +964,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
               {/* Compact Replay Bootcamp Card (when unlocked) */}
               {mainSectorsUnlocked && onStartBootcamp && (
-                <div className="w-full rounded-xl bg-[var(--sf-surface)] border border-[var(--sf-border)] px-3.5 py-3 flex items-center justify-between gap-3">
-                  <div className="min-w-0 flex items-center gap-2.5">
+                <div className="w-full rounded-xl bg-[var(--sf-surface)] border border-[var(--sf-border)] px-3.5 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1 flex items-center gap-2.5">
                     <div className="w-10 h-10 rounded-lg bg-[var(--sf-accent-soft)] border border-[var(--sf-accent-border)] text-[var(--sf-accent-text)] flex items-center justify-center shrink-0">
                       <GraduationCap className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
-                      <div className="font-display text-base font-bold text-[var(--sf-text)] leading-tight truncate">
+                      <div className="font-display text-base font-bold text-[var(--sf-text)] leading-tight">
                         Bootcamp Training
                       </div>
-                      <div className="text-xs text-[var(--sf-text-muted)] leading-tight truncate">
+                      <div className="text-xs text-[var(--sf-text-muted)] leading-snug">
                         5 guided rounds · Practice core controls anytime
                       </div>
                     </div>
@@ -984,7 +991,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </div>
               )}
 
-              {/* Condensed Collapsible Upcoming Biomes Drawer */}
+              {/* Collapsible Upcoming Biomes Sector Recon Radar */}
               <div className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)] overflow-hidden">
                 <button
                   type="button"
@@ -997,6 +1004,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     audio.playMenuToggle(next);
                     getSharedHaptics().uiTap();
                     setUpcomingBiomesOpen(next);
+                    if (next && !selectedReconBiomeId && upcomingBiomes[0]) {
+                      setSelectedReconBiomeId(upcomingBiomes[0].id);
+                    }
                   }}
                   className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--sf-surface-2)] transition-colors"
                 >
@@ -1019,26 +1029,127 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   />
                 </button>
 
-                {upcomingBiomesOpen && (
-                  <div
-                    data-testid="upcoming-biomes-grid"
-                    className="px-3 pb-3 pt-1.5 border-t border-[var(--sf-border)] grid grid-cols-2 sm:grid-cols-3 gap-1.5"
-                  >
-                    {upcomingBiomes.map((pack) => (
-                      <div
-                        key={pack.id}
-                        data-testid={`biome-card-${pack.id}`}
-                        aria-disabled="true"
-                        className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[var(--sf-surface-2)] border border-[var(--sf-border)] flex items-center gap-2 select-none"
-                      >
-                        <Lock className="w-3 h-3 text-[var(--sf-text-dim)] shrink-0" aria-hidden="true" />
-                        <span className="font-display text-sm font-bold tracking-wide text-[var(--sf-text-secondary)] truncate leading-tight">
-                          {pack.name}
-                        </span>
+                {upcomingBiomesOpen && (() => {
+                  const reconGraph = buildBiomeReconGraph(BIOME_PACKS);
+                  const activeReconNode =
+                    reconGraph.nodes.find((n) => n.id === selectedReconBiomeId) ??
+                    reconGraph.nodes[0] ??
+                    null;
+
+                  return (
+                    <div
+                      data-testid="upcoming-biomes-grid"
+                      className="border-t border-[var(--sf-border)] p-3 space-y-2.5"
+                    >
+                      <div className="relative rounded-xl border border-[var(--sf-border-strong)] sf-radar-grid overflow-hidden">
+                        <div
+                          aria-hidden="true"
+                          className="sf-radar-sweep absolute inset-y-0 left-0 w-1/4 pointer-events-none z-[1]"
+                        />
+                        <div className="relative z-[2] overflow-x-auto touch-pan-x">
+                          <div
+                            className="relative"
+                            style={{ width: reconGraph.width, height: reconGraph.height }}
+                          >
+                            <svg
+                              aria-hidden="true"
+                              width={reconGraph.width}
+                              height={reconGraph.height}
+                              className="absolute inset-0 pointer-events-none"
+                            >
+                              {reconGraph.edges.map((edge) => (
+                                <line
+                                  key={`${edge.fromId}-${edge.toId}`}
+                                  x1={edge.x1}
+                                  y1={edge.y1}
+                                  x2={edge.x2}
+                                  y2={edge.y2}
+                                  stroke="var(--sf-border-strong)"
+                                  strokeWidth="1.8"
+                                  strokeDasharray="6 6"
+                                  strokeLinecap="round"
+                                  className="sf-radar-dash-flow"
+                                />
+                              ))}
+                            </svg>
+
+                            {activeReconNode && (
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute top-0 left-0 z-[4] transition-transform duration-200 ease-out"
+                                style={{
+                                  width: 68,
+                                  height: 68,
+                                  transform: `translate3d(${activeReconNode.x - 34}px, ${activeReconNode.y - 34}px, 0)`,
+                                }}
+                              >
+                                <RadarCrosshairBrackets sizeClass="w-3 h-3" />
+                              </div>
+                            )}
+
+                            {reconGraph.nodes.map((node) => {
+                              const isSelected = activeReconNode?.id === node.id;
+                              return (
+                                <div
+                                  key={node.id}
+                                  style={{
+                                    position: 'absolute',
+                                    left: node.x,
+                                    top: node.y,
+                                    transform: 'translate(-50%, -50%)',
+                                  }}
+                                  className="z-[3] flex flex-col items-center"
+                                >
+                                  <button
+                                    type="button"
+                                    data-testid={`biome-card-${node.id}`}
+                                    aria-pressed={isSelected}
+                                    onClick={() => {
+                                      triggerRadarFeedback();
+                                      setSelectedReconBiomeId(node.id);
+                                    }}
+                                    className={`relative w-12 h-12 min-w-[48px] min-h-[48px] rounded-full border-2 flex items-center justify-center transition-colors shadow-sm ${
+                                      isSelected
+                                        ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] text-[var(--sf-accent-text)]'
+                                        : 'bg-[var(--sf-surface)] border-[var(--sf-border-strong)] text-[var(--sf-text-secondary)] hover:border-[var(--sf-accent-border)]'
+                                    }`}
+                                  >
+                                    {isSelected && (
+                                      <span
+                                        aria-hidden="true"
+                                        className="sf-radar-ping pointer-events-none absolute inset-0 rounded-full border border-[var(--sf-accent)]"
+                                      />
+                                    )}
+                                    <Lock className="w-4 h-4" aria-hidden="true" />
+                                  </button>
+                                  <div className="mt-1 px-1.5 py-0.5 rounded bg-[var(--sf-surface)]/95 border border-[var(--sf-border)] text-center max-w-[116px] pointer-events-none">
+                                    <div className="font-mono-num text-[8px] font-extrabold uppercase tracking-wider text-[var(--sf-text-muted)] leading-none">
+                                      CLASSIFIED
+                                    </div>
+                                    <div className="font-display text-[11px] font-bold text-[var(--sf-text)] truncate leading-tight mt-0.5">
+                                      {node.pack.name}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
-                    ))}
-                  </div>
-                )}
+
+                      {activeReconNode && (
+                        <ClassifiedIntelPeek
+                          testId="biome-recon-intel-card"
+                          tag="CLASSIFIED · PLANNED"
+                          subtitle="Sector Recon"
+                          title={activeReconNode.pack.name}
+                          detail={activeReconNode.pack.description}
+                          triggerKey={activeReconNode.id}
+                        />
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Slim Interactive Horizontal Journey Roadmap Strip */}

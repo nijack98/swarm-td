@@ -49,6 +49,11 @@ import {
   ReadAllNotificationsButton,
 } from './NotificationDot';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
+import {
+  ClassifiedBeaconBadge,
+  ClassifiedIntelPeek,
+  triggerRadarFeedback,
+} from './WarRoomRadarKit';
 
 export type CosmeticsSubTab = 'themes' | 'turrets' | 'effects' | 'enemies' | 'profile';
 
@@ -104,6 +109,7 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
   const notifSource = notificationSave ?? save;
   const unseenCount = getUnseenItemsForBucket(notifSource, 'cosmetics').length;
   const [subTab, setSubTab] = useState<CosmeticsSubTab>('themes');
+  const [peekedThemeId, setPeekedThemeId] = useState<ThemeId | null>(null);
   const equipped = sanitizeEquippedCosmetics(save.cosmetics);
   const account = sanitizeAccountProfile(save.account);
   const [nameDraft, setNameDraft] = useState(account.username);
@@ -224,28 +230,36 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                   ? 'Starter Theme'
                   : theme.unlockSectorLabel ?? 'Sector Clear';
 
+              const isPeeked = !unlocked && peekedThemeId === theme.id;
+
               return (
                 <button
                   key={theme.id}
                   type="button"
                   data-testid={`cosmetics-theme-card-${theme.id}`}
                   data-unlocked={unlocked ? 'true' : 'false'}
-                  aria-pressed={active}
-                  disabled={!unlocked}
+                  aria-pressed={unlocked ? active : isPeeked}
+                  aria-disabled={!unlocked ? 'true' : undefined}
                   onMouseEnter={() => {
                     if (isPcHoverClear && unseen) {
                       onMarkNotificationSeen?.('cosmetics', `theme:${theme.id}`);
                     }
                   }}
                   onClick={() => {
-                    if (!unlocked) return;
+                    if (!unlocked) {
+                      triggerRadarFeedback();
+                      setPeekedThemeId((prev) => (prev === theme.id ? null : theme.id));
+                      return;
+                    }
                     playTap();
                     onMarkNotificationSeen?.('cosmetics', `theme:${theme.id}`);
                     onSelectTheme(theme.id);
                   }}
                   className={`flex flex-col justify-between gap-2.5 p-3.5 rounded-xl border text-left transition-all min-h-[120px] ${
                     !unlocked
-                      ? 'bg-[var(--sf-surface-2)]/60 border-[var(--sf-border)] opacity-75 cursor-not-allowed'
+                      ? isPeeked
+                        ? 'bg-[var(--sf-surface-2)] border-[var(--sf-accent)] cursor-pointer'
+                        : 'bg-[var(--sf-surface-2)]/60 border-[var(--sf-border)] hover:border-[var(--sf-accent-border)] opacity-85 cursor-pointer'
                       : active
                         ? 'bg-[var(--sf-accent-soft)] border-[var(--sf-accent)] ring-1 ring-[var(--sf-accent)]'
                         : unseen
@@ -292,9 +306,29 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                       ))}
                     </div>
 
-                    <p className="text-xs text-[var(--sf-text-secondary)] leading-snug">
-                      {theme.shortDesc}
-                    </p>
+                    {!unlocked ? (
+                      <div className="space-y-1.5">
+                        <ClassifiedBeaconBadge active={isPeeked} />
+                        {isPeeked ? (
+                          <ClassifiedIntelPeek
+                            testId={`cosmetics-theme-intel-${theme.id}`}
+                            tag="CLASSIFIED · THEME"
+                            subtitle={unlockHint}
+                            title={theme.name}
+                            detail={`${theme.shortDesc} Unlock condition: ${unlockHint}.`}
+                            triggerKey={`theme:${theme.id}`}
+                          />
+                        ) : (
+                          <p className="text-xs text-[var(--sf-text-secondary)] leading-snug">
+                            {theme.shortDesc}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-[var(--sf-text-secondary)] leading-snug">
+                        {theme.shortDesc}
+                      </p>
+                    )}
                   </div>
 
                   <div className="pt-2 border-t border-[var(--sf-border)] flex items-center justify-between gap-2 text-[11px] font-mono-num">

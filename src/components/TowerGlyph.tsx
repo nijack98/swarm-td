@@ -207,7 +207,7 @@ export const SwarmfrontEmblem: React.FC<{ className?: string }> = ({
   className = 'w-[210px] sm:w-[270px] h-auto',
 }) => (
   <svg
-    viewBox="0 0 340 62"
+    viewBox="0 0 368 62"
     className={className}
     role="img"
     aria-label="SWARMFRONT"
@@ -236,6 +236,6 @@ export const SwarmfrontEmblem: React.FC<{ className?: string }> = ({
       SWARMFRONT
     </text>
     <rect x="58" y="47" width="84" height="3" fill="var(--sf-accent)" />
-    <rect x="148" y="47" width="22" height="3" fill="#ef4444" />
+    <rect x="148" y="47" width="22" height="3" fill="var(--sf-danger-text)" />
   </svg>
 );

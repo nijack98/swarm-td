@@ -58,7 +58,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.11-alpha';
+export const CURRENT_VERSION = 'v0.18.12-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -364,6 +364,20 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.18.12-alpha',
+    stage: 'Alpha',
+    title: 'War-Room Radar Roadmap, Sector Recon & Portrait Polish',
+    type: 'Update',
+    promptCount: 1,
+    changes: [
+      'Upgraded the Roadmap into a War-Room radar map with drag inertia, lock-on brackets, and List View toggle.',
+      'Replaced the crowded menu strip with a clean Mini-Radar showing live build linked to Up Next.',
+      'Turned Upcoming Biomes into an interactive Sector Recon Radar with classified intel reveals.',
+      'Added tap-to-peek classified radar badges across Armoury, Themes, Manual, and Black Market locks.',
+      'Fixed portrait SWARMFRONT logo clipping and wrapped the Bootcamp Training card subtitle cleanly.',
+    ],
+  },
   {
     version: 'v0.18.11-alpha',
     stage: 'Alpha',

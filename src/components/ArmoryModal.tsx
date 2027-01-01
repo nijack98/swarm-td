@@ -117,6 +117,11 @@ import {
 import { StarGlyph } from './TowerGlyph';
 import { TowerSpriteCanvas } from './TowerSpriteCanvas';
 import { TurretPathsPreview } from './TurretPathsPreview';
+import {
+  ClassifiedBeaconBadge,
+  ClassifiedIntelPeek,
+  triggerRadarFeedback,
+} from './WarRoomRadarKit';
 
 export type ArmoryContext = 'menu' | 'victory' | 'defeat' | 'pause';
 export type ArmoryLiveSubTab = 'loadout' | 'towers' | 'skills' | 'crates';
@@ -297,6 +302,8 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
   const [confirmingSlotUnlockIdx, setConfirmingSlotUnlockIdx] = useState<number | null>(
     null
   );
+  const [peekedTowerId, setPeekedTowerId] = useState<string | null>(null);
+  const [peekedPlannedId, setPeekedPlannedId] = useState<string | null>(null);
   const [isDesktopSplit, setIsDesktopSplit] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(min-width: 1024px)').matches
@@ -588,6 +595,7 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
         'armory',
         `unlock_ready:${tower.id}`
       );
+      const isPeeked = peekedTowerId === tower.id;
       return (
         <div
           key={tower.id}
@@ -599,14 +607,16 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
             }
           }}
           onClick={() => {
+            triggerRadarFeedback();
             if (unseenReady) {
               onMarkNotificationSeen?.('armory', `unlock_ready:${tower.id}`);
             }
+            setPeekedTowerId((prev) => (prev === tower.id ? null : tower.id));
           }}
-          className={`flex flex-col gap-2.5 p-2.5 sm:p-3.5 rounded-xl border bg-[var(--sf-surface-2)] transition-colors ${
-            unseenReady
-              ? 'border-[var(--sf-accent)] cursor-pointer'
-              : 'border-[var(--sf-border)]'
+          className={`flex flex-col gap-2.5 p-2.5 sm:p-3.5 rounded-xl border bg-[var(--sf-surface-2)] cursor-pointer transition-colors ${
+            isPeeked || unseenReady
+              ? 'border-[var(--sf-accent)]'
+              : 'border-[var(--sf-border)] hover:border-[var(--sf-accent-border)]'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
@@ -665,10 +675,23 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
             </button>
           </div>
 
-          {showDesktopSpecs && (
-            <p className="text-xs text-[var(--sf-text-muted)] leading-relaxed pt-1.5 border-t border-[var(--sf-border)]">
-              Unlock this redacted weapon platform with Campaign Stars to reveal its combat specs, synergies, and 3 permanent Biomass tracks.
-            </p>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <ClassifiedBeaconBadge active={isPeeked} />
+          </div>
+
+          {(isPeeked || showDesktopSpecs) && (
+            <ClassifiedIntelPeek
+              testId={`armory-tower-intel-${tower.id}`}
+              tag="CLASSIFIED · WEAPON PLATFORM"
+              subtitle={`${tower.starUnlockCost}★ Unlock`}
+              title="Redacted Turret Dossier"
+              detail={
+                affordable
+                  ? 'Ready to unlock now with Campaign Stars. Unlock to reveal its live weapon silhouette, dual 5-tier paths, synergies, and 3 permanent Biomass tracks.'
+                  : `Earn ${tower.starUnlockCost} Campaign Stars to unlock this platform and reveal its combat stats, dual 5-tier paths, synergies, and 3 permanent Biomass tracks.`
+              }
+              triggerKey={`${tower.id}:${isPeeked ? 'open' : 'spec'}`}
+            />
           )}
         </div>
       );
@@ -1594,47 +1617,76 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
                   const pathBTag = tower.tracks?.paths.B.roleTag;
 
                   if (!unlocked) {
+                    const isPeeked = peekedTowerId === `loadout:${tower.id}`;
                     return (
                       <div
                         key={tower.id}
                         data-testid={`armory-loadout-card-${tower.id}`}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface-2)] px-2.5 py-2 min-h-[60px]"
+                        onClick={() => {
+                          triggerRadarFeedback();
+                          setPeekedTowerId((prev) =>
+                            prev === `loadout:${tower.id}` ? null : `loadout:${tower.id}`
+                          );
+                        }}
+                        className={`flex flex-col gap-2 rounded-xl border bg-[var(--sf-surface-2)] px-2.5 py-2 min-h-[60px] cursor-pointer transition-colors ${
+                          isPeeked
+                            ? 'border-[var(--sf-accent)]'
+                            : 'border-[var(--sf-border)] hover:border-[var(--sf-accent-border)]'
+                        }`}
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="relative w-9 h-9 rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] flex items-center justify-center shrink-0">
-                            <TowerSpriteCanvas
-                              towerId={tower.id}
-                              tier={1}
-                              size={28}
-                              locked
-                              className="opacity-25 blur-[1px]"
-                            />
-                            <Lock className="w-3 h-3 text-[var(--sf-text-muted)] absolute" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-mono-num text-xs font-extrabold uppercase text-[var(--sf-text-muted)] truncate">
-                              Classified
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="relative w-9 h-9 rounded-lg bg-[var(--sf-diagram-bg)] border border-[var(--sf-border)] flex items-center justify-center shrink-0">
+                              <TowerSpriteCanvas
+                                towerId={tower.id}
+                                tier={1}
+                                size={28}
+                                locked
+                                className="opacity-25 blur-[1px]"
+                              />
+                              <Lock className="w-3 h-3 text-[var(--sf-text-muted)] absolute" />
                             </div>
-                            <div className="font-mono-num text-[10px] font-bold text-[var(--sf-star-text)]">
-                              {tower.starUnlockCost}★ Required
+                            <div className="min-w-0">
+                              <div className="font-mono-num text-xs font-extrabold uppercase text-[var(--sf-text-muted)] truncate">
+                                Classified
+                              </div>
+                              <div className="font-mono-num text-[10px] font-bold text-[var(--sf-star-text)]">
+                                {tower.starUnlockCost}★ Required
+                              </div>
                             </div>
                           </div>
+
+                          <button
+                            type="button"
+                            data-testid={`armory-loadout-unlock-${tower.id}`}
+                            disabled={!affordableUnlock}
+                            aria-label={`Unlock turret for ${tower.starUnlockCost} Stars`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUnlockTower(tower.id);
+                            }}
+                            className={`px-2.5 min-h-[48px] rounded-xl border font-mono-num text-xs font-extrabold shrink-0 transition-colors ${
+                              affordableUnlock
+                                ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] border-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
+                                : 'bg-[var(--sf-surface-3)] border-[var(--sf-border)] text-[var(--sf-text-muted)] opacity-70 cursor-not-allowed'
+                            }`}
+                          >
+                            {adminMode ? 'Unlock' : `${tower.starUnlockCost}★`}
+                          </button>
                         </div>
 
-                        <button
-                          type="button"
-                          data-testid={`armory-loadout-unlock-${tower.id}`}
-                          disabled={!affordableUnlock}
-                          aria-label={`Unlock turret for ${tower.starUnlockCost} Stars`}
-                          onClick={() => onUnlockTower(tower.id)}
-                          className={`px-2.5 min-h-[44px] rounded-xl border font-mono-num text-xs font-extrabold shrink-0 transition-colors ${
-                            affordableUnlock
-                              ? 'bg-[var(--sf-accent)] hover:bg-[var(--sf-accent-hover)] border-[var(--sf-accent)] text-[var(--sf-accent-fg)]'
-                              : 'bg-[var(--sf-surface-3)] border-[var(--sf-border)] text-[var(--sf-text-muted)] opacity-70 cursor-not-allowed'
-                          }`}
-                        >
-                          {adminMode ? 'Unlock' : `${tower.starUnlockCost}★`}
-                        </button>
+                        <ClassifiedBeaconBadge active={isPeeked} className="self-start" />
+
+                        {isPeeked && (
+                          <ClassifiedIntelPeek
+                            testId={`armory-loadout-intel-${tower.id}`}
+                            tag="CLASSIFIED · LOCKED"
+                            subtitle={`${tower.starUnlockCost}★ Required`}
+                            title="Redacted Loadout Mount"
+                            detail="Unlock with Campaign Stars to equip this turret in your active Loadout and inspect its combat stats and branching paths."
+                            triggerKey={`loadout:${tower.id}`}
+                          />
+                        )}
                       </div>
                     );
                   }
@@ -2151,22 +2203,50 @@ export const ArmoryModal: React.FC<ArmoryModalProps> = ({
               data-testid="armory-planned-panel"
               className="px-3 pb-3 pt-2 border-t border-[var(--sf-border)] grid grid-cols-1 md:grid-cols-3 gap-2"
             >
-              {PLANNED_SYSTEMS.map((sys) => (
-                <div
-                  key={sys.id}
-                  className="rounded-xl border border-[var(--sf-border)] bg-[var(--sf-surface)] p-2.5 space-y-1"
-                >
-                  <div className="flex items-center gap-1.5">
-                    {sys.icon}
-                    <span className="font-display text-sm font-bold text-[var(--sf-text)]">
-                      {sys.title}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[var(--sf-text-muted)] leading-snug">
-                    {sys.items}
-                  </p>
-                </div>
-              ))}
+              {PLANNED_SYSTEMS.map((sys) => {
+                const isPeeked = peekedPlannedId === sys.id;
+                return (
+                  <button
+                    key={sys.id}
+                    type="button"
+                    data-testid={`armory-planned-card-${sys.id}`}
+                    aria-pressed={isPeeked}
+                    onClick={() => {
+                      triggerRadarFeedback();
+                      setPeekedPlannedId((prev) => (prev === sys.id ? null : sys.id));
+                    }}
+                    className={`rounded-xl border bg-[var(--sf-surface)] p-2.5 min-h-[48px] text-left flex flex-col gap-2 transition-colors ${
+                      isPeeked
+                        ? 'border-[var(--sf-accent)]'
+                        : 'border-[var(--sf-border)] hover:border-[var(--sf-accent-border)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {sys.icon}
+                        <span className="font-display text-sm font-bold text-[var(--sf-text)] truncate">
+                          {sys.title}
+                        </span>
+                      </div>
+                    </div>
+                    <ClassifiedBeaconBadge active={isPeeked} className="self-start" />
+                    {isPeeked ? (
+                      <ClassifiedIntelPeek
+                        testId={`armory-planned-intel-${sys.id}`}
+                        tag="PLANNED SYSTEM"
+                        subtitle="In Roadmap"
+                        title={sys.title}
+                        detail={sys.items}
+                        triggerKey={`planned:${sys.id}`}
+                      />
+                    ) : (
+                      <p className="text-[11px] text-[var(--sf-text-muted)] leading-snug">
+                        {sys.items}
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

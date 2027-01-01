@@ -55,7 +55,19 @@ export function getAuthProviderSlot(id: AuthProviderId): AuthProviderSlot {
 }
 
 export const INTRO_VIDEO_SRC = '/intro.mp4';
+export const INTRO_VIDEO_HORIZONTAL_SRC = '/intro_h.mp4';
 export const INTRO_SESSION_STORAGE_KEY = 'swarmfront_intro_seen_v1';
+
+/**
+ * Picks the landscape boot intro when viewport width exceeds height,
+ * falling back to the default portrait/square intro otherwise.
+ */
+export function pickIntroVideoSrc(width: number, height: number): string {
+  if (Number.isFinite(width) && Number.isFinite(height) && width > height) {
+    return INTRO_VIDEO_HORIZONTAL_SRC;
+  }
+  return INTRO_VIDEO_SRC;
+}
 
 export interface MinimalSessionStorage {
   getItem: (key: string) => string | null;

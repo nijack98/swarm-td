@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FastForward, Play, Volume2 } from 'lucide-react';
 import {
+  INTRO_VIDEO_HORIZONTAL_SRC,
   INTRO_VIDEO_SRC,
   markIntroSeenInSession,
+  pickIntroVideoSrc,
 } from '../config/authProviders';
 
 interface BootIntroScreenProps {
@@ -17,7 +19,8 @@ const REDUCED_MOTION_FADE_MS = 120;
 const LOAD_STALL_TIMEOUT_MS = 6000;
 
 /**
- * Skippable full-viewport boot intro video (`/intro.mp4`) on matte charcoal `#14181E`.
+ * Skippable full-viewport boot intro video (`/intro.mp4` portrait, `/intro_h.mp4` landscape
+ * with fallback to `/intro.mp4`) on matte charcoal `#14181E`.
  * Attempts unmuted playback first; if the browser blocks unmuted autoplay, presents a
  * minimal 48px+ Tap to Start button so mobile players hear full intro audio.
  * Always fades cleanly into the `auth` (Login / Register) front page.
@@ -26,6 +29,11 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
   onPhaseChange,
   onComplete,
 }) => {
+  const [videoSrc, setVideoSrc] = useState<string>(() =>
+    typeof window !== 'undefined'
+      ? pickIntroVideoSrc(window.innerWidth, window.innerHeight)
+      : INTRO_VIDEO_SRC
+  );
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const completedRef = useRef(false);
   const fadingRef = useRef(false);
@@ -33,6 +41,13 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
   const volRafRef = useRef<number | null>(null);
   const stallTimerRef = useRef<number | null>(null);
   const hasStartedPlaybackRef = useRef(false);
+  const srcLockedRef = useRef(false);
+  const fellBackToDefaultRef = useRef(false);
+  const videoSrcRef = useRef(videoSrc);
+  const prevAppliedSrcRef = useRef(videoSrc);
+  const pendingFallbackPlayRef = useRef(false);
+  const playAttemptIdRef = useRef(0);
+  const unmountedRef = useRef(false);
 
   const [needsTapToStart, setNeedsTapToStart] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
@@ -41,6 +56,11 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false
   );
+
+  videoSrcRef.current = videoSrc;
+
+  const onPhaseChangeRef = useRef(onPhaseChange);
+  onPhaseChangeRef.current = onPhaseChange;
 
   const clearTimers = useCallback(() => {
     if (stallTimerRef.current !== null) {
@@ -135,6 +155,23 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
     }, LOAD_STALL_TIMEOUT_MS);
   }, [beginFadeToAuth]);
 
+  const armStallTimeoutRef = useRef(armStallTimeout);
+  armStallTimeoutRef.current = armStallTimeout;
+
+  const fallbackToDefaultVideo = useCallback((): boolean => {
+    if (fellBackToDefaultRef.current || videoSrcRef.current !== INTRO_VIDEO_HORIZONTAL_SRC) {
+      return false;
+    }
+    fellBackToDefaultRef.current = true;
+    hasStartedPlaybackRef.current = false;
+    playAttemptIdRef.current += 1;
+    pendingFallbackPlayRef.current = true;
+    videoSrcRef.current = INTRO_VIDEO_SRC;
+    armStallTimeoutRef.current();
+    setVideoSrc(INTRO_VIDEO_SRC);
+    return true;
+  }, []);
+
   // Watch prefers-reduced-motion live
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -149,10 +186,14 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
 
   // Attempt unmuted autoplay on mount
   useEffect(() => {
+    unmountedRef.current = false;
     const video = videoRef.current;
     if (!video) {
       beginFadeToAuth();
-      return () => clearTimers();
+      return () => {
+        unmountedRef.current = true;
+        clearTimers();
+      };
     }
 
     onPhaseChange('intro');
@@ -165,12 +206,22 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
 
     armStallTimeout();
 
+    const attemptId = ++playAttemptIdRef.current;
     let cancelled = false;
     const playPromise = video.play();
     if (playPromise && typeof playPromise.then === 'function') {
       playPromise
         .then(() => {
-          if (cancelled || fadingRef.current) return;
+          if (
+            cancelled ||
+            unmountedRef.current ||
+            attemptId !== playAttemptIdRef.current ||
+            fadingRef.current ||
+            completedRef.current
+          ) {
+            return;
+          }
+          srcLockedRef.current = true;
           hasStartedPlaybackRef.current = true;
           if (stallTimerRef.current !== null) {
             window.clearTimeout(stallTimerRef.current);
@@ -180,7 +231,15 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
           onPhaseChange('intro');
         })
         .catch(() => {
-          if (cancelled || fadingRef.current || completedRef.current) return;
+          if (
+            cancelled ||
+            unmountedRef.current ||
+            attemptId !== playAttemptIdRef.current ||
+            fadingRef.current ||
+            completedRef.current
+          ) {
+            return;
+          }
           // Autoplay with sound was blocked — stop the stall timer and show Tap to Start
           if (stallTimerRef.current !== null) {
             window.clearTimeout(stallTimerRef.current);
@@ -193,10 +252,120 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
 
     return () => {
       cancelled = true;
+      unmountedRef.current = true;
       clearTimers();
       stopAndResetVideo();
     };
   }, [armStallTimeout, beginFadeToAuth, clearTimers, onPhaseChange, stopAndResetVideo]);
+
+  // Swap videoSrc cleanly on resize/orientationchange only while waiting on tap_to_start
+  useEffect(() => {
+    if (!needsTapToStart || srcLockedRef.current || fellBackToDefaultRef.current) {
+      return;
+    }
+    if (typeof window === 'undefined') return;
+
+    const handleOrientationSwap = () => {
+      if (
+        srcLockedRef.current ||
+        fellBackToDefaultRef.current ||
+        fadingRef.current ||
+        completedRef.current
+      ) {
+        return;
+      }
+      const nextSrc = pickIntroVideoSrc(window.innerWidth, window.innerHeight);
+      if (nextSrc !== videoSrcRef.current) {
+        videoSrcRef.current = nextSrc;
+        pendingFallbackPlayRef.current = false;
+        setVideoSrc(nextSrc);
+      }
+    };
+
+    window.addEventListener('resize', handleOrientationSwap);
+    window.addEventListener('orientationchange', handleOrientationSwap);
+    return () => {
+      window.removeEventListener('resize', handleOrientationSwap);
+      window.removeEventListener('orientationchange', handleOrientationSwap);
+    };
+  }, [needsTapToStart]);
+
+  // Handle videoSrc changes (tap_to_start orientation swap vs /intro_h.mp4 -> /intro.mp4 fallback)
+  useEffect(() => {
+    if (prevAppliedSrcRef.current === videoSrc) return;
+    prevAppliedSrcRef.current = videoSrc;
+
+    const video = videoRef.current;
+    if (!video || fadingRef.current || completedRef.current) return;
+
+    const shouldAttemptPlay = pendingFallbackPlayRef.current;
+    pendingFallbackPlayRef.current = false;
+
+    try {
+      video.load();
+    } catch {
+      // Ignore media load errors in constrained environments
+    }
+
+    if (!shouldAttemptPlay) {
+      // Orientation swap while on tap_to_start: keep tap_to_start without forcing autoplay
+      return;
+    }
+
+    // Fallback from /intro_h.mp4 -> /intro.mp4: re-arm stall timeout and attempt unmuted play()
+    const attemptId = ++playAttemptIdRef.current;
+    onPhaseChangeRef.current('intro');
+    setNeedsTapToStart(false);
+    hasStartedPlaybackRef.current = false;
+
+    try {
+      video.muted = false;
+      video.volume = 1;
+    } catch {
+      // iOS Safari may ignore programmatic volume assignment
+    }
+
+    armStallTimeoutRef.current();
+
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          if (
+            unmountedRef.current ||
+            attemptId !== playAttemptIdRef.current ||
+            fadingRef.current ||
+            completedRef.current
+          ) {
+            return;
+          }
+          srcLockedRef.current = true;
+          hasStartedPlaybackRef.current = true;
+          if (stallTimerRef.current !== null) {
+            window.clearTimeout(stallTimerRef.current);
+            stallTimerRef.current = null;
+          }
+          setNeedsTapToStart(false);
+          onPhaseChangeRef.current('intro');
+        })
+        .catch(() => {
+          if (
+            unmountedRef.current ||
+            attemptId !== playAttemptIdRef.current ||
+            fadingRef.current ||
+            completedRef.current
+          ) {
+            return;
+          }
+          if (stallTimerRef.current !== null) {
+            window.clearTimeout(stallTimerRef.current);
+            stallTimerRef.current = null;
+          }
+          setNeedsTapToStart(true);
+          onPhaseChangeRef.current('tap_to_start');
+        });
+    }
+  }, [videoSrc]);
 
   // Keyboard skip (Escape / Space) during playback
   useEffect(() => {
@@ -213,6 +382,7 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
   const handleTapToStart = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation();
+      srcLockedRef.current = true;
       const video = videoRef.current;
       if (!video) {
         beginFadeToAuth();
@@ -231,33 +401,64 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
         // Ignore readonly volume platforms
       }
 
+      const attemptId = ++playAttemptIdRef.current;
       const playPromise = video.play();
       if (playPromise && typeof playPromise.then === 'function') {
         playPromise
           .then(() => {
-            if (fadingRef.current) return;
+            if (
+              unmountedRef.current ||
+              attemptId !== playAttemptIdRef.current ||
+              fadingRef.current ||
+              completedRef.current
+            ) {
+              return;
+            }
+            srcLockedRef.current = true;
             hasStartedPlaybackRef.current = true;
             if (stallTimerRef.current !== null) {
               window.clearTimeout(stallTimerRef.current);
               stallTimerRef.current = null;
             }
           })
-          .catch(() => {
+          .catch((err: unknown) => {
+            if (
+              unmountedRef.current ||
+              attemptId !== playAttemptIdRef.current ||
+              fadingRef.current ||
+              completedRef.current
+            ) {
+              return;
+            }
+            const isMediaError =
+              Boolean(video.error) ||
+              (err instanceof Error && err.name === 'NotSupportedError');
+            if (isMediaError && fallbackToDefaultVideo()) {
+              return;
+            }
             // If playback still fails even after a direct gesture, proceed smoothly to auth
             beginFadeToAuth();
           });
       }
     },
-    [armStallTimeout, beginFadeToAuth, onPhaseChange]
+    [armStallTimeout, beginFadeToAuth, fallbackToDefaultVideo, onPhaseChange]
   );
 
   const handlePlaying = useCallback(() => {
+    srcLockedRef.current = true;
     hasStartedPlaybackRef.current = true;
     if (stallTimerRef.current !== null) {
       window.clearTimeout(stallTimerRef.current);
       stallTimerRef.current = null;
     }
   }, []);
+
+  const handleVideoError = useCallback(() => {
+    if (fallbackToDefaultVideo()) {
+      return;
+    }
+    beginFadeToAuth();
+  }, [beginFadeToAuth, fallbackToDefaultVideo]);
 
   const handleStageClick = useCallback(() => {
     if (needsTapToStart) return;
@@ -286,13 +487,13 @@ export const BootIntroScreen: React.FC<BootIntroScreenProps> = ({
       <video
         ref={videoRef}
         data-testid="boot-intro-video"
-        src={INTRO_VIDEO_SRC}
+        src={videoSrc}
         playsInline
         preload="auto"
         onPlaying={handlePlaying}
         onTimeUpdate={handlePlaying}
         onEnded={beginFadeToAuth}
-        onError={beginFadeToAuth}
+        onError={handleVideoError}
         className={`w-full h-full object-contain ${
           needsTapToStart ? 'opacity-20' : 'opacity-100'
         }`}

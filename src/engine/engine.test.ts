@@ -2954,14 +2954,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.11-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.11-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.12-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.18.12-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 98);
+  assert.equal(CHANGELOG.length, 99);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.18.12-alpha',
       'v0.18.11-alpha',
       'v0.18.10-alpha',
       'v0.18.9-alpha',
@@ -13796,17 +13797,19 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
     true
   );
 
-  // 2. Prompt-count metadata (v0.18.8-alpha through v0.18.11-alpha tracked at 1 each; older builds unmarked)
-  assert.equal(clMod.CURRENT_VERSION, 'v0.18.11-alpha');
-  assert.equal(clMod.CHANGELOG[0].version, 'v0.18.11-alpha');
+  // 2. Prompt-count metadata (v0.18.8-alpha through v0.18.12-alpha tracked at 1 each; older builds unmarked)
+  assert.equal(clMod.CURRENT_VERSION, 'v0.18.12-alpha');
+  assert.equal(clMod.CHANGELOG[0].version, 'v0.18.12-alpha');
   assert.equal(clMod.CHANGELOG[0].promptCount, 1);
-  assert.equal(clMod.CHANGELOG[1].version, 'v0.18.10-alpha');
+  assert.equal(clMod.CHANGELOG[1].version, 'v0.18.11-alpha');
   assert.equal(clMod.CHANGELOG[1].promptCount, 1);
-  assert.equal(clMod.CHANGELOG[2].version, 'v0.18.9-alpha');
+  assert.equal(clMod.CHANGELOG[2].version, 'v0.18.10-alpha');
   assert.equal(clMod.CHANGELOG[2].promptCount, 1);
-  assert.equal(clMod.CHANGELOG[3].version, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[3].version, 'v0.18.9-alpha');
   assert.equal(clMod.CHANGELOG[3].promptCount, 1);
-  for (let i = 4; i < clMod.CHANGELOG.length; i++) {
+  assert.equal(clMod.CHANGELOG[4].version, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[4].promptCount, 1);
+  for (let i = 5; i < clMod.CHANGELOG.length; i++) {
     assert.equal(
       clMod.CHANGELOG[i].promptCount,
       undefined,
@@ -13814,8 +13817,8 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
     );
   }
   const summary = clMod.getTrackedPromptSummary(clMod.CHANGELOG);
-  assert.equal(summary.trackedVersions, 4);
-  assert.equal(summary.totalTrackedPrompts, 4);
+  assert.equal(summary.trackedVersions, 5);
+  assert.equal(summary.totalTrackedPrompts, 5);
   assert.equal(
     clMod.PRE_TRACKER_COMMIT_BASELINE,
     '96 commits on test ahead of main (be378c8 -> 5202897; exact pre-tracker prompt count archived/untracked)'
@@ -14097,6 +14100,97 @@ test('v0.18.11-alpha: Skippable Boot Intro Video & Placeholder Auth Front Page',
   assert.equal(sf1.startsWith('SF1:'), true);
   assert.equal(progMod.importSaveCode(sf1).ok, true);
 });
+
+test('v0.18.12-alpha: Dual-Orientation Boot Intro, War-Room Radar Graph, Biome Recon & Locked Previews', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const authMod = await import('../config/authProviders');
+  const radarMod = await import('../data/radarGraph');
+  const roadmapMod = await import('../data/roadmap');
+  const levelsMod = await import('../config/levels');
+  const progMod = await import('./progression');
+  const root = process.cwd();
+
+  // 1. pickIntroVideoSrc pure orientation switching
+  assert.equal(authMod.INTRO_VIDEO_SRC, '/intro.mp4');
+  assert.equal(authMod.INTRO_VIDEO_HORIZONTAL_SRC, '/intro_h.mp4');
+  assert.equal(authMod.pickIntroVideoSrc(1920, 1080), '/intro_h.mp4');
+  assert.equal(authMod.pickIntroVideoSrc(844, 390), '/intro_h.mp4');
+  assert.equal(authMod.pickIntroVideoSrc(390, 844), '/intro.mp4');
+  assert.equal(authMod.pickIntroVideoSrc(800, 800), '/intro.mp4');
+  assert.equal(authMod.pickIntroVideoSrc(Number.NaN, 800), '/intro.mp4');
+
+  // 2. Auth provider slots & intro sessionStorage flag helpers
+  assert.equal(authMod.getAuthProviderSlot('tester').enabled, true);
+  assert.equal(authMod.getAuthProviderSlot('tester').comingSoon, false);
+  for (const id of ['google', 'apple', 'email'] as const) {
+    assert.equal(authMod.getAuthProviderSlot(id).enabled, false);
+    assert.equal(authMod.getAuthProviderSlot(id).comingSoon, true);
+  }
+  const mem = new Map<string, string>();
+  const mockStorage: import('../config/authProviders').MinimalSessionStorage = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => { mem.set(k, v); },
+    removeItem: (k) => { mem.delete(k); },
+  };
+  assert.equal(authMod.getInitialBootPhase(mockStorage), 'intro');
+  authMod.markIntroSeenInSession(mockStorage);
+  assert.equal(authMod.getInitialBootPhase(mockStorage), 'auth');
+  authMod.clearIntroSeenInSession(mockStorage);
+  assert.equal(authMod.getInitialBootPhase(mockStorage), 'intro');
+
+  // 3. Roadmap War-Room Radar graph adapter preserves every milestone with zero dropped entries
+  const radarGraph = radarMod.buildRoadmapRadarGraph(
+    roadmapMod.ROADMAP_JOURNEY_NODES,
+    CURRENT_VERSION
+  );
+  assert.equal(radarGraph.nodes.length, roadmapMod.ROADMAP_JOURNEY_NODES.length);
+  assert.equal(radarGraph.edges.length, roadmapMod.ROADMAP_JOURNEY_NODES.length - 1);
+  assert.deepEqual(
+    radarGraph.nodes.map((n) => n.id),
+    roadmapMod.ROADMAP_JOURNEY_NODES.map((m) => m.id)
+  );
+  const currentBeacons = radarGraph.nodes.filter((n) => n.state === 'current');
+  assert.equal(currentBeacons.length, 1);
+  assert.equal(currentBeacons[0].isCurrent, true);
+  assert.equal(currentBeacons[0].milestone.linkedVersion, CURRENT_VERSION);
+  assert.equal(radarGraph.currentNodeId, currentBeacons[0].id);
+
+  // 4. Biome Recon graph preserves all upcoming (non-playable) biomes verbatim
+  const upcomingBiomes = levelsMod.BIOME_PACKS.filter((b) => !b.playable);
+  const biomeGraph = radarMod.buildBiomeReconGraph(levelsMod.BIOME_PACKS);
+  assert.equal(biomeGraph.nodes.length, upcomingBiomes.length);
+  assert.equal(biomeGraph.edges.length, Math.max(0, upcomingBiomes.length - 1));
+  assert.deepEqual(
+    biomeGraph.nodes.map((n) => n.pack.id),
+    upcomingBiomes.map((b) => b.id)
+  );
+
+  // 5. Both MP4s exist directly in public/, rules mention both, theme tokens enforced
+  assert.equal(fs.existsSync(path.join(root, 'public/intro.mp4')), true);
+  assert.equal(fs.existsSync(path.join(root, 'public/intro_h.mp4')), true);
+  const rulesSrc = fs.readFileSync(path.join(root, '.agents/rules/swarmfront.md'), 'utf8');
+  assert.equal(rulesSrc.includes('public/intro.mp4'), true);
+  assert.equal(rulesSrc.includes('public/intro_h.mp4'), true);
+  for (const rel of [
+    'src/components/WarRoomRadarKit.tsx',
+    'src/components/ChangelogModal.tsx',
+    'src/components/AuthGateScreen.tsx',
+  ]) {
+    const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.equal(/#[0-9a-fA-F]{3,6}/.test(src), false, `${rel} must not contain hardcoded hex colours`);
+  }
+
+  // 6. Roadmap integrity & SF1 save compatibility
+  const rv = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
+  assert.equal(rv.valid, true, `Roadmap invalid: ${rv.errors.join('; ')}`);
+  const nextNode = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.19.0-alpha');
+  assert.equal(nextNode?.status, 'up_next');
+  const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
+  assert.equal(sf1.startsWith('SF1:'), true);
+  assert.equal(progMod.importSaveCode(sf1).ok, true);
+});
+
 
 
 

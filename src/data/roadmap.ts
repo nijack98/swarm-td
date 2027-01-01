@@ -397,25 +397,43 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     ],
   },
 
-  // =========================================================================
-  // NOW — YOU ARE HERE (`v0.18.11-alpha`)
-  // =========================================================================
   {
-    id: 'now-v01811-boot-intro-auth-gate',
-    phase: 'now',
+    id: 'history-v01811-boot-intro-auth-gate',
+    phase: 'history',
     versionOrEra: 'v0.18.11-alpha',
     title: 'Skippable Boot Intro Video & Auth Front Page',
     shortTag: 'Boot Intro & Auth',
     category: 'Meta',
     status: 'shipped',
     linkedVersion: 'v0.18.11-alpha',
-    progressNote: 'Live on test branch',
     summary:
       'Adds a skippable /intro.mp4 boot intro video with unmuted playback fallback and a theme-aware Login / Register front page featuring active Login as Tester and three Coming Soon account slots.',
     bullets: [
       'Plays /intro.mp4 unmuted with Tap to Start fallback, Skip pill, Escape/Space skip, 400ms audio fade-out, error/stall guard, and once-per-session flag.',
       'Holds all M1–M5 menu music silent throughout both intro and auth screens, unlocking playback only after entering the Main Menu.',
       'Adds typed auth provider slots (Login as Tester active; Google, Apple, Email marked Coming Soon) plus Replay Intro and full portrait/landscape safe-area fit.',
+    ],
+  },
+
+  // =========================================================================
+  // NOW — YOU ARE HERE (`v0.18.12-alpha`)
+  // =========================================================================
+  {
+    id: 'now-v01812-dual-intro-warroom-radar',
+    phase: 'now',
+    versionOrEra: 'v0.18.12-alpha',
+    title: 'War-Room Radar Roadmap, Sector Recon & Portrait Polish',
+    shortTag: 'War-Room Radar',
+    category: 'Visuals',
+    status: 'shipped',
+    linkedVersion: 'v0.18.12-alpha',
+    progressNote: 'Live on test branch',
+    summary:
+      'Replaces the cramped roadmap strip and static locked cards with an interactive War-Room tactical radar map, Upcoming Biomes Sector Recon Radar, classified tap-to-peek intel reveals across every locked section, and portrait header/Bootcamp layout fixes.',
+    bullets: [
+      'Pannable War-Room Radar Roadmap with drag inertia, glowing dashed supply lines, crosshair lock-on, decrypting intel title reveals, and an accessible List View toggle.',
+      'Interactive Upcoming Biomes Sector Recon Radar on the Play screen plus a clean unclipped Mini-Radar Strip linking current build to Up Next.',
+      'Consistent classified radar-beacon tap-to-peek intel across Armoury locked turrets/planned systems, locked Themes, Field Manual synergies/hostiles, and Undiscovered Relics, plus portrait SWARMFRONT logo and Bootcamp card fixes.',
     ],
   },
 
