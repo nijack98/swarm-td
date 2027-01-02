@@ -1187,13 +1187,20 @@ export function isThemeUnlocked(save: SaveData, themeId: ThemeId): boolean {
 
 export function markEnemySeenInSave(
   save: SaveData,
-  enemyId: EnemyArchetype
+  enemyId: EnemyArchetype | string
 ): SaveData {
+  if (typeof enemyId !== 'string') return save;
+  const resolved: EnemyArchetype | null = hasOwn(ENEMY_BY_ID, enemyId)
+    ? (enemyId as EnemyArchetype)
+    : hasOwn(LEGACY_ENEMY_ID_MAP, enemyId)
+      ? LEGACY_ENEMY_ID_MAP[enemyId]
+      : null;
+  if (!resolved) return save;
   const seen = Array.isArray(save?.seenEnemies) ? save.seenEnemies : [];
-  if (seen.includes(enemyId)) return save;
+  if (seen.includes(resolved)) return save;
   return {
     ...save,
-    seenEnemies: [...seen, enemyId],
+    seenEnemies: [...seen, resolved],
   };
 }
 

@@ -11,7 +11,7 @@ import {
   TowerTrackRanks,
   TurretSpritePackId,
 } from './types';
-import { ENEMY_BY_ID } from './enemies';
+import { ENEMY_BY_CODE, ENEMY_BY_ID } from './enemies';
 import {
   CanvasThemePalette,
   ResolvedCanvasThemeTokens,
@@ -911,7 +911,7 @@ export interface EnemySpritePackDef {
   name: string;
   shortDesc: string;
   swatches: [string, string, string, string];
-  /** Indexed by ENEMY_BY_CODE (0..14). */
+  /** Indexed by ENEMY_BY_CODE (0..26). */
   colorsByCode: readonly string[];
   colorsById: Record<EnemyArchetype, string>;
   outlineStroke: string | null;
@@ -924,21 +924,33 @@ export interface EnemySpritePackDef {
 }
 
 const DEFAULT_ENEMY_COLORS_BY_ID: Record<EnemyArchetype, string> = {
-  shambler: ENEMY_BY_ID.shambler.color,
-  sprinter: ENEMY_BY_ID.sprinter.color,
-  hazmat: ENEMY_BY_ID.hazmat.color,
-  armored_brute: ENEMY_BY_ID.armored_brute.color,
-  riot_shielder: ENEMY_BY_ID.riot_shielder.color,
-  field_medic: ENEMY_BY_ID.field_medic.color,
-  boss_juggernaut: ENEMY_BY_ID.boss_juggernaut.color,
-  boss_breach_commander: ENEMY_BY_ID.boss_breach_commander.color,
-  boss_siege_walker: ENEMY_BY_ID.boss_siege_walker.color,
-  signal_jammer: ENEMY_BY_ID.signal_jammer.color,
-  tunnel_burrower: ENEMY_BY_ID.tunnel_burrower.color,
-  brood_carrier: ENEMY_BY_ID.brood_carrier.color,
-  siphon_leech: ENEMY_BY_ID.siphon_leech.color,
-  reactive_breacher: ENEMY_BY_ID.reactive_breacher.color,
-  brood_mite: ENEMY_BY_ID.brood_mite.color,
+  shambler: ENEMY_BY_ID.shambler?.color ?? '#ef4444',
+  sprinter: ENEMY_BY_ID.sprinter?.color ?? '#fb7185',
+  hazmat: ENEMY_BY_ID.hazmat?.color ?? '#a3e635',
+  armored_brute: ENEMY_BY_ID.armored_brute?.color ?? '#94a3b8',
+  riot_shielder: ENEMY_BY_ID.riot_shielder?.color ?? '#38bdf8',
+  field_medic: ENEMY_BY_ID.field_medic?.color ?? '#34d399',
+  boss_test_rig_mk1: ENEMY_BY_ID.boss_test_rig_mk1?.color ?? '#f59e0b',
+  boss_ironclad_ram: ENEMY_BY_ID.boss_ironclad_ram?.color ?? '#ea580c',
+  boss_hive_truck: ENEMY_BY_ID.boss_hive_truck?.color ?? '#e11d48',
+  signal_jammer: ENEMY_BY_ID.signal_jammer?.color ?? '#a855f7',
+  tunnel_burrower: ENEMY_BY_ID.tunnel_burrower?.color ?? '#d97706',
+  brood_carrier: ENEMY_BY_ID.brood_carrier?.color ?? '#ec4899',
+  siphon_leech: ENEMY_BY_ID.siphon_leech?.color ?? '#06b6d4',
+  reactive_breacher: ENEMY_BY_ID.reactive_breacher?.color ?? '#f43f5e',
+  brood_mite: ENEMY_BY_ID.brood_mite?.color ?? '#f472b6',
+  boss_signal_jammer: ENEMY_BY_ID.boss_signal_jammer?.color ?? '#a855f7',
+  boss_plague_vat: ENEMY_BY_ID.boss_plague_vat?.color ?? '#84cc16',
+  boss_kraken_hull: ENEMY_BY_ID.boss_kraken_hull?.color ?? '#06b6d4',
+  boss_sapper_king: ENEMY_BY_ID.boss_sapper_king?.color ?? '#f97316',
+  boss_blitz_train: ENEMY_BY_ID.boss_blitz_train?.color ?? '#ef4444',
+  boss_iron_wall: ENEMY_BY_ID.boss_iron_wall?.color ?? '#64748b',
+  boss_split_hydra: ENEMY_BY_ID.boss_split_hydra?.color ?? '#14b8a6',
+  boss_blacksite_sovereign: ENEMY_BY_ID.boss_blacksite_sovereign?.color ?? '#dc2626',
+  boss_split_hydra_twin: ENEMY_BY_ID.boss_split_hydra_twin?.color ?? '#2dd4bf',
+  boss_sovereign_vanguard: ENEMY_BY_ID.boss_sovereign_vanguard?.color ?? '#f43f5e',
+  boss_sovereign_disruptor: ENEMY_BY_ID.boss_sovereign_disruptor?.color ?? '#c084fc',
+  boss_sovereign_herald: ENEMY_BY_ID.boss_sovereign_herald?.color ?? '#fb923c',
 };
 
 const CYBER_ENEMY_COLORS_BY_ID: Record<EnemyArchetype, string> = {
@@ -948,15 +960,27 @@ const CYBER_ENEMY_COLORS_BY_ID: Record<EnemyArchetype, string> = {
   armored_brute: '#475569',
   riot_shielder: '#6366f1',
   field_medic: '#2dd4bf',
-  boss_juggernaut: '#c026d3',
-  boss_breach_commander: '#f43f5e',
-  boss_siege_walker: '#06b6d4',
+  boss_test_rig_mk1: '#fbbf24',
+  boss_ironclad_ram: '#f97316',
+  boss_hive_truck: '#f43f5e',
   signal_jammer: '#c084fc',
   tunnel_burrower: '#f59e0b',
   brood_carrier: '#f472b6',
   siphon_leech: '#38bdf8',
   reactive_breacher: '#fb7185',
   brood_mite: '#e879f9',
+  boss_signal_jammer: '#c084fc',
+  boss_plague_vat: '#22c55e',
+  boss_kraken_hull: '#22d3ee',
+  boss_sapper_king: '#fb923c',
+  boss_blitz_train: '#f87171',
+  boss_iron_wall: '#94a3b8',
+  boss_split_hydra: '#2dd4bf',
+  boss_blacksite_sovereign: '#e11d48',
+  boss_split_hydra_twin: '#5eead4',
+  boss_sovereign_vanguard: '#fb7185',
+  boss_sovereign_disruptor: '#d8b4fe',
+  boss_sovereign_herald: '#fdba74',
 };
 
 export const ENEMY_SPRITE_PACK_BY_ID: Record<
@@ -968,23 +992,9 @@ export const ENEMY_SPRITE_PACK_BY_ID: Record<
     name: 'Gritty Military',
     shortDesc: 'Classic battlefield reds, hazmat lime & ballistic steel',
     swatches: ['#ef4444', '#a3e635', '#94a3b8', '#f97316'],
-    colorsByCode: [
-      DEFAULT_ENEMY_COLORS_BY_ID.shambler,
-      DEFAULT_ENEMY_COLORS_BY_ID.sprinter,
-      DEFAULT_ENEMY_COLORS_BY_ID.hazmat,
-      DEFAULT_ENEMY_COLORS_BY_ID.armored_brute,
-      DEFAULT_ENEMY_COLORS_BY_ID.riot_shielder,
-      DEFAULT_ENEMY_COLORS_BY_ID.field_medic,
-      DEFAULT_ENEMY_COLORS_BY_ID.boss_juggernaut,
-      DEFAULT_ENEMY_COLORS_BY_ID.boss_breach_commander,
-      DEFAULT_ENEMY_COLORS_BY_ID.boss_siege_walker,
-      DEFAULT_ENEMY_COLORS_BY_ID.signal_jammer,
-      DEFAULT_ENEMY_COLORS_BY_ID.tunnel_burrower,
-      DEFAULT_ENEMY_COLORS_BY_ID.brood_carrier,
-      DEFAULT_ENEMY_COLORS_BY_ID.siphon_leech,
-      DEFAULT_ENEMY_COLORS_BY_ID.reactive_breacher,
-      DEFAULT_ENEMY_COLORS_BY_ID.brood_mite,
-    ],
+    colorsByCode: ENEMY_BY_CODE.map(
+      (d) => DEFAULT_ENEMY_COLORS_BY_ID[d.id] ?? d.color
+    ),
     colorsById: DEFAULT_ENEMY_COLORS_BY_ID,
     outlineStroke: null,
     visorAccent: null,
@@ -1000,23 +1010,9 @@ export const ENEMY_SPRITE_PACK_BY_ID: Record<
     shortDesc:
       'Violet/magenta cyber hulls with glowing cyan optics & dark plating rims',
     swatches: ['#a855f7', '#ec4899', '#22d3ee', '#c026d3'],
-    colorsByCode: [
-      CYBER_ENEMY_COLORS_BY_ID.shambler,
-      CYBER_ENEMY_COLORS_BY_ID.sprinter,
-      CYBER_ENEMY_COLORS_BY_ID.hazmat,
-      CYBER_ENEMY_COLORS_BY_ID.armored_brute,
-      CYBER_ENEMY_COLORS_BY_ID.riot_shielder,
-      CYBER_ENEMY_COLORS_BY_ID.field_medic,
-      CYBER_ENEMY_COLORS_BY_ID.boss_juggernaut,
-      CYBER_ENEMY_COLORS_BY_ID.boss_breach_commander,
-      CYBER_ENEMY_COLORS_BY_ID.boss_siege_walker,
-      CYBER_ENEMY_COLORS_BY_ID.signal_jammer,
-      CYBER_ENEMY_COLORS_BY_ID.tunnel_burrower,
-      CYBER_ENEMY_COLORS_BY_ID.brood_carrier,
-      CYBER_ENEMY_COLORS_BY_ID.siphon_leech,
-      CYBER_ENEMY_COLORS_BY_ID.reactive_breacher,
-      CYBER_ENEMY_COLORS_BY_ID.brood_mite,
-    ],
+    colorsByCode: ENEMY_BY_CODE.map(
+      (d) => CYBER_ENEMY_COLORS_BY_ID[d.id] ?? d.color
+    ),
     colorsById: CYBER_ENEMY_COLORS_BY_ID,
     outlineStroke: '#0b0416',
     visorAccent: '#22d3ee',
@@ -1085,6 +1081,8 @@ export interface EnemyRenderState {
   heavyFlash: number;
   /** Clamped 0..1 KO pop progress (> 0 only during brief death pop frames). */
   koProgress: number;
+  /** Zero-GC bitmask phase & ability flags from EnemyPool.phaseFlags[idx]. */
+  phaseFlags?: number;
   statuses: EnemyStatusSnapshot;
   lod: EnemyLodTier;
   seed: number;

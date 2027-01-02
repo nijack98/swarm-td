@@ -58,7 +58,7 @@ export interface RoadmapStatusGroup {
   items: RoadmapMilestone[];
 }
 
-export const CURRENT_VERSION = 'v0.18.12-alpha';
+export const CURRENT_VERSION = 'v0.19.0-alpha';
 export const CURRENT_SERIES_NAME = 'Black Market';
 
 export const ROADMAP_STATUS_ORDER: readonly RoadmapStatus[] = [
@@ -364,6 +364,20 @@ export function parseChangelogHighlightSegments(
  * Each bullet is one short, punchy sentence with colour-coded key words.
  */
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v0.19.0-alpha',
+    stage: 'Alpha',
+    title: '11-Boss Campaign Roster & 3-Phase Apex Sovereign',
+    type: 'Major',
+    promptCount: 1,
+    changes: [
+      'Added 11 unique Bosses across Bootcamp and Sectors 1–10 with distinct 2.5D rigs and roles.',
+      'Capped Sector 10 with the 3-phase Black-Site Sovereign finale and 3 fracturing command units.',
+      'Added clear ground warning rings, stun arcs, sprint overheat windows, and shield regen cues.',
+      'Routed B1, B2, and B3 Boss OST themes across Bootcamp, Sectors 1–10, and Endless Apex waves.',
+      'Upgraded the Field Manual with 11 Boss dossiers, weakness tips, and spoiler-safe Phase 3 intel.',
+    ],
+  },
   {
     version: 'v0.18.12-alpha',
     stage: 'Alpha',

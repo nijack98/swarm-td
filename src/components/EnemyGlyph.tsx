@@ -13,12 +13,54 @@ interface EnemyGlyphProps {
   className?: string;
 }
 
-const SHAPE_TO_ENEMY_ID: Record<EnemyShape, EnemyArchetype> = Object.fromEntries(
-  ENEMY_DEFS.map((d) => [d.shape, d.id])
-) as Record<EnemyShape, EnemyArchetype>;
+const FALLBACK_SHAPE_TO_ENEMY_ID: Record<EnemyShape, EnemyArchetype> = {
+  triangle: 'shambler',
+  chevron: 'sprinter',
+  hazmat: 'hazmat',
+  hexagon: 'armored_brute',
+  shield: 'riot_shielder',
+  medic: 'field_medic',
+  jammer: 'signal_jammer',
+  burrower: 'tunnel_burrower',
+  carrier: 'brood_carrier',
+  leech: 'siphon_leech',
+  breacher: 'reactive_breacher',
+  mite: 'brood_mite',
+  boss_test_rig: 'boss_test_rig_mk1',
+  boss_ram: 'boss_ironclad_ram',
+  boss_hive_truck: 'boss_hive_truck',
+  boss_ew_jammer: 'boss_signal_jammer',
+  boss_plague_vat: 'boss_plague_vat',
+  boss_kraken_hull: 'boss_kraken_hull',
+  boss_sapper_king: 'boss_sapper_king',
+  boss_blitz_train: 'boss_blitz_train',
+  boss_iron_wall: 'boss_iron_wall',
+  boss_split_hydra: 'boss_split_hydra',
+  boss_hydra_twin: 'boss_split_hydra_twin',
+  boss_sovereign: 'boss_blacksite_sovereign',
+  boss_sovereign_vanguard: 'boss_sovereign_vanguard',
+  boss_sovereign_disruptor: 'boss_sovereign_disruptor',
+  boss_sovereign_herald: 'boss_sovereign_herald',
+};
+
+const SHAPE_TO_ENEMY_ID: Record<EnemyShape, EnemyArchetype> = {
+  ...FALLBACK_SHAPE_TO_ENEMY_ID,
+  ...(Object.fromEntries(ENEMY_DEFS.map((d) => [d.shape, d.id])) as Partial<
+    Record<EnemyShape, EnemyArchetype>
+  >),
+};
+
+function isShieldedPreviewArchetype(id: EnemyArchetype): boolean {
+  return (
+    id === 'siphon_leech' ||
+    id === 'boss_kraken_hull' ||
+    id === 'boss_blacksite_sovereign' ||
+    id === 'boss_sovereign_disruptor'
+  );
+}
 
 /**
- * Shared 2.5D Enemy & Boss Sprite Preview (`v0.17.3-alpha`).
+ * Shared 2.5D Enemy & Boss Sprite Preview (`v0.19.0-alpha`).
  * Reuses the exact `renderEnemyUnit` Canvas 2D layered rig, directional SE contact shadow,
  * active `EnemySpritePack`, `ColourSet`, and live `--sf-*` theme contrast across the
  * Field Manual, Next Wave Preview, Boss HP Bar, Intel Alerts, and Cosmetics Panel.
@@ -32,7 +74,8 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const equipped = useEquippedCosmetics();
-  const resolvedId = enemyId ?? SHAPE_TO_ENEMY_ID[shape] ?? 'shambler';
+  const resolvedId: EnemyArchetype =
+    enemyId ?? SHAPE_TO_ENEMY_ID[shape] ?? FALLBACK_SHAPE_TO_ENEMY_ID[shape] ?? 'shambler';
   const effectivePack = enemyPackId ?? equipped.enemyPack;
   const effectiveColourSet = equipped.colourSet;
   const effectiveEffectPack = equipped.effectPack;
@@ -45,7 +88,11 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
     if (!ctx) return;
 
     const def = ENEMY_BY_ID[resolvedId];
-    if (!def) return;
+    const isBossOrSubBoss = Boolean(
+      def?.isBoss || def?.isSubBoss || resolvedId.startsWith('boss_')
+    );
+    const radius = def?.radius ?? (isBossOrSubBoss ? 16 : 6.5);
+    const baseArmor = def?.armor ?? (isBossOrSubBoss ? 0.32 : 0);
 
     const rect = canvas.getBoundingClientRect();
     const cssSize = Math.max(20, Math.round(rect.width || 40));
@@ -59,8 +106,8 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssSize, cssSize);
 
-    const maxVisualR = def.isBoss ? def.radius * 1.42 : def.radius * 1.48;
-    const scale = (cssSize * 0.42) / Math.max(5.5, maxVisualR);
+    const maxVisualR = isBossOrSubBoss ? radius * 1.52 : radius * 1.48;
+    const scale = (cssSize * 0.43) / Math.max(5.5, maxVisualR);
 
     ctx.save();
     ctx.translate(cssSize * 0.5, cssSize * 0.5);
@@ -73,12 +120,12 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
     renderEnemyUnit(ctx, {
       x: 0,
       y: 0,
-      enemyId: def.id,
-      radius: def.radius,
+      enemyId: resolvedId,
+      radius,
       heading: -Math.PI * 0.14,
       stridePhase: 0.65,
       hpRatio: 1,
-      baseArmor: def.armor,
+      baseArmor,
       armorRatio: 1,
       lod: 'high',
       dprBucket: dpr,
@@ -87,10 +134,9 @@ export const EnemyGlyph: React.FC<EnemyGlyphProps> = ({
       colourSetId: effectiveColourSet,
       effectPackId: effectiveEffectPack,
       themeId: effectiveTheme,
-      statuses:
-        def.id === 'siphon_leech' || def.id === 'boss_siege_walker'
-          ? { shieldRatio: locked ? 0 : 0.75 }
-          : undefined,
+      statuses: isShieldedPreviewArchetype(resolvedId)
+        ? { shieldRatio: locked ? 0 : 0.75 }
+        : undefined,
     });
 
     ctx.restore();

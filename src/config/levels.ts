@@ -1,4 +1,4 @@
-import { BOSS_ARCHETYPES, ENEMY_BY_ID, computeEnemyThreatPoints } from './enemies';
+import { ENEMY_BY_ID, computeEnemyThreatPoints } from './enemies';
 import {
   BiomePackDef,
   EnemyArchetype,
@@ -144,6 +144,40 @@ export interface ComputedWaveBalance {
   spawnRateMult: number;
 }
 
+const ENDLESS_STANDARD_MILESTONE_BOSSES: readonly EnemyArchetype[] = [
+  'boss_plague_vat',
+  'boss_kraken_hull',
+  'boss_sapper_king',
+  'boss_blitz_train',
+  'boss_iron_wall',
+  'boss_split_hydra',
+] as const;
+
+/**
+ * Selects the Endless milestone Boss for multiple-of-5 waves:
+ * - Major Apex milestones (`waveNumber >= 20 && (waveNumber % 15 === 0 || waveNumber % 20 === 0)`):
+ *   spawns the 3-phase `'boss_blacksite_sovereign'`.
+ * - All other `waveNumber % 5 === 0` waves: cycles late-sector bosses (`S-04`..`S-09`) without skipping.
+ * Never emits retired legacy IDs or `isSubBoss` IDs.
+ */
+export function pickEndlessMilestoneBoss(waveNumber: number): EnemyArchetype {
+  const safeWave = Math.max(5, Math.floor(waveNumber));
+  if (safeWave >= 20 && (safeWave % 15 === 0 || safeWave % 20 === 0)) {
+    return 'boss_blacksite_sovereign';
+  }
+  let nonApexIdx = 0;
+  for (let w = 5; w < safeWave && w <= 600; w += 5) {
+    if (!(w >= 20 && (w % 15 === 0 || w % 20 === 0))) {
+      nonApexIdx++;
+    }
+  }
+  return (
+    ENDLESS_STANDARD_MILESTONE_BOSSES[
+      nonApexIdx % ENDLESS_STANDARD_MILESTONE_BOSSES.length
+    ] ?? 'boss_plague_vat'
+  );
+}
+
 /**
  * Generates an escalating procedural wave for Endless Mode once a run advances
  * beyond the level's authored wave list.
@@ -161,9 +195,12 @@ export function generateEndlessWave(level: LevelDef, waveIndex: number): WaveDef
   const medicCount = Math.min(48, Math.round(8 + overflow * 3));
 
   const isBossWave = waveNumber % 5 === 0;
-  const bossCycleIdx = Math.floor(waveNumber / 5) % BOSS_ARCHETYPES.length;
-  const bossType: EnemyArchetype = BOSS_ARCHETYPES[bossCycleIdx] ?? 'boss_juggernaut';
-  const bossCount = isBossWave ? Math.min(6, 1 + Math.floor(overflow / 5)) : 0;
+  const bossType: EnemyArchetype = pickEndlessMilestoneBoss(waveNumber);
+  const bossCount = isBossWave
+    ? bossType === 'boss_blacksite_sovereign'
+      ? Math.min(2, 1 + Math.floor(overflow / 15))
+      : Math.min(6, 1 + Math.floor(overflow / 5))
+    : 0;
 
   const densityScale = 1 + overflow * 0.08;
   const groups: WaveGroup[] = [
@@ -350,6 +387,7 @@ export function computeWaveBalance(
 export function buildTacticalSectorWaves(config: {
   tier: number; // 1..7 for Sectors 4..10
   finalBoss: EnemyArchetype;
+  midBoss?: EnemyArchetype;
   secondaryBoss?: EnemyArchetype;
   waveCount?: number;
   swarmBias?: number;
@@ -482,7 +520,7 @@ export function buildTacticalSectorWaves(config: {
       );
       if (isMidBoss) {
         groups.push({
-          enemyType: 'boss_breach_commander',
+          enemyType: config.midBoss ?? 'boss_iron_wall',
           count: 1,
           spawnInterval: 1.0,
           delay: 3.2,
@@ -777,7 +815,7 @@ export const LEVEL_DEFS: LevelDef[] = [
       },
       {
         waveNumber: 8,
-        label: 'Boss: The Juggernaut',
+        label: 'Boss: Ironclad Ram',
         earlyBonus: 70,
         hpMultiplier: 1.75,
         armorBonus: 0.08,
@@ -788,7 +826,7 @@ export const LEVEL_DEFS: LevelDef[] = [
           { enemyType: 'hazmat', count: 24, spawnInterval: 0.28, delay: 1.4 },
           { enemyType: 'armored_brute', count: 26, spawnInterval: 0.42, delay: 1.8 },
           { enemyType: 'field_medic', count: 6, spawnInterval: 1.1, delay: 2.4 },
-          { enemyType: 'boss_juggernaut', count: 1, spawnInterval: 1.0, delay: 3.8 },
+          { enemyType: 'boss_ironclad_ram', count: 1, spawnInterval: 1.0, delay: 3.8 },
         ],
       },
     ],
@@ -1017,7 +1055,7 @@ export const LEVEL_DEFS: LevelDef[] = [
       },
       {
         waveNumber: 8,
-        label: 'Boss: Breach Commander',
+        label: 'Boss: Hive-Truck',
         earlyBonus: 95,
         hpMultiplier: 1.72,
         armorBonus: 0.09,
@@ -1028,7 +1066,7 @@ export const LEVEL_DEFS: LevelDef[] = [
           { enemyType: 'riot_shielder', count: 32, spawnInterval: 0.3, delay: 1.6 },
           { enemyType: 'armored_brute', count: 28, spawnInterval: 0.36, delay: 2.1 },
           { enemyType: 'field_medic', count: 14, spawnInterval: 0.64, delay: 2.4 },
-          { enemyType: 'boss_breach_commander', count: 1, spawnInterval: 1.0, delay: 3.6 },
+          { enemyType: 'boss_hive_truck', count: 1, spawnInterval: 1.0, delay: 3.6 },
         ],
       },
     ],
@@ -1250,7 +1288,7 @@ export const LEVEL_DEFS: LevelDef[] = [
       },
       {
         waveNumber: 7,
-        label: 'Boss: Hazmat Siege-Walker',
+        label: 'Boss: Signal Jammer',
         earlyBonus: 110,
         hpMultiplier: 1.42,
         armorBonus: 0.1,
@@ -1261,7 +1299,7 @@ export const LEVEL_DEFS: LevelDef[] = [
           { enemyType: 'armored_brute', count: 36, spawnInterval: 0.27, delay: 2.0 },
           { enemyType: 'field_medic', count: 18, spawnInterval: 0.5, delay: 2.4 },
           { enemyType: 'sprinter', count: 180, spawnInterval: 0.048, delay: 2.8 },
-          { enemyType: 'boss_siege_walker', count: 1, spawnInterval: 1.0, delay: 3.6 },
+          { enemyType: 'boss_signal_jammer', count: 1, spawnInterval: 1.0, delay: 3.6 },
         ],
       },
     ],
@@ -1401,7 +1439,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     },
     waves: buildTacticalSectorWaves({
       tier: 1,
-      finalBoss: 'boss_juggernaut',
+      finalBoss: 'boss_plague_vat',
       swarmBias: 1.15,
       waveNames: [
         'Trench Skirmishers',
@@ -1411,7 +1449,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         'Shielded Column',
         'Thermal Crucible',
         'Saturated Trenches',
-        'Boss: Quarry Juggernaut',
+        'Boss: Plague Vat',
       ],
     }),
   },
@@ -1559,7 +1597,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     },
     waves: buildTacticalSectorWaves({
       tier: 2,
-      finalBoss: 'boss_breach_commander',
+      finalBoss: 'boss_kraken_hull',
       hazmatBias: 1.15,
       waveNames: [
         'Pier Breach',
@@ -1569,7 +1607,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         'Armored Convoy',
         'Bio-Spill Assault',
         'Naval Barrage Test',
-        'Boss: Drydock Commander',
+        'Boss: Kraken-Hull',
       ],
     }),
   },
@@ -1742,7 +1780,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     },
     waves: buildTacticalSectorWaves({
       tier: 3,
-      finalBoss: 'boss_siege_walker',
+      finalBoss: 'boss_sapper_king',
       armorBias: 1.15,
       waveNames: [
         'Alley Incursion',
@@ -1752,7 +1790,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         'Suburban Swarm',
         'Heavy Blockade',
         'Urban Saturation',
-        'Boss: Alley Siege-Walker',
+        'Boss: Sapper King',
       ],
     }),
   },
@@ -1896,7 +1934,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     },
     waves: buildTacticalSectorWaves({
       tier: 4,
-      finalBoss: 'boss_juggernaut',
+      finalBoss: 'boss_blitz_train',
       armorBias: 1.25,
       waveNames: [
         'Express Vanguard',
@@ -1906,7 +1944,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         'Ballistic Corridor',
         'Heavy Stampede',
         'Full-Track Overload',
-        'Boss: Ironclad Juggernaut',
+        'Boss: Blitz-Train',
       ],
     }),
   },
@@ -2061,7 +2099,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     },
     waves: buildTacticalSectorWaves({
       tier: 5,
-      finalBoss: 'boss_breach_commander',
+      finalBoss: 'boss_iron_wall',
       swarmBias: 1.25,
       waveNames: [
         'Perimeter Breach',
@@ -2071,7 +2109,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         'Tidal Convergence',
         'CBRN Bottleneck',
         'Critical Pressure',
-        'Boss: Wall Breach Commander',
+        'Boss: Iron Wall',
       ],
     }),
   },
@@ -2220,7 +2258,7 @@ export const LEVEL_DEFS: LevelDef[] = [
     },
     waves: buildTacticalSectorWaves({
       tier: 6,
-      finalBoss: 'boss_siege_walker',
+      finalBoss: 'boss_split_hydra',
       hazmatBias: 1.2,
       armorBias: 1.15,
       waveNames: [
@@ -2231,7 +2269,7 @@ export const LEVEL_DEFS: LevelDef[] = [
         'Bridgehead Phalanx',
         'Submerged Monsoon',
         'Archipelago Overload',
-        'Boss: Abyssal Siege-Walker',
+        'Boss: Split-Hydra',
       ],
     }),
   },
@@ -2404,8 +2442,8 @@ export const LEVEL_DEFS: LevelDef[] = [
     waves: buildTacticalSectorWaves({
       tier: 7,
       waveCount: 9,
-      finalBoss: 'boss_siege_walker',
-      secondaryBoss: 'boss_juggernaut',
+      finalBoss: 'boss_blacksite_sovereign',
+      midBoss: 'boss_iron_wall',
       swarmBias: 1.2,
       armorBias: 1.2,
       hazmatBias: 1.2,
@@ -2414,11 +2452,11 @@ export const LEVEL_DEFS: LevelDef[] = [
         'Cryo-Vault Rush',
         'Containment Failure',
         'Multi-Vector Phalanx',
-        'Mid-Boss: Breach Commander',
+        'Mid-Boss: Iron Wall',
         'Sub-Zero Stampede',
         'Bio-Reactor Overload',
         'Omega Saturation',
-        'Final Boss: Dual Containment Breach',
+        'Final Boss: Black-Site Sovereign',
       ],
     }),
   },

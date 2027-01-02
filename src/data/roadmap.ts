@@ -357,9 +357,6 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     ],
   },
 
-  // =========================================================================
-  // NOW — YOU ARE HERE (`v0.18.9-alpha`)
-  // =========================================================================
   {
     id: 'now-v0189-map-cleanup-landscape-rails',
     phase: 'history',
@@ -415,19 +412,16 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     ],
   },
 
-  // =========================================================================
-  // NOW — YOU ARE HERE (`v0.18.12-alpha`)
-  // =========================================================================
   {
     id: 'now-v01812-dual-intro-warroom-radar',
-    phase: 'now',
+    phase: 'history',
     versionOrEra: 'v0.18.12-alpha',
     title: 'War-Room Radar Roadmap, Sector Recon & Portrait Polish',
     shortTag: 'War-Room Radar',
     category: 'Visuals',
     status: 'shipped',
     linkedVersion: 'v0.18.12-alpha',
-    progressNote: 'Live on test branch',
+    progressNote: 'Shipped on test branch',
     summary:
       'Replaces the cramped roadmap strip and static locked cards with an interactive War-Room tactical radar map, Upcoming Biomes Sector Recon Radar, classified tap-to-peek intel reveals across every locked section, and portrait header/Bootcamp layout fixes.',
     bullets: [
@@ -438,26 +432,30 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
   },
 
   // =========================================================================
-  // UP NEXT (`v0.19.0-alpha` & `v0.20.0-alpha`)
+  // NOW — YOU ARE HERE (`v0.19.0-alpha`)
   // =========================================================================
   {
     id: 'next-v0190-boss-roster-expansion',
-    phase: 'next',
+    phase: 'now',
     versionOrEra: 'v0.19.0-alpha',
-    title: 'Boss Roster Expansion (Bootcamp Boss + 10 Sector Bosses)',
+    title: '11-Boss Campaign Roster & 3-Phase Apex Sovereign',
     shortTag: '11 Bosses',
     category: 'Bosses',
-    status: 'up_next',
+    status: 'shipped',
     linkedVersion: 'v0.19.0-alpha',
-    progressNote: 'Next milestone up on test',
+    progressNote: 'Live on test branch',
     summary:
-      'Introduces 1 guided Bootcamp Tutorial Mini-Boss and 10 unique Sector Bosses with modular abilities, clear battlefield telegraphs, and B1–B3 boss music routing.',
+      'Delivers all 11 unique bosses (Bootcamp Test-Rig MK-I plus Sectors 1–10), a modular boss-ability & telegraph framework, articulated 2.5D boss silhouettes, B1–B3 boss OST routing, auto-synced Field Manual dossiers, and the 3-phase Black-Site Sovereign finale.',
     bullets: [
-      'Dedicated signature boss encounter capping each of the 10 Testing Grounds sectors plus a Bootcamp graduation boss.',
-      'Modular boss mechanics with readable ground telegraphs, phase shifts, weakpoint counter-play, and 2.5D articulated rigs.',
-      'Automatic B1 / B2 / B3 boss theme crossfades emerging smoothly from the S4 Boss Incoming warning stinger.',
+      '11 bespoke bosses spanning Bootcamp Test-Rig MK-I and Sectors 1–10 (Ironclad Ram, Hive-Carrier Truck, EW Jammer Rig, Plague-Vat Hauler, Kraken-Hull, Sapper King, Blitz-Train, Iron Wall, Split-Core Hydra, and Black-Site Sovereign).',
+      'Modular boss abilities with readable ground telegraphs, EMP stun arcs, sprint overheat windows, threshold splits, articulated 2.5D silhouettes, and the 3-phase Black-Site Sovereign fracture finale.',
+      'Tiered B1 (Bootcamp + S-01–S-03), B2 (S-04–S-09), and B3 (S-10 + Endless Apex) boss OST routing plus Field Manual Boss Dossiers with spoiler-safe Phase 3 classified intel.',
     ],
   },
+
+  // =========================================================================
+  // UP NEXT (`v0.20.0-alpha`)
+  // =========================================================================
   {
     id: 'next-v0200-economy-quests-talents',
     phase: 'next',
@@ -467,6 +465,7 @@ export const ROADMAP_JOURNEY_NODES: readonly RoadmapJourneyNode[] = [
     category: 'Economy',
     status: 'up_next',
     linkedVersion: 'v0.20.0-alpha',
+    progressNote: 'Next milestone up on test',
     summary:
       'Splits crate and upgrade currencies cleanly with Supply Tokens, daily/kill quests, boss crate drops, and a full Level 1–100 Commander Talent & Prestige progression tree.',
     bullets: [

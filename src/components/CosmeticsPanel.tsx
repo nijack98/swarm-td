@@ -82,7 +82,7 @@ const PREVIEW_ENEMIES = [
   'hazmat',
   'armored_brute',
   'riot_shielder',
-  'boss_juggernaut',
+  'boss_ironclad_ram',
 ] as const;
 
 /**
@@ -759,6 +759,7 @@ export const CosmeticsPanel: React.FC<CosmeticsPanelProps> = ({
                   <div className="flex items-center justify-around gap-1.5 p-2.5 rounded-xl bg-[var(--sf-surface-2)] border border-[var(--sf-border)]">
                     {PREVIEW_ENEMIES.map((eid) => {
                       const def = ENEMY_BY_ID[eid];
+                      if (!def) return null;
                       return (
                         <EnemyGlyph
                           key={eid}

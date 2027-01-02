@@ -28,6 +28,10 @@ import {
 } from '../config/units';
 import {
   ActiveBossHudInfo,
+  BOSS_FLAG_ARMOR_SURGE,
+  BOSS_FLAG_OVERHEAT_VULN,
+  BOSS_FLAG_OVERLOAD_INVULN,
+  BOSS_FLAG_STATIC_ANCHOR,
   BarricadeBranchId,
   BarricadeSlotDef,
   EnemyArchetype,
@@ -55,6 +59,15 @@ import {
   TutorialRuntimeSummary,
   getLevelDimensions,
 } from '../config/types';
+import {
+  BossAbilityStepContext,
+  BossAbilitySystem,
+  BossTowerTarget,
+} from './bossAbilities';
+import {
+  renderBossAirborneTelegraphs,
+  renderBossGroundTelegraphs,
+} from './bossTelegraphs';
 import {
   DEFAULT_EQUIPPED_COSMETICS,
   EffectPackPalette,
@@ -384,6 +397,11 @@ interface PlacedTower {
   radarSurgeActiveTimer?: number;
   radarWaveBountyEarned?: number;
   radarBountyWaveIdx?: number;
+  /** Boss active debuffs (`turret_stun_lob` & `jammer_pulse` in `v0.19.0-alpha`). */
+  bossStunTimer?: number;
+  bossStunDuration?: number;
+  bossJamTimer?: number;
+  bossJamFireRateMult?: number;
 }
 
 interface ActiveSpawnStream {
@@ -488,6 +506,8 @@ export class SwarmEngine {
 
   // Pre-allocated zero-GC simulation pools & spatial hash
   private readonly enemies = new EnemyPool(ENEMY_POOL_CAPACITY);
+  private readonly bossAbilities = new BossAbilitySystem(ENEMY_POOL_CAPACITY);
+  private readonly bossAbilityCtx: BossAbilityStepContext;
   private readonly projectiles = new ProjectilePool();
   private readonly hazardZones = new HazardZonePool();
   private readonly streams = new SnakingStreamPool();
@@ -705,9 +725,74 @@ export class SwarmEngine {
       this.heatField
     );
 
+    this.bossAbilityCtx = {
+      pool: this.enemies,
+      graph: this.graph,
+      routeTable: this.routeTable,
+      spatialGrid: this.spatialGrid,
+      queryBuf: this.queryBuf,
+      towers: this.placedTowers,
+      streamDecals: this.streamDecals,
+      particles: this.particles,
+      waveHpMult: 1,
+      waveSpeedMult: 1,
+      waveArmorBonus: 0,
+      waveKillRewardMult: 1,
+      attractMode: this.attractMode,
+      nextSeed: () => this.nextSeed(),
+      isCombatTower: (tower: BossTowerTarget) => {
+        if (tower.barricadeSlotId !== null) return false;
+        const tDef = TOWER_BY_ID[tower.towerId];
+        return Boolean(
+          tDef && tDef.archetype !== 'barricade' && tDef.archetype !== 'radar'
+        );
+      },
+      onScreenJolt: (trauma: number) => {
+        if (!this.attractMode && this.settings.screenShake) {
+          this.shakeTrauma = Math.min(0.7, this.shakeTrauma + trauma);
+        }
+      },
+      onToast: (message: string, tone: 'error' | 'info' | 'success') => {
+        if (!this.attractMode) {
+          this.callbacks.onToast(message, tone);
+        }
+      },
+      onSilentUnlockEnemy: (archetype: EnemyArchetype) => {
+        if (!this.attractMode && !this.seenEnemiesSet.has(archetype)) {
+          this.seenEnemiesSet.add(archetype);
+          this.saveSnapshot = markEnemySeenInSave(this.saveSnapshot, archetype);
+          this.callbacks.onSaveUpdated?.(this.saveSnapshot);
+        }
+      },
+    };
+
     this.setupResize();
     this.setupPointerListeners();
     this.startAttractMode();
+  }
+
+  private syncBossAbilityContext(bal?: {
+    hpMult: number;
+    speedMult: number;
+    armorBonus: number;
+    killRewardMult: number;
+  }): BossAbilityStepContext {
+    const resolvedBal =
+      bal ??
+      computeWaveBalance(
+        this.level,
+        Math.max(0, this.currentWaveIdx - 1),
+        this.mode
+      );
+    this.bossAbilityCtx.graph = this.graph;
+    this.bossAbilityCtx.routeTable = this.routeTable;
+    this.bossAbilityCtx.towers = this.placedTowers;
+    this.bossAbilityCtx.waveHpMult = resolvedBal.hpMult;
+    this.bossAbilityCtx.waveSpeedMult = resolvedBal.speedMult;
+    this.bossAbilityCtx.waveArmorBonus = resolvedBal.armorBonus;
+    this.bossAbilityCtx.waveKillRewardMult = resolvedBal.killRewardMult;
+    this.bossAbilityCtx.attractMode = this.attractMode;
+    return this.bossAbilityCtx;
   }
 
   private getLiveCanvasPalette(): CanvasThemePalette & ResolvedCanvasThemeTokens {
@@ -857,6 +942,7 @@ export class SwarmEngine {
     this.nextTowerInstanceId = 1;
     this.blockedEdgeIds.clear();
     this.enemies.reset();
+    this.bossAbilities.reset();
     this.projectiles.reset();
     this.hazardZones.reset();
     this.streams.reset();
@@ -4232,10 +4318,12 @@ export class SwarmEngine {
    */
   private isPositionSignalJammed(x: number, y: number): boolean {
     const pool = this.enemies;
-    const jamCode = ENEMY_TYPE_CODE.signal_jammer;
     for (let k = 0; k < pool.activeCount; k++) {
       const idx = pool.activeList[k];
-      if (pool.koTimer[idx] > 0 || pool.type[idx] !== jamCode) continue;
+      if (pool.koTimer[idx] > 0) continue;
+      const def = ENEMY_BY_CODE[pool.type[idx]];
+      const jamR = def?.jamRadius ?? 0;
+      if (jamR <= 0) continue;
       if (pool.stunTimer[idx] > 0 || pool.empSilenceTimer[idx] > 0) continue;
       // EMP Path B Null-Dome shuts down Signal Jammers trapped inside the dome
       let domeDisabled = false;
@@ -4256,8 +4344,6 @@ export class SwarmEngine {
         }
       }
       if (domeDisabled) continue;
-      const def = ENEMY_BY_CODE[jamCode];
-      const jamR = def?.jamRadius ?? 135;
       const dx = x - pool.x[idx];
       const dy = y - pool.y[idx];
       if (dx * dx + dy * dy <= jamR * jamR) {
@@ -4453,6 +4539,7 @@ export class SwarmEngine {
 
     const { width: mapW, height: mapH } = getLevelDimensions(level);
     this.enemies.reset();
+    this.bossAbilities.reset();
     this.projectiles.reset();
     this.hazardZones.reset();
     this.streams.reset();
@@ -4902,6 +4989,9 @@ export class SwarmEngine {
   }
 
   private buildBossMusicMetadata(bossArchetype?: string | null) {
+    const bossDef = bossArchetype
+      ? ENEMY_BY_ID[bossArchetype as EnemyArchetype]
+      : undefined;
     return {
       levelId: this.level.id,
       sectorIndex: this.level.isTutorial ? 0 : this.level.index + 1,
@@ -4915,6 +5005,7 @@ export class SwarmEngine {
         this.currentWaveIdx > 0 &&
         this.currentWaveIdx < this.level.waves.length,
       bossArchetype: bossArchetype ?? null,
+      bossMusicTier: bossDef?.bossMusicTier,
     };
   }
 
@@ -5283,6 +5374,10 @@ export class SwarmEngine {
     this.enemies.distToBase[idx] =
       this.routeTable.distToBase[edgeOpt.targetNodeIdx] + edge.length;
 
+    if (def.isBoss) {
+      this.bossAbilities.onBossSpawned(this.enemies, idx, def);
+    }
+
     if (def.isBoss && !this.attractMode) {
       this.callbacks.onToast(`BOSS INCOMING: ${def.name}`, 'error');
     }
@@ -5293,6 +5388,15 @@ export class SwarmEngine {
       this.saveSnapshot = markEnemySeenInSave(this.saveSnapshot, archetype);
       this.setPaused(true);
       this.callbacks.onFirstSeenEnemy(archetype, this.saveSnapshot);
+    } else if (
+      this.level.isTutorial &&
+      archetype === 'boss_test_rig_mk1' &&
+      !this.attractMode &&
+      !this.seenEnemiesSet.has(archetype)
+    ) {
+      this.seenEnemiesSet.add(archetype);
+      this.saveSnapshot = markEnemySeenInSave(this.saveSnapshot, archetype);
+      this.callbacks.onSaveUpdated?.(this.saveSnapshot);
     }
   }
 
@@ -5519,6 +5623,9 @@ export class SwarmEngine {
         if (pool.rallyTimer[idx] <= 0) {
           pool.rallyTimer[idx] = 0;
           pool.rallyMult[idx] = 1;
+          if (pool.isBoss[idx] === 0) {
+            pool.bossArmorBonus[idx] = 0;
+          }
         }
       }
 
@@ -5664,10 +5771,15 @@ export class SwarmEngine {
         pool.rallyMult[idx],
         pool.isBoss[idx] === 1
       );
-      const speed = pool.burrowed[idx] === 1 ? baseEffSpeed * 1.15 : baseEffSpeed;
+      const bossMult =
+        (pool.phaseFlags[idx] & BOSS_FLAG_STATIC_ANCHOR) !== 0
+          ? 0
+          : pool.bossSpeedMult[idx];
+      const speed =
+        (pool.burrowed[idx] === 1 ? baseEffSpeed * 1.15 : baseEffSpeed) * bossMult;
 
       if (speed <= 0) {
-        // Stunned in place — still targetable in spatial grid
+        // Stunned or static-anchored in place — still targetable in spatial grid
         this.spatialGrid.insert(idx, pool.x[idx], pool.y[idx]);
         continue;
       }
@@ -5772,7 +5884,7 @@ export class SwarmEngine {
       this.spatialGrid.insert(idx, wx, wy);
     }
 
-    // Second lightweight pass: Field Medic heal pulse & Boss active abilities
+    // Second lightweight pass: Field Medic heal pulse, Siphon Leech recharge & Modular Boss Abilities
     const bal = computeWaveBalance(
       this.level,
       Math.max(0, this.currentWaveIdx - 1),
@@ -5785,8 +5897,7 @@ export class SwarmEngine {
       if (pool.koTimer[idx] > 0 || pool.stunTimer[idx] > 0 || pool.empSilenceTimer[idx] > 0) continue;
 
       const code = pool.type[idx];
-      // Field Medic (5), Breach Commander (7), Hazmat Siege-Walker (8), Siphon Leech (12)
-      if (code !== 5 && code !== 7 && code !== 8 && code !== siphonCode) continue;
+      if (code !== 5 && code !== siphonCode) continue;
 
       const def = ENEMY_BY_CODE[code];
       if (!def) continue;
@@ -5816,87 +5927,6 @@ export class SwarmEngine {
             this.particles.spawn(PARTICLE_RING, wx, wy, 0, 0, 0.36, def.healRadius, 7);
           }
         }
-      } else if (code === 7 && def.abilityInterval) {
-        // Breach Commander: Rally Pulse + Sprinter Squad Deployment
-        pool.abilityTimer[idx] -= dt;
-        if (pool.abilityTimer[idx] <= 0) {
-          pool.abilityTimer[idx] = def.abilityInterval;
-          const rallyRadius = def.rallyRadius ?? 145;
-          const rallyDur = def.rallyDuration ?? 3.6;
-          const rallyMult = def.rallySpeedMult ?? 1.38;
-          const nearbyCount = this.spatialGrid.queryRadius(
-            wx,
-            wy,
-            rallyRadius,
-            pool,
-            this.queryBuf
-          );
-          for (let i = 0; i < nearbyCount; i++) {
-            const ally = this.queryBuf[i];
-            pool.rallyTimer[ally] = Math.max(pool.rallyTimer[ally], rallyDur);
-            pool.rallyMult[ally] = Math.max(pool.rallyMult[ally], rallyMult);
-          }
-          this.particles.spawn(PARTICLE_RING, wx, wy, 0, 0, 0.42, rallyRadius, 8);
-
-          const summonCount = def.spawnMinionCount ?? 4;
-          const summonType = def.spawnMinionType ?? 'sprinter';
-          for (let m = 0; m < summonCount; m++) {
-            this.spawnMinionNearEnemy(
-              idx,
-              summonType,
-              14 + m * 10,
-              bal.hpMult,
-              bal.speedMult,
-              bal.armorBonus
-            );
-          }
-          if (!this.attractMode && this.screen !== 'playing') {
-            return;
-          }
-        }
-      } else if (code === 8) {
-        // Hazmat Siege-Walker: Periodic Bio-Shield + <50% HP Hazmat Burst
-        if (def.abilityInterval) {
-          pool.abilityTimer[idx] -= dt;
-          if (pool.abilityTimer[idx] <= 0) {
-            pool.abilityTimer[idx] = def.abilityInterval;
-            const scaleRatio = Math.max(1, pool.maxHp[idx] / def.hp);
-            const shieldAmt = (def.bioShieldAmount ?? 550) * scaleRatio;
-            pool.bioShieldHp[idx] = shieldAmt;
-            pool.bioShieldMaxHp[idx] = shieldAmt;
-            pool.bioShieldTimer[idx] = def.bioShieldDuration ?? 4.5;
-            this.particles.spawn(PARTICLE_RING, wx, wy, 0, 0, 0.44, 58, 9);
-          }
-        }
-
-        if (
-          (pool.phaseFlags[idx] & 1) === 0 &&
-          pool.hp[idx] <= pool.maxHp[idx] * 0.5
-        ) {
-          pool.phaseFlags[idx] |= 1;
-          const burstCount = def.halfHpBurstCount ?? 6;
-          const burstType = def.halfHpBurstType ?? 'hazmat';
-          for (let m = 0; m < burstCount; m++) {
-            this.spawnMinionNearEnemy(
-              idx,
-              burstType,
-              12 + m * 9,
-              bal.hpMult,
-              bal.speedMult,
-              bal.armorBonus
-            );
-          }
-          this.particles.spawn(PARTICLE_RING, wx, wy, 0, 0, 0.48, 80, 9);
-          if (!this.attractMode) {
-            this.callbacks.onToast(
-              'Siege-Walker breached 50% — 6 Hazmat deployed!',
-              'error'
-            );
-          }
-          if (!this.attractMode && this.screen !== 'playing') {
-            return;
-          }
-        }
       } else if (code === siphonCode && def.siphonInterval && def.siphonHealAmount) {
         // Siphon Leech: Periodic Bio-Shield recharge + self-heal (blocked by Acid Path A Anti-Heal)
         pool.abilityTimer[idx] -= dt;
@@ -5916,6 +5946,8 @@ export class SwarmEngine {
         }
       }
     }
+
+    this.bossAbilities.step(dt, this.syncBossAbilityContext(bal));
   }
 
   /**
@@ -6612,6 +6644,31 @@ export class SwarmEngine {
         continue;
       }
 
+      let bossJamMult = 1;
+      if ((st.bossJamTimer ?? 0) > 0) {
+        st.bossJamTimer = Math.max(0, (st.bossJamTimer ?? 0) - dt);
+        if ((st.bossJamTimer ?? 0) > 0) {
+          bossJamMult = st.bossJamFireRateMult ?? 0.68;
+        } else {
+          st.bossJamFireRateMult = undefined;
+        }
+      }
+
+      if ((st.bossStunTimer ?? 0) > 0) {
+        st.bossStunTimer = Math.max(0, (st.bossStunTimer ?? 0) - dt);
+        if ((st.bossStunTimer ?? 0) <= 0) {
+          st.bossStunDuration = undefined;
+        }
+        if (st.recoil > 0) st.recoil = Math.max(0, st.recoil - dt * 6);
+        if (st.flameVisualTimer > 0 || !st.streamSevered) {
+          this.streams.severTowerStreams(st.instanceId);
+          st.streamSevered = true;
+          st.flameVisualTimer = 0;
+        }
+        st.aimReady = false;
+        continue;
+      }
+
       if (st.recoil > 0) st.recoil = Math.max(0, st.recoil - dt * 6);
       if (st.flameVisualTimer > 0) st.flameVisualTimer = Math.max(0, st.flameVisualTimer - dt);
       if (st.rampDecayTimer > 0) {
@@ -6708,7 +6765,7 @@ export class SwarmEngine {
         }
       }
 
-      if (st.cooldown > 0) st.cooldown -= dt;
+      if (st.cooldown > 0) st.cooldown -= dt * bossJamMult;
 
       const stats = resolveTowerCombatStats(def, st.trackRanks, mods);
       const aimCfg = resolveTurretAimConfig(
@@ -7077,6 +7134,9 @@ export class SwarmEngine {
             if (stats.stripsRallyBuff) {
               this.enemies.rallyTimer[eIdx] = 0;
               this.enemies.rallyMult[eIdx] = 1;
+              if (this.enemies.isBoss[eIdx] === 0) {
+                this.enemies.bossArmorBonus[eIdx] = 0;
+              }
             }
             if (stats.empVulnBonus > 0) {
               this.enemies.vulnTimer[eIdx] = Math.max(this.enemies.vulnTimer[eIdx], silenceDur);
@@ -10167,7 +10227,11 @@ export class SwarmEngine {
     }
   ): { frontalBlocked: boolean; shieldAbsorbed: number } {
     const pool = this.enemies;
-    if (pool.active[eIdx] === 0 || pool.koTimer[eIdx] > 0) {
+    if (
+      pool.active[eIdx] === 0 ||
+      pool.koTimer[eIdx] > 0 ||
+      (pool.phaseFlags[eIdx] & BOSS_FLAG_OVERLOAD_INVULN) !== 0
+    ) {
       return { frontalBlocked: false, shieldAbsorbed: 0 };
     }
 
@@ -10178,9 +10242,14 @@ export class SwarmEngine {
         ? pool.markBonus[eIdx] + (this.modifiers.relicMarkBonus ?? 0)
         : 0) +
       (pool.vulnTimer[eIdx] > 0 ? pool.vulnBonus[eIdx] : 0);
+    const effBaseArmor = Math.min(0.82, pool.armor[eIdx] + pool.bossArmorBonus[eIdx]);
+    const effFrontal = Math.min(
+      0.85,
+      pool.frontalReduction[eIdx] + pool.bossFrontalBonus[eIdx]
+    );
     const res = resolveEnemyDamage({
       rawDamage,
-      armor: pool.armor[eIdx],
+      armor: effBaseArmor,
       flatArmor: pool.flatArmor[eIdx],
       armorPierce,
       shredAmount: shredActive ? pool.shredAmount[eIdx] : 0,
@@ -10197,7 +10266,7 @@ export class SwarmEngine {
       ignoresFrontalShield: Boolean(opts?.ignoresFrontalShield),
       burnResistance: opts?.isBurnTick ? 0 : pool.burnResistance[eIdx],
       isAoE: Boolean(opts?.isAoE),
-      frontalReduction: pool.frontalReduction[eIdx],
+      frontalReduction: effFrontal,
       enemyAngle: pool.angle[eIdx],
       toSourceX: opts?.toSourceX,
       toSourceY: opts?.toSourceY,
@@ -10223,7 +10292,7 @@ export class SwarmEngine {
         }
         // Pooled armor impact chip shards (strictly capped by PARTICLE_CHIP_CAP)
         if (
-          (pool.armor[eIdx] > 0.15 || res.frontalBlocked) &&
+          (effBaseArmor > 0.15 || res.frontalBlocked) &&
           ((eIdx + this.totalKills) & 1) === 0
         ) {
           const ca = Math.random() * Math.PI * 2;
@@ -10262,6 +10331,22 @@ export class SwarmEngine {
     }
 
     if (pool.hp[eIdx] <= 0) {
+      if (pool.isBoss[eIdx] === 1) {
+        const bDef = ENEMY_BY_CODE[pool.type[eIdx]];
+        if (
+          bDef &&
+          this.bossAbilities.onBossLethalHit(
+            eIdx,
+            bDef,
+            this.syncBossAbilityContext()
+          )
+        ) {
+          return {
+            frontalBlocked: res.frontalBlocked,
+            shieldAbsorbed: res.shieldAbsorbed,
+          };
+        }
+      }
       const code = pool.type[eIdx];
       const isBoss = pool.isBoss[eIdx] === 1;
       const isHeavy = isBoss || code === 3 || code === 4;
@@ -11307,6 +11392,12 @@ export class SwarmEngine {
     this.renderLaneHazardsAndAuras(ctx);
     this.renderHazardZones(ctx);
     this.renderStreamDecals(ctx);
+    renderBossGroundTelegraphs(
+      ctx,
+      this.bossAbilities.getRenderSnapshot(),
+      this.themePalette.isLight,
+      this.visualTime
+    );
 
     // L4: Tall obstacle north roof overhangs (-0.08C), range/LOS overlays, open barricade sockets & highlights
     this.renderRoofOverhangs(ctx);
@@ -11340,6 +11431,13 @@ export class SwarmEngine {
     if (this.particles.activeCount > 0) {
       this.renderParticles(ctx);
     }
+    renderBossAirborneTelegraphs(
+      ctx,
+      this.bossAbilities.getRenderSnapshot(),
+      this.placedTowers,
+      this.themePalette.isLight,
+      this.visualTime
+    );
 
     // L9: Enemy overhead HP/Armor/Bio-Shield bars & Floating Cash/Combo Pops strictly ON TOP
     this.renderEnemyOverheadBars(ctx);
@@ -14890,6 +14988,36 @@ export class SwarmEngine {
     const def = ENEMY_BY_CODE[pool.type[leadIdx]];
     if (!def) return null;
 
+    const isThreePhaseSovereign =
+      def.id === 'boss_blacksite_sovereign' ||
+      def.id === 'boss_sovereign_vanguard' ||
+      def.id === 'boss_sovereign_disruptor' ||
+      def.id === 'boss_sovereign_herald';
+    const rawPhase = pool.bossPhase[leadIdx];
+    const phase: 1 | 2 | 3 = def.id.startsWith('boss_sovereign_')
+      ? 3
+      : rawPhase === 3
+        ? 3
+        : rawPhase === 2
+          ? 2
+          : 1;
+    const totalPhases: 1 | 3 = isThreePhaseSovereign ? 3 : 1;
+    const phaseLabel = isThreePhaseSovereign
+      ? phase === 1
+        ? 'PHASE 1 · ORBITAL BASTION'
+        : phase === 2
+          ? 'PHASE 2 · BREACH ASSAULT'
+          : 'PHASE 3 · FINAL FRACTURE'
+      : undefined;
+    const flags = pool.phaseFlags[leadIdx];
+    const armorSurgeActive =
+      (flags & BOSS_FLAG_ARMOR_SURGE) !== 0 ||
+      pool.bossArmorBonus[leadIdx] > 0 ||
+      pool.bossFrontalBonus[leadIdx] > 0;
+    const vulnerableActive =
+      (flags & BOSS_FLAG_OVERHEAT_VULN) !== 0 || pool.vulnTimer[leadIdx] > 0;
+    const overloadTransition = (flags & BOSS_FLAG_OVERLOAD_INVULN) !== 0;
+
     return {
       archetype: def.id,
       name: def.name,
@@ -14903,6 +15031,13 @@ export class SwarmEngine {
       shredded: pool.shredTimer[leadIdx] > 0,
       stunned: pool.stunTimer[leadIdx] > 0,
       extraBossCount: Math.max(0, totalBosses - 1),
+      phase,
+      totalPhases,
+      phaseLabel,
+      armorSurgeActive,
+      vulnerableActive,
+      overloadTransition,
+      bossMusicTier: def.bossMusicTier,
     };
   }
 
@@ -14932,7 +15067,7 @@ export class SwarmEngine {
       : null;
 
     const multiPlaceActive = this.isEffectiveMultiPlace();
-    const hudSig = `${this.screen}|${this.level.id}|${this.mode}|${cashRound}|${baseHpRound}/${maxBaseHpRound}|${this.currentWaveIdx}|${this.isPrepPhase}|${this.isBarricadeSetupPhase}|${this.barricadeSetupEdgeIds.length}|${this.enemies.aliveCount}|${this.totalKills}|${bioRound}|${this.endlessStarEarnedThisRun}|${this.currentFps}|${this.speed}|${Math.floor(this.elapsedSeconds)}|${Math.ceil(this.nextWaveCountdown * 10)}|${Math.ceil(this.callWaveCooldown * 10)}|${canCallWave}|${liveBonus.bonus}|${Math.round(liveBonus.progress * 100)}|${this.autoWave}|${this.waitingBetweenWaves}|${this.activeStreams.length}|${this.audio.isMuted()}|${Math.round(this.camera.getRelativeZoom() * 100)}|${this.camera.isMovedFromDefault()}|${activeBoss ? `${activeBoss.archetype}:${activeBoss.hp}:${activeBoss.shieldHp}:${activeBoss.extraBossCount}` : ''}|${bossWarnActive ? Math.ceil(this.bossWarningTimer * 10) : 0}|${undoCount}|${tutorialSummary ? `${tutorialSummary.placedCombatCount}:${tutorialSummary.upgradedTurretCount}:${tutorialSummary.clonesPlacedCount}` : ''}|${multiPlaceActive ? 1 : 0}`;
+    const hudSig = `${this.screen}|${this.level.id}|${this.mode}|${cashRound}|${baseHpRound}/${maxBaseHpRound}|${this.currentWaveIdx}|${this.isPrepPhase}|${this.isBarricadeSetupPhase}|${this.barricadeSetupEdgeIds.length}|${this.enemies.aliveCount}|${this.totalKills}|${bioRound}|${this.endlessStarEarnedThisRun}|${this.currentFps}|${this.speed}|${Math.floor(this.elapsedSeconds)}|${Math.ceil(this.nextWaveCountdown * 10)}|${Math.ceil(this.callWaveCooldown * 10)}|${canCallWave}|${liveBonus.bonus}|${Math.round(liveBonus.progress * 100)}|${this.autoWave}|${this.waitingBetweenWaves}|${this.activeStreams.length}|${this.audio.isMuted()}|${Math.round(this.camera.getRelativeZoom() * 100)}|${this.camera.isMovedFromDefault()}|${activeBoss ? `${activeBoss.archetype}:${activeBoss.hp}:${activeBoss.shieldHp}:${activeBoss.extraBossCount}:${activeBoss.phase ?? 1}:${activeBoss.armorSurgeActive ? 1 : 0}:${activeBoss.vulnerableActive ? 1 : 0}:${activeBoss.overloadTransition ? 1 : 0}` : ''}|${bossWarnActive ? Math.ceil(this.bossWarningTimer * 10) : 0}|${undoCount}|${tutorialSummary ? `${tutorialSummary.placedCombatCount}:${tutorialSummary.upgradedTurretCount}:${tutorialSummary.clonesPlacedCount}` : ''}|${multiPlaceActive ? 1 : 0}`;
     if (!force && hudSig === this.lastEmittedHudSignature) {
       return;
     }

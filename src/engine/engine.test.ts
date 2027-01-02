@@ -1499,7 +1499,7 @@ test('Legacy localStorage SaveData (v1/v2/v3) migrates cleanly to v4 with automa
   assert.equal(corruptedV4.unlockedTowers.includes('toString'), false);
   assert.equal(corruptedV4.unlockedTowers.includes('cryo'), true);
   assert.deepEqual(corruptedV4.levelStars, {});
-  assert.deepEqual(corruptedV4.seenEnemies, ['shambler', 'boss_juggernaut']);
+  assert.deepEqual(corruptedV4.seenEnemies, ['shambler', 'boss_ironclad_ram']);
   assert.equal(corruptedV4.highScores['lvl_1:normal']?.length, 1);
   assert.equal(corruptedV4.highScores['lvl_1:normal'][0].biomass, 0);
   assert.equal(corruptedV4.highScores['lvl_1:normal'][0].kills, 12);
@@ -1526,7 +1526,7 @@ test('Endless Mode generates indefinitely escalating waves mixing all 6 archetyp
   const wNext1 = getWaveDefForRun(lvl1, lastAuthoredIdx + 1, 'endless');
   assert.ok(wNext1 && wNext1.groups.length >= 4);
 
-  // Wave 10 (index 9), Wave 15 (index 14), Wave 20 (index 19) are Boss waves cycling all 3 unique bosses
+  // Wave 10 (index 9), Wave 15 (index 14), Wave 20 (index 19) are Boss waves cycling late-sector & Apex bosses
   const bossWave10 = generateEndlessWave(lvl1, 9);
   const bossWave15 = generateEndlessWave(lvl1, 14);
   const bossWave20 = generateEndlessWave(lvl1, 19);
@@ -1577,12 +1577,13 @@ test('Endless Mode generates indefinitely escalating waves mixing all 6 archetyp
   assert.ok(bal5.armorBonus > bal1.armorBonus);
 });
 
-test('Data-driven Military Zombie Roster & 3 Unique Bosses sync 1:1 with ENEMY_STATS and rollout cleanly across Levels 1-3', () => {
-  assert.equal(ENEMY_DEFS.length, 15);
+test('Data-driven Military Zombie Roster & 11 Unique Bosses sync 1:1 with ENEMY_STATS and rollout cleanly across Levels 1-3', () => {
+  assert.equal(ENEMY_DEFS.length, 27);
   assert.equal(ENEMY_STATS.length, ENEMY_DEFS.length);
   assert.equal(ENEMY_BY_ID.shambler.name, 'Shambler');
   assert.equal(ENEMY_DEFS.filter((e) => !e.isBoss).length, 12);
-  assert.equal(ENEMY_DEFS.filter((e) => e.isBoss).length, 3);
+  assert.equal(ENEMY_DEFS.filter((e) => e.isBoss).length, 15);
+  assert.equal(BOSS_ARCHETYPES.length, 11);
 
   for (const def of ENEMY_DEFS) {
     const stat = ENEMY_STATS[def.code];
@@ -1599,7 +1600,7 @@ test('Data-driven Military Zombie Roster & 3 Unique Bosses sync 1:1 with ENEMY_S
     assert.ok(def.tacticalTip.length > 10);
   }
 
-  // Level 1: Shamblers, Sprinters, Armored Brutes + Wave 8 Hazmat/Medic wall -> Boss: The Juggernaut
+  // Level 1: Shamblers, Sprinters, Armored Brutes + Wave 8 Hazmat/Medic wall -> Boss: Ironclad Ram
   const lvl1Types = new Set<string>(
     LEVEL_DEFS[0].waves.flatMap((w) => w.groups.map((g) => g.enemyType))
   );
@@ -1612,23 +1613,23 @@ test('Data-driven Military Zombie Roster & 3 Unique Bosses sync 1:1 with ENEMY_S
   );
   assert.ok(
     LEVEL_DEFS[0].waves[LEVEL_DEFS[0].waves.length - 1].groups.some(
-      (g) => g.enemyType === 'boss_juggernaut'
+      (g) => g.enemyType === 'boss_ironclad_ram'
     )
   );
   assert.equal(lvl1Types.has('riot_shielder'), false);
 
-  // Level 2: Adds Riot Shielders & Field Medics -> Boss: Breach Commander
+  // Level 2: Adds Riot Shielders & Field Medics -> Boss: Hive-Truck
   const lvl2Types = new Set<string>(
     LEVEL_DEFS[1].waves.flatMap((w) => w.groups.map((g) => g.enemyType))
   );
   assert.ok(lvl2Types.has('riot_shielder') && lvl2Types.has('field_medic'));
   assert.ok(
     LEVEL_DEFS[1].waves[LEVEL_DEFS[1].waves.length - 1].groups.some(
-      (g) => g.enemyType === 'boss_breach_commander'
+      (g) => g.enemyType === 'boss_hive_truck'
     )
   );
 
-  // Level 3: Combines all 6 standard archetypes -> Boss: Hazmat Siege-Walker
+  // Level 3: Combines all 6 standard archetypes -> Boss: Signal Jammer
   const lvl3Types = new Set<string>(
     LEVEL_DEFS[2].waves.flatMap((w) => w.groups.map((g) => g.enemyType))
   );
@@ -1644,24 +1645,24 @@ test('Data-driven Military Zombie Roster & 3 Unique Bosses sync 1:1 with ENEMY_S
   }
   assert.ok(
     LEVEL_DEFS[2].waves[LEVEL_DEFS[2].waves.length - 1].groups.some(
-      (g) => g.enemyType === 'boss_siege_walker'
+      (g) => g.enemyType === 'boss_signal_jammer'
     )
   );
 
-  // seenEnemies persists cleanly for both standard zombies and bosses
+  // seenEnemies persists cleanly for standard zombies, bosses, and legacy boss ID fallback
   let save = createDefaultSave();
   assert.deepEqual(save.seenEnemies, []);
   save = markEnemySeenInSave(save, 'shambler');
   save = markEnemySeenInSave(save, 'shambler'); // idempotent
   save = markEnemySeenInSave(save, 'boss_juggernaut');
-  assert.deepEqual(save.seenEnemies, ['shambler', 'boss_juggernaut']);
+  assert.deepEqual(save.seenEnemies, ['shambler', 'boss_ironclad_ram']);
 });
 
 test('Zero-GC Status Effect & Combat Math: Flat Armor, Shred, Frontal Riot Shield, Hazmat Burn Immunity, Bio-Shield, and Stun/Slow/Rally', () => {
   const brute = ENEMY_BY_ID.armored_brute;
   const shielder = ENEMY_BY_ID.riot_shielder;
   const hazmat = ENEMY_BY_ID.hazmat;
-  const walker = ENEMY_BY_ID.boss_siege_walker;
+  const plagueVat = ENEMY_BY_ID.boss_plague_vat;
 
   // 1. Armored Brute flat armor heavily mitigates light Vulcan hits; Railgun Shred cracks it open
   const lightHit = resolveEnemyDamage({
@@ -1748,23 +1749,24 @@ test('Zero-GC Status Effect & Combat Math: Flat Armor, Shred, Frontal Riot Shiel
   assert.ok(flankShot.hpDamage > frontalShot.hpDamage * 2.2);
   assert.ok(mortarAoE.hpDamage > frontalShot.hpDamage * 2.2);
 
-  // 3. Hazmat resists >90% Burn; Hazmat Siege-Walker is 100% Burn immune
+  // 3. Hazmat resists >90% Burn; Plague Vat resists 85% Burn and 1.0 cap is 100% immune
   assert.ok(computeEffectiveBurnDps(20, hazmat.burnResistance) <= 2.1);
-  assert.equal(computeEffectiveBurnDps(20, walker.burnResistance), 0);
-  const directFireOnWalker = resolveEnemyDamage({
+  assert.ok(computeEffectiveBurnDps(20, plagueVat.burnResistance) <= 3.1);
+  assert.equal(computeEffectiveBurnDps(20, 1.0), 0);
+  const directFireOnPlagueVat = resolveEnemyDamage({
     rawDamage: 25,
-    armor: walker.armor,
-    flatArmor: walker.flatArmor,
+    armor: plagueVat.armor,
+    flatArmor: plagueVat.flatArmor,
     armorPierce: 0,
     shredAmount: 0,
     frontalReduction: 0,
-    burnResistance: walker.burnResistance,
+    burnResistance: plagueVat.burnResistance,
     isFireDamage: true,
     isAoE: true,
     enemyAngle: 0,
     bioShieldHp: 0,
   });
-  assert.ok(directFireOnWalker.hpDamage <= 4);
+  assert.ok(directFireOnPlagueVat.hpDamage <= 6);
 
   // 4. Bio-Shield absorbs incoming damage before touching HP
   const shielded = resolveEnemyDamage({
@@ -2286,7 +2288,7 @@ test('Next Wave Preview builds scaled rosters for Normal, Hardcore, Endless, Bos
   assert.ok(endlessPreview !== null);
   assert.equal(endlessPreview.isEndless, true);
   assert.equal(endlessPreview.waveNumber, lvl1.waves.length + 1);
-  assert.ok(getEnemyShortTraitHint(ENEMY_BY_ID.boss_juggernaut).length > 0);
+  assert.ok(getEnemyShortTraitHint(ENEMY_BY_ID.boss_ironclad_ram).length > 0);
 });
 
 test('TacticalAudio stays disabled on Main Menu, supports all 6 weapon & UI cues, and respects mute toggle safely', () => {
@@ -2534,7 +2536,7 @@ test('Combined Arms Synergies (v0.9.0-alpha): Thermal Detonation, Cryo Shatter, 
   // Elite/Boss check used to throttle SHRED callouts cleanly
   assert.equal(isEliteOrBossEnemy(ENEMY_BY_ID.shambler.code, 0), false);
   assert.equal(isEliteOrBossEnemy(ENEMY_BY_ID.armored_brute.code, 0), true);
-  assert.equal(isEliteOrBossEnemy(ENEMY_BY_ID.boss_juggernaut.code, 1), true);
+  assert.equal(isEliteOrBossEnemy(ENEMY_BY_ID.boss_ironclad_ram.code, 1), true);
 });
 
 test('Settings, 12 Themes, Audio Master Volume, and Hold-to-Reset Settings Preservation (v0.9.2-alpha / v0.10.0-alpha)', () => {
@@ -2954,14 +2956,15 @@ test('Theme Unlock Progression, Victory Theme Callouts, Admin Mode Non-Destructi
   }
 });
 
-test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.18.12-alpha)', () => {
-  assert.equal(CURRENT_VERSION, 'v0.18.12-alpha');
+test('Data-driven Version, Punchy Colour-Coded Changelog & Dynamic Roadmap (v0.19.0-alpha)', () => {
+  assert.equal(CURRENT_VERSION, 'v0.19.0-alpha');
   assert.equal(CURRENT_SERIES_NAME, 'Black Market');
-  assert.equal(CHANGELOG.length, 99);
+  assert.equal(CHANGELOG.length, 100);
   assert.equal(CHANGELOG[0].version, CURRENT_VERSION);
   assert.deepEqual(
     CHANGELOG.map((e) => e.version),
     [
+      'v0.19.0-alpha',
       'v0.18.12-alpha',
       'v0.18.11-alpha',
       'v0.18.10-alpha',
@@ -7969,6 +7972,14 @@ test('v0.12.20-alpha Heavy Metal Final Wave, 2-Run Wall Curve, Flak/Tesla Balanc
   assert.equal(audioMod.resolveMusicTrack(baseAudio), 'C3A');
   assert.equal(
     audioMod.resolveMusicTrack({ ...baseAudio, hasBossWarning: true }),
+    'B1'
+  );
+  assert.equal(
+    audioMod.resolveMusicTrack({
+      ...baseAudio,
+      levelId: 'lvl_4',
+      hasBossWarning: true,
+    }),
     'B2'
   );
   assert.equal(
@@ -7988,10 +7999,10 @@ test('v0.12.20-alpha Heavy Metal Final Wave, 2-Run Wall Curve, Flak/Tesla Balanc
     'C3A'
   );
 
-  // 2. Sector 1 Run 1 wall & Juggernaut tuning
-  const jugg = enemiesMod.ENEMY_BY_ID.boss_juggernaut;
-  assert.equal(jugg.hp, 2150);
-  assert.equal(jugg.armor, 0.34);
+  // 2. Sector 1 Run 1 wall & Ironclad Ram tuning
+  const ram = enemiesMod.ENEMY_BY_ID.boss_ironclad_ram;
+  assert.equal(ram.hp, 2100);
+  assert.equal(ram.armor, 0.38);
   const lvl1 = levelsMod.LEVEL_DEFS.find((l) => l.id === 'lvl_1')!;
   const lvl3 = levelsMod.LEVEL_DEFS.find((l) => l.id === 'lvl_3')!;
   const lvl4 = levelsMod.LEVEL_DEFS.find((l) => l.id === 'lvl_4')!;
@@ -8150,7 +8161,7 @@ test('v0.12.21-alpha Synergy-Proof 2-Run Heavy Metal Wall, Continuous-DoT Fix & 
       assert.equal(types.has('hazmat'), true);
       assert.equal(types.has('field_medic'), true);
       assert.equal(types.has('armored_brute'), true);
-      assert.equal(types.has('boss_juggernaut'), true);
+      assert.equal(types.has('boss_ironclad_ram'), true);
     }
   }
 
@@ -10937,9 +10948,9 @@ test('v0.17.3-alpha Pass 2 Visual Overhaul: Pluggable EnemySpritePack, 2.5D Enem
     );
   }
 
-  // Roster guardrail: exact 15 live enemy & boss archetypes (no premature v0.18.0 bosses)
-  assert.equal(enemiesMod.ENEMY_DEFS.length, 15);
-  assert.equal(enemiesMod.BOSS_ARCHETYPES.length, 3);
+  // Roster guardrail: exact 27 live enemy & boss archetypes (12 standard/specialist + 11 primary bosses + 4 fracture sub-bosses)
+  assert.equal(enemiesMod.ENEMY_DEFS.length, 27);
+  assert.equal(enemiesMod.BOSS_ARCHETYPES.length, 11);
 
   // 2. Pluggable EnemySpritePack Registry, Safe Fallback & Atlas Pack Helper
   assert.equal(
@@ -11980,8 +11991,9 @@ test('v0.18.1-alpha 25-Track OST Manifest, Case-Sensitive Cleanup, Equal-Power C
 
   assert.equal(selectBossTrack({ isTutorial: true, levelId: 'tutorial_bootcamp' }), 'B1');
   assert.equal(selectBossTrack({ levelId: 'lvl_5', sectorIndex: 5, isMiniBoss: true }), 'B1');
-  assert.equal(selectBossTrack({ levelId: 'lvl_1', sectorIndex: 1 }), 'B2');
-  assert.equal(selectBossTrack({ levelId: 'lvl_1', sectorIndex: 0 }), 'B2');
+  assert.equal(selectBossTrack({ levelId: 'lvl_1', sectorIndex: 1 }), 'B1');
+  assert.equal(selectBossTrack({ levelId: 'lvl_3', sectorIndex: 3 }), 'B1');
+  assert.equal(selectBossTrack({ levelId: 'lvl_4', sectorIndex: 4 }), 'B2');
   assert.equal(selectBossTrack({ levelId: 'lvl_9', sectorIndex: 9 }), 'B2');
   assert.equal(selectBossTrack({ levelId: 'lvl_10', sectorIndex: 10 }), 'B3');
   assert.equal(selectBossTrack({ levelId: 'lvl_10', sectorIndex: 9 }), 'B3');
@@ -12875,8 +12887,8 @@ test('v0.18.3-alpha Part B: Interactive Journey Roadmap single source of truth, 
   assert.equal(compact.currentNode.linkedVersion, CURRENT_VERSION);
   assert.equal(compact.currentNode.phase, 'now');
   assert.ok(compact.nextNode, 'Compact roadmap summary must expose a live Up Next stop in alpha');
-  assert.equal(compact.nextNode.linkedVersion, 'v0.19.0-alpha');
-  assert.ok(compact.upNextCount >= 2);
+  assert.equal(compact.nextNode.linkedVersion, 'v0.20.0-alpha');
+  assert.ok(compact.upNextCount >= 1);
   assert.ok(compact.historyCount >= 7);
   assert.ok(compact.plannedCount >= 5);
   assert.ok(compact.conceptCount >= 5);
@@ -13797,19 +13809,21 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
     true
   );
 
-  // 2. Prompt-count metadata (v0.18.8-alpha through v0.18.12-alpha tracked at 1 each; older builds unmarked)
-  assert.equal(clMod.CURRENT_VERSION, 'v0.18.12-alpha');
-  assert.equal(clMod.CHANGELOG[0].version, 'v0.18.12-alpha');
+  // 2. Prompt-count metadata (v0.18.8-alpha through v0.19.0-alpha tracked at 1 each; older builds unmarked)
+  assert.equal(clMod.CURRENT_VERSION, 'v0.19.0-alpha');
+  assert.equal(clMod.CHANGELOG[0].version, 'v0.19.0-alpha');
   assert.equal(clMod.CHANGELOG[0].promptCount, 1);
-  assert.equal(clMod.CHANGELOG[1].version, 'v0.18.11-alpha');
+  assert.equal(clMod.CHANGELOG[1].version, 'v0.18.12-alpha');
   assert.equal(clMod.CHANGELOG[1].promptCount, 1);
-  assert.equal(clMod.CHANGELOG[2].version, 'v0.18.10-alpha');
+  assert.equal(clMod.CHANGELOG[2].version, 'v0.18.11-alpha');
   assert.equal(clMod.CHANGELOG[2].promptCount, 1);
-  assert.equal(clMod.CHANGELOG[3].version, 'v0.18.9-alpha');
+  assert.equal(clMod.CHANGELOG[3].version, 'v0.18.10-alpha');
   assert.equal(clMod.CHANGELOG[3].promptCount, 1);
-  assert.equal(clMod.CHANGELOG[4].version, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[4].version, 'v0.18.9-alpha');
   assert.equal(clMod.CHANGELOG[4].promptCount, 1);
-  for (let i = 5; i < clMod.CHANGELOG.length; i++) {
+  assert.equal(clMod.CHANGELOG[5].version, 'v0.18.8-alpha');
+  assert.equal(clMod.CHANGELOG[5].promptCount, 1);
+  for (let i = 6; i < clMod.CHANGELOG.length; i++) {
     assert.equal(
       clMod.CHANGELOG[i].promptCount,
       undefined,
@@ -13817,8 +13831,8 @@ test('v0.18.8-alpha: AI Transparency Panel, Prompt-Count Tracking & Rule Hygiene
     );
   }
   const summary = clMod.getTrackedPromptSummary(clMod.CHANGELOG);
-  assert.equal(summary.trackedVersions, 5);
-  assert.equal(summary.totalTrackedPrompts, 5);
+  assert.equal(summary.trackedVersions, 6);
+  assert.equal(summary.totalTrackedPrompts, 6);
   assert.equal(
     clMod.PRE_TRACKER_COMMIT_BASELINE,
     '96 commits on test ahead of main (be378c8 -> 5202897; exact pre-tracker prompt count archived/untracked)'
@@ -14008,10 +14022,12 @@ test('v0.18.10-alpha: Plain-English Turret Stat & Range Clarity Pass', async () 
 
   assert.deepEqual(offenders, [], `Found stray raw u tokens:\n${offenders.join('\n')}`);
 
-  // 4. Roadmap keeps v0.19.0-alpha as up_next and validates cleanly
+  // 4. Roadmap marks v0.19.0-alpha shipped, advances v0.20.0-alpha to up_next, and validates cleanly
   const rv = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
   assert.equal(rv.valid, true, `Roadmap invalid: ${rv.errors.join('; ')}`);
-  const nextNode = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.19.0-alpha');
+  const v190Node = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.19.0-alpha');
+  assert.equal(v190Node?.status, 'shipped');
+  const nextNode = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.20.0-alpha');
   assert.equal(nextNode?.status, 'up_next');
 });
 
@@ -14094,7 +14110,9 @@ test('v0.18.11-alpha: Skippable Boot Intro Video & Placeholder Auth Front Page',
   // 7. Roadmap sync & SF1 save compatibility
   const rv = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
   assert.equal(rv.valid, true, `Roadmap invalid: ${rv.errors.join('; ')}`);
-  const nextNode = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.19.0-alpha');
+  const v190Node = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.19.0-alpha');
+  assert.equal(v190Node?.status, 'shipped');
+  const nextNode = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.20.0-alpha');
   assert.equal(nextNode?.status, 'up_next');
   const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
   assert.equal(sf1.startsWith('SF1:'), true);
@@ -14184,16 +14202,954 @@ test('v0.18.12-alpha: Dual-Orientation Boot Intro, War-Room Radar Graph, Biome R
   // 6. Roadmap integrity & SF1 save compatibility
   const rv = roadmapMod.validateRoadmapIntegrity(roadmapMod.ROADMAP_JOURNEY_NODES, CURRENT_VERSION);
   assert.equal(rv.valid, true, `Roadmap invalid: ${rv.errors.join('; ')}`);
-  const nextNode = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.19.0-alpha');
+  const v190Node = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.19.0-alpha');
+  assert.equal(v190Node?.status, 'shipped');
+  const nextNode = roadmapMod.ROADMAP_JOURNEY_NODES.find((n) => n.linkedVersion === 'v0.20.0-alpha');
   assert.equal(nextNode?.status, 'up_next');
   const sf1 = progMod.exportSaveCode(progMod.createDefaultSave());
   assert.equal(sf1.startsWith('SF1:'), true);
   assert.equal(progMod.importSaveCode(sf1).ok, true);
 });
 
+// ============================================================================
+// v0.19.0-alpha — 11-BOSS CAMPAIGN ROSTER, MODULAR ABILITIES & 3-PHASE SOVEREIGN
+// ============================================================================
 
+async function withHeadlessSwarmEngineGlobals<T>(
+  fn: (makeCanvas: () => HTMLCanvasElement) => Promise<T> | T
+): Promise<T> {
+  const g = globalThis as Record<string, unknown>;
+  const savedKeys = [
+    'window',
+    'document',
+    'ResizeObserver',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+  ] as const;
+  const prev = new Map<string, unknown>();
+  const hadKey = new Map<string, boolean>();
+  for (const k of savedKeys) {
+    hadKey.set(k, Object.prototype.hasOwnProperty.call(g, k));
+    prev.set(k, g[k]);
+  }
 
+  const makeMockCtx2D = (): CanvasRenderingContext2D => {
+    const noop = () => {};
+    const gradientStub = { addColorStop: noop };
+    const target: Record<string, unknown> = {
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      font: '12px sans-serif',
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+      measureText: (txt: string) => ({ width: String(txt).length * 7 }),
+      createLinearGradient: () => gradientStub,
+      createRadialGradient: () => gradientStub,
+      createPattern: () => null,
+      createImageData: (w: number, h: number) => ({
+        data: new Uint8ClampedArray(Math.max(4, w * h * 4)),
+        width: w,
+        height: h,
+      }),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(Math.max(4, w * h * 4)),
+        width: w,
+        height: h,
+      }),
+    };
+    return new Proxy(target, {
+      get(obj, prop: string) {
+        if (prop in obj) return obj[prop];
+        return noop;
+      },
+      set(obj, prop: string, val: unknown) {
+        obj[prop] = val;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+  };
 
+  const makeCanvas = (): HTMLCanvasElement => {
+    const ctx2d = makeMockCtx2D();
+    return {
+      width: 960,
+      height: 600,
+      style: { cursor: '' },
+      getBoundingClientRect: () => ({
+        left: 0,
+        top: 0,
+        right: 960,
+        bottom: 600,
+        width: 960,
+        height: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+      getContext: (kind: string) => (kind === '2d' ? ctx2d : null),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      setPointerCapture: () => {},
+      releasePointerCapture: () => {},
+      hasPointerCapture: () => false,
+    } as unknown as HTMLCanvasElement;
+  };
 
+  g.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  g.requestAnimationFrame = () => 1;
+  g.cancelAnimationFrame = () => {};
+  g.window = {
+    devicePixelRatio: 1,
+    innerWidth: 960,
+    innerHeight: 600,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    setTimeout,
+    clearTimeout,
+  };
+  g.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: (tag: string) => (tag === 'canvas' ? makeCanvas() : {}),
+    documentElement: {
+      getAttribute: () => null,
+      style: { getPropertyValue: () => '' },
+    },
+  };
 
+  try {
+    return await fn(makeCanvas);
+  } finally {
+    for (const k of savedKeys) {
+      if (hadKey.get(k)) {
+        g[k] = prev.get(k);
+      } else {
+        delete g[k];
+      }
+    }
+  }
+}
+
+test('v0.19.0-alpha Part 1: 11 Unique Boss Roster, 27 Contiguous Codes, Legacy Retirement/Fallback & Endless Wave Picker (Waves 5..60)', async () => {
+  const enemiesMod = await import('../config/enemies');
+  const levelsMod = await import('../config/levels');
+  const tutorialMod = await import('../config/tutorial');
+  const mapGenMod = await import('./mapGenerator');
+  const progMod = await import('./progression');
+  const previewMod = await import('./wavePreview');
+
+  // 1. Contiguous 0..26 codes with preserved non-boss indices 0..5 & 9..14
+  assert.equal(enemiesMod.ENEMY_DEFS.length, 27);
+  assert.equal(enemiesMod.CATALOG_ENEMY_DEFS.length, 23);
+  assert.equal(enemiesMod.PRIMARY_BOSS_ARCHETYPES.length, 11);
+  assert.equal(enemiesMod.BOSS_ARCHETYPES.length, 11);
+  assert.equal(enemiesMod.ENDLESS_BOSS_ROTATION.length, 7);
+
+  for (let i = 0; i < enemiesMod.ENEMY_DEFS.length; i++) {
+    assert.equal(enemiesMod.ENEMY_DEFS[i].code, i, `Code mismatch at index ${i}`);
+    assert.equal(enemiesMod.ENEMY_BY_CODE[i].id, enemiesMod.ENEMY_DEFS[i].id);
+  }
+  const preservedStandardCodes: Record<number, string> = {
+    0: 'shambler',
+    1: 'sprinter',
+    2: 'hazmat',
+    3: 'armored_brute',
+    4: 'riot_shielder',
+    5: 'field_medic',
+    9: 'signal_jammer',
+    10: 'tunnel_burrower',
+    11: 'brood_carrier',
+    12: 'siphon_leech',
+    13: 'reactive_breacher',
+    14: 'brood_mite',
+  };
+  for (const [codeStr, expectedId] of Object.entries(preservedStandardCodes)) {
+    assert.equal(enemiesMod.ENEMY_BY_CODE[Number(codeStr)].id, expectedId);
+  }
+
+  // 2. All 11 primary bosses carry complete dossier fields, OST tiers, and short preview hints
+  const expectedPrimaryBosses = [
+    ['boss_test_rig_mk1', 'BOOTCAMP', 'B1'],
+    ['boss_ironclad_ram', 'S-01', 'B1'],
+    ['boss_hive_truck', 'S-02', 'B1'],
+    ['boss_signal_jammer', 'S-03', 'B1'],
+    ['boss_plague_vat', 'S-04', 'B2'],
+    ['boss_kraken_hull', 'S-05', 'B2'],
+    ['boss_sapper_king', 'S-06', 'B2'],
+    ['boss_blitz_train', 'S-07', 'B2'],
+    ['boss_iron_wall', 'S-08', 'B2'],
+    ['boss_split_hydra', 'S-09', 'B2'],
+    ['boss_blacksite_sovereign', 'S-10', 'B3'],
+  ] as const;
+
+  assert.deepEqual(
+    enemiesMod.PRIMARY_BOSS_ARCHETYPES,
+    expectedPrimaryBosses.map(([id]) => id)
+  );
+  for (const [id, tag, tier] of expectedPrimaryBosses) {
+    const def = enemiesMod.ENEMY_BY_ID[id];
+    assert.ok(def, `Missing primary boss ${id}`);
+    assert.equal(def.isBoss, true);
+    assert.equal(Boolean(def.isSubBoss), false);
+    assert.equal(def.bossSectorTag, tag);
+    assert.equal(def.bossMusicTier, tier);
+    assert.ok((def.bossWeakness ?? '').length > 10, `${id} missing bossWeakness`);
+    assert.ok((def.bossCounters ?? []).length >= 2, `${id} missing bossCounters`);
+    assert.ok((def.bossSilhouetteSummary ?? '').length > 12, `${id} missing bossSilhouetteSummary`);
+    assert.ok((def.bossModules ?? []).length >= 1, `${id} missing bossModules`);
+    assert.ok(previewMod.getEnemyShortTraitHint(def).length >= 4);
+  }
+  assert.equal(enemiesMod.ENEMY_BY_ID.boss_blacksite_sovereign.bossPhases?.length, 2);
+  assert.ok(enemiesMod.ENEMY_BY_ID.boss_blacksite_sovereign.classifiedPhaseIntel);
+
+  // 3. Campaign S-01..S-10 + Bootcamp bindings & full retirement of legacy 3 placeholder bosses
+  const retiredSet = new Set<string>(enemiesMod.RETIRED_LEGACY_BOSS_IDS);
+  const bootcampR5 = tutorialMod.BOOTCAMP_LEVEL_DEF.waves[4];
+  assert.equal(bootcampR5.label, 'Round 5 · Test-Rig MK-I');
+  assert.equal(
+    bootcampR5.groups.some((g) => g.enemyType === 'boss_test_rig_mk1' && g.count === 1),
+    true
+  );
+
+  const sectorExpectedFinalBoss: Record<string, string> = {
+    lvl_1: 'boss_ironclad_ram',
+    lvl_2: 'boss_hive_truck',
+    lvl_3: 'boss_signal_jammer',
+    lvl_4: 'boss_plague_vat',
+    lvl_5: 'boss_kraken_hull',
+    lvl_6: 'boss_sapper_king',
+    lvl_7: 'boss_blitz_train',
+    lvl_8: 'boss_iron_wall',
+    lvl_9: 'boss_split_hydra',
+    lvl_10: 'boss_blacksite_sovereign',
+  };
+  for (const lvl of levelsMod.LEVEL_DEFS) {
+    for (const w of lvl.waves) {
+      for (const g of w.groups) {
+        assert.equal(retiredSet.has(g.enemyType), false, `Retired boss ${g.enemyType} found in ${lvl.id}`);
+        assert.ok(enemiesMod.ENEMY_BY_ID[g.enemyType], `Unknown enemy ${g.enemyType} in ${lvl.id}`);
+        assert.equal(Boolean(enemiesMod.ENEMY_BY_ID[g.enemyType].isSubBoss), false);
+      }
+    }
+    const finalWave = lvl.waves[lvl.waves.length - 1];
+    const finalBosses = finalWave.groups.filter((g) => enemiesMod.ENEMY_BY_ID[g.enemyType].isBoss);
+    assert.equal(finalBosses.length, 1, `${lvl.id} final wave should feature exactly 1 primary boss`);
+    assert.equal(finalBosses[0].enemyType, sectorExpectedFinalBoss[lvl.id]);
+  }
+  const lvl10 = levelsMod.LEVEL_BY_ID.lvl_10;
+  assert.equal(lvl10.waves[4].label, 'Mid-Boss: Iron Wall');
+  assert.equal(lvl10.waves[8].label, 'Final Boss: Black-Site Sovereign');
+
+  // Procedural SF2 maps never emit retired legacy boss IDs
+  for (const preset of ['open', 'mixed', 'locked'] as const) {
+    const gen = mapGenMod.generateProceduralMap({
+      ...mapGenMod.DEFAULT_GENERATOR_OPTIONS,
+      blockingFreedom: preset,
+      seed: 4242,
+    });
+    for (const w of gen.waves) {
+      for (const g of w.groups) {
+        assert.equal(retiredSet.has(g.enemyType), false);
+        assert.ok(enemiesMod.ENEMY_BY_ID[g.enemyType]);
+      }
+    }
+  }
+
+  // 4. Legacy save migration & resolveEnemyDefWithLegacyFallback never crash
+  assert.equal(enemiesMod.resolveEnemyDefWithLegacyFallback('boss_juggernaut')?.id, 'boss_ironclad_ram');
+  assert.equal(enemiesMod.resolveEnemyDefWithLegacyFallback('boss_breach_commander')?.id, 'boss_hive_truck');
+  assert.equal(enemiesMod.resolveEnemyDefWithLegacyFallback('boss_siege_walker')?.id, 'boss_plague_vat');
+  assert.equal(enemiesMod.resolveEnemyDefWithLegacyFallback('totally_unknown_id'), undefined);
+
+  const migratedLegacy = progMod.migrateSaveData({
+    version: 7,
+    seenEnemies: [
+      'shambler',
+      'boss_juggernaut',
+      'boss_breach_commander',
+      'boss_siege_walker',
+      'boss_ironclad_ram',
+      'unknown_deleted_enemy',
+    ],
+  });
+  assert.deepEqual(migratedLegacy.seenEnemies, [
+    'shambler',
+    'boss_ironclad_ram',
+    'boss_hive_truck',
+    'boss_plague_vat',
+  ]);
+  let s = progMod.createDefaultSave();
+  s = progMod.markEnemySeenInSave(s, 'boss_siege_walker');
+  s = progMod.markEnemySeenInSave(s, 'nonexistent_ghost_id');
+  assert.deepEqual(s.seenEnemies, ['boss_plague_vat']);
+
+  // 5. Endless wave boss picker across Waves 5..60
+  const pickedEndlessBosses = new Set<string>();
+  for (let waveNum = 5; waveNum <= 60; waveNum++) {
+    const picked = levelsMod.pickEndlessMilestoneBoss(waveNum);
+    const def = enemiesMod.ENEMY_BY_ID[picked];
+    assert.ok(def, `Undefined Endless boss at wave ${waveNum}`);
+    assert.equal(def.isBoss, true);
+    assert.equal(Boolean(def.isSubBoss), false);
+    assert.equal(retiredSet.has(picked), false);
+    if (waveNum % 5 === 0) {
+      pickedEndlessBosses.add(picked);
+      const endlessWave = levelsMod.generateEndlessWave(levelsMod.LEVEL_DEFS[0], waveNum - 1);
+      const bossGroups = endlessWave.groups.filter((g) => enemiesMod.ENEMY_BY_ID[g.enemyType].isBoss);
+      assert.equal(bossGroups.length, 1);
+      assert.equal(bossGroups[0].enemyType, picked);
+    }
+  }
+  assert.equal(levelsMod.pickEndlessMilestoneBoss(20), 'boss_blacksite_sovereign');
+  assert.equal(levelsMod.pickEndlessMilestoneBoss(30), 'boss_blacksite_sovereign');
+  assert.equal(levelsMod.pickEndlessMilestoneBoss(45), 'boss_blacksite_sovereign');
+  assert.equal(pickedEndlessBosses.size, 7);
+});
+
+test('v0.19.0-alpha Part 2: Live SwarmEngine Bootcamp Round 5 (Test-Rig MK-I) Simulation Clears Cleanly with Loaned Vulcan + Cryo', async () => {
+  const { SwarmEngine } = await import('./SwarmEngine');
+  const { BOOTCAMP_LEVEL_DEF, BOOTCAMP_PADS } = await import('../config/tutorial');
+  const { createDefaultSave } = await import('./progression');
+  const typeMod = await import('../config/types');
+
+  await withHeadlessSwarmEngineGlobals((makeCanvas) => {
+    const canvas = makeCanvas();
+    let runResult: import('../config/types').RunOutcome | null = null;
+    let latestSave = createDefaultSave();
+    let sawArmorSurgeOnTestRig = false;
+
+    const engine = new SwarmEngine(canvas, latestSave, {
+      onHudUpdate: (hud) => {
+        if (hud.activeBoss?.archetype === 'boss_test_rig_mk1' && hud.activeBoss.armorSurgeActive) {
+          sawArmorSurgeOnTestRig = true;
+        }
+      },
+      onPendingPlacementChange: () => {},
+      onInspectorChange: () => {},
+      onToast: () => {},
+      onRunComplete: (outcome, nextSave) => {
+        runResult = outcome;
+        latestSave = nextSave;
+      },
+      onFirstSeenEnemy: (_enemy, nextSave) => {
+        latestSave = nextSave;
+      },
+      onSaveUpdated: (nextSave) => {
+        latestSave = nextSave;
+      },
+    });
+
+    try {
+      engine.startCustomLevel(BOOTCAMP_LEVEL_DEF, 'normal');
+      const sim = engine as unknown as {
+        stepSimulation: (dt: number) => void;
+        callWaveCooldown: number;
+        waitingBetweenWaves: boolean;
+        bossKillsThisRun: number;
+        placedTowers: Array<{ instanceId: number; towerId: string; x: number; y: number }>;
+        enemies: import('./pools').EnemyPool;
+      };
+
+      const stepUntilWaveDone = (maxSeconds = 90) => {
+        const maxTicks = Math.ceil(maxSeconds * 60);
+        for (let t = 0; t < maxTicks; t++) {
+          sim.stepSimulation(1 / 60);
+          for (let k = 0; k < sim.enemies.activeCount; k++) {
+            const eIdx = sim.enemies.activeList[k];
+            if (
+              sim.enemies.isBoss[eIdx] === 1 &&
+              (sim.enemies.phaseFlags[eIdx] & typeMod.BOSS_FLAG_ARMOR_SURGE) !== 0
+            ) {
+              sawArmorSurgeOnTestRig = true;
+            }
+          }
+          if (runResult || sim.waitingBetweenWaves) return;
+        }
+        assert.fail('Bootcamp wave timed out before finishing');
+      };
+
+      // Round 1: Place Vulcan on Pad 1 (356, 210)
+      engine.setTutorialHighlightState('pad_1', 'none', false, null);
+      engine.startPendingPlacement('vulcan');
+      assert.equal(engine.confirmPendingPlacement(), true);
+      assert.equal(sim.placedTowers.length, 1);
+      sim.callWaveCooldown = 0;
+      engine.callNextWaveEarly();
+      stepUntilWaveDone();
+
+      // Round 2: Upgrade Pad 1 Vulcan Damage to Rank 2
+      const pad1Vulcan = sim.placedTowers[0];
+      engine.inspectTowerById(pad1Vulcan.instanceId);
+      assert.equal(engine.upgradeInspectedTowerTrack('damage'), true);
+      sim.callWaveCooldown = 0;
+      engine.callNextWaveEarly();
+      stepUntilWaveDone();
+
+      // Round 3: Clone upgraded Pad 1 Vulcan onto Pad 2 (448, 254)
+      const pad2 = BOOTCAMP_PADS.find((p) => p.id === 'pad_2')!;
+      const pad2Client = engine.worldToClient(pad2.x, pad2.y);
+      assert.equal(engine.startCloneDrag(pad1Vulcan.instanceId, pad2Client.x, pad2Client.y), true);
+      const pendingRef = (engine as unknown as {
+        pendingPlacement: { phase: string; cursorX: number; cursorY: number; worldX: number; worldY: number };
+      }).pendingPlacement;
+      pendingRef.phase = 'locked';
+      pendingRef.cursorX = pad2.x;
+      pendingRef.cursorY = pad2.y;
+      pendingRef.worldX = pad2.x;
+      pendingRef.worldY = pad2.y;
+      assert.equal(engine.confirmPendingPlacement(), true);
+      assert.equal(sim.placedTowers.length, 2);
+      sim.callWaveCooldown = 0;
+      engine.callNextWaveEarly();
+      stepUntilWaveDone();
+
+      // Round 4: Place Cryo on Pad 3 (204, 210)
+      engine.setTutorialHighlightState('pad_3', 'none', false, null);
+      engine.startPendingPlacement('cryo');
+      assert.equal(engine.confirmPendingPlacement(), true);
+      assert.equal(sim.placedTowers.length, 3);
+      sim.callWaveCooldown = 0;
+      engine.callNextWaveEarly();
+      stepUntilWaveDone();
+
+      // Round 5: Final Exam featuring Test-Rig MK-I Boss
+      sim.callWaveCooldown = 0;
+      engine.callNextWaveEarly();
+      stepUntilWaveDone(120);
+
+      assert.ok(runResult, 'Expected Bootcamp Round 5 to emit RunOutcome');
+      const finalBootcampOutcome = runResult as import('../config/types').RunOutcome;
+      assert.equal(finalBootcampOutcome.victory, true, 'Loaned Twin Vulcans + Cryo must beat Bootcamp Round 5 Test-Rig MK-I');
+      assert.equal(sim.bossKillsThisRun, 1, 'Test-Rig MK-I must be slain before reaching the Base Core');
+      assert.ok(finalBootcampOutcome.baseHp >= 2, `Expected Base HP > 1 without safety-net clamp, got ${finalBootcampOutcome.baseHp}`);
+      assert.equal(sawArmorSurgeOnTestRig, true, 'Test-Rig MK-I should trigger its armor_surge plating pulse');
+      assert.equal(
+        latestSave.seenEnemies.includes('boss_test_rig_mk1'),
+        true,
+        'Bootcamp Round 5 should silently unlock Test-Rig MK-I in Field Manual'
+      );
+    } finally {
+      engine.destroy();
+    }
+  });
+});
+
+test('v0.19.0-alpha Part 3: Modular Boss Abilities, Fixed-Step dt Scaling, Turret Stun/Jammer Expiration & Strict Active-Minion Caps', async () => {
+  const { BossAbilitySystem } = await import('./bossAbilities');
+  const { EnemyPool, ParticlePool } = await import('./pools');
+  const { SpatialHashGrid } = await import('./spatialGrid');
+  const { StreamGroundDecalPool } = await import('./streamVfx');
+  const { compileLevelGraph, computeRouteTable, pickNextDirectedEdge } = await import('./pathfinding');
+  const { LEVEL_BY_ID } = await import('../config/levels');
+  const { ENEMY_BY_ID } = await import('../config/enemies');
+  const typesMod = await import('../config/types');
+
+  const makeHarness = (levelId = 'lvl_2') => {
+    const level = LEVEL_BY_ID[levelId];
+    const graph = compileLevelGraph(level);
+    const routeTable = computeRouteTable(graph, new Set());
+    const pool = new EnemyPool(256);
+    const spatialGrid = new SpatialHashGrid(256, 64);
+    spatialGrid.resize(1200, 800);
+    const queryBuf = new Int32Array(256);
+    const streamDecals = new StreamGroundDecalPool();
+    const particles = new ParticlePool(128);
+    const towers: import('./bossAbilities').BossTowerTarget[] = [];
+    const sys = new BossAbilitySystem();
+    let seed = 12345;
+    const unlocked: string[] = [];
+
+    const ctx: import('./bossAbilities').BossAbilityStepContext = {
+      pool,
+      graph,
+      routeTable,
+      spatialGrid,
+      queryBuf,
+      towers,
+      streamDecals,
+      particles,
+      waveHpMult: 1,
+      waveSpeedMult: 1,
+      waveArmorBonus: 0,
+      waveKillRewardMult: 1,
+      attractMode: false,
+      nextSeed: () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed;
+      },
+      isCombatTower: (t) => t.barricadeSlotId === null && t.towerId !== 'radar',
+      onScreenJolt: () => {},
+      onToast: () => {},
+      onSilentUnlockEnemy: (arch) => unlocked.push(arch),
+    };
+
+    const spawnBoss = (id: import('../config/types').EnemyArchetype, progress = 80) => {
+      const idx = pool.allocate();
+      const def = ENEMY_BY_ID[id];
+      const spawnNode = graph.spawnNodeIndices[0];
+      const edgeOpt = pickNextDirectedEdge(routeTable, spawnNode, 7, 0)!;
+      const edge = graph.edges[edgeOpt.edgeIdx];
+      const clampedProg = Math.min(progress, edge.length * 0.8);
+      pool.type[idx] = def.code;
+      pool.isBoss[idx] = 1;
+      pool.hp[idx] = def.hp;
+      pool.maxHp[idx] = def.hp;
+      pool.armor[idx] = def.armor;
+      pool.flatArmor[idx] = def.flatArmor;
+      pool.frontalReduction[idx] = def.frontalReduction;
+      pool.baseSpeed[idx] = def.speed;
+      pool.radius[idx] = def.radius;
+      pool.edgeIdx[idx] = edgeOpt.edgeIdx;
+      pool.edgeForward[idx] = edgeOpt.forward ? 1 : 0;
+      pool.edgeProgress[idx] = clampedProg;
+      const t = clampedProg / Math.max(1, edge.length);
+      pool.x[idx] = edgeOpt.forward
+        ? edge.ax + (edge.bx - edge.ax) * t
+        : edge.bx + (edge.ax - edge.bx) * t;
+      pool.y[idx] = edgeOpt.forward
+        ? edge.ay + (edge.by - edge.ay) * t
+        : edge.by + (edge.ay - edge.by) * t;
+      pool.distToBase[idx] = routeTable.distToBase[edgeOpt.targetNodeIdx] + (edge.length - clampedProg);
+      sys.onBossSpawned(pool, idx, def);
+      return idx;
+    };
+
+    const step = (dt: number, ticks = 1) => {
+      for (let i = 0; i < ticks; i++) {
+        spatialGrid.clear();
+        for (let k = 0; k < pool.activeCount; k++) {
+          const eIdx = pool.activeList[k];
+          if (pool.koTimer[eIdx] <= 0) {
+            spatialGrid.insert(eIdx, pool.x[eIdx], pool.y[eIdx]);
+          }
+        }
+        sys.step(dt, ctx);
+      }
+    };
+
+    return { pool, sys, ctx, towers, streamDecals, unlocked, spawnBoss, step };
+  };
+
+  // 1. Pause (dt = 0) & EMP silence suppression + fixed-step dt parity
+  {
+    const hA = makeHarness('lvl_1');
+    const hB = makeHarness('lvl_1');
+    const idxA = hA.spawnBoss('boss_ironclad_ram');
+    const idxB = hB.spawnBoss('boss_ironclad_ram');
+    const initialTimer = hA.pool.abilityTimer[idxA];
+    hA.step(0, 30); // paused: zero timer change
+    assert.equal(hA.pool.abilityTimer[idxA], initialTimer);
+
+    // Silence freezes active casting
+    hA.pool.empSilenceTimer[idxA] = 5.0;
+    hA.step(1 / 60, 120);
+    assert.equal(hA.pool.bossFrontalBonus[idxA], 0);
+    hA.pool.empSilenceTimer[idxA] = 0;
+
+    // 300 steps @ 1/60s === 150 steps @ 1/30s (5.0s elapsed -> telegraph -> frontal charge active)
+    const hC = makeHarness('lvl_1');
+    const idxC = hC.spawnBoss('boss_ironclad_ram');
+    hB.step(1 / 60, 300);
+    hC.step(1 / 30, 150);
+    assert.ok(Math.abs(hB.pool.bossStateTimer[idxB] - hC.pool.bossStateTimer[idxC]) < 0.05);
+    assert.equal(hB.pool.bossFrontalBonus[idxB] > 0.3, true);
+    assert.equal(hB.pool.bossSpeedMult[idxB] > 1.4, true);
+    // Expires cleanly back to baseline
+    hB.step(1 / 60, 200);
+    assert.equal(hB.pool.bossFrontalBonus[idxB], 0);
+    assert.equal(hB.pool.bossSpeedMult[idxB], 1);
+  }
+
+  // 2. Hive-Truck drop_pod_spawn strictly enforces maxActiveMinions <= 10 across repeated cycles
+  {
+    const h = makeHarness('lvl_2');
+    const bossIdx = h.spawnBoss('boss_hive_truck');
+    const bossUid = h.pool.generation[bossIdx];
+    for (let sec = 0; sec < 45; sec++) {
+      h.step(1 / 60, 60);
+      const counts = h.sys.countActiveBossMinions(h.pool, bossUid);
+      assert.ok(counts.owned <= 10, `Hive-Truck exceeded maxActiveMinions=10 (got ${counts.owned})`);
+    }
+    assert.equal(h.sys.countActiveBossMinions(h.pool, bossUid).owned, 10);
+
+    // Release 3 minions -> next drop-pod cycle tops back up to 10 and never 11+
+    let released = 0;
+    for (let k = h.pool.activeCount - 1; k >= 0 && released < 3; k--) {
+      const eIdx = h.pool.activeList[k];
+      if (h.pool.bossOwnerUid[eIdx] === bossUid) {
+        h.pool.release(eIdx);
+        released++;
+      }
+    }
+    assert.equal(h.sys.countActiveBossMinions(h.pool, bossUid).owned, 7);
+    h.step(1 / 60, 60 * 9);
+    assert.equal(h.sys.countActiveBossMinions(h.pool, bossUid).owned, 10);
+  }
+
+  // 3. Sapper King turret_stun_lob airborne canister flight & Signal Jammer jammer_pulse debuff
+  {
+    const h = makeHarness('lvl_6');
+    const sapperIdx = h.spawnBoss('boss_sapper_king');
+    const bx = h.pool.x[sapperIdx];
+    const by = h.pool.y[sapperIdx];
+    h.towers.push(
+      { instanceId: 1, towerId: 'vulcan', x: bx + 60, y: by + 20, footprintRadius: 16, barricadeSlotId: null },
+      { instanceId: 2, towerId: 'railgun', x: bx - 70, y: by + 35, footprintRadius: 16, barricadeSlotId: null },
+      { instanceId: 3, towerId: 'radar', x: bx + 30, y: by - 30, footprintRadius: 16, barricadeSlotId: null }
+    );
+    // Advance until canisters are airborne
+    let sawAirborne = false;
+    for (let t = 0; t < 360; t++) {
+      h.step(1 / 60, 1);
+      if (h.sys.getRenderSnapshot().canisterCount === 2) {
+        sawAirborne = true;
+        break;
+      }
+    }
+    assert.equal(sawAirborne, true, 'Sapper King should lob 2 EMP canisters at combat towers (skipping radar)');
+    // Step past 1.1s flight -> both combat towers stunned for 2.5s, radar untouched
+    h.step(1 / 60, 80);
+    assert.ok((h.towers[0].bossStunTimer ?? 0) >= 2.4);
+    assert.ok((h.towers[1].bossStunTimer ?? 0) >= 2.4);
+    assert.equal(h.towers[2].bossStunTimer, undefined);
+
+    // Signal Jammer boss jammer_pulse hits combat towers in radius
+    const hJam = makeHarness('lvl_3');
+    const jamIdx = hJam.spawnBoss('boss_signal_jammer');
+    hJam.towers.push({
+      instanceId: 10,
+      towerId: 'vulcan',
+      x: hJam.pool.x[jamIdx] + 50,
+      y: hJam.pool.y[jamIdx] + 20,
+      footprintRadius: 16,
+      barricadeSlotId: null,
+    });
+    hJam.step(1 / 60, 300);
+    assert.ok((hJam.towers[0].bossJamTimer ?? 0) > 0);
+    assert.ok(Math.abs((hJam.towers[0].bossJamFireRateMult ?? 1) - 0.68) < 0.01);
+  }
+
+  // 4. Blitz-Train sprint_overheat bursts speed then enters vulnerable overheat stall
+  {
+    const h = makeHarness('lvl_7');
+    const idx = h.spawnBoss('boss_blitz_train');
+    let sawSprint = false;
+    let sawOverheatVuln = false;
+    for (let t = 0; t < 480; t++) {
+      h.step(1 / 60, 1);
+      if ((h.pool.phaseFlags[idx] & typesMod.BOSS_FLAG_SPRINT_ACTIVE) !== 0 && h.pool.bossSpeedMult[idx] > 1.6) {
+        sawSprint = true;
+      }
+      if ((h.pool.phaseFlags[idx] & typesMod.BOSS_FLAG_OVERHEAT_VULN) !== 0 && h.pool.vulnTimer[idx] > 0) {
+        sawOverheatVuln = true;
+        assert.ok(h.pool.bossSpeedMult[idx] <= 0.1);
+        assert.ok(Math.abs(h.pool.vulnBonus[idx] - 0.38) < 0.01);
+        break;
+      }
+    }
+    assert.equal(sawSprint, true);
+    assert.equal(sawOverheatVuln, true);
+  }
+});
+
+test('v0.19.0-alpha Part 4: Split-Hydra Zero-Progress-Loss Twin Fission & Black-Site Sovereign 3-Phase Finale (Zero Premature Victory)', async () => {
+  const { SwarmEngine } = await import('./SwarmEngine');
+  const { createDefaultSave } = await import('./progression');
+  const { ENEMY_BY_ID, ENEMY_BY_CODE } = await import('../config/enemies');
+  const typesMod = await import('../config/types');
+
+  await withHeadlessSwarmEngineGlobals((makeCanvas) => {
+    // A. Split-Hydra splits cleanly into 2 Hydra Cores at <= 50% HP (even on massive overkill hit) without losing progress
+    {
+      const canvas = makeCanvas();
+      let prematureRunEnd = false;
+      const engine = new SwarmEngine(canvas, createDefaultSave(), {
+        onHudUpdate: () => {},
+        onPendingPlacementChange: () => {},
+        onInspectorChange: () => {},
+        onToast: () => {},
+        onRunComplete: () => {
+          prematureRunEnd = true;
+        },
+        onFirstSeenEnemy: () => {},
+      });
+      try {
+        engine.startLevel('lvl_9', 'normal');
+        const sim = engine as unknown as {
+          stepSimulation: (dt: number) => void;
+          spawnEnemyOnGraph: (arch: string, nodeIdx: number, hpMult: number, speedMult: number) => void;
+          applyDamageToEnemy: (eIdx: number, raw: number, ap: number, opts?: { isTrueDamage?: boolean }) => void;
+          isPrepPhase: boolean;
+          currentWaveIdx: number;
+          spawningComplete: boolean;
+          activeStreams: unknown[];
+          seenEnemiesSet: Set<string>;
+          enemies: import('./pools').EnemyPool;
+        };
+        sim.seenEnemiesSet.add('boss_split_hydra');
+        sim.isPrepPhase = false;
+        sim.currentWaveIdx = 9;
+        sim.activeStreams = [];
+        sim.spawningComplete = true;
+        sim.spawnEnemyOnGraph('boss_split_hydra', 0, 1.0, 1.0);
+        // Let Hydra walk forward along the lane for 2.5 seconds
+        for (let i = 0; i < 150; i++) sim.stepSimulation(1 / 60);
+        assert.equal(sim.enemies.aliveCount, 1);
+        const hydraIdx = sim.enemies.activeList[0];
+        const parentDistToBase = sim.enemies.distToBase[hydraIdx];
+        const parentProgress = sim.enemies.edgeProgress[hydraIdx];
+        assert.ok(parentProgress > 40, 'Hydra should have advanced down the lane');
+
+        // Massive 99,999 true-damage hit intercepts via onBossLethalHit -> splits into 2 Hydra Cores with ZERO premature Victory!
+        sim.applyDamageToEnemy(hydraIdx, 99999, 1.0, { isTrueDamage: true });
+        assert.equal(prematureRunEnd, false, 'Split-Hydra lethal split must NOT trigger premature Victory');
+        assert.equal(sim.enemies.aliveCount, 2, 'Split-Hydra must split into exact 2 Hydra Cores');
+        for (let k = 0; k < sim.enemies.activeCount; k++) {
+          const tIdx = sim.enemies.activeList[k];
+          assert.equal(ENEMY_BY_CODE[sim.enemies.type[tIdx]].id, 'boss_split_hydra_twin');
+          assert.ok(
+            Math.abs(sim.enemies.distToBase[tIdx] - parentDistToBase) <= 2,
+            `Twin core lost lane progress: ${sim.enemies.distToBase[tIdx]} vs ${parentDistToBase}`
+          );
+        }
+      } finally {
+        engine.destroy();
+      }
+    }
+
+    // B. Black-Site Sovereign 3-Phase Finale: Phase 1 Bastion -> Phase 2 Mobile Assault -> Phase 3 Final Fracture (3 Sub-Bosses) -> Victory ONLY after all 3 die!
+    {
+      const canvas = makeCanvas();
+      let runSummary: import('../config/types').RunOutcome | null = null;
+      let latestSave = createDefaultSave();
+      let latestBossHud: import('../config/types').ActiveBossHudInfo | null = null;
+      const engine = new SwarmEngine(canvas, latestSave, {
+        onHudUpdate: (hud) => {
+          latestBossHud = hud.activeBoss;
+        },
+        onPendingPlacementChange: () => {},
+        onInspectorChange: () => {},
+        onToast: () => {},
+        onRunComplete: (outcome, nextSave) => {
+          runSummary = outcome;
+          latestSave = nextSave;
+        },
+        onFirstSeenEnemy: (_e, nextSave) => {
+          latestSave = nextSave;
+        },
+        onSaveUpdated: (nextSave) => {
+          latestSave = nextSave;
+        },
+      });
+      try {
+        engine.startLevel('lvl_10', 'normal');
+        const sim = engine as unknown as {
+          stepSimulation: (dt: number) => void;
+          spawnEnemyOnGraph: (arch: string, nodeIdx: number, hpMult: number, speedMult: number) => void;
+          applyDamageToEnemy: (eIdx: number, raw: number, ap: number, opts?: { isTrueDamage?: boolean }) => void;
+          emitHud: (force: boolean) => void;
+          isPrepPhase: boolean;
+          currentWaveIdx: number;
+          spawningComplete: boolean;
+          activeStreams: unknown[];
+          seenEnemiesSet: Set<string>;
+          screen: string;
+          enemies: import('./pools').EnemyPool;
+          bossAbilities: import('./bossAbilities').BossAbilitySystem;
+        };
+        sim.seenEnemiesSet.add('boss_blacksite_sovereign');
+        sim.isPrepPhase = false;
+        sim.currentWaveIdx = 9;
+        sim.activeStreams = [];
+        sim.spawningComplete = true;
+
+        sim.spawnEnemyOnGraph('boss_blacksite_sovereign', 0, 1.0, 1.0);
+        const sovIdx = sim.enemies.activeList[0];
+        const sovUid = sim.enemies.generation[sovIdx];
+        assert.equal(sim.enemies.bossPhase[sovIdx], 1);
+
+        // Step 5 seconds: Sovereign walks into breach plaza, engages STATIC_ANCHOR, Bio-Shield, and spawns capped <= 12 buffed escorts
+        for (let i = 0; i < 300; i++) sim.stepSimulation(1 / 60);
+        assert.notEqual(sim.enemies.phaseFlags[sovIdx] & typesMod.BOSS_FLAG_STATIC_ANCHOR, 0);
+        assert.equal(sim.enemies.bossSpeedMult[sovIdx], 0);
+        assert.ok(sim.enemies.bioShieldHp[sovIdx] > 0);
+        // Step another 20s to ensure Sovereign minion cap never exceeds 12
+        for (let i = 0; i < 1200; i++) {
+          sim.stepSimulation(1 / 60);
+          assert.ok(sim.bossAbilities.countActiveBossMinions(sim.enemies, sovUid).owned <= 12);
+        }
+        sim.emitHud(true);
+        const hudSnap = latestBossHud as import('../config/types').ActiveBossHudInfo | null;
+        assert.equal(hudSnap?.phase, 1);
+        assert.equal(hudSnap?.totalPhases, 3);
+        assert.equal(hudSnap?.bossMusicTier, 'B3');
+
+        // Clear escorts so Sovereign is the sole enemy on the map before testing Phase transitions
+        for (let k = sim.enemies.activeCount - 1; k >= 0; k--) {
+          const eIdx = sim.enemies.activeList[k];
+          if (eIdx !== sovIdx) sim.enemies.release(eIdx);
+        }
+        assert.equal(sim.enemies.aliveCount, 1);
+
+        // Lethal hit in Phase 1 -> intercepted into 1.2s overload -> transitions to Phase 2 Mobile Assault at 85% HP!
+        sim.enemies.bioShieldHp[sovIdx] = 0;
+        sim.applyDamageToEnemy(sovIdx, 99999, 1.0, { isTrueDamage: true });
+        assert.equal(runSummary, null, 'Phase 1 lethal hit must NOT trigger Victory');
+        assert.equal(sim.screen, 'playing');
+        assert.notEqual(sim.enemies.phaseFlags[sovIdx] & typesMod.BOSS_FLAG_OVERLOAD_INVULN, 0);
+        for (let i = 0; i < 90; i++) sim.stepSimulation(1 / 60); // 1.5s > 1.2s overload
+        assert.equal(sim.enemies.bossPhase[sovIdx], 2);
+        assert.equal(sim.enemies.phaseFlags[sovIdx] & typesMod.BOSS_FLAG_STATIC_ANCHOR, 0);
+        assert.ok(sim.enemies.hp[sovIdx] >= ENEMY_BY_ID.boss_blacksite_sovereign.hp * 0.8);
+        assert.ok(sim.enemies.bossSpeedMult[sovIdx] > 1.1);
+
+        // Lethal hit in Phase 2 -> intercepted into 1.6s Phase 3 Final Fracture overload (ZERO premature Victory!)
+        sim.enemies.bioShieldHp[sovIdx] = 0;
+        sim.applyDamageToEnemy(sovIdx, 99999, 1.0, { isTrueDamage: true });
+        assert.equal(runSummary, null, 'Phase 2 lethal hit must NOT trigger premature Victory');
+        assert.equal(sim.screen, 'playing');
+        assert.equal(sim.enemies.bossPhase[sovIdx], 3);
+        assert.equal(sim.enemies.aliveCount, 1);
+
+        // Step through the 1.6s fracture overload -> spawns all 3 sub-bosses & releases parent on exact same tick
+        for (let i = 0; i < 110; i++) {
+          sim.stepSimulation(1 / 60);
+          assert.equal(runSummary, null, `Premature Victory fired during Phase 3 fracture tick ${i}`);
+          assert.equal(sim.screen, 'playing');
+        }
+
+        const activeSubBossIds: string[] = [];
+        for (let k = 0; k < sim.enemies.activeCount; k++) {
+          const eIdx = sim.enemies.activeList[k];
+          if (sim.enemies.koTimer[eIdx] <= 0) {
+            activeSubBossIds.push(ENEMY_BY_CODE[sim.enemies.type[eIdx]].id);
+          }
+        }
+        assert.deepEqual(
+          activeSubBossIds.sort(),
+          ['boss_sovereign_disruptor', 'boss_sovereign_herald', 'boss_sovereign_vanguard']
+        );
+        assert.equal(
+          latestSave.seenEnemies.includes('boss_sovereign_vanguard'),
+          true,
+          'Phase 3 fracture must silently decrypt Sovereign Phase 3 dossier without pausing'
+        );
+
+        // Kill sub-bosses one by one: Victory MUST NOT fire after 1st or 2nd kill, ONLY after all 3 die!
+        const killFirstLivingSubBoss = () => {
+          for (let k = 0; k < sim.enemies.activeCount; k++) {
+            const eIdx = sim.enemies.activeList[k];
+            if (sim.enemies.koTimer[eIdx] <= 0) {
+              sim.enemies.bioShieldHp[eIdx] = 0;
+              sim.applyDamageToEnemy(eIdx, 99999, 1.0, { isTrueDamage: true });
+              return;
+            }
+          }
+        };
+
+        killFirstLivingSubBoss();
+        for (let i = 0; i < 20; i++) sim.stepSimulation(1 / 60);
+        assert.equal(runSummary, null, 'Victory must not fire with 2 Sovereign sub-bosses still alive');
+
+        killFirstLivingSubBoss();
+        for (let i = 0; i < 20; i++) sim.stepSimulation(1 / 60);
+        assert.equal(runSummary, null, 'Victory must not fire with 1 Sovereign sub-boss still alive');
+
+        killFirstLivingSubBoss();
+        for (let i = 0; i < 30; i++) {
+          sim.stepSimulation(1 / 60);
+          if (runSummary) break;
+        }
+        assert.ok(runSummary, 'Expected Victory after all 3 Phase-3 Sovereign sub-bosses are eliminated');
+        assert.equal((runSummary as import('../config/types').RunOutcome).victory, true);
+        assert.equal(sim.screen, 'victory');
+      } finally {
+        engine.destroy();
+      }
+    }
+  });
+});
+
+test('v0.19.0-alpha Part 5: OST B1–B3 Boss Routing, UI Theme-Token Guardrails, Zero shadowBlur & Frozen 17-Turret Roster Check', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { execSync } = await import('node:child_process');
+  const ostMod = await import('../config/ostConfig');
+  const enemiesMod = await import('../config/enemies');
+  const towersMod = await import('../config/towers');
+  const barricadesMod = await import('../config/barricades');
+  const root = process.cwd();
+
+  // 1. Exact B1 / B2 / B3 OST routing across Bootcamp, S-01..S-10, all 3 Sovereign phases, and Endless Apex
+  assert.equal(
+    ostMod.selectBossTrack({ isTutorial: true, levelId: 'bootcamp_tutorial', bossArchetype: 'boss_test_rig_mk1' }),
+    'B1'
+  );
+  for (const [lvl, arch] of [
+    ['lvl_1', 'boss_ironclad_ram'],
+    ['lvl_2', 'boss_hive_truck'],
+    ['lvl_3', 'boss_signal_jammer'],
+  ] as const) {
+    assert.equal(ostMod.selectBossTrack({ levelId: lvl, bossArchetype: arch }), 'B1');
+  }
+  for (const [lvl, arch] of [
+    ['lvl_4', 'boss_plague_vat'],
+    ['lvl_5', 'boss_kraken_hull'],
+    ['lvl_6', 'boss_sapper_king'],
+    ['lvl_7', 'boss_blitz_train'],
+    ['lvl_8', 'boss_iron_wall'],
+    ['lvl_9', 'boss_split_hydra'],
+    ['lvl_9', 'boss_split_hydra_twin'],
+  ] as const) {
+    assert.equal(ostMod.selectBossTrack({ levelId: lvl, bossArchetype: arch }), 'B2');
+  }
+  for (const sovArch of [
+    'boss_blacksite_sovereign',
+    'boss_sovereign_vanguard',
+    'boss_sovereign_disruptor',
+    'boss_sovereign_herald',
+  ] as const) {
+    assert.equal(
+      ostMod.selectBossTrack({
+        levelId: 'lvl_10',
+        bossArchetype: sovArch,
+        bossMusicTier: enemiesMod.ENEMY_BY_ID[sovArch].bossMusicTier,
+      }),
+      'B3'
+    );
+  }
+  assert.equal(
+    ostMod.selectBossTrack({ mode: 'endless', wave: 20, totalWaves: 8, bossArchetype: 'boss_blacksite_sovereign' }),
+    'B3'
+  );
+
+  // 2. UI panels use --sf-* tokens only (zero hardcoded hex literals) & Canvas renderers have zero shadowBlur
+  for (const rel of ['src/components/BossHpBar.tsx', 'src/components/FieldManualModal.tsx']) {
+    const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.equal(/#[0-9a-fA-F]{3,8}/.test(src), false, `${rel} must use --sf-* theme tokens with zero hardcoded hex literals`);
+  }
+  for (const rel of ['src/engine/enemyRenderer.ts', 'src/engine/bossTelegraphs.ts']) {
+    const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.equal(src.includes('shadowBlur'), false, `${rel} must never use per-frame ctx.shadowBlur`);
+  }
+
+  // 3. Frozen 17-turret roster check (16 combat/support towers + 1 barricade blueprint with 4 branches; zero git diff)
+  assert.equal(towersMod.TOWER_DEFS.length, 17);
+  assert.equal(barricadesMod.BARRICADE_BRANCHES.length, 4);
+  const frozenDiff = execSync(
+    'git diff --name-only -- src/config/towers.ts src/config/towerPaths.ts src/config/barricades.ts src/engine/towerTracks.ts',
+    { cwd: root, encoding: 'utf8' }
+  ).trim();
+  assert.equal(frozenDiff, '', `Frozen turret files must have zero edits in v0.19.0-alpha, found: ${frozenDiff}`);
+});
 

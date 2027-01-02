@@ -372,6 +372,7 @@ export default function App() {
       isTutorial: Boolean(hud.isTutorial),
       levelId: hud.levelId,
       bossArchetype: hud.activeBoss?.archetype ?? null,
+      bossMusicTier: hud.activeBoss?.bossMusicTier,
       activeRoom: activeOstRoom,
       crateModalOpen: Boolean(activeCrateReveal),
       preLevelSetupOpen: Boolean(pendingPreLevelSetup),

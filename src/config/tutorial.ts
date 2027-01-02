@@ -170,13 +170,14 @@ export const BOOTCAMP_LEVEL_DEF: LevelDef = {
     },
     {
       waveNumber: 5,
-      label: 'Round 5 · Final Swarm',
+      label: 'Round 5 · Test-Rig MK-I',
       earlyBonus: 35,
       waveClearBonus: 100,
       groups: [
-        { enemyType: 'shambler', count: 40, spawnInterval: 0.15, delay: 0 },
-        { enemyType: 'sprinter', count: 18, spawnInterval: 0.19, delay: 0.8 },
-        { enemyType: 'riot_shielder', count: 5, spawnInterval: 0.45, delay: 1.5 },
+        { enemyType: 'shambler', count: 30, spawnInterval: 0.15, delay: 0 },
+        { enemyType: 'sprinter', count: 14, spawnInterval: 0.19, delay: 0.8 },
+        { enemyType: 'riot_shielder', count: 3, spawnInterval: 0.45, delay: 1.5 },
+        { enemyType: 'boss_test_rig_mk1', count: 1, spawnInterval: 1.0, delay: 2.2 },
       ],
     },
   ],

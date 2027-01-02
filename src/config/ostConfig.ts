@@ -282,7 +282,7 @@ export const OST_MUSIC_TRACKS: Readonly<Record<OstMusicTrackId, OstMusicTrackDef
   B1: {
     id: 'B1',
     src: '/audio/B1.mp3',
-    label: 'Boss I — Bootcamp & Heavy Bruiser Mini-Boss',
+    label: 'Boss I — Bootcamp & Early Sector Boss (Sectors 1–3)',
     poolId: 'boss_b1',
     loop: true,
     isStinger: false,
@@ -292,7 +292,7 @@ export const OST_MUSIC_TRACKS: Readonly<Record<OstMusicTrackId, OstMusicTrackDef
   B2: {
     id: 'B2',
     src: '/audio/B2.mp3',
-    label: 'Boss II — Standard Sector Boss',
+    label: 'Boss II — Mid & Late Sector Boss (Sectors 4–9)',
     poolId: 'boss_b2',
     loop: true,
     isStinger: false,
@@ -302,7 +302,7 @@ export const OST_MUSIC_TRACKS: Readonly<Record<OstMusicTrackId, OstMusicTrackDef
   B3: {
     id: 'B3',
     src: '/audio/B3.mp3',
-    label: 'Boss III — Sector 10 & Endless Apex Boss',
+    label: 'Boss III — Sector 10 Sovereign & Endless Apex Boss',
     poolId: 'boss_b3',
     loop: true,
     isStinger: false,
@@ -517,11 +517,35 @@ export interface BossMusicMetadata {
   bossMusicTier?: OstBossTrackId;
 }
 
+const B1_BOSS_ARCHETYPES: ReadonlySet<string> = new Set([
+  'boss_test_rig_mk1',
+  'boss_ironclad_ram',
+  'boss_hive_truck',
+  'boss_signal_jammer',
+]);
+
+const B2_BOSS_ARCHETYPES: ReadonlySet<string> = new Set([
+  'boss_plague_vat',
+  'boss_kraken_hull',
+  'boss_sapper_king',
+  'boss_blitz_train',
+  'boss_iron_wall',
+  'boss_split_hydra',
+  'boss_split_hydra_twin',
+]);
+
+const B3_BOSS_ARCHETYPES: ReadonlySet<string> = new Set([
+  'boss_blacksite_sovereign',
+  'boss_sovereign_vanguard',
+  'boss_sovereign_disruptor',
+  'boss_sovereign_herald',
+]);
+
 /**
- * Clean, future-proof Boss Theme selector (`v0.19.0-alpha` ready):
- * - `B1`: Bootcamp / Heavy Bruiser Mid-Sector Mini-Boss
- * - `B2`: Standard Sector Bosses (Sectors 1–9)
- * - `B3`: Sector 10 / Endless Apex Bosses (Wave 10+)
+ * Boss Theme selector (`v0.19.0-alpha` 11-Boss Campaign Roster):
+ * - `B1`: Bootcamp (`boss_test_rig_mk1`), Mid-Sector Mini-Bosses, and Sectors 1–3 (`lvl_1`..`lvl_3`)
+ * - `B2`: Mid/Late Sector Bosses — Sectors 4–9 (`lvl_4`..`lvl_9`)
+ * - `B3`: Sector 10 (`lvl_10`) across all 3 Sovereign phases & Endless Apex (Wave 10+)
  */
 export function selectBossTrack(bossMeta: BossMusicMetadata): OstBossTrackId {
   if (
@@ -537,12 +561,16 @@ export function selectBossTrack(bossMeta: BossMusicMetadata): OstBossTrackId {
       ? Number(bossMeta.levelId.slice(4))
       : undefined;
 
+  const effSector = parsedLevelNum ?? bossMeta.sectorIndex;
   const arch = (bossMeta.bossArchetype ?? '').toLowerCase();
+
   if (
     bossMeta.isTutorial ||
+    bossMeta.levelId === 'bootcamp_tutorial' ||
     bossMeta.levelId === 'tutorial_bootcamp' ||
-    (bossMeta.sectorIndex === 0 && parsedLevelNum === undefined) ||
+    effSector === 0 ||
     bossMeta.isMiniBoss ||
+    arch === 'boss_test_rig_mk1' ||
     arch.includes('bootcamp') ||
     arch.includes('miniboss') ||
     arch.includes('mini_boss')
@@ -550,18 +578,29 @@ export function selectBossTrack(bossMeta: BossMusicMetadata): OstBossTrackId {
     return 'B1';
   }
 
-  const effSector = parsedLevelNum ?? bossMeta.sectorIndex;
-
   if (
     (effSector !== undefined && effSector >= 10) ||
     bossMeta.levelId === 'lvl_10' ||
+    B3_BOSS_ARCHETYPES.has(arch) ||
     (bossMeta.mode === 'endless' &&
       (bossMeta.wave ?? 0) >= Math.max(10, bossMeta.totalWaves ?? 10)) ||
+    arch.includes('sovereign') ||
     arch.includes('apex') ||
     arch.includes('overlord') ||
     arch.includes('leviathan')
   ) {
     return 'B3';
+  }
+
+  if (B2_BOSS_ARCHETYPES.has(arch)) {
+    return 'B2';
+  }
+  if (B1_BOSS_ARCHETYPES.has(arch)) {
+    return 'B1';
+  }
+
+  if (effSector !== undefined && effSector >= 1 && effSector <= 3) {
+    return 'B1';
   }
 
   return 'B2';

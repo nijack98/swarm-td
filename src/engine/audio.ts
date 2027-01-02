@@ -316,6 +316,7 @@ export class TacticalAudio {
   private hasEnteredRunSinceBoot = false;
   private suspendedCombatBookmark: SuspendedCombatBookmark | null = null;
   private virtualTrackPositionsSec = new Map<OstMusicTrackId, number>();
+  private pendingBossWarningTier: OstBossTrackId | null = null;
 
   private activeStingers: ActiveStingerVoice[] = [];
   private stingerSeq = 0;
@@ -1069,7 +1070,17 @@ export class TacticalAudio {
    * - Preserves the active combat/boss track's exact `currentTime` when entering `R3` (Pause / Build Phase) and resumes seamlessly from that timestamp on unpause!
    */
   syncOstState(state: OstRoutingState): OstMusicTrackId | null {
-    const nextPool = resolveOstProgram(state);
+    if (!state.hasBossWarning) {
+      this.pendingBossWarningTier = null;
+    }
+    const effectiveState: OstRoutingState =
+      !state.bossMusicTier &&
+      !state.hasActiveBoss &&
+      state.hasBossWarning &&
+      this.pendingBossWarningTier
+        ? { ...state, bossMusicTier: this.pendingBossWarningTier }
+        : state;
+    const nextPool = resolveOstProgram(effectiveState);
     return this.setOstProgram(nextPool);
   }
 
@@ -1133,6 +1144,9 @@ export class TacticalAudio {
         this.suspendedCombatBookmark = null;
       } else if (nextPool === 'menu' || nextPool === 'aftermath') {
         this.suspendedCombatBookmark = null;
+      }
+      if (nextPool === 'menu' || nextPool === 'aftermath') {
+        this.pendingBossWarningTier = null;
       }
     }
 
@@ -2301,6 +2315,7 @@ export class TacticalAudio {
     });
     if (bossMeta || isCombatOrBossPool(this.currentProgramPool)) {
       const bossTrack = selectBossTrack(bossMeta ?? {});
+      this.pendingBossWarningTier = bossMeta ? bossTrack : null;
       const bossPool: OstProgramPoolId =
         bossTrack === 'B1' ? 'boss_b1' : bossTrack === 'B3' ? 'boss_b3' : 'boss_b2';
       this.setOstProgram(bossPool);

@@ -22,6 +22,13 @@ import {
   resolveLiveCanvasThemePalette,
 } from '../config/themes';
 import {
+  BOSS_FLAG_ARMOR_SURGE,
+  BOSS_FLAG_OVERHEAT_VULN,
+  BOSS_FLAG_OVERLOAD_INVULN,
+  BOSS_FLAG_PHASE_2,
+  BOSS_FLAG_SPRINT_ACTIVE,
+  BOSS_FLAG_STATIC_ANCHOR,
+  BOSS_FLAG_TELEGRAPHING,
   ColourSetId,
   EffectPackId,
   EnemyArchetype,
@@ -42,7 +49,7 @@ import {
 } from './towerRenderer';
 
 // =============================================================================
-// COLOUR & GEOMETRY UTILITIES (ZERO EXTERNAL ASSETS, ZERO ctx.shadowBlur)
+// COLOUR & GEOMETRY UTILITIES (ZERO EXTERNAL ASSETS, ZERO BLUR FILTERS)
 // =============================================================================
 
 function parseHexRgb(hex: string): [number, number, number] | null {
@@ -180,18 +187,30 @@ export function getEnemyLocomotionKind(
   switch (enemyId) {
     case 'sprinter':
     case 'brood_mite':
+    case 'boss_blitz_train':
+    case 'boss_split_hydra_twin':
+    case 'boss_sovereign_vanguard':
       return 'sprint';
     case 'armored_brute':
     case 'reactive_breacher':
-    case 'boss_juggernaut':
+    case 'boss_test_rig_mk1':
+    case 'boss_ironclad_ram':
+    case 'boss_hive_truck':
+    case 'boss_signal_jammer':
+    case 'boss_plague_vat':
+    case 'boss_sapper_king':
+    case 'boss_iron_wall':
+    case 'boss_split_hydra':
+    case 'boss_blacksite_sovereign':
+    case 'boss_sovereign_herald':
       return 'heavy';
     case 'signal_jammer':
     case 'siphon_leech':
+    case 'boss_kraken_hull':
+    case 'boss_sovereign_disruptor':
       return 'hover';
     case 'tunnel_burrower':
       return 'burrow';
-    case 'boss_siege_walker':
-      return 'walker';
     default:
       return 'stride';
   }
@@ -280,15 +299,15 @@ export function resolveEnemyThemeReadability(
   packPalette: EnemySpritePackDef,
   primaryFill: string
 ): EnemyThemeReadabilityTokens {
-  const outlineBase = canvasTheme.terrain?.actorOutline || '#1a222e';
+  const outlineBase = canvasTheme.terrain?.actorOutline || '#141923';
   if (themeIsLight) {
     // Light themes (Daylight, Solar Paper, Sandstorm Tan):
-    // Use dark armored contour token (OKLCH L ~ 0.19-0.22) so silhouettes pop cleanly on bright earth/foam.
+    // Dual-contrast dark slate armored contour (#141923) so silhouettes pop cleanly on sunlit earth/foam.
     return {
       outerContourStroke: packPalette.outlineStroke ?? outlineBase,
-      outerContourWidth: 1.35,
+      outerContourWidth: 1.4,
       darkModeRimLight: null,
-      bossOuterFrame: mixHex(primaryFill, '#0f172a', 0.8),
+      bossOuterFrame: mixHex(primaryFill, '#141923', 0.86),
       bossCommandTrim: canvasTheme.accent || '#d97706',
       barTrackFill: 'rgba(15, 23, 42, 0.90)',
       barBorderStroke: outlineBase,
@@ -302,12 +321,12 @@ export function resolveEnemyThemeReadability(
   }
 
   // Dark themes (Tactical Dark, Night Ops, Amber CRT, Arctic Slate, etc.):
-  // Pair dark armored contour with crisp top-left specular rim-light so units pop over tarmac & fire.
+  // Pair dark armored contour (#141923) with crisp NW specular rim-light so units pop over tarmac & fire.
   return {
-    outerContourStroke: packPalette.outlineStroke ?? outlineBase,
-    outerContourWidth: 1.3,
-    darkModeRimLight: 'rgba(241, 245, 249, 0.48)',
-    bossOuterFrame: 'rgba(2, 6, 23, 0.92)',
+    outerContourStroke: packPalette.outlineStroke ?? '#141923',
+    outerContourWidth: 1.35,
+    darkModeRimLight: 'rgba(241, 245, 249, 0.50)',
+    bossOuterFrame: '#141923',
     bossCommandTrim: packPalette.bossCoreColor || '#fbbf24',
     barTrackFill: 'rgba(10, 15, 24, 0.92)',
     barBorderStroke: 'rgba(226, 232, 240, 0.36)',
@@ -348,7 +367,7 @@ function getCachedEnemyDerivedStyle(
   }
 
   const def = ENEMY_BY_CODE[code] ?? ENEMY_BY_CODE[0];
-  const primary = packPalette.colorsByCode[code] ?? def.color ?? '#ef4444';
+  const primary = packPalette.colorsByCode[code] ?? def?.color ?? '#ef4444';
   const entry: CachedEnemyDerivedStyle = {
     primary,
     darkLimb: shadeHex(primary, -0.38),
@@ -367,14 +386,20 @@ function getCachedEnemyDerivedStyle(
 }
 
 // Reusable zero-GC static & scratch arrays for hot per-frame enemy draw loops
-const WALKER_LEG_ANGLES: readonly number[] = [0.72, 2.38, -0.72, -2.38];
 const CARRIER_SAC_RATIOS: readonly (readonly [number, number, number, number])[] = [
   [0.28, 0, 0.28, 0],
   [-0.28, -0.34, 0.25, 2.1],
   [-0.28, 0.34, 0.25, 4.2],
 ];
+const SOVEREIGN_OUTRIGGER_ANGLES: readonly number[] = [
+  Math.PI * 0.25,
+  Math.PI * 0.75,
+  -Math.PI * 0.75,
+  -Math.PI * 0.25,
+];
 const EMPTY_LINE_DASH: number[] = [];
 const SHIELD_DAMAGE_DASH: number[] = [4.5, 2.2];
+const OVERHEAT_VULN_DASH: number[] = [5, 3];
 const SCRATCH_ARMOR_DASH: number[] = [4, 2.5];
 
 // =============================================================================
@@ -465,7 +490,11 @@ function getOrBakeEnemyStamp(
     if (oldest !== undefined) enemyStampCache.delete(oldest);
   }
 
-  const margin = params.isBoss ? 10 : params.radius >= 8 ? 6.5 : 4.8;
+  const margin = params.isBoss
+    ? Math.max(10, params.radius * 0.46)
+    : params.radius >= 8
+      ? 6.5
+      : 4.8;
   const halfWorldSpan = params.radius + margin;
   const pixelScale = Math.max(1.5, params.dprBucket * 1.75);
   const pxDim = Math.max(24, Math.ceil(halfWorldSpan * 2 * pixelScale));
@@ -492,7 +521,7 @@ function getOrBakeEnemyStamp(
 }
 
 // =============================================================================
-// PROCEDURAL 2.5D ENEMY & BOSS RIG BUILDERS (ALL 15 LIVE ARCHETYPES)
+// PROCEDURAL 2.5D ENEMY & BOSS RIG BUILDERS (ALL 27 LIVE ARCHETYPES)
 // =============================================================================
 
 function buildProceduralShadowStamp(
@@ -511,16 +540,19 @@ function buildProceduralShadowStamp(
 ): void {
   const r = state.radius;
   const isHover =
-    state.enemyId === 'signal_jammer' || state.enemyId === 'siphon_leech';
+    state.enemyId === 'signal_jammer' ||
+    state.enemyId === 'siphon_leech' ||
+    state.enemyId === 'boss_kraken_hull' ||
+    state.enemyId === 'boss_sovereign_disruptor';
   const isHeavy =
     state.isBoss ||
     state.enemyId === 'armored_brute' ||
     state.enemyId === 'reactive_breacher' ||
     state.enemyId === 'brood_carrier';
 
-  // Scale directional top-left -> bottom-right shadow offset by unit stature
+  // Scale directional NW -> SE shadow offset by unit stature
   const statureScale = state.isBoss
-    ? 1.32
+    ? 1.34
     : isHover
       ? 1.25
       : isHeavy
@@ -535,19 +567,19 @@ function buildProceduralShadowStamp(
     : isHeavy
       ? r * 1.1
       : isHover
-        ? r * 0.92
+        ? r * 0.96
         : r * 0.98;
 
-  // Outer soft ambient penumbra (zero shadowBlur: 2 concentric alpha layers)
+  // Outer soft ambient penumbra (zero blur filters: 2 concentric alpha layers)
   ctx.save();
   ctx.fillStyle = state.canvasTheme.contactShadow;
   ctx.globalAlpha = state.themeIsLight
     ? isHover
-      ? 0.34
-      : 0.48
+      ? 0.36
+      : 0.5
     : isHover
-      ? 0.45
-      : 0.65;
+      ? 0.46
+      : 0.66;
   ctx.beginPath();
   ctx.arc(dx * 1.05, dy * 1.05, shadowR * 1.12, 0, Math.PI * 2);
   ctx.fill();
@@ -555,10 +587,10 @@ function buildProceduralShadowStamp(
   // Inner grounded core contact shadow
   ctx.globalAlpha = state.themeIsLight
     ? isHover
-      ? 0.42
-      : 0.68
+      ? 0.44
+      : 0.7
     : isHover
-      ? 0.56
+      ? 0.58
       : 0.88;
   ctx.beginPath();
   ctx.arc(dx * 0.62, dy * 0.62, shadowR * 0.88, 0, Math.PI * 2);
@@ -568,8 +600,9 @@ function buildProceduralShadowStamp(
   if (state.isBoss) {
     const bossColor =
       state.packPalette.colorsById[state.enemyId] ??
-      ENEMY_BY_ID[state.enemyId].color;
-    ctx.globalAlpha = state.themeIsLight ? 0.22 : 0.28;
+      ENEMY_BY_ID[state.enemyId]?.color ??
+      '#ef4444';
+    ctx.globalAlpha = state.themeIsLight ? 0.24 : 0.3;
     ctx.strokeStyle = bossColor;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
@@ -935,104 +968,706 @@ function buildProceduralChassisStamp(
     ctx.closePath();
     ctx.fillStyle = brightBevel;
     ctx.fill();
-  } else if (id === 'boss_juggernaut') {
-    // Level 1 Boss: Multi-plated octagonal Siege Dreadnought hull + dorsal louvers
-    traceRegularPolygon(ctx, 0, 0, r * 1.05, 8, Math.PI / 8);
-    ctx.fillStyle = read.bossOuterFrame;
-    ctx.fill();
+  } else if (id === 'boss_test_rig_mk1') {
+    // Bootcamp Boss: Boxy yellow-amber proving-ground test tank with hazard-striped glacis & bolt-on test coupons
+    // Heavy caterpillar track sponsons
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(-r * 1.0, -r * 0.96, r * 1.98, r * 0.28);
+    ctx.fillRect(-r * 1.0, r * 0.68, r * 1.98, r * 0.28);
+    ctx.fillStyle = metalDark;
+    ctx.fillRect(-r * 0.94, -r * 0.91, r * 1.86, r * 0.18);
+    ctx.fillRect(-r * 0.94, r * 0.73, r * 1.86, r * 0.18);
 
-    traceRegularPolygon(ctx, 0, 0, r * 0.97, 8, Math.PI / 8);
+    // Boxy armored hull with dual-contrast dark slate contour
+    ctx.beginPath();
+    ctx.moveTo(r * 0.98, -r * 0.58);
+    ctx.lineTo(r * 0.98, r * 0.58);
+    ctx.lineTo(r * 0.62, r * 0.74);
+    ctx.lineTo(-r * 0.92, r * 0.74);
+    ctx.lineTo(-r * 0.92, -r * 0.74);
+    ctx.lineTo(r * 0.62, -r * 0.74);
+    ctx.closePath();
     ctx.fillStyle = darkHull;
     ctx.fill();
-    ctx.strokeStyle = read.bossCommandTrim;
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 2.4;
     ctx.stroke();
 
-    // Raised beveled dreadnought upper carapace
-    traceRegularPolygon(ctx, -r * 0.05, -r * 0.06, r * 0.78, 8, Math.PI / 8);
+    // Raised NW-lit upper proving-ground deck
     ctx.fillStyle = primary;
-    ctx.fill();
+    ctx.fillRect(-r * 0.8, -r * 0.62, r * 1.54, r * 1.2);
+    ctx.strokeStyle = brightBevel;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.8, r * 0.56);
+    ctx.lineTo(-r * 0.8, -r * 0.62);
+    ctx.lineTo(r * 0.74, -r * 0.62);
+    ctx.stroke();
 
-    // Rear dorsal exhaust louvers
-    ctx.fillStyle = metalDark;
-    for (let i = -1; i <= 1; i += 2) {
-      ctx.fillRect(-r * 0.72, i * r * 0.34 - r * 0.12, r * 0.36, r * 0.24);
+    // Hazard-striped front glacis plate
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(r * 0.44, -r * 0.54, r * 0.44, r * 1.08);
+    ctx.strokeStyle = brightBevel;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    for (let s = -2; s <= 2; s++) {
+      const sy = s * r * 0.21;
+      ctx.moveTo(r * 0.48, sy - r * 0.1);
+      ctx.lineTo(r * 0.84, sy + r * 0.08);
+    }
+    ctx.stroke();
+
+    // 4 bolt-on armor test panels along flanks
+    ctx.fillStyle = metalPlate;
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 1.1;
+    for (let side = -1; side <= 1; side += 2) {
+      const py = side < 0 ? -r * 0.78 : r * 0.56;
+      ctx.fillRect(-r * 0.68, py, r * 0.44, r * 0.22);
+      ctx.strokeRect(-r * 0.68, py, r * 0.44, r * 0.22);
+      ctx.fillRect(-r * 0.1, py, r * 0.44, r * 0.22);
+      ctx.strokeRect(-r * 0.1, py, r * 0.44, r * 0.22);
     }
 
-    // Inner reactor containment collar
+    // Central telemetry beacon ring socket
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.44, 0, Math.PI * 2);
+    ctx.arc(-r * 0.12, 0, r * 0.38, 0, Math.PI * 2);
     ctx.fillStyle = metalDark;
     ctx.fill();
     ctx.strokeStyle = state.packPalette.armorRimColor;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.6;
     ctx.stroke();
-  } else if (id === 'boss_breach_commander') {
-    // Level 2 Boss: Swept Assault Officer command mech with flared vanguard wings
+  } else if (id === 'boss_ironclad_ram') {
+    // S-01 Boss: Heavy forward-swept V-wedge siege battering plough + twin hydraulic cylinders + rear exhaust stacks
+    // Twin rear exhaust stacks
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(-r * 1.18, -r * 0.66, r * 0.32, r * 0.32);
+    ctx.fillRect(-r * 1.18, r * 0.34, r * 0.32, r * 0.32);
+    ctx.fillStyle = metalPlate;
+    ctx.fillRect(-r * 1.1, -r * 0.6, r * 0.2, r * 0.2);
+    ctx.fillRect(-r * 1.1, r * 0.4, r * 0.2, r * 0.2);
+
+    // Armored rear siege engine block
     ctx.beginPath();
-    ctx.moveTo(r * 1.16, 0);
-    ctx.lineTo(r * 0.36, -r * 0.44);
+    ctx.moveTo(r * 0.34, -r * 0.78);
+    ctx.lineTo(-r * 0.94, -r * 0.86);
+    ctx.lineTo(-r * 1.04, 0);
+    ctx.lineTo(-r * 0.94, r * 0.86);
+    ctx.lineTo(r * 0.34, r * 0.78);
+    ctx.closePath();
+    ctx.fillStyle = darkHull;
+    ctx.fill();
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Beveled NW-lit burnt-orange engine carapace
+    ctx.beginPath();
+    ctx.moveTo(r * 0.24, -r * 0.62);
+    ctx.lineTo(-r * 0.82, -r * 0.68);
+    ctx.lineTo(-r * 0.82, r * 0.64);
+    ctx.lineTo(r * 0.24, r * 0.58);
+    ctx.closePath();
+    ctx.fillStyle = primary;
+    ctx.fill();
+    ctx.strokeStyle = brightBevel;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Exposed twin hydraulic piston housings feeding the battering plough
+    ctx.fillStyle = metalPlate;
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(r * 0.08, -r * 0.54, r * 0.52, r * 0.24);
+    ctx.strokeRect(r * 0.08, -r * 0.54, r * 0.52, r * 0.24);
+    ctx.fillRect(r * 0.08, r * 0.3, r * 0.52, r * 0.24);
+    ctx.strokeRect(r * 0.08, r * 0.3, r * 0.52, r * 0.24);
+
+    // Massive forward-swept V-wedge siege battering plough
+    ctx.beginPath();
+    ctx.moveTo(r * 1.34, 0);
     ctx.lineTo(r * 0.22, -r * 1.08);
-    ctx.lineTo(-r * 0.56, -r * 0.88);
-    ctx.lineTo(-r * 1.02, -r * 0.46);
-    ctx.lineTo(-r * 0.76, 0);
-    ctx.lineTo(-r * 1.02, r * 0.46);
-    ctx.lineTo(-r * 0.56, r * 0.88);
+    ctx.lineTo(r * 0.04, -r * 0.82);
+    ctx.lineTo(r * 0.54, 0);
+    ctx.lineTo(r * 0.04, r * 0.82);
     ctx.lineTo(r * 0.22, r * 1.08);
-    ctx.lineTo(r * 0.36, r * 0.44);
     ctx.closePath();
-    ctx.fillStyle = darkHull;
+    ctx.fillStyle = metalPlate;
     ctx.fill();
-    ctx.strokeStyle = read.bossOuterFrame;
+    ctx.strokeStyle = '#141923';
     ctx.lineWidth = 2.4;
     ctx.stroke();
 
-    // Inner beveled command breastplate
+    // Bright NW chisel bevel along upper plough blade
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(r * 0.92, 0);
-    ctx.lineTo(r * 0.12, -r * 0.78);
-    ctx.lineTo(-r * 0.68, -r * 0.52);
-    ctx.lineTo(-r * 0.48, 0);
-    ctx.lineTo(-r * 0.68, r * 0.52);
-    ctx.lineTo(r * 0.12, r * 0.78);
+    ctx.moveTo(r * 0.24, -r * 1.0);
+    ctx.lineTo(r * 1.28, -r * 0.02);
+    ctx.stroke();
+  } else if (id === 'boss_hive_truck') {
+    // S-02 Boss: Elongated 6-wheel armored APC transport with twin rear split-bay troop hatches
+    // 6 heavy armored wheels (3 per flank)
+    ctx.fillStyle = '#141923';
+    for (let i = -1; i <= 1; i++) {
+      const wx = i * r * 0.68;
+      ctx.fillRect(wx - r * 0.22, -r * 0.98, r * 0.44, r * 0.24);
+      ctx.fillRect(wx - r * 0.22, r * 0.74, r * 0.44, r * 0.24);
+    }
+
+    // Elongated armored APC hull
+    ctx.beginPath();
+    ctx.moveTo(r * 1.22, -r * 0.44);
+    ctx.lineTo(r * 1.22, r * 0.44);
+    ctx.lineTo(r * 0.76, r * 0.76);
+    ctx.lineTo(-r * 1.14, r * 0.76);
+    ctx.lineTo(-r * 1.14, -r * 0.76);
+    ctx.lineTo(r * 0.76, -r * 0.76);
     ctx.closePath();
-    ctx.fillStyle = primary;
+    ctx.fillStyle = darkHull;
     ctx.fill();
-    ctx.strokeStyle = read.bossCommandTrim;
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 2.4;
     ctx.stroke();
 
-    // Dorsal rally beacon housing
+    // Upper crimson armored roof & forward cab hood
+    ctx.fillStyle = primary;
+    ctx.fillRect(-r * 1.02, -r * 0.64, r * 1.86, r * 1.24);
+    ctx.strokeStyle = brightBevel;
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.arc(-r * 0.04, 0, r * 0.38, 0, Math.PI * 2);
+    ctx.moveTo(-r * 1.02, r * 0.56);
+    ctx.lineTo(-r * 1.02, -r * 0.64);
+    ctx.lineTo(r * 0.84, -r * 0.64);
+    ctx.stroke();
+
+    // Armored cab ballistic slit windshield
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(r * 0.68, -r * 0.48, r * 0.26, r * 0.96);
+    ctx.fillStyle = state.packPalette.visorAccent ?? '#fda4af';
+    ctx.fillRect(r * 0.74, -r * 0.38, r * 0.1, r * 0.76);
+
+    // Twin rear split-bay troop compartment doors
     ctx.fillStyle = metalDark;
-    ctx.fill();
-  } else if (id === 'boss_siege_walker') {
-    // Level 3 Boss: Towering hexagonal CBRN Exo-Walker hull (4 walker legs drawn dynamically)
-    traceRegularPolygon(ctx, 0, 0, r * 1.02, 6, 0);
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(-r * 0.98, -r * 0.54, r * 1.04, r * 0.5);
+    ctx.strokeRect(-r * 0.98, -r * 0.54, r * 1.04, r * 0.5);
+    ctx.fillRect(-r * 0.98, r * 0.04, r * 1.04, r * 0.5);
+    ctx.strokeRect(-r * 0.98, r * 0.04, r * 1.04, r * 0.5);
+  } else if (id === 'boss_signal_jammer') {
+    // S-03 Boss: Wide 8-wheel mobile EW command truck with dorsal ECM dish ring
+    // 8 heavy 8x8 wheels (4 per flank)
+    ctx.fillStyle = '#141923';
+    for (let i = 0; i < 4; i++) {
+      const wx = (-0.81 + i * 0.54) * r;
+      ctx.fillRect(wx - r * 0.19, -r * 1.02, r * 0.38, r * 0.24);
+      ctx.fillRect(wx - r * 0.19, r * 0.78, r * 0.38, r * 0.24);
+    }
+
+    // Wide EW Faraday-shielded carrier chassis
+    ctx.beginPath();
+    ctx.moveTo(r * 1.16, -r * 0.56);
+    ctx.lineTo(r * 1.16, r * 0.56);
+    ctx.lineTo(r * 0.82, r * 0.82);
+    ctx.lineTo(-r * 1.1, r * 0.82);
+    ctx.lineTo(-r * 1.1, -r * 0.82);
+    ctx.lineTo(r * 0.82, -r * 0.82);
+    ctx.closePath();
     ctx.fillStyle = darkHull;
     ctx.fill();
-    ctx.strokeStyle = read.bossOuterFrame;
+    ctx.strokeStyle = '#141923';
     ctx.lineWidth = 2.4;
     ctx.stroke();
 
-    traceRegularPolygon(ctx, -r * 0.05, -r * 0.05, r * 0.82, 6, 0);
+    // Beveled violet EW command deck + cab
+    ctx.fillStyle = primary;
+    ctx.fillRect(-r * 0.98, -r * 0.7, r * 1.9, r * 1.36);
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(r * 0.74, -r * 0.5, r * 0.22, r * 1.0);
+
+    // Recessed dorsal cruciform radar/ECM turret well
+    ctx.beginPath();
+    ctx.arc(-r * 0.12, 0, r * 0.58, 0, Math.PI * 2);
+    ctx.fillStyle = '#141923';
+    ctx.fill();
+    ctx.strokeStyle = brightBevel;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  } else if (id === 'boss_plague_vat') {
+    // S-04 Boss: Heavy twin-cylinder pressurized bio-chemical tanker with lime sight-glasses & rear spray manifold
+    // Rear 3-nozzle spray manifold bar
+    ctx.fillStyle = metalDark;
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(-r * 1.2, -r * 0.74, r * 0.22, r * 1.48);
+    ctx.strokeRect(-r * 1.2, -r * 0.74, r * 0.22, r * 1.48);
+    for (let n = -1; n <= 1; n++) {
+      ctx.fillStyle = '#141923';
+      ctx.fillRect(-r * 1.3, n * r * 0.52 - r * 0.1, r * 0.14, r * 0.2);
+    }
+
+    // Tanker bed frame + armored tractor cab nose
+    ctx.beginPath();
+    ctx.moveTo(r * 1.2, -r * 0.46);
+    ctx.lineTo(r * 1.2, r * 0.46);
+    ctx.lineTo(r * 0.76, r * 0.88);
+    ctx.lineTo(-r * 0.98, r * 0.88);
+    ctx.lineTo(-r * 0.98, -r * 0.88);
+    ctx.lineTo(r * 0.76, -r * 0.88);
+    ctx.closePath();
+    ctx.fillStyle = '#141923';
+    ctx.fill();
+
+    // Forward CBRN armored tractor cab
+    ctx.fillStyle = metalPlate;
+    ctx.fillRect(r * 0.68, -r * 0.56, r * 0.44, r * 1.12);
+    ctx.fillStyle = state.packPalette.hazmatCoreFill;
+    ctx.fillRect(r * 0.86, -r * 0.38, r * 0.18, r * 0.76);
+
+    // Twin parallel pressurized bio-chemical tanker cylinders
+    for (let side = -1; side <= 1; side += 2) {
+      const cy = side * r * 0.42;
+      ctx.fillStyle = side < 0 ? primary : midHull;
+      ctx.fillRect(-r * 0.84, cy - r * 0.34, r * 1.42, r * 0.68);
+      ctx.beginPath();
+      ctx.arc(-r * 0.84, cy, r * 0.34, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.arc(r * 0.58, cy, r * 0.34, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.fill();
+
+      // Sight-glass channel housing
+      ctx.fillStyle = '#141923';
+      ctx.fillRect(-r * 0.74, cy - r * 0.11, r * 1.22, r * 0.22);
+      ctx.fillStyle = '#ecfccb';
+      ctx.fillRect(-r * 0.7, cy - r * 0.06, r * 1.14, r * 0.12);
+    }
+
+    // 3 dark-steel hazard containment hoops strapping across both cylinders
+    ctx.fillStyle = metalDark;
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 1.1;
+    for (let h = -1; h <= 1; h++) {
+      const hx = (-0.14 + h * 0.46) * r;
+      ctx.fillRect(hx - r * 0.07, -r * 0.82, r * 0.14, r * 1.64);
+      ctx.strokeRect(hx - r * 0.07, -r * 0.82, r * 0.14, r * 1.64);
+    }
+  } else if (id === 'boss_kraken_hull') {
+    // S-05 Boss: Broad amphibious hover-skirted dreadnought with curved hydro-prow & twin stern fan ducts
+    // Inflated dark segmented hover-skirt apron + curved hydro-prow
+    ctx.beginPath();
+    ctx.moveTo(r * 1.26, 0);
+    ctx.quadraticCurveTo(r * 0.96, -r * 1.06, -r * 0.3, -r * 1.08);
+    ctx.lineTo(-r * 1.08, -r * 0.92);
+    ctx.lineTo(-r * 1.08, r * 0.92);
+    ctx.lineTo(-r * 0.3, r * 1.08);
+    ctx.quadraticCurveTo(r * 0.96, r * 1.06, r * 1.26, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#141923';
+    ctx.fill();
+    ctx.strokeStyle = metalPlate;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Inner beveled cyan naval dreadnought hull deck
+    ctx.beginPath();
+    ctx.moveTo(r * 1.04, 0);
+    ctx.quadraticCurveTo(r * 0.78, -r * 0.84, -r * 0.28, -r * 0.86);
+    ctx.lineTo(-r * 0.9, -r * 0.74);
+    ctx.lineTo(-r * 0.9, r * 0.74);
+    ctx.lineTo(-r * 0.28, r * 0.86);
+    ctx.quadraticCurveTo(r * 0.78, r * 0.84, r * 1.04, 0);
+    ctx.closePath();
     ctx.fillStyle = primary;
     ctx.fill();
+    ctx.strokeStyle = brightBevel;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Bow V-breakwater coaming
+    ctx.strokeStyle = '#f0f9ff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.34, -r * 0.56);
+    ctx.lineTo(r * 0.88, 0);
+    ctx.lineTo(r * 0.34, r * 0.56);
+    ctx.stroke();
+
+    // Twin ducted stern fan cowlings
+    for (let side = -1; side <= 1; side += 2) {
+      ctx.beginPath();
+      ctx.arc(-r * 0.82, side * r * 0.48, r * 0.3, 0, Math.PI * 2);
+      ctx.fillStyle = '#141923';
+      ctx.fill();
+      ctx.strokeStyle = metalPlate;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    // Central dorsal Bio-Shield emitter dome housing
+    ctx.beginPath();
+    ctx.arc(r * 0.08, 0, r * 0.44, 0, Math.PI * 2);
+    ctx.fillStyle = darkHull;
+    ctx.fill();
+    ctx.strokeStyle = '#cffafe';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  } else if (id === 'boss_sapper_king') {
+    // S-06 Boss: Tracked combat-engineer siege rig with dorsal twin-tube EMP canister mortar rack
+    // Wide armored excavator caterpillar tracks
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(-r * 1.04, -r * 1.02, r * 2.02, r * 0.32);
+    ctx.fillRect(-r * 1.04, r * 0.7, r * 2.02, r * 0.32);
+    ctx.fillStyle = metalPlate;
+    for (let g = -3; g <= 3; g++) {
+      const gx = g * r * 0.26;
+      ctx.fillRect(gx - r * 0.06, -r * 0.98, r * 0.12, r * 0.24);
+      ctx.fillRect(gx - r * 0.06, r * 0.74, r * 0.12, r * 0.24);
+    }
+
+    // Heavy sapper orange & gunmetal combat-engineer hull
+    ctx.beginPath();
+    ctx.moveTo(r * 0.92, -r * 0.66);
+    ctx.lineTo(r * 0.92, r * 0.66);
+    ctx.lineTo(-r * 0.96, r * 0.72);
+    ctx.lineTo(-r * 0.96, -r * 0.72);
+    ctx.closePath();
+    ctx.fillStyle = darkHull;
+    ctx.fill();
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    ctx.fillStyle = primary;
+    ctx.fillRect(-r * 0.84, -r * 0.6, r * 1.62, r * 1.16);
+
+    // Front dozer bulkhead bar
+    ctx.fillStyle = metalPlate;
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(r * 0.72, -r * 0.76, r * 0.24, r * 1.52);
+    ctx.strokeRect(r * 0.72, -r * 0.76, r * 0.24, r * 1.52);
+
+    // Dorsal twin-tube EMP canister mortar rack
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(-r * 0.68, -r * 0.48, r * 0.98, r * 0.96);
+    for (let side = -1; side <= 1; side += 2) {
+      const ty = side * r * 0.24;
+      ctx.fillStyle = metalPlate;
+      ctx.fillRect(-r * 0.58, ty - r * 0.15, r * 0.96, r * 0.3);
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(-r * 0.18, ty - r * 0.08, r * 0.34, r * 0.16);
+    }
+  } else if (id === 'boss_blitz_train') {
+    // S-07 Boss: Streamlined armored bullet-locomotive with sloped cowcatcher & dorsal heat-sink vents
+    // Elongated narrow-beam locomotive hull + sharp V-cowcatcher nose
+    ctx.beginPath();
+    ctx.moveTo(r * 1.38, 0);
+    ctx.lineTo(r * 0.84, -r * 0.68);
+    ctx.lineTo(-r * 1.22, -r * 0.68);
+    ctx.lineTo(-r * 1.28, -r * 0.46);
+    ctx.lineTo(-r * 1.28, r * 0.46);
+    ctx.lineTo(-r * 1.22, r * 0.68);
+    ctx.lineTo(r * 0.84, r * 0.68);
+    ctx.closePath();
+    ctx.fillStyle = darkHull;
+    ctx.fill();
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Sloped steel V-cowcatcher grille
+    ctx.beginPath();
+    ctx.moveTo(r * 1.36, 0);
+    ctx.lineTo(r * 0.82, -r * 0.64);
+    ctx.lineTo(r * 0.68, 0);
+    ctx.lineTo(r * 0.82, r * 0.64);
+    ctx.closePath();
+    ctx.fillStyle = metalPlate;
+    ctx.fill();
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.82, -r * 0.58);
+    ctx.lineTo(r * 1.32, 0);
+    ctx.stroke();
+
+    // Streamlined crimson locomotive spine carapace
+    ctx.fillStyle = primary;
+    ctx.fillRect(-r * 1.14, -r * 0.54, r * 1.9, r * 1.04);
+    ctx.strokeStyle = brightBevel;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-r * 1.14, -r * 0.54);
+    ctx.lineTo(r * 0.76, -r * 0.54);
+    ctx.stroke();
+
+    // Armored locomotive cab visor
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(r * 0.46, -r * 0.42, r * 0.24, r * 0.84);
+
+    // 4 recessed dorsal heat-sink radiator vent bays along spine
+    ctx.fillStyle = '#141923';
+    for (let v = 0; v < 4; v++) {
+      const vx = (-0.98 + v * 0.34) * r;
+      ctx.fillRect(vx, -r * 0.32, r * 0.24, r * 0.64);
+    }
+  } else if (id === 'boss_iron_wall') {
+    // S-08 Boss: Ultra-wide interlocking 3-panel Roman-phalanx siege bulwark + dorsal rally mast
+    // Tracked rear command pusher chassis
+    ctx.fillStyle = darkHull;
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(-r * 0.94, -r * 0.82, r * 1.24, r * 1.64);
+    ctx.strokeRect(-r * 0.94, -r * 0.82, r * 1.24, r * 1.64);
+
+    ctx.fillStyle = primary;
+    ctx.fillRect(-r * 0.82, -r * 0.68, r * 1.0, r * 1.36);
+
+    // Left & Right angled Roman-phalanx wing tower-shields (ultra-wide lateral span)
+    for (let side = -1; side <= 1; side += 2) {
+      ctx.beginPath();
+      ctx.moveTo(r * 0.68, side * r * 0.42);
+      ctx.lineTo(r * 0.34, side * r * 1.26);
+      ctx.lineTo(r * 0.02, side * r * 1.18);
+      ctx.lineTo(r * 0.32, side * r * 0.36);
+      ctx.closePath();
+      ctx.fillStyle = side < 0 ? shadeHex(primary, 0.14) : midHull;
+      ctx.fill();
+      ctx.strokeStyle = '#141923';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Gold/steel phalanx shield trim bar
+      ctx.strokeStyle = read.bossCommandTrim;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.56, side * r * 0.5);
+      ctx.lineTo(r * 0.28, side * r * 1.14);
+      ctx.stroke();
+    }
+
+    // Overlapping center keystone ballistic bulwark shield
+    ctx.fillStyle = metalPlate;
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(r * 0.38, -r * 0.56, r * 0.54, r * 1.12);
+    ctx.strokeRect(r * 0.38, -r * 0.56, r * 0.54, r * 1.12);
+
+    // Keystone vision slit & central boss emblem
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(r * 0.66, -r * 0.36, r * 0.12, r * 0.72);
+    ctx.fillStyle = read.bossCommandTrim;
+    ctx.fillRect(r * 0.46, -r * 0.44, r * 0.12, r * 0.88);
+
+    // Dorsal rally mast housing
+    ctx.beginPath();
+    ctx.arc(-r * 0.26, 0, r * 0.34, 0, Math.PI * 2);
+    ctx.fillStyle = '#141923';
+    ctx.fill();
     ctx.strokeStyle = read.bossCommandTrim;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  } else if (id === 'boss_split_hydra') {
+    // S-09 Boss: Twin-hull catamaran siege rig with two symmetrical teal cores & central magnetic coupling seam
+    // Magnetic coupling bridge struts across open central channel
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(-r * 0.58, -r * 0.32, r * 0.32, r * 0.64);
+    ctx.fillRect(r * 0.12, -r * 0.32, r * 0.32, r * 0.64);
+    ctx.fillStyle = metalPlate;
+    ctx.fillRect(-r * 0.5, -r * 0.26, r * 0.16, r * 0.52);
+    ctx.fillRect(r * 0.2, -r * 0.26, r * 0.16, r * 0.52);
+
+    // Symmetrical Port (-Y) and Starboard (+Y) catamaran hulls
+    for (let side = -1; side <= 1; side += 2) {
+      const cy = side * r * 0.64;
+      ctx.beginPath();
+      ctx.moveTo(r * 1.24, cy);
+      ctx.lineTo(r * 0.48, cy - r * 0.36);
+      ctx.lineTo(-r * 1.04, cy - r * 0.34);
+      ctx.lineTo(-r * 1.14, cy);
+      ctx.lineTo(-r * 1.04, cy + r * 0.34);
+      ctx.lineTo(r * 0.48, cy + r * 0.36);
+      ctx.closePath();
+      ctx.fillStyle = side < 0 ? primary : midHull;
+      ctx.fill();
+      ctx.strokeStyle = '#141923';
+      ctx.lineWidth = 2.3;
+      ctx.stroke();
+
+      // Hull reactor socket
+      ctx.beginPath();
+      ctx.arc(r * 0.06, cy, r * 0.25, 0, Math.PI * 2);
+      ctx.fillStyle = '#141923';
+      ctx.fill();
+      ctx.strokeStyle = '#99f6e4';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+  } else if (id === 'boss_split_hydra_twin') {
+    // S-09 Sub-Boss: Detached sleek single-core half-hull skimmer with energized inner split rail
+    ctx.beginPath();
+    ctx.moveTo(r * 1.28, -r * 0.14);
+    ctx.lineTo(r * 0.44, -r * 0.84);
+    ctx.lineTo(-r * 1.04, -r * 0.72);
+    ctx.lineTo(-r * 1.12, r * 0.26);
+    ctx.lineTo(r * 0.72, r * 0.3);
+    ctx.closePath();
+    ctx.fillStyle = primary;
+    ctx.fill();
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Energized inner magnetic split rail along +Y edge
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(-r * 0.94, r * 0.12, r * 1.56, r * 0.2);
+    ctx.fillStyle = '#5eead4';
+    ctx.fillRect(-r * 0.88, r * 0.16, r * 1.44, r * 0.1);
+
+    // Single skimmer reactor socket
+    ctx.beginPath();
+    ctx.arc(r * 0.06, -r * 0.24, r * 0.3, 0, Math.PI * 2);
+    ctx.fillStyle = '#141923';
+    ctx.fill();
+    ctx.strokeStyle = '#ccfbf1';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  } else if (id === 'boss_blacksite_sovereign') {
+    // S-10 Apex Boss (Phase 1 Orbital Bastion base stamp): Massive octagonal command fortress + 4 corner outriggers
+    // 4 deployed diagonal corner stabilizer outriggers + seismic anchor pads
+    for (let i = 0; i < 4; i++) {
+      const a = SOVEREIGN_OUTRIGGER_ANGLES[i];
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillStyle = '#141923';
+      ctx.fillRect(r * 0.62, -r * 0.2, r * 0.62, r * 0.4);
+      ctx.fillStyle = metalPlate;
+      ctx.fillRect(r * 0.68, -r * 0.13, r * 0.48, r * 0.26);
+      ctx.fillStyle = primary;
+      ctx.fillRect(r * 1.04, -r * 0.24, r * 0.2, r * 0.48);
+      ctx.restore();
+    }
+
+    // Heavy outer octagonal ablative siege shell
+    traceRegularPolygon(ctx, 0, 0, r * 1.06, 8, Math.PI / 8);
+    ctx.fillStyle = '#141923';
+    ctx.fill();
+
+    traceRegularPolygon(ctx, 0, 0, r * 0.98, 8, Math.PI / 8);
+    ctx.fillStyle = darkHull;
+    ctx.fill();
+    ctx.strokeStyle = read.bossCommandTrim;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    // Raised NW-beveled crimson bastion armor plates
+    traceRegularPolygon(ctx, -r * 0.05, -r * 0.05, r * 0.8, 8, Math.PI / 8);
+    ctx.fillStyle = primary;
+    ctx.fill();
+    ctx.strokeStyle = brightBevel;
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // Pressurized CBRN bio-vat ring
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
-    ctx.fillStyle = state.packPalette.hazmatCoreFill;
+    // Central armored Omega vault ring
+    traceRegularPolygon(ctx, 0, 0, r * 0.48, 8, 0);
+    ctx.fillStyle = '#141923';
     ctx.fill();
     ctx.strokeStyle = state.packPalette.armorRimColor;
     ctx.lineWidth = 1.8;
-    ctx.setLineDash([4, 2.5]);
     ctx.stroke();
-    ctx.setLineDash([]);
+  } else if (id === 'boss_sovereign_vanguard') {
+    // S-10 Phase-3 Sub-Boss: Sharp arrowhead assault shard with twin forward kinetic blades
+    ctx.beginPath();
+    ctx.moveTo(r * 1.34, -r * 0.2);
+    ctx.lineTo(r * 0.72, -r * 0.14);
+    ctx.lineTo(r * 0.72, r * 0.14);
+    ctx.lineTo(r * 1.34, r * 0.2);
+    ctx.lineTo(-r * 0.88, r * 0.98);
+    ctx.lineTo(-r * 0.64, 0);
+    ctx.lineTo(-r * 0.88, -r * 0.98);
+    ctx.closePath();
+    ctx.fillStyle = darkHull;
+    ctx.fill();
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Swept crimson arrowhead upper plates + metallic twin forward blades
+    ctx.beginPath();
+    ctx.moveTo(r * 1.18, -r * 0.18);
+    ctx.lineTo(-r * 0.68, -r * 0.74);
+    ctx.lineTo(-r * 0.44, 0);
+    ctx.lineTo(-r * 0.68, r * 0.74);
+    ctx.lineTo(r * 1.18, r * 0.18);
+    ctx.closePath();
+    ctx.fillStyle = primary;
+    ctx.fill();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(r * 0.74, -r * 0.26, r * 0.56, r * 0.1);
+    ctx.fillRect(r * 0.74, r * 0.16, r * 0.56, r * 0.1);
+  } else if (id === 'boss_sovereign_disruptor') {
+    // S-10 Phase-3 Sub-Boss: Faceted hex-prism EW core
+    traceRegularPolygon(ctx, 0, 0, r * 1.04, 6, 0);
+    ctx.fillStyle = '#141923';
+    ctx.fill();
+
+    traceRegularPolygon(ctx, 0, 0, r * 0.94, 6, 0);
+    ctx.fillStyle = darkHull;
+    ctx.fill();
+    ctx.strokeStyle = brightBevel;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    traceRegularPolygon(ctx, -r * 0.04, -r * 0.04, r * 0.72, 6, Math.PI / 6);
+    ctx.fillStyle = primary;
+    ctx.fill();
+
+    // Central EW prism lens
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2);
+    ctx.fillStyle = '#141923';
+    ctx.fill();
+    ctx.strokeStyle = '#f3e8ff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  } else if (id === 'boss_sovereign_herald') {
+    // S-10 Phase-3 Sub-Boss: Heavy cruciform (+ shaped) command core
+    ctx.beginPath();
+    const armW = r * 0.42;
+    const armL = r * 1.14;
+    ctx.moveTo(armL, -armW);
+    ctx.lineTo(armL, armW);
+    ctx.lineTo(armW, armW);
+    ctx.lineTo(armW, armL);
+    ctx.lineTo(-armW, armL);
+    ctx.lineTo(-armW, armW);
+    ctx.lineTo(-armL, armW);
+    ctx.lineTo(-armL, -armW);
+    ctx.lineTo(-armW, -armW);
+    ctx.lineTo(-armW, -armL);
+    ctx.lineTo(armW, -armL);
+    ctx.lineTo(armW, -armW);
+    ctx.closePath();
+    ctx.fillStyle = darkHull;
+    ctx.fill();
+    ctx.strokeStyle = '#141923';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Inner beveled warm-amber cruciform plate
+    ctx.fillStyle = primary;
+    ctx.fillRect(-r * 0.96, -r * 0.28, r * 1.92, r * 0.56);
+    ctx.fillRect(-r * 0.28, -r * 0.96, r * 0.56, r * 1.92);
+
+    // Central command rally spire socket
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.38, 0, Math.PI * 2);
+    ctx.fillStyle = '#141923';
+    ctx.fill();
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
   }
 
   // Synth-Infected cyber optic visor pip baked cleanly onto non-boss hulls
@@ -1094,6 +1729,130 @@ function drawBurrowedMound25D(
   ctx.restore();
 }
 
+function drawSovereignPhase2Hull(
+  ctx: CanvasRenderingContext2D,
+  state: EnemyRenderState,
+  style: CachedEnemyDerivedStyle,
+  gaitSin: number
+): void {
+  const r = state.radius;
+  const primary = style.primary;
+  const darkHull = shadeHex(primary, -0.46);
+  const brightBevel = shadeHex(primary, 0.36);
+  const metalPlate = state.colourSet.metal;
+  const isCyber = state.packPalette.id === 'cyber-swarm';
+
+  // 1. Twin roaring rear plasma thrusters (unveiled after outer bastion shell is shed)
+  const flick = 0.78 + 0.22 * Math.sin(state.time * 26 + state.seed);
+  for (let side = -1; side <= 1; side += 2) {
+    const ty = side * r * 0.44;
+    ctx.fillStyle = isCyber ? '#22d3ee' : '#fb7185';
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.96, ty - r * 0.18);
+    ctx.lineTo(-r * (1.46 + flick * 0.24), ty);
+    ctx.lineTo(-r * 0.96, ty + r * 0.18);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fff1f2';
+    ctx.globalAlpha = 0.95;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.96, ty - r * 0.09);
+    ctx.lineTo(-r * (1.24 + flick * 0.14), ty);
+    ctx.lineTo(-r * 0.96, ty + r * 0.09);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // 2. Twin heavy articulated assault treads (reciprocating slightly with heavy gait)
+  const treadOffset = ((state.stridePhase * 0.35) % 1) * r * 0.28;
+  for (let side = -1; side <= 1; side += 2) {
+    const shift = side * gaitSin * r * 0.05;
+    const ty = side < 0 ? -r * 1.02 : r * 0.68;
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(-r * 1.04 + shift, ty, r * 2.04, r * 0.34);
+    ctx.fillStyle = metalPlate;
+    for (let c = -3; c <= 3; c++) {
+      const cx = c * r * 0.28 + treadOffset * (side < 0 ? 1 : -1) + shift;
+      if (cx >= -r * 0.96 && cx <= r * 0.9) {
+        ctx.fillRect(cx - r * 0.05, ty + r * 0.05, r * 0.1, r * 0.24);
+      }
+    }
+  }
+
+  // 3. Angular shed-shell Breach Assault core chassis + twin forward breach fangs
+  ctx.beginPath();
+  ctx.moveTo(r * 1.26, -r * 0.36);
+  ctx.lineTo(r * 0.78, -r * 0.18);
+  ctx.lineTo(r * 0.78, r * 0.18);
+  ctx.lineTo(r * 1.26, r * 0.36);
+  ctx.lineTo(r * 0.68, r * 0.74);
+  ctx.lineTo(-r * 0.96, r * 0.72);
+  ctx.lineTo(-r * 1.06, 0);
+  ctx.lineTo(-r * 0.96, -r * 0.72);
+  ctx.lineTo(r * 0.68, -r * 0.74);
+  ctx.closePath();
+  ctx.fillStyle = darkHull;
+  ctx.fill();
+  ctx.strokeStyle = '#141923';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // Raised crimson-obsidian assault breastplates
+  ctx.beginPath();
+  ctx.moveTo(r * 1.08, -r * 0.32);
+  ctx.lineTo(r * 0.62, -r * 0.6);
+  ctx.lineTo(-r * 0.82, -r * 0.56);
+  ctx.lineTo(-r * 0.82, r * 0.56);
+  ctx.lineTo(r * 0.62, r * 0.6);
+  ctx.lineTo(r * 1.08, r * 0.32);
+  ctx.lineTo(r * 0.64, 0);
+  ctx.closePath();
+  ctx.fillStyle = primary;
+  ctx.fill();
+  ctx.strokeStyle = brightBevel;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // 4. Blazing exposed crimson-white central Omega reactor core
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.46, 0, Math.PI * 2);
+  ctx.fillStyle = '#141923';
+  ctx.fill();
+  ctx.strokeStyle = '#fecdd3';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  const corePulse = 0.84 + 0.16 * Math.sin(state.time * 8.4 + state.seed);
+  const omegaGlow = isCyber ? '#22d3ee' : '#fb7185';
+  drawSoftGlow(ctx, 0, 0, r * 0.98 * corePulse, omegaGlow, 0.76);
+
+  ctx.save();
+  ctx.rotate(state.time * 4.4);
+  ctx.strokeStyle = '#fda4af';
+  ctx.lineWidth = 1.8;
+  for (let p = 0; p < 4; p++) {
+    const pa = (p * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(pa) * r * 0.22, Math.sin(pa) * r * 0.22);
+    ctx.lineTo(Math.cos(pa) * r * 0.44, Math.sin(pa) * r * 0.44);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.fillStyle = omegaGlow;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.31 * corePulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#fff1f2';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.18 * corePulse, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawProceduralDynamicEnemy(
   ctx: CanvasRenderingContext2D,
   state: EnemyRenderState,
@@ -1107,6 +1866,8 @@ function drawProceduralDynamicEnemy(
 
   const id = state.enemyId;
   const r = state.radius;
+  const pFlags = state.phaseFlags ?? 0;
+  const isBossOrSub = state.isBoss || id.startsWith('boss_');
   const style = getCachedEnemyDerivedStyle(
     state.code,
     state.themeIsLight,
@@ -1114,6 +1875,7 @@ function drawProceduralDynamicEnemy(
     state.packPalette
   );
   const read = style.read;
+  const isCyber = state.packPalette.id === 'cyber-swarm';
 
   // Stun freezes stride progression and adds a high-frequency electric shudder
   const stunJitter =
@@ -1130,19 +1892,23 @@ function drawProceduralDynamicEnemy(
   let squashX = 1;
   let squashY = 1;
 
-  if (state.locomotion === 'stride') {
+  if ((pFlags & BOSS_FLAG_STATIC_ANCHOR) !== 0) {
+    // Anchored Orbital Bastion holds rock-steady without gait wobble
+    squashX = 1;
+    squashY = 1;
+  } else if (state.locomotion === 'stride') {
     bodyYaw += gaitSin * 0.085;
     squashX = 1 + Math.abs(gaitSin) * 0.04;
     squashY = 1 - Math.abs(gaitSin) * 0.03;
   } else if (state.locomotion === 'sprint') {
-    bodyYaw += gaitSin * 0.11;
-    squashX = 1.04 + Math.abs(gaitCos) * 0.06;
-    squashY = 0.96 - Math.abs(gaitCos) * 0.04;
+    bodyYaw += gaitSin * (isBossOrSub ? 0.035 : 0.11);
+    squashX = 1.03 + Math.abs(gaitCos) * (isBossOrSub ? 0.03 : 0.06);
+    squashY = 0.97 - Math.abs(gaitCos) * (isBossOrSub ? 0.02 : 0.04);
   } else if (state.locomotion === 'heavy') {
     const stomp = Math.abs(gaitSin);
-    bodyYaw += gaitSin * 0.04;
-    squashX = 1 - stomp * 0.035;
-    squashY = 1 + stomp * 0.035;
+    bodyYaw += gaitSin * (isBossOrSub ? 0.022 : 0.04);
+    squashX = 1 - stomp * 0.028;
+    squashY = 1 + stomp * 0.028;
   } else if (state.locomotion === 'hover') {
     const hoverWave = state.statuses.empSilenced
       ? 0
@@ -1152,10 +1918,15 @@ function drawProceduralDynamicEnemy(
     bodyYaw += gaitSin * 0.035;
   }
 
+  if ((pFlags & BOSS_FLAG_SPRINT_ACTIVE) !== 0) {
+    squashX *= 1.05;
+    squashY *= 0.96;
+  }
+
   // Ultra-fast single-save crowd LOD path for standard swarm units
   if (
     state.lod === 'low' &&
-    !state.isBoss &&
+    !isBossOrSub &&
     id !== 'riot_shielder' &&
     id !== 'tunnel_burrower'
   ) {
@@ -1194,41 +1965,12 @@ function drawProceduralDynamicEnemy(
     ctx.scale(state.scale, state.scale);
   }
 
-  // 1. High-LOD under-chassis articulated legs / walker struts / hover thrusters
-  if (state.lod === 'high') {
+  // 1. Under-chassis articulated legs, claws, pistons & thruster plumes
+  if (state.lod === 'high' || isBossOrSub) {
     ctx.save();
     ctx.rotate(bodyYaw);
 
-    if (id === 'boss_siege_walker') {
-      // 4 articulated diagonal exo-walker leg struts + mechanical footpads
-      for (let i = 0; i < 4; i++) {
-        const baseA = WALKER_LEG_ANGLES[i];
-        const pairSwing = (i === 0 || i === 3 ? gaitSin : -gaitSin) * 0.22;
-        const a = baseA + pairSwing;
-        const kx = Math.cos(a) * r * 1.02;
-        const ky = Math.sin(a) * r * 1.02;
-        const fx = Math.cos(a + pairSwing * 0.45) * r * 1.28;
-        const fy = Math.sin(a + pairSwing * 0.45) * r * 1.28;
-
-        ctx.strokeStyle = state.colourSet.baseDark;
-        ctx.lineWidth = 3.4;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(baseA) * r * 0.58, Math.sin(baseA) * r * 0.58);
-        ctx.lineTo(kx, ky);
-        ctx.lineTo(fx, fy);
-        ctx.stroke();
-
-        ctx.strokeStyle = state.colourSet.metal;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-
-        ctx.fillStyle = style.primary;
-        ctx.beginPath();
-        ctx.arc(fx, fy, 2.3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (id === 'shambler' || id === 'sprinter' || id === 'hazmat' || id === 'field_medic') {
-      // Alternating reaching arms / stride shoulders
+    if (id === 'shambler' || id === 'sprinter' || id === 'hazmat' || id === 'field_medic') {
       const reach = id === 'sprinter' ? r * 0.42 : r * 0.34;
       const swingL = gaitSin * reach;
       const swingR = -gaitSin * reach;
@@ -1238,7 +1980,6 @@ function drawProceduralDynamicEnemy(
       ctx.arc(r * 0.42 + swingR, r * 0.72, r * 0.26, 0, Math.PI * 2);
       ctx.fill();
     } else if (id === 'signal_jammer' || id === 'siphon_leech') {
-      // Hover thruster flicker plume + undulating leech tail
       if (!state.statuses.empSilenced) {
         const flick = 0.65 + 0.35 * Math.sin(state.time * 24 + state.seed);
         ctx.fillStyle = id === 'signal_jammer' ? '#c084fc' : '#67e8f9';
@@ -1252,7 +1993,6 @@ function drawProceduralDynamicEnemy(
         ctx.globalAlpha = 1;
       }
       if (id === 'siphon_leech') {
-        // Scissoring front siphon mandibles
         const pinch = Math.abs(Math.sin(state.time * 6.5 + state.seed)) * 0.22;
         ctx.strokeStyle = '#a5f3fc';
         ctx.lineWidth = 1.6;
@@ -1264,7 +2004,6 @@ function drawProceduralDynamicEnemy(
         ctx.stroke();
       }
     } else if (id === 'tunnel_burrower') {
-      // Spinning multi-flute steel drill-auger nose cone
       const spin = Math.sin(state.stridePhase * 2.4 + state.time * 14);
       ctx.fillStyle = state.colourSet.metal;
       ctx.beginPath();
@@ -1280,7 +2019,6 @@ function drawProceduralDynamicEnemy(
       ctx.lineTo(r * 1.24, r * 0.22 * spin);
       ctx.stroke();
     } else if (id === 'brood_mite') {
-      // Rapid skittering chitin mandibles
       const skitter = gaitSin * 0.25;
       ctx.strokeStyle = style.brightTrim;
       ctx.lineWidth = 1.1;
@@ -1290,15 +2028,99 @@ function drawProceduralDynamicEnemy(
       ctx.moveTo(r * 1.0, r * 0.22);
       ctx.lineTo(r * 1.45, r * (0.35 - skitter));
       ctx.stroke();
+    } else if (id === 'boss_ironclad_ram') {
+      // Twin rear exhaust stack ember plumes
+      const puff = 0.6 + 0.4 * Math.sin(state.time * 18 + state.seed);
+      ctx.fillStyle = '#fb923c';
+      ctx.globalAlpha = 0.68 * puff;
+      ctx.beginPath();
+      ctx.arc(-r * (1.28 + puff * 0.14), -r * 0.5, r * 0.18, 0, Math.PI * 2);
+      ctx.arc(-r * (1.28 + (1 - puff) * 0.14), r * 0.5, r * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    } else if (id === 'boss_sapper_king') {
+      // Articulated front mine-clearing claw pincers ahead of dozer bulkhead
+      const pinch = Math.sin(phase * 1.3 + state.time * 2.2) * 0.14;
+      for (let side = -1; side <= 1; side += 2) {
+        const yBase = side * r * 0.48;
+        const yTip = side * r * (0.34 - pinch);
+        ctx.strokeStyle = '#141923';
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.moveTo(r * 0.84, yBase);
+        ctx.lineTo(r * 1.16, side * r * 0.56);
+        ctx.lineTo(r * 1.38, yTip);
+        ctx.stroke();
+
+        ctx.strokeStyle = state.colourSet.metal;
+        ctx.lineWidth = 2.1;
+        ctx.stroke();
+      }
+    } else if (id === 'boss_blitz_train') {
+      // Reciprocating locomotive side drive rods + Sprint overdrive stern jet flames
+      const rodShift = gaitSin * r * 0.18;
+      ctx.strokeStyle = state.colourSet.metal;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.84 + rodShift, -r * 0.78);
+      ctx.lineTo(r * 0.48 + rodShift, -r * 0.78);
+      ctx.moveTo(-r * 0.84 - rodShift, r * 0.78);
+      ctx.lineTo(r * 0.48 - rodShift, r * 0.78);
+      ctx.stroke();
+
+      if ((pFlags & BOSS_FLAG_SPRINT_ACTIVE) !== 0) {
+        const jet = 0.75 + 0.25 * Math.sin(state.time * 32);
+        ctx.fillStyle = '#fb923c';
+        ctx.globalAlpha = 0.88;
+        ctx.beginPath();
+        ctx.moveTo(-r * 1.24, -r * 0.42);
+        ctx.lineTo(-r * (1.76 + jet * 0.28), 0);
+        ctx.lineTo(-r * 1.24, r * 0.42);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.moveTo(-r * 1.24, -r * 0.2);
+        ctx.lineTo(-r * (1.52 + jet * 0.18), 0);
+        ctx.lineTo(-r * 1.24, r * 0.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    } else if (id === 'boss_split_hydra_twin' || id === 'boss_sovereign_vanguard') {
+      // High-velocity rear skimmer / arrowhead thruster wake plume
+      const flick = 0.7 + 0.3 * Math.sin(state.time * 26 + state.seed);
+      ctx.fillStyle =
+        id === 'boss_split_hydra_twin'
+          ? isCyber
+            ? '#67e8f9'
+            : '#2dd4bf'
+          : '#fb7185';
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath();
+      const wy = id === 'boss_split_hydra_twin' ? -r * 0.22 : 0;
+      ctx.moveTo(-r * 0.88, wy - r * 0.24);
+      ctx.lineTo(-r * (1.48 + flick * 0.22), wy);
+      ctx.lineTo(-r * 0.88, wy + r * 0.24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
     }
     ctx.restore();
   }
 
-  // 2. Blit Offscreen-Cached 2.5D Layered Chassis Stamp
+  // 2. Blit Offscreen-Cached 2.5D Layered Chassis Stamp (or Dynamic Phase 2 Sovereign Hull!)
   ctx.save();
   ctx.rotate(bodyYaw);
   ctx.scale(squashX, squashY);
-  if (chassisStamp && typeof ctx.drawImage === 'function') {
+
+  const isSovereignPhase2 =
+    id === 'boss_blacksite_sovereign' && (pFlags & BOSS_FLAG_PHASE_2) !== 0;
+
+  if (isSovereignPhase2) {
+    drawSovereignPhase2Hull(ctx, state, style, gaitSin);
+  } else if (chassisStamp && typeof ctx.drawImage === 'function') {
     ctx.drawImage(
       chassisStamp,
       -chassisHalfSpan,
@@ -1310,9 +2132,8 @@ function drawProceduralDynamicEnemy(
     buildProceduralChassisStamp(ctx, state);
   }
 
-  // 3. Archetype-defining foreground articulated parts & pulsing cores
+  // 3. Archetype-defining foreground articulated parts & bespoke boss cores
   if (id === 'riot_shielder') {
-    // Always render Riot Shielder's signature curved 2.5D ballistic shield arc (low & high LOD)
     const sr = r * 1.14;
     const shieldDamaged = state.armorRatio < 0.72 || state.statuses.shred > 0;
     ctx.strokeStyle = state.colourSet.baseDark;
@@ -1333,7 +2154,6 @@ function drawProceduralDynamicEnemy(
     if (shieldDamaged) ctx.setLineDash(EMPTY_LINE_DASH);
 
     if (state.lod === 'high') {
-      // Top-left bevel specular glint & visor slit on riot shield
       ctx.strokeStyle = '#f8fafc';
       ctx.lineWidth = 1.1;
       ctx.beginPath();
@@ -1341,7 +2161,6 @@ function drawProceduralDynamicEnemy(
       ctx.stroke();
     }
   } else if (id === 'tunnel_burrower' && state.lod === 'low') {
-    // Keep compact drill tip silhouette clear even at distant crowd LOD
     ctx.fillStyle = state.colourSet.metal;
     ctx.beginPath();
     ctx.moveTo(r * 1.4, 0);
@@ -1351,9 +2170,8 @@ function drawProceduralDynamicEnemy(
     ctx.fill();
   }
 
-  if (state.lod === 'high') {
+  if (state.lod === 'high' || isBossOrSub) {
     if (id === 'armored_brute') {
-      // Reciprocating heavy ballistic shoulder pauldrons
       const shift = gaitSin * r * 0.14;
       ctx.fillStyle = state.colourSet.metal;
       ctx.strokeStyle = read.outerContourStroke;
@@ -1363,7 +2181,6 @@ function drawProceduralDynamicEnemy(
       ctx.fillRect(-r * 0.22 - shift, r * 0.68, r * 0.62, r * 0.3);
       ctx.strokeRect(-r * 0.22 - shift, r * 0.68, r * 0.62, r * 0.3);
     } else if (id === 'reactive_breacher') {
-      // 6 distinct 2.5D ERA armor bricks (armed glow vs spent/cracked when shredded or acid-melted)
       const eraActive = state.statuses.shred <= 0 && state.statuses.acid <= 0;
       for (let i = 0; i < 6; i++) {
         const ba = -Math.PI * 0.66 + (i * Math.PI * 1.32) / 5;
@@ -1381,7 +2198,6 @@ function drawProceduralDynamicEnemy(
         ctx.restore();
       }
     } else if (id === 'brood_carrier') {
-      // 3 out-of-phase pulsing bioluminescent brood egg-sacs
       ctx.fillStyle = '#fbcfe8';
       for (let i = 0; i < CARRIER_SAC_RATIOS.length; i++) {
         const sac = CARRIER_SAC_RATIOS[i];
@@ -1391,7 +2207,6 @@ function drawProceduralDynamicEnemy(
         ctx.fill();
       }
     } else if (id === 'signal_jammer') {
-      // Rotating 3-spoke dorsal ECM dish + violet core glow stamp
       const dishAngle = state.statuses.empSilenced
         ? 0.4
         : state.time * 3.8 + (state.seed & 7);
@@ -1413,57 +2228,419 @@ function drawProceduralDynamicEnemy(
     } else if (id === 'field_medic') {
       const pulse = 0.5 + 0.5 * Math.sin(state.time * 4.2 + state.seed);
       drawSoftGlow(ctx, 0, 0, r * 0.78, '#34d399', 0.22 + pulse * 0.22);
-    } else if (id === 'boss_juggernaut') {
-      // Twin reciprocating hydraulic siege shoulder rams + molten reactor core
-      const ram = gaitSin * r * 0.13;
-      ctx.fillStyle = state.colourSet.metal;
-      ctx.strokeStyle = read.bossOuterFrame;
-      ctx.lineWidth = 1.4;
-      ctx.fillRect(r * 0.08 + ram, -r * 0.98, r * 0.68, r * 0.28);
-      ctx.strokeRect(r * 0.08 + ram, -r * 0.98, r * 0.68, r * 0.28);
-      ctx.fillRect(r * 0.08 - ram, r * 0.7, r * 0.68, r * 0.28);
-      ctx.strokeRect(r * 0.08 - ram, r * 0.7, r * 0.68, r * 0.28);
-    } else if (id === 'boss_breach_commander') {
-      // Rotating tactical rally radar mast + articulating vanguard pincer arms
-      const pincer = Math.sin(phase * 1.2) * 0.14;
-      ctx.strokeStyle = state.colourSet.metal;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.54, -r * 0.48);
-      ctx.lineTo(r * 1.08, -r * (0.36 - pincer));
-      ctx.moveTo(r * 0.54, r * 0.48);
-      ctx.lineTo(r * 1.08, r * (0.36 - pincer));
-      ctx.stroke();
-
+    } else if (id === 'boss_test_rig_mk1') {
+      // Top rotary telemetry beacon arm + amber proving-ground calibration strobe
+      const strobe = 0.65 + 0.35 * Math.sin(state.time * 7.2);
+      const beaconColor = isCyber ? '#22d3ee' : '#fef08a';
       ctx.save();
-      ctx.translate(-r * 0.04, 0);
-      ctx.rotate(state.time * 3.1);
-      ctx.strokeStyle = state.packPalette.bossCoreColor;
-      ctx.lineWidth = 1.8;
+      ctx.translate(-r * 0.12, 0);
+      ctx.rotate(state.time * 3.6);
+      ctx.strokeStyle = '#141923';
+      ctx.lineWidth = 3.0;
       ctx.beginPath();
       ctx.moveTo(-r * 0.34, 0);
       ctx.lineTo(r * 0.34, 0);
       ctx.stroke();
+      ctx.strokeStyle = beaconColor;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
       ctx.restore();
-    }
-  }
 
-  // Boss pulsing exposed reactor core (both LODs, cached radial glow stamp -> zero shadowBlur!)
-  if (state.isBoss) {
-    const corePulse = 0.75 + 0.25 * Math.sin(state.time * 5.6 + state.seed);
-    const coreColor = state.packPalette.bossCoreColor;
-    drawSoftGlow(ctx, 0, 0, r * 0.74 * corePulse, coreColor, 0.58);
-    ctx.fillStyle = coreColor;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.26 * corePulse, 0, Math.PI * 2);
-    ctx.fill();
+      drawSoftGlow(ctx, -r * 0.12, 0, r * 0.62 * strobe, beaconColor, 0.55);
+      ctx.fillStyle = beaconColor;
+      ctx.beginPath();
+      ctx.arc(-r * 0.12, 0, r * 0.18 * strobe, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'boss_ironclad_ram') {
+      // Reciprocating twin hydraulic piston rods + molten siege furnace core
+      const ram =
+        Math.sin(phase * 1.4) * r * 0.08 +
+        ((pFlags & BOSS_FLAG_ARMOR_SURGE) !== 0 ? r * 0.08 : 0);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(r * 0.16 + ram, -r * 0.46, r * 0.38, r * 0.08);
+      ctx.fillRect(r * 0.16 + ram, r * 0.38, r * 0.38, r * 0.08);
+
+      const coreColor =
+        (pFlags & BOSS_FLAG_ARMOR_SURGE) !== 0
+          ? '#fde047'
+          : isCyber
+            ? '#22d3ee'
+            : '#fb923c';
+      const pulse = 0.78 + 0.22 * Math.sin(state.time * 6.0 + state.seed);
+      drawSoftGlow(ctx, -r * 0.22, 0, r * 0.68 * pulse, coreColor, 0.58);
+      ctx.fillStyle = coreColor;
+      ctx.beginPath();
+      ctx.arc(-r * 0.22, 0, r * 0.22 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'boss_hive_truck') {
+      // Twin rear split-bay troop hatches (glowing & swung ajar during BOSS_FLAG_TELEGRAPHING!)
+      const bayOpen = (pFlags & BOSS_FLAG_TELEGRAPHING) !== 0;
+      if (bayOpen) {
+        const glowCol = isCyber ? '#22d3ee' : '#fbbf24';
+        drawSoftGlow(ctx, -r * 0.72, 0, r * 0.78, glowCol, 0.68);
+        ctx.fillStyle = '#fb7185';
+        ctx.fillRect(-r * 0.96, -r * 0.38, r * 0.74, r * 0.76);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(-r * 0.88, -r * 0.22, r * 0.52, r * 0.44);
+
+        // Ajar swung bay hatch leaves
+        for (let side = -1; side <= 1; side += 2) {
+          ctx.save();
+          ctx.translate(-r * 0.98, side * r * 0.52);
+          ctx.rotate(side * -0.42);
+          ctx.fillStyle = state.colourSet.metal;
+          ctx.strokeStyle = '#141923';
+          ctx.lineWidth = 1.3;
+          ctx.fillRect(-r * 0.36, -r * 0.1, r * 0.44, r * 0.2);
+          ctx.strokeRect(-r * 0.36, -r * 0.1, r * 0.44, r * 0.2);
+          ctx.restore();
+        }
+      }
+
+      // Alternating twin roof caution strobes
+      const strobeA = Math.sin(state.time * 9.5) > 0;
+      const onCol = isCyber ? '#22d3ee' : '#fef08a';
+      const offCol = '#fb7185';
+      ctx.fillStyle = strobeA ? onCol : offCol;
+      ctx.beginPath();
+      ctx.arc(r * 0.38, -r * 0.44, r * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = strobeA ? offCol : onCol;
+      ctx.beginPath();
+      ctx.arc(r * 0.38, r * 0.44, r * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'boss_signal_jammer') {
+      // Rotating cruciform (4-arm) radar/ECM dish array + twin whip antennas
+      const dishAngle = state.statuses.empSilenced
+        ? 0.35
+        : state.time * 2.3 + (state.seed & 7);
+      const ewColor = state.statuses.empSilenced
+        ? '#64748b'
+        : isCyber
+          ? '#22d3ee'
+          : '#e9d5ff';
+
+      ctx.save();
+      ctx.translate(-r * 0.12, 0);
+      ctx.rotate(dishAngle);
+      ctx.strokeStyle = '#141923';
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.56, 0);
+      ctx.lineTo(r * 0.56, 0);
+      ctx.moveTo(0, -r * 0.56);
+      ctx.lineTo(0, r * 0.56);
+      ctx.stroke();
+
+      ctx.strokeStyle = ewColor;
+      ctx.lineWidth = 1.9;
+      ctx.stroke();
+
+      // 4 parabolic transceiver reflector arcs at cruciform tips
+      for (let a = 0; a < 4; a++) {
+        const ra = (a * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.58, ra - 0.24, ra + 0.24);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Twin rear whip antennas
+      const whipSway = gaitSin * r * 0.1;
+      ctx.strokeStyle = state.colourSet.metal;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.96, -r * 0.64);
+      ctx.lineTo(-r * 1.36, -r * 0.78 + whipSway);
+      ctx.moveTo(-r * 0.96, r * 0.64);
+      ctx.lineTo(-r * 1.36, r * 0.78 + whipSway);
+      ctx.stroke();
+
+      if (!state.statuses.empSilenced) {
+        const boost = (pFlags & BOSS_FLAG_TELEGRAPHING) !== 0 ? 0.76 : 0.52;
+        drawSoftGlow(ctx, -r * 0.12, 0, r * 0.76, '#c084fc', boost);
+      }
+    } else if (id === 'boss_plague_vat') {
+      // Pulsing lime sight-glass reagent levels + 3 rear manifold caustic spray puffs
+      const limeGlow = isCyber ? '#22d3ee' : '#a3e635';
+      for (let side = -1; side <= 1; side += 2) {
+        const slosh = 0.68 + 0.32 * Math.sin(state.time * 4.8 + side * 1.2);
+        const cy = side * r * 0.42;
+        ctx.fillStyle = limeGlow;
+        ctx.fillRect(-r * 0.68, cy - r * 0.06, r * 1.1 * slosh, r * 0.12);
+      }
+      drawSoftGlow(ctx, -r * 0.12, 0, r * 0.78, limeGlow, 0.46);
+
+      // Rear 3-nozzle spray mist puffs
+      const mist = 0.5 + 0.5 * Math.sin(state.time * 8.5 + state.seed);
+      ctx.fillStyle = limeGlow;
+      ctx.globalAlpha = 0.42 + mist * 0.25;
+      for (let n = -1; n <= 1; n++) {
+        ctx.beginPath();
+        ctx.arc(
+          -r * (1.36 + mist * 0.12),
+          n * r * 0.52,
+          r * (0.14 + mist * 0.05),
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else if (id === 'boss_kraken_hull') {
+      // Twin spinning ducted stern fans + dorsal Bio-Shield emitter dome crown
+      const fanSpin = state.time * 13;
+      for (let side = -1; side <= 1; side += 2) {
+        ctx.save();
+        ctx.translate(-r * 0.82, side * r * 0.48);
+        ctx.rotate(fanSpin * side);
+        ctx.strokeStyle = '#bae6fd';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.22, 0);
+        ctx.lineTo(r * 0.22, 0);
+        ctx.moveTo(0, -r * 0.22);
+        ctx.lineTo(0, r * 0.22);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const domeColor = isCyber ? '#67e8f9' : '#22d3ee';
+      const domePulse = 0.78 + 0.22 * Math.sin(state.time * 5.4);
+      drawSoftGlow(ctx, r * 0.08, 0, r * 0.74 * domePulse, domeColor, 0.56);
+      ctx.strokeStyle = '#ecfeff';
+      ctx.lineWidth = 1.6;
+      for (let a = 0; a < 3; a++) {
+        const sa = state.time * 1.9 + (a * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.arc(r * 0.08, 0, r * 0.32, sa, sa + 0.9);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ecfeff';
+      ctx.beginPath();
+      ctx.arc(r * 0.08, 0, r * 0.16 * domePulse, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'boss_sapper_king') {
+      // Twin-tube dorsal EMP mortar muzzle charge (brightens sharply when telegraphing lob!)
+      const charging = (pFlags & BOSS_FLAG_TELEGRAPHING) !== 0;
+      const empCol = charging ? '#fde047' : '#22d3ee';
+      const pulse = 0.75 + 0.25 * Math.sin(state.time * (charging ? 18 : 6));
+      for (let side = -1; side <= 1; side += 2) {
+        const my = side * r * 0.24;
+        ctx.fillStyle = empCol;
+        ctx.beginPath();
+        ctx.arc(r * 0.34, my, r * (charging ? 0.16 : 0.11) * pulse, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      drawSoftGlow(
+        ctx,
+        r * 0.16,
+        0,
+        r * (charging ? 0.85 : 0.58),
+        empCol,
+        charging ? 0.72 : 0.45
+      );
+    } else if (id === 'boss_blitz_train') {
+      // 4 dorsal heat-sink radiator vents: Normal vs Sprint Overdrive vs Overheat Exposed!
+      const sprinting = (pFlags & BOSS_FLAG_SPRINT_ACTIVE) !== 0;
+      const overheated = (pFlags & BOSS_FLAG_OVERHEAT_VULN) !== 0;
+      const ventCol = sprinting
+        ? '#fef08a'
+        : overheated
+          ? '#fff1f2'
+          : isCyber
+            ? '#22d3ee'
+            : '#fb923c';
+      const pulse = 0.75 + 0.25 * Math.sin(state.time * (sprinting || overheated ? 16 : 6));
+
+      for (let v = 0; v < 4; v++) {
+        const vx = (-0.94 + v * 0.34) * r;
+        ctx.fillStyle = ventCol;
+        const vh = overheated ? r * 0.54 : r * 0.44;
+        ctx.fillRect(vx, -vh * 0.5, r * 0.16, vh);
+      }
+      drawSoftGlow(
+        ctx,
+        -r * 0.24,
+        0,
+        r * (sprinting || overheated ? 0.96 : 0.65) * pulse,
+        sprinting ? '#fb923c' : overheated ? '#f43f5e' : ventCol,
+        sprinting || overheated ? 0.76 : 0.46
+      );
+    } else if (id === 'boss_iron_wall') {
+      // Dorsal rotating tactical rally beacon mast + NW phalanx specular rim
+      const beaconCol = isCyber ? '#22d3ee' : '#fde047';
+      const pulse = 0.76 + 0.24 * Math.sin(state.time * 5.2);
+      ctx.save();
+      ctx.translate(-r * 0.26, 0);
+      ctx.rotate(state.time * 2.4);
+      ctx.strokeStyle = beaconCol;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.26, 0);
+      ctx.lineTo(r * 0.26, 0);
+      ctx.moveTo(0, -r * 0.26);
+      ctx.lineTo(0, r * 0.26);
+      ctx.stroke();
+      ctx.restore();
+
+      drawSoftGlow(ctx, -r * 0.26, 0, r * 0.68 * pulse, beaconCol, 0.52);
+    } else if (id === 'boss_split_hydra') {
+      // Twin symmetrical glowing teal reactor cores + volatile central magnetic coupling seam!
+      const coreCol = isCyber ? '#67e8f9' : '#5eead4';
+      const pulse = 0.78 + 0.22 * Math.sin(state.time * 6.8);
+      for (let side = -1; side <= 1; side += 2) {
+        const cy = side * r * 0.64;
+        drawSoftGlow(ctx, r * 0.06, cy, r * 0.52 * pulse, coreCol, 0.58);
+        ctx.fillStyle = '#ccfbf1';
+        ctx.beginPath();
+        ctx.arc(r * 0.06, cy, r * 0.16 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Crackling central magnetic coupling seam along y = 0
+      const jag = Math.sin(state.time * 34 + state.seed) * r * 0.11;
+      ctx.strokeStyle = '#ccfbf1';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.66, 0);
+      ctx.lineTo(-r * 0.22, jag);
+      ctx.lineTo(r * 0.22, -jag);
+      ctx.lineTo(r * 0.64, 0);
+      ctx.stroke();
+    } else if (id === 'boss_split_hydra_twin') {
+      // Single blazing half-hull core + energized split rail sparks
+      const coreCol = isCyber ? '#67e8f9' : '#5eead4';
+      const pulse = 0.8 + 0.2 * Math.sin(state.time * 7.5 + state.seed);
+      drawSoftGlow(ctx, r * 0.06, -r * 0.24, r * 0.58 * pulse, coreCol, 0.6);
+      ctx.fillStyle = '#ccfbf1';
+      ctx.beginPath();
+      ctx.arc(r * 0.06, -r * 0.24, r * 0.18 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'boss_blacksite_sovereign') {
+      if (!isSovereignPhase2) {
+        // Phase 1: 3 slowly counter-rotating segmented orbital shield arcs circling the fortress!
+        const arcOuterCol = isCyber ? '#22d3ee' : '#fb7185';
+        const arcInnerCol = '#fde047';
+        const rotA = state.time * 0.85;
+        const rotB = -state.time * 1.35;
+
+        ctx.strokeStyle = '#141923';
+        ctx.lineWidth = 4.2;
+        for (let s = 0; s < 2; s++) {
+          const a0 = rotA + s * Math.PI;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.22, a0, a0 + 1.15);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = arcOuterCol;
+        ctx.lineWidth = 2.4;
+        for (let s = 0; s < 2; s++) {
+          const a0 = rotA + s * Math.PI;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.22, a0, a0 + 1.15);
+          ctx.stroke();
+        }
+
+        // 3rd counter-rotating inner orbital shield arc
+        ctx.strokeStyle = '#141923';
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.1, rotB, rotB + 1.55);
+        ctx.stroke();
+        ctx.strokeStyle = arcInnerCol;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.1, rotB, rotB + 1.55);
+        ctx.stroke();
+
+        // Phase 1 armored central bastion core
+        const p1Pulse = 0.78 + 0.22 * Math.sin(state.time * 5.2);
+        const coreCol = isCyber ? '#22d3ee' : '#fbbf24';
+        drawSoftGlow(ctx, 0, 0, r * 0.72 * p1Pulse, coreCol, 0.56);
+        ctx.fillStyle = coreCol;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.24 * p1Pulse, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Overload Transition: High-tension white-crimson reactor corona & fracture arcs across hull!
+      if ((pFlags & BOSS_FLAG_OVERLOAD_INVULN) !== 0) {
+        const surge = 0.75 + 0.25 * Math.sin(state.time * 28);
+        drawSoftGlow(ctx, 0, 0, r * 1.28 * surge, '#fff1f2', 0.85);
+        ctx.strokeStyle = '#fff1f2';
+        ctx.lineWidth = 2.2;
+        const baseA = state.time * 5.5;
+        ctx.beginPath();
+        for (let f = 0; f < 4; f++) {
+          const fa = baseA + (f * Math.PI) / 2;
+          const jag = (f % 2 === 0 ? 1 : -1) * 0.22;
+          ctx.moveTo(0, 0);
+          ctx.lineTo(
+            Math.cos(fa + jag) * r * 0.62,
+            Math.sin(fa + jag) * r * 0.62
+          );
+          ctx.lineTo(Math.cos(fa) * r * 1.16, Math.sin(fa) * r * 1.16);
+        }
+        ctx.stroke();
+      }
+    } else if (id === 'boss_sovereign_vanguard') {
+      const pulse = 0.8 + 0.2 * Math.sin(state.time * 7.4);
+      const coreCol = isCyber ? '#22d3ee' : '#fecdd3';
+      drawSoftGlow(ctx, r * 0.14, 0, r * 0.64 * pulse, '#fb7185', 0.58);
+      ctx.fillStyle = coreCol;
+      ctx.beginPath();
+      ctx.arc(r * 0.14, 0, r * 0.2 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (id === 'boss_sovereign_disruptor') {
+      // 3 orbiting floating Bio-Shield emitter nodes & violet EW arc ring
+      const orbRot = state.time * 2.2;
+      const ewCol = isCyber ? '#67e8f9' : '#e9d5ff';
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.08, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let n = 0; n < 3; n++) {
+        const na = orbRot + (n * Math.PI * 2) / 3;
+        const nx = Math.cos(na) * r * 1.08;
+        const ny = Math.sin(na) * r * 1.08;
+        ctx.fillStyle = '#141923';
+        ctx.beginPath();
+        ctx.arc(nx, ny, r * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = ewCol;
+        ctx.beginPath();
+        ctx.arc(nx, ny, r * 0.11, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      drawSoftGlow(ctx, 0, 0, r * 0.68, '#c084fc', 0.56);
+    } else if (id === 'boss_sovereign_herald') {
+      // Warm amber rally pulse ring + rotating golden command cross
+      const pulse = (state.time * 1.6) % 1;
+      ctx.strokeStyle = '#fde08d';
+      ctx.globalAlpha = (1 - pulse) * 0.78;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * (0.45 + pulse * 0.78), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      const coreCol = isCyber ? '#22d3ee' : '#fef08a';
+      drawSoftGlow(ctx, 0, 0, r * 0.72, '#fb923c', 0.58);
+      ctx.fillStyle = coreCol;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.restore();
 
-  // 4. World-space Top-Left Directional Rim-Light Highlight (keeps dark units crisp on Dark Mode)
-  if (read.darkModeRimLight && (state.lod === 'high' || state.isBoss || r >= 7.4)) {
+  // 4. World-space NW Directional Rim-Light Highlight (keeps dark units crisp on Dark Mode)
+  if (read.darkModeRimLight && (state.lod === 'high' || isBossOrSub || r >= 7.4)) {
     ctx.strokeStyle = read.darkModeRimLight;
-    ctx.lineWidth = state.isBoss ? 1.6 : 1.15;
+    ctx.lineWidth = isBossOrSub ? 1.6 : 1.15;
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.94, Math.PI * 0.82, Math.PI * 1.68);
     ctx.stroke();
@@ -1473,7 +2650,7 @@ function drawProceduralDynamicEnemy(
 }
 
 // =============================================================================
-// STATUS EFFECTS, ARMOR INTEGRITY, ENERGY SHIELDS & DEATH OVERLAYS
+// STATUS EFFECTS, ARMOR INTEGRITY, BOSS PHASE FLAGS, SHIELDS & DEATH OVERLAYS
 // =============================================================================
 
 function drawProceduralStatusOverlay(
@@ -1483,8 +2660,67 @@ function drawProceduralStatusOverlay(
   const baseR = state.radius * state.scale;
   const r = state.statuses.burrowed ? baseR * 0.75 : baseR;
   const st = state.statuses;
+  const pFlags = state.phaseFlags ?? 0;
 
   ctx.save();
+
+  // 0. Boss Phase-Flag Tactical Cues (Armor Surge, Sprint Wake, Overheat Exposed, Overload)
+  if ((pFlags & BOSS_FLAG_ARMOR_SURGE) !== 0) {
+    const surgeR = r + 3.4;
+    ctx.strokeStyle = '#141923';
+    ctx.globalAlpha = state.themeIsLight ? 0.55 : 0.72;
+    ctx.lineWidth = 4.0;
+    traceRegularPolygon(ctx, 0, 0, surgeR, 6, state.heading);
+    ctx.stroke();
+
+    ctx.strokeStyle = state.themeIsLight ? '#d97706' : '#fde047';
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = 2.2;
+    traceRegularPolygon(ctx, 0, 0, surgeR, 6, state.heading);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  if ((pFlags & BOSS_FLAG_SPRINT_ACTIVE) !== 0) {
+    ctx.save();
+    ctx.rotate(state.heading);
+    ctx.strokeStyle = state.themeIsLight ? '#c2410c' : '#fef08a';
+    ctx.globalAlpha = 0.88;
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    for (let w = 0; w < 2; w++) {
+      const wx = -r * (1.22 + w * 0.28);
+      ctx.moveTo(wx - r * 0.22, -r * 0.54);
+      ctx.lineTo(wx, 0);
+      ctx.lineTo(wx - r * 0.22, r * 0.54);
+    }
+    ctx.stroke();
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  if ((pFlags & BOSS_FLAG_OVERHEAT_VULN) !== 0) {
+    const vulnPulse = 0.65 + 0.35 * Math.sin(state.time * 12);
+    const vulnR = r + 3.8;
+    ctx.strokeStyle = state.themeIsLight ? '#b91c1c' : '#fb7185';
+    ctx.globalAlpha = 0.75 + 0.2 * vulnPulse;
+    ctx.lineWidth = 2.1;
+    ctx.setLineDash(OVERHEAT_VULN_DASH);
+    ctx.beginPath();
+    ctx.arc(0, 0, vulnR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash(EMPTY_LINE_DASH);
+
+    // 4 inward vulnerability target ticks
+    ctx.beginPath();
+    for (let t = 0; t < 4; t++) {
+      const ta = Math.PI * 0.25 + (t * Math.PI) / 2;
+      ctx.moveTo(Math.cos(ta) * (vulnR + 3.2), Math.sin(ta) * (vulnR + 3.2));
+      ctx.lineTo(Math.cos(ta) * (vulnR - 1.5), Math.sin(ta) * (vulnR - 1.5));
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
 
   // 1. Plated Armor Collar / Arc (cracks & dims visually as armor shreds)
   if (state.baseArmor >= 0.15 && !st.burrowed) {
@@ -1500,7 +2736,6 @@ function drawProceduralStatusOverlay(
     ctx.lineWidth = state.isBoss ? 2.2 : 1.5;
     const dashed = integrity < 0.82 || st.shred > 0;
     if (dashed) {
-      // Segmented cracked gaps widen as armor shreds (mutates scratch array in place -> zero GC)
       SCRATCH_ARMOR_DASH[0] = Math.max(2, 6 * integrity);
       SCRATCH_ARMOR_DASH[1] = 2.2 + (1 - integrity) * 4.5;
       ctx.setLineDash(SCRATCH_ARMOR_DASH);
@@ -1512,17 +2747,31 @@ function drawProceduralStatusOverlay(
     ctx.restore();
   }
 
-  // 2. Active Bio-Shield / Energy Barrier Dome (Siege-Walker & Siphon Leech)
+  // 2. Active Bio-Shield / Energy Barrier Dome (Kraken-Hull, Sovereign, Disruptor & Siphon Leech)
   if (st.shieldRatio > 0) {
     const sr = r + (state.isBoss ? 5.6 : 3.2);
     const shieldColor =
-      state.enemyId === 'siphon_leech' ? '#22d3ee' : '#a3e635';
+      state.enemyId === 'siphon_leech' || state.enemyId === 'boss_kraken_hull'
+        ? state.themeIsLight
+          ? '#0891b2'
+          : '#22d3ee'
+        : state.enemyId === 'boss_sovereign_disruptor'
+          ? state.themeIsLight
+            ? '#9333ea'
+            : '#d8b4fe'
+          : state.enemyId === 'boss_blacksite_sovereign'
+            ? state.themeIsLight
+              ? '#dc2626'
+              : '#fb7185'
+            : state.themeIsLight
+              ? '#65a30d'
+              : '#a3e635';
     if (state.lod === 'high' || state.isBoss) {
       drawSoftGlow(ctx, 0, 0, sr * 1.25, shieldColor, 0.26 * st.shieldRatio);
     }
     ctx.strokeStyle = shieldColor;
     ctx.lineWidth = state.isBoss ? 2.6 : 1.9;
-    ctx.globalAlpha = 0.55 + 0.45 * st.shieldRatio;
+    ctx.globalAlpha = 0.58 + 0.42 * st.shieldRatio;
     traceRegularPolygon(ctx, 0, 0, sr, 6, state.time * 0.8);
     ctx.stroke();
     ctx.globalAlpha = 1;
@@ -1542,7 +2791,6 @@ function drawProceduralStatusOverlay(
     ctx.lineWidth = state.isBoss ? 1.9 : 1.35;
     ctx.beginPath();
     if (state.lod === 'high') {
-      // Sharp crystalline ice facets hugging shoulder rims
       for (let i = 0; i < 3; i++) {
         const fa = state.heading + 0.9 + i * 2.1;
         const fx = Math.cos(fa) * r * 0.95;
@@ -1810,22 +3058,35 @@ function resolveEnemyDeathColorIdx(
   }
   switch (enemyId) {
     case 'hazmat':
-    case 'boss_siege_walker':
+    case 'boss_plague_vat':
       return { chipColorIdx: 9, sparkColorIdx: 12 };
     case 'armored_brute':
     case 'riot_shielder':
+    case 'boss_iron_wall':
       return { chipColorIdx: 17, sparkColorIdx: 3 };
     case 'field_medic':
       return { chipColorIdx: 7, sparkColorIdx: 6 };
     case 'signal_jammer':
+    case 'boss_signal_jammer':
+    case 'boss_sovereign_disruptor':
       return { chipColorIdx: 20, sparkColorIdx: 11 };
     case 'tunnel_burrower':
-      return { chipColorIdx: 19, sparkColorIdx: 0 };
+    case 'boss_test_rig_mk1':
+    case 'boss_sovereign_herald':
+      return { chipColorIdx: 19, sparkColorIdx: 15 };
     case 'siphon_leech':
+    case 'boss_kraken_hull':
+    case 'boss_split_hydra':
+    case 'boss_split_hydra_twin':
       return { chipColorIdx: 3, sparkColorIdx: 13 };
+    case 'boss_sapper_king':
+    case 'boss_ironclad_ram':
+      return { chipColorIdx: 19, sparkColorIdx: 0 };
     case 'reactive_breacher':
-    case 'boss_juggernaut':
-    case 'boss_breach_commander':
+    case 'boss_hive_truck':
+    case 'boss_blitz_train':
+    case 'boss_blacksite_sovereign':
+    case 'boss_sovereign_vanguard':
       return { chipColorIdx: 14, sparkColorIdx: 0 };
     default:
       return { chipColorIdx: 2, sparkColorIdx: 1 };
@@ -2096,6 +3357,7 @@ export interface RenderEnemyUnitOptions {
   hitFlash?: number;
   heavyFlash?: number;
   koProgress?: number;
+  phaseFlags?: number;
   statuses?: Partial<EnemyStatusSnapshot>;
   lod?: EnemyLodTier;
   dprBucket?: number;
@@ -2113,7 +3375,8 @@ export function renderEnemyUnit(
   opts: RenderEnemyUnitOptions
 ): void {
   const def = ENEMY_BY_ID[opts.enemyId];
-  if (!def) return;
+  const isFallbackBoss = opts.enemyId.startsWith('boss_');
+  if (!def && !isFallbackBoss) return;
 
   const resolvedThemeId =
     opts.themeId ??
@@ -2125,7 +3388,8 @@ export function renderEnemyUnit(
   const canvasTheme = resolveLiveCanvasThemePalette(theme.id);
   const colourSetId = String(opts.colourSetId ?? 'theme-adaptive');
   const packPalette = getEnemySpritePack(opts.enemyPackId);
-  const primaryColor = packPalette.colorsById[opts.enemyId] ?? def.color;
+  const primaryColor =
+    packPalette.colorsById[opts.enemyId] ?? def?.color ?? '#ef4444';
   const colourSet = resolveColourSetPalette(
     colourSetId,
     theme.id,
@@ -2134,10 +3398,11 @@ export function renderEnemyUnit(
   const effectSet = getEffectSet(opts.effectPackId);
   const pack = getRegisteredEnemySpritePack(opts.enemyPackId);
 
-  const radius = opts.radius ?? def.radius;
-  const isBoss = Boolean(def.isBoss);
-  const isMinion = Boolean(def.isMinion);
-  const baseArmor = clamp01(opts.baseArmor ?? def.armor);
+  const radius = opts.radius ?? def?.radius ?? 16;
+  const code = def?.code ?? 0;
+  const isBoss = Boolean(def?.isBoss || def?.isSubBoss || isFallbackBoss);
+  const isMinion = Boolean(def?.isMinion);
+  const baseArmor = clamp01(opts.baseArmor ?? def?.armor ?? 0.3);
   const armorRatio = clamp01(opts.armorRatio ?? 1);
   const koProgress = clamp01(opts.koProgress ?? 0);
   const dprBucket = quantizeDprBucket(opts.dprBucket ?? 2);
@@ -2157,7 +3422,7 @@ export function renderEnemyUnit(
 
   const state: EnemyRenderState = {
     enemyId: opts.enemyId,
-    code: def.code,
+    code,
     isBoss,
     isMinion,
     locomotion: getEnemyLocomotionKind(opts.enemyId),
@@ -2171,6 +3436,7 @@ export function renderEnemyUnit(
     hitFlash: clamp01(opts.hitFlash ?? 0),
     heavyFlash: clamp01(opts.heavyFlash ?? 0),
     koProgress,
+    phaseFlags: opts.phaseFlags ?? 0,
     statuses,
     lod: opts.lod ?? 'high',
     seed: opts.seed ?? 0,
@@ -2192,10 +3458,10 @@ export function renderEnemyUnit(
     return;
   }
 
-  // Layer 1: Offscreen-cached world-aligned top-left -> bottom-right grounded shadow
+  // Layer 1: Offscreen-cached world-aligned NW -> SE grounded shadow
   const shadowStamp = getOrBakeEnemyStamp(pack, 'shadow', {
     enemyId: opts.enemyId,
-    code: def.code,
+    code,
     isBoss,
     isMinion,
     radius,
@@ -2217,7 +3483,7 @@ export function renderEnemyUnit(
   // Layer 2: Offscreen-cached 2.5D chassis stamp + dynamic articulated limbs/rotors/cores
   const chassisStamp = getOrBakeEnemyStamp(pack, 'chassis', {
     enemyId: opts.enemyId,
-    code: def.code,
+    code,
     isBoss,
     isMinion,
     radius,
@@ -2236,7 +3502,7 @@ export function renderEnemyUnit(
     chassisStamp ? chassisStamp.halfWorldSpan : radius + 5
   );
 
-  // Layer 3: Integrated armor cracks, energy shields, frost/acid/burn/stun & grounded hit-flash
+  // Layer 3: Integrated armor cracks, phase flags, energy shields, frost/acid/burn/stun & grounded hit-flash
   pack.drawStatusOverlay(ctx, state);
 
   ctx.restore();
@@ -2259,11 +3525,20 @@ const SCRATCH_STATUSES: EnemyStatusSnapshot = {
   shieldRatio: 0,
 };
 
-const SCRATCH_SHADOW_STAMPS: (CachedEnemyStamp | null)[] = new Array(24).fill(null);
-const SCRATCH_CHASSIS_STAMPS: (CachedEnemyStamp | null)[] = new Array(24).fill(null);
-const SCRATCH_COLOUR_SETS: (ColourSetPalette | null)[] = new Array(24).fill(null);
-const SCRATCH_DERIVED_STYLES: (CachedEnemyDerivedStyle | null)[] = new Array(24).fill(null);
-const SCRATCH_STAMP_READY: Uint8Array = new Uint8Array(24);
+const MAX_ENEMY_CODE_SLOTS = 64;
+const SCRATCH_SHADOW_STAMPS: (CachedEnemyStamp | null)[] = new Array(
+  MAX_ENEMY_CODE_SLOTS
+).fill(null);
+const SCRATCH_CHASSIS_STAMPS: (CachedEnemyStamp | null)[] = new Array(
+  MAX_ENEMY_CODE_SLOTS
+).fill(null);
+const SCRATCH_COLOUR_SETS: (ColourSetPalette | null)[] = new Array(
+  MAX_ENEMY_CODE_SLOTS
+).fill(null);
+const SCRATCH_DERIVED_STYLES: (CachedEnemyDerivedStyle | null)[] = new Array(
+  MAX_ENEMY_CODE_SLOTS
+).fill(null);
+const SCRATCH_STAMP_READY: Uint8Array = new Uint8Array(MAX_ENEMY_CODE_SLOTS);
 
 const SCRATCH_STATE: EnemyRenderState = {
   enemyId: ENEMY_BY_CODE[0].id,
@@ -2281,6 +3556,7 @@ const SCRATCH_STATE: EnemyRenderState = {
   hitFlash: 0,
   heavyFlash: 0,
   koProgress: 0,
+  phaseFlags: 0,
   statuses: SCRATCH_STATUSES,
   lod: 'high',
   seed: 0,
@@ -2330,7 +3606,10 @@ export function renderEnemyPool25D(
   const ensureCodeAssets = (code: number) => {
     if (SCRATCH_STAMP_READY[code] === 1) return;
     const def = ENEMY_BY_CODE[code] ?? ENEMY_BY_CODE[0];
-    const primary = params.packPalette.colorsByCode[code] ?? def.color;
+    const primary =
+      params.packPalette.colorsByCode[code] ??
+      params.packPalette.colorsById[def.id] ??
+      def.color;
     const cs = resolveColourSetPalette(colourSetId, themeId, primary);
     SCRATCH_COLOUR_SETS[code] = cs;
     SCRATCH_DERIVED_STYLES[code] = getCachedEnemyDerivedStyle(
@@ -2344,7 +3623,7 @@ export function renderEnemyPool25D(
     const bakeArgs = {
       enemyId: def.id,
       code,
-      isBoss: Boolean(def.isBoss),
+      isBoss: Boolean(def.isBoss || def.isSubBoss),
       isMinion: Boolean(def.isMinion),
       radius: def.radius,
       themeId,
@@ -2388,6 +3667,7 @@ export function renderEnemyPool25D(
   const burrowedArr = pool.burrowed;
   const bioShieldHps = pool.bioShieldHp;
   const bioShieldMaxHps = pool.bioShieldMaxHp;
+  const phaseFlagsArr = pool.phaseFlags;
   const seeds = pool.seed;
 
   const defaultDef = ENEMY_BY_CODE[0];
@@ -2424,6 +3704,8 @@ export function renderEnemyPool25D(
     const heavyF = heavyFlashes[idx];
     const isBurrowed = burrowedArr[idx] === 1;
     const isMinion = Boolean(def.isMinion);
+    const pFlags = phaseFlagsArr ? phaseFlagsArr[idx] : 0;
+    const effectiveIsBoss = isBoss || Boolean(def.isSubBoss);
 
     SCRATCH_STATUSES.burn =
       burnT > 0 ? clamp01(0.45 + Math.min(0.55, burnT * 0.25)) : 0;
@@ -2445,7 +3727,7 @@ export function renderEnemyPool25D(
       shieldHp > 0 && shieldMax > 0 ? clamp01(shieldHp / shieldMax) : 0;
 
     const lod = computeEnemyLodTierFast(
-      isBoss,
+      effectiveIsBoss,
       isMinion,
       r,
       params.cameraZoom,
@@ -2454,7 +3736,7 @@ export function renderEnemyPool25D(
 
     SCRATCH_STATE.enemyId = def.id;
     SCRATCH_STATE.code = code;
-    SCRATCH_STATE.isBoss = isBoss;
+    SCRATCH_STATE.isBoss = effectiveIsBoss;
     SCRATCH_STATE.isMinion = isMinion;
     SCRATCH_STATE.locomotion = getEnemyLocomotionKind(def.id);
     SCRATCH_STATE.radius = def.radius;
@@ -2467,12 +3749,16 @@ export function renderEnemyPool25D(
     SCRATCH_STATE.hitFlash = hitF;
     SCRATCH_STATE.heavyFlash = heavyF;
     SCRATCH_STATE.koProgress =
-      koTimers[idx] > 0 ? clamp01(koTimers[idx] / (isBoss ? 0.24 : 0.16)) : 0;
+      koTimers[idx] > 0
+        ? clamp01(koTimers[idx] / (effectiveIsBoss ? 0.24 : 0.16))
+        : 0;
+    SCRATCH_STATE.phaseFlags = pFlags;
     SCRATCH_STATE.lod = lod;
     SCRATCH_STATE.seed = seeds[idx];
     SCRATCH_STATE.colourSet = SCRATCH_COLOUR_SETS[code]!;
 
     return (
+      pFlags !== 0 ||
       burnT > 0 ||
       slowT > 0 ||
       acidT > 0 ||

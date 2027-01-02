@@ -1,13 +1,16 @@
 import { EnemyArchetype, EnemyDef } from './types';
 
 /**
- * Data-driven Gritty Military Zombie Roster & Unique Level Boss Registry.
+ * Data-driven Gritty Military Zombie Roster & 11-Boss Sector Registry (`v0.19.0-alpha`).
  * Single source of truth for simulation stats (pools.ts), Status Effect resistances,
- * Boss ability scheduling, First-Seen Intel Alerts, and the Field Manual.
+ * Modular Boss ability scheduling (bossAbilities.ts), First-Seen Intel Alerts, and the Field Manual.
+ *
+ * Numeric codes `0..5` and `9..14` preserve their exact legacy indices so all hot-path
+ * typed-array lookups (`code < 2 || code === 14`, `code === 3 || code === 4`, `code === 5`) remain 100% intact.
  */
 export const ENEMY_DEFS: EnemyDef[] = [
   // -------------------------------------------------------------------------
-  // 6 STANDARD GRITTY MILITARY ZOMBIE ARCHETYPES
+  // 6 STANDARD GRITTY MILITARY ZOMBIE ARCHETYPES (codes 0..5)
   // -------------------------------------------------------------------------
   {
     id: 'shambler',
@@ -152,97 +155,134 @@ export const ENEMY_DEFS: EnemyDef[] = [
   },
 
   // -------------------------------------------------------------------------
-  // 3 UNIQUE LEVEL BOSSES (isBoss: true)
+  // EARLY SECTOR & BOOTCAMP BOSSES (codes 6..8)
   // -------------------------------------------------------------------------
   {
-    id: 'boss_juggernaut',
+    id: 'boss_test_rig_mk1',
     code: 6,
-    name: 'The Juggernaut',
-    classification: 'Level 1 Boss · Siege Dreadnought',
-    hp: 2150,
-    speed: 28,
-    armor: 0.34,
-    flatArmor: 8,
+    name: 'Test-Rig MK-I',
+    classification: 'Bootcamp Boss · Proving-Ground Drone Rig',
+    hp: 820,
+    speed: 25,
+    armor: 0.18,
+    flatArmor: 2,
     burnResistance: 0,
     frontalReduction: 0,
-    bounty: 85,
-    baseDamage: 6,
+    bounty: 65,
+    baseDamage: 5,
     radius: 15.5,
-    biomassValue: 550,
-    threatPoints: 115,
-    trait: 'Massive HP Tank · 34% Heavy Plating · 6 Core Damage',
-    traits: ['Boss', 'Massive HP Pool', 'Light Armor Plating'],
+    biomassValue: 180,
+    threatPoints: 45,
+    trait: 'Periodic +22% Armor Surge · Slow Heavy Target Chassis',
+    traits: ['Bootcamp Boss', 'Periodic Armor Surge', 'Weak to Cryo + Vulcan Crossfire'],
     tacticalTip:
-      'Pure armored siege tank with no tricks—keep it chilled with Cryo, apply Railgun Armor Shred, and focus-fire.',
-    color: '#f97316',
-    shape: 'boss_juggernaut',
+      'Telegraphs a brief amber ring before hardening its hull—chill it inside Cryo range so upgraded Vulcans shred it down between surges.',
+    color: '#f59e0b',
+    shape: 'boss_test_rig',
     isBoss: true,
-    bossAbility: 'none',
+    bossSectorTag: 'BOOTCAMP',
+    bossMusicTier: 'B1',
+    bossWeakness: 'Slow base speed and unshielded flanks between Armor Surge cycles.',
+    bossCounters: ['Cryo Slow + Vulcan Crossfire', 'Sustained Kinetic Focus'],
+    bossSilhouetteSummary:
+      'Yellow-striped proving-ground tracked drone chassis with hazard chevrons and central target beacon.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'armor_surge',
+        intervalSec: 7.5,
+        telegraphSec: 1.0,
+        durationSec: 2.2,
+        armorBonus: 0.22,
+      },
+    ],
   },
   {
-    id: 'boss_breach_commander',
+    id: 'boss_ironclad_ram',
     code: 7,
-    name: 'Breach Commander',
-    classification: 'Level 2 Boss · Assault Officer',
-    hp: 2850,
-    speed: 32,
-    armor: 0.34,
+    name: 'Ironclad Ram',
+    classification: 'Sector 1 Boss · Armored Battering Engine',
+    hp: 2100,
+    speed: 28,
+    armor: 0.38,
+    flatArmor: 7,
+    burnResistance: 0,
+    frontalReduction: 0.18,
+    bounty: 85,
+    baseDamage: 8,
+    radius: 16.5,
+    biomassValue: 480,
+    threatPoints: 120,
+    trait: 'Ramming Speed Charge · +34% Frontal Dozer Plate Surge',
+    traits: ['Boss', 'Frontal Battering Plate', 'Periodic Ramming Charge'],
+    tacticalTip:
+      'Locks its forward plow and surges ahead at 1.48x speed while deflecting head-on fire—place turrets along bends to hit its exposed sides and rear.',
+    color: '#ea580c',
+    shape: 'boss_ram',
+    isBoss: true,
+    bossSectorTag: 'S-01',
+    bossMusicTier: 'B1',
+    bossWeakness: 'Exposed side and rear hull bypasses its heavy frontal ramming wedge.',
+    bossCounters: ['Flanking Crossfire', 'Railgun Armor Shred', 'Mortar AoE Splash'],
+    bossSilhouetteSummary:
+      'Wedge-prowed orange siege crawler with riveted V-plow, twin exhaust stacks, and heavy side treads.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'frontal_shield',
+        intervalSec: 6.5,
+        telegraphSec: 0.9,
+        durationSec: 2.6,
+        frontalBonus: 0.34,
+        speedMult: 1.48,
+      },
+    ],
+  },
+  {
+    id: 'boss_hive_truck',
+    code: 8,
+    name: 'Hive-Truck',
+    classification: 'Sector 2 Boss · Armored Brood Transport',
+    hp: 2650,
+    speed: 29,
+    armor: 0.32,
     flatArmor: 6,
     burnResistance: 0,
     frontalReduction: 0,
-    bounty: 115,
+    bounty: 110,
     baseDamage: 8,
-    radius: 15.5,
-    biomassValue: 820,
-    threatPoints: 155,
-    trait: 'Rally Speed Pulse + Spawns Sprinter Squads',
-    traits: ['Boss', 'Tactical Rally Pulse', 'Summons Sprinters'],
+    radius: 16.0,
+    biomassValue: 760,
+    threatPoints: 150,
+    trait: 'Telegraphed Drop-Pod Bay · Deploys Capped Sprinter & Shambler Squads',
+    traits: ['Boss', 'Drop-Pod Carrier', 'Summons Escort Packs (Cap 10)'],
     tacticalTip:
-      'Periodically boosts nearby zombies and deploys Sprinters behind it—cover its rear flank with Cryo and rapid kinetic fire.',
+      'Launches rear drop-pods that release Sprinter and Shambler escorts—sweep its wake with Pyro or Mortar AoE while focusing kinetic fire on the cab.',
     color: '#e11d48',
-    shape: 'boss_commander',
+    shape: 'boss_hive_truck',
     isBoss: true,
-    bossAbility: 'rally_spawn',
-    abilityInterval: 6.5,
-    rallyRadius: 150,
-    rallySpeedMult: 1.45,
-    rallyDuration: 3.0,
-    spawnMinionType: 'sprinter',
-    spawnMinionCount: 4,
-  },
-  {
-    id: 'boss_siege_walker',
-    code: 8,
-    name: 'Hazmat Siege-Walker',
-    classification: 'Level 3 Boss · CBRN Exo-Walker',
-    hp: 4200,
-    speed: 25,
-    armor: 0.48,
-    flatArmor: 10,
-    burnResistance: 1.0,
-    frontalReduction: 0,
-    bounty: 160,
-    baseDamage: 10,
-    radius: 17.0,
-    biomassValue: 1250,
-    threatPoints: 260,
-    trait: 'Burn Immune · Periodic Bio-Shield · <50% HP Hazmat Burst',
-    traits: ['Boss', '100% Burn Immune', 'Bio-Shield', '50% HP Hazmat Burst'],
-    tacticalTip:
-      'Immune to Pyro burn and shields itself periodically—shred its 48% armor with Railguns and brace for a Hazmat swarm at 50% HP.',
-    color: '#84cc16',
-    shape: 'boss_walker',
-    isBoss: true,
-    bossAbility: 'bioshield_burst',
-    abilityInterval: 8.0,
-    bioShieldDuration: 2.6,
-    bioShieldAmount: 650,
-    halfHpBurstType: 'hazmat',
-    halfHpBurstCount: 6,
+    bossSectorTag: 'S-02',
+    bossMusicTier: 'B1',
+    bossWeakness: 'Moderate 32% hull armor melts quickly once AoE clears its drop-pod escorts.',
+    bossCounters: ['Pyro / Mortar AoE Sweep', 'Cryo Choke Control', 'EMP Silence'],
+    bossSilhouetteSummary:
+      'Six-wheeled crimson troop hauler carrying glowing rear bio-incubators and twin drop-pod launch rails.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'drop_pod_spawn',
+        intervalSec: 6.6,
+        telegraphSec: 1.1,
+        spawnArchetype: 'sprinter',
+        secondarySpawnArchetype: 'shambler',
+        spawnCount: 4,
+        maxActiveMinions: 10,
+      },
+    ],
   },
 
   // -------------------------------------------------------------------------
-  // 5 ESCALATION ARCHETYPES (v0.15.0-alpha) + BROOD MITE MINION
+  // 5 ESCALATION ARCHETYPES (v0.15.0-alpha) + BROOD MITE MINION (codes 9..14)
   // -------------------------------------------------------------------------
   {
     id: 'signal_jammer',
@@ -392,6 +432,529 @@ export const ENEMY_DEFS: EnemyDef[] = [
     color: '#f472b6',
     shape: 'mite',
   },
+
+  // -------------------------------------------------------------------------
+  // SECTOR 3–10 UNIQUE BOSSES (codes 15..22)
+  // -------------------------------------------------------------------------
+  {
+    id: 'boss_signal_jammer',
+    code: 15,
+    name: 'Signal Jammer',
+    classification: 'Sector 3 Boss · Mobile EW Command Rig',
+    hp: 3100,
+    speed: 28,
+    armor: 0.34,
+    flatArmor: 6,
+    burnResistance: 0,
+    frontalReduction: 0,
+    bounty: 130,
+    baseDamage: 9,
+    radius: 16.2,
+    biomassValue: 960,
+    threatPoints: 185,
+    jamRadius: 160,
+    trait: 'Passive ECM Aura + Periodic -32% Turret Fire-Rate Jammer Pulse',
+    traits: ['Boss', 'EW Jammer Pulse (-32% ROF)', 'Passive Buff Disruption'],
+    tacticalTip:
+      'Pulses a wide violet ECM wave that slows nearby turret fire rates by 32%—engage from long range with Marksman or Railgun, or silence its array with EMP.',
+    color: '#a855f7',
+    shape: 'boss_ew_jammer',
+    isBoss: true,
+    bossSectorTag: 'S-03',
+    bossMusicTier: 'B1',
+    bossWeakness: 'Long-range Marksman/Railgun snipers outrange its 3.5-tile Jammer Pulse ring; EMP silences active casts.',
+    bossCounters: ['Long-Range Railgun / Marksman', 'EMP Disruptor Silence', 'Mortar Indirect Fire'],
+    bossSilhouetteSummary:
+      'Armored violet electronic-warfare half-track topped with a rotating cruciform radar dish and twin ECM masts.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'jammer_pulse',
+        intervalSec: 6.0,
+        telegraphSec: 1.0,
+        durationSec: 2.8,
+        radius: 175,
+        turretFireRateMult: 0.68,
+      },
+    ],
+  },
+  {
+    id: 'boss_plague_vat',
+    code: 16,
+    name: 'Plague Vat',
+    classification: 'Sector 4 Boss · CBRN Caustic Tanker',
+    hp: 3450,
+    speed: 26,
+    armor: 0.38,
+    flatArmor: 8,
+    burnResistance: 0.85,
+    frontalReduction: 0,
+    bounty: 145,
+    baseDamage: 9,
+    radius: 16.8,
+    biomassValue: 1150,
+    threatPoints: 220,
+    trait: '85% Burn Resistant · Caustic Mist Heals & Accelerates Escorts',
+    traits: ['Boss', '85% Burn Resistant', 'Caustic Escort Regen & Haste'],
+    tacticalTip:
+      'Shrugs off standard Pyro flames and vents regenerative caustic mist onto nearby zombies—apply Acid Anti-Heal and crack its vat with kinetic and Railgun fire.',
+    color: '#84cc16',
+    shape: 'boss_plague_vat',
+    isBoss: true,
+    bossSectorTag: 'S-04',
+    bossMusicTier: 'B2',
+    bossWeakness: 'Vulnerable to kinetic/piercing salvos; Acid Path A Anti-Heal shuts down its escort regeneration.',
+    bossCounters: ['Acid Path A Anti-Heal', 'Railgun + Vulcan Kinetic', 'Mortar Splash'],
+    bossSilhouetteSummary:
+      'Heavy CBRN crawler carrying a pressurized lime-green glass bio-vat with bubbling vents and hazmat manifolds.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'caustic_trail',
+        intervalSec: 3.2,
+        durationSec: 2.8,
+        radius: 95,
+        allyHealAmount: 42,
+        speedMult: 1.18,
+      },
+    ],
+  },
+  {
+    id: 'boss_kraken_hull',
+    code: 17,
+    name: 'Kraken-Hull',
+    classification: 'Sector 5 Boss · Amphibious Dreadnought',
+    hp: 3800,
+    speed: 25,
+    armor: 0.42,
+    flatArmor: 9,
+    burnResistance: 0.2,
+    frontalReduction: 0,
+    bounty: 160,
+    baseDamage: 10,
+    radius: 17.2,
+    biomassValue: 1320,
+    threatPoints: 255,
+    trait: 'Layered Bio-Shield Regen + Periodic +18% Carapace Armor Surge',
+    traits: ['Boss', '620+ Bio-Shield Regen', '42% Base + Surge Plating'],
+    tacticalTip:
+      'Cycles a thick cyan Bio-Shield with hardened carapace surges—strip its shield instantly with EMP or Helios, then shred its 42% armor with Gunboats and Railguns.',
+    color: '#06b6d4',
+    shape: 'boss_kraken_hull',
+    isBoss: true,
+    bossSectorTag: 'S-05',
+    bossMusicTier: 'B2',
+    bossWeakness: 'EMP Disruptor deals 3.5x Bio-Shield damage and silences shield regeneration.',
+    bossCounters: ['EMP Shield-Breaker', 'Drydock Gunboat Broadsides', 'Railgun Armor Shred'],
+    bossSilhouetteSummary:
+      'Cyan-plated amphibious siege dreadnought with twin hydro-ballast pontoons and a glowing dorsal shield projector.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'bio_shield_regen',
+        intervalSec: 7.4,
+        telegraphSec: 0.9,
+        durationSec: 4.2,
+        shieldAmount: 620,
+      },
+      {
+        kind: 'armor_surge',
+        intervalSec: 9.2,
+        telegraphSec: 0.9,
+        durationSec: 2.5,
+        armorBonus: 0.18,
+      },
+    ],
+  },
+  {
+    id: 'boss_sapper_king',
+    code: 18,
+    name: 'Sapper King',
+    classification: 'Sector 6 Boss · Siege Demolition Layer',
+    hp: 4100,
+    speed: 26,
+    armor: 0.44,
+    flatArmor: 9,
+    burnResistance: 0.15,
+    frontalReduction: 0,
+    bounty: 175,
+    baseDamage: 10,
+    radius: 16.8,
+    biomassValue: 1480,
+    threatPoints: 280,
+    trait: 'Lobs Telegraphed EMP Stun Canisters at Up to 2 Nearby Turrets (2.5s)',
+    traits: ['Boss', 'Turret Stun Mortar (x2)', '44% Heavy Siege Plating'],
+    tacticalTip:
+      'Lobs arcing shock canisters onto up to 2 nearby combat turrets, disabling them for 2.5s—spread your kill-box across redundant angles and silence it with EMP.',
+    color: '#f97316',
+    shape: 'boss_sapper_king',
+    isBoss: true,
+    bossSectorTag: 'S-06',
+    bossMusicTier: 'B2',
+    bossWeakness: 'Canisters only stun 2 turrets at a time within ~4.8 tiles; dispersed crossfire and long-range artillery stay online.',
+    bossCounters: ['Spread Crossfire Layout', 'Long-Range Mortar / Marksman', 'EMP Silence'],
+    bossSilhouetteSummary:
+      'Orange urban-demolition rig with dual dorsal canister mortars, blast cage armor, and hazard strobe pods.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'turret_stun_lob',
+        intervalSec: 7.0,
+        telegraphSec: 1.1,
+        radius: 240,
+        stunTargetCount: 2,
+        stunDurationSec: 2.5,
+      },
+    ],
+  },
+  {
+    id: 'boss_blitz_train',
+    code: 19,
+    name: 'Blitz-Train',
+    classification: 'Sector 7 Boss · Overdrive Rail Locomotive',
+    hp: 4350,
+    speed: 38,
+    armor: 0.42,
+    flatArmor: 8,
+    burnResistance: 0.2,
+    frontalReduction: 0,
+    bounty: 190,
+    baseDamage: 10,
+    radius: 17.0,
+    biomassValue: 1640,
+    threatPoints: 305,
+    trait: '1.72x Overdrive Sprint Burst -> Stalls Overheated (+38% Damage Taken)',
+    traits: ['Boss', 'High Base Speed', 'Overdrive Sprint', '+38% Overheat Vulnerability'],
+    tacticalTip:
+      'Rockets down straightaways at 1.72x speed before stalling to vent reactor heat—save Railgun and Marksman burst fire for its 2.2s +38% Overheat window!',
+    color: '#ef4444',
+    shape: 'boss_blitz_train',
+    isBoss: true,
+    bossSectorTag: 'S-07',
+    bossMusicTier: 'B2',
+    bossWeakness: 'Stalls nearly stationary for 2.2s after every Overdrive sprint while taking +38% bonus damage.',
+    bossCounters: ['Railgun Straightaway Pierce', 'Cryo + Slime Strip Slows', 'Burst Fire During Overheat'],
+    bossSilhouetteSummary:
+      'Crimson armored locomotive chassis with articulated boiler pistons, cowcatcher prow, and glowing overheat vents.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'sprint_overheat',
+        intervalSec: 6.4,
+        telegraphSec: 0.75,
+        durationSec: 2.0,
+        speedMult: 1.72,
+        overheatDurationSec: 2.2,
+        vulnBonus: 0.38,
+      },
+    ],
+  },
+  {
+    id: 'boss_iron_wall',
+    code: 20,
+    name: 'Iron Wall',
+    classification: 'Sector 8 Boss · Fortress Dozer Bulwark',
+    hp: 4800,
+    speed: 23,
+    armor: 0.48,
+    flatArmor: 11,
+    burnResistance: 0.25,
+    frontalReduction: 0.45,
+    bounty: 205,
+    baseDamage: 11,
+    radius: 17.6,
+    biomassValue: 1820,
+    threatPoints: 335,
+    trait: '48% Armor · Up to 70% Frontal Shield Wall · Escort Rally & Armor Aura',
+    traits: ['Boss', '48% Heavy Armor', 'Frontal Bulwark Shield', 'Escort Rally + Armor Aura'],
+    tacticalTip:
+      'Shrugs off direct frontal fire and fortifies nearby swarmers with +32% speed and +14% armor—hit from flanking bends, drop Mortar AoE, and melt its plating with Shred/Acid.',
+    color: '#64748b',
+    shape: 'boss_iron_wall',
+    isBoss: true,
+    bossSectorTag: 'S-08',
+    bossMusicTier: 'B2',
+    bossWeakness: 'Crawl speed (23) gives Mortar AoE, Helios beams, and rear/flank turrets massive time-on-target.',
+    bossCounters: ['Flanking Turret Bends', 'Mortar Bunker-Buster AoE', 'Acid + Railgun Armor Shred'],
+    bossSilhouetteSummary:
+      'Slate-steel mobile fortress bulldozer pushing a full-lane slab shield with command banners and twin rally beacons.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'frontal_shield',
+        intervalSec: 7.4,
+        telegraphSec: 0.9,
+        durationSec: 3.0,
+        frontalBonus: 0.25,
+      },
+      {
+        kind: 'rally_aura',
+        intervalSec: 5.0,
+        durationSec: 3.2,
+        radius: 160,
+        speedMult: 1.32,
+        armorBonus: 0.14,
+      },
+    ],
+  },
+  {
+    id: 'boss_split_hydra',
+    code: 21,
+    name: 'Split-Hydra',
+    classification: 'Sector 9 Boss · Twin-Core Bio-Leviathan',
+    hp: 4600,
+    speed: 27,
+    armor: 0.44,
+    flatArmor: 9,
+    burnResistance: 0.15,
+    frontalReduction: 0,
+    bounty: 140,
+    baseDamage: 10,
+    radius: 17.4,
+    biomassValue: 1300,
+    threatPoints: 360,
+    trait: 'Fractures at 50% HP into 2 Fast Independent Hydra Cores',
+    traits: ['Boss', '50% HP Twin-Core Split', 'Preserves Forward Lane Progress'],
+    tacticalTip:
+      'Cleaves into two fast Hydra Cores right where it stands at 50% HP—trigger the split inside a chilled kill-box before it nears your Base Core!',
+    color: '#14b8a6',
+    shape: 'boss_split_hydra',
+    isBoss: true,
+    bossSectorTag: 'S-09',
+    bossMusicTier: 'B2',
+    bossWeakness: 'Forcing the 50% split early lets AoE, Tesla chains, and Gunboat broadsides hit both Hydra Cores simultaneously.',
+    bossCounters: ['Early Kill-Box Focus', 'Cryo Slow + Multi-Target AoE', 'Gunboat / Tesla Crossfire'],
+    bossPhases: [
+      'Phase 1 (100%–50% HP): Unified twin-reactor leviathan advancing under 44% carapace plating.',
+      'Phase 2 (<=50% HP): Instant fission into 2 agile Hydra Cores (41 speed) diverging across island lanes.',
+    ],
+    bossSilhouetteSummary:
+      'Bi-lobed teal amphibious bio-carrier bridging twin pulsing reactor cores joined by a central fission spine.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'split_on_threshold',
+        hpThreshold: 0.5,
+        splitArchetypes: ['boss_split_hydra_twin', 'boss_split_hydra_twin'],
+      },
+    ],
+  },
+  {
+    id: 'boss_blacksite_sovereign',
+    code: 22,
+    name: 'Black-Site Sovereign',
+    classification: 'Sector 10 Apex Boss · Omega Containment Core',
+    hp: 5200,
+    speed: 24,
+    armor: 0.46,
+    flatArmor: 10,
+    burnResistance: 0.30,
+    frontalReduction: 0.22,
+    bounty: 320,
+    baseDamage: 14,
+    radius: 19.5,
+    biomassValue: 3200,
+    threatPoints: 620,
+    trait: '3-Phase Apex Finale: Orbital Bastion -> Breach Assault -> Classified Fracture',
+    traits: ['Apex Boss', '3-Phase Encounter', 'Bio-Shield & EW Shockwave', '14 Core Damage'],
+    tacticalTip:
+      'Anchors in the breach plaza summoning shielded escorts in Phase 1, then charges downrange pulsing EW shockwaves before venting +30% vulnerable heat in Phase 2—stay ready for its final containment fracture!',
+    color: '#dc2626',
+    shape: 'boss_sovereign',
+    isBoss: true,
+    bossSectorTag: 'S-10',
+    bossMusicTier: 'B3',
+    bossWeakness: 'Phase 1 stationary anchor invites sustained artillery/Railgun fire; Phase 2 shockwaves expose a 2.0s +30% overheat window.',
+    bossCounters: ['Combined-Arms Shred + Burn/Acid', 'EMP Shield-Breaker', 'Multi-Lane Defense Depth'],
+    bossPhases: [
+      'Phase 1 · Orbital Bastion: Advances into the breach plaza, locks siege stabilizers (+12% armor + Bio-Shield), and deploys capped buffed escorts.',
+      'Phase 2 · Mobile Breach Assault: Breaks anchor at 85% integrity and surges forward at 1.16x speed, cycling Bio-Shield + EW Jammer Pulses followed by a 2.0s +30% Overheat vulnerability window.',
+    ],
+    classifiedPhaseIntel:
+      'Phase 3 · Final Fracture: Upon Phase 2 core failure, Sovereign enters a 1.6s overload and fractures into 3 independent Apex Sub-Bosses—Sovereign Vanguard (Overdrive Spearhead), Sovereign Disruptor (Bio-Shield + EW Jammer), and Sovereign Herald (War-Horn Rally Bulwark). Victory requires eliminating all three!',
+    bossSilhouetteSummary:
+      'Colossal crimson-and-obsidian hex-spider dreadnought with deployable siege stabilizers, reactor crown, and triad core pods.',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'multi_phase_controller',
+        intervalSec: 6.2,
+        telegraphSec: 1.0,
+        durationSec: 2.6,
+        radius: 190,
+        turretFireRateMult: 0.66,
+        shieldAmount: 680,
+        spawnCount: 3,
+        maxActiveMinions: 12,
+        buffSpawnedMinions: true,
+        overheatDurationSec: 2.0,
+        vulnBonus: 0.30,
+        splitArchetypes: [
+          'boss_sovereign_vanguard',
+          'boss_sovereign_disruptor',
+          'boss_sovereign_herald',
+        ],
+      },
+    ],
+  },
+
+  // -------------------------------------------------------------------------
+  // 4 MID-COMBAT FRACTURE SUB-BOSSES (codes 23..26 — excluded from 23-entry Manual grid)
+  // -------------------------------------------------------------------------
+  {
+    id: 'boss_split_hydra_twin',
+    code: 23,
+    name: 'Hydra Core',
+    classification: 'Sector 9 Sub-Boss · Severed Hydra Core',
+    hp: 2150,
+    speed: 41,
+    armor: 0.36,
+    flatArmor: 6,
+    burnResistance: 0.1,
+    frontalReduction: 0,
+    bounty: 55,
+    baseDamage: 6,
+    radius: 13.5,
+    biomassValue: 420,
+    threatPoints: 145,
+    trait: 'Agile Split Sub-Boss · Diverges Across Open Lanes',
+    traits: ['Sub-Boss', 'Fast Split Core', '6 Core Damage'],
+    tacticalTip:
+      'Released in pairs when Split-Hydra drops to 50% HP—slow both cores with Cryo and finish them with focused crossfire.',
+    color: '#2dd4bf',
+    shape: 'boss_hydra_twin',
+    isBoss: true,
+    isSubBoss: true,
+    isMinion: true,
+    bossSectorTag: 'S-09 · SPLIT',
+    bossMusicTier: 'B2',
+    bossAbility: 'none',
+  },
+  {
+    id: 'boss_sovereign_vanguard',
+    code: 24,
+    name: 'Sovereign Vanguard',
+    classification: 'Sector 10 Phase-3 Sub-Boss · Breach Spearhead',
+    hp: 1950,
+    speed: 43,
+    armor: 0.38,
+    flatArmor: 7,
+    burnResistance: 0.2,
+    frontalReduction: 0.24,
+    bounty: 90,
+    baseDamage: 7,
+    radius: 14.0,
+    biomassValue: 550,
+    threatPoints: 190,
+    trait: 'Phase-3 Spearhead · Overdrive Sprint + Frontal Deflector',
+    traits: ['Phase-3 Sub-Boss', 'Overdrive Sprint', '+22% Overheat Window'],
+    tacticalTip:
+      'Fastest Sovereign shard—slow its 1.48x sprint bursts with Cryo and punish its 1.2s overheat window.',
+    color: '#f43f5e',
+    shape: 'boss_sovereign_vanguard',
+    isBoss: true,
+    isSubBoss: true,
+    isMinion: true,
+    bossSectorTag: 'S-10 · PHASE 3',
+    bossMusicTier: 'B3',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'sprint_overheat',
+        intervalSec: 5.5,
+        telegraphSec: 0.6,
+        durationSec: 1.8,
+        speedMult: 1.48,
+        overheatDurationSec: 1.2,
+        vulnBonus: 0.22,
+      },
+    ],
+  },
+  {
+    id: 'boss_sovereign_disruptor',
+    code: 25,
+    name: 'Sovereign Disruptor',
+    classification: 'Sector 10 Phase-3 Sub-Boss · EW Shield Matrix',
+    hp: 1850,
+    speed: 32,
+    armor: 0.34,
+    flatArmor: 6,
+    burnResistance: 0.2,
+    frontalReduction: 0,
+    bounty: 90,
+    baseDamage: 7,
+    radius: 14.0,
+    biomassValue: 550,
+    threatPoints: 190,
+    trait: 'Phase-3 EW Core · Bio-Shield Regen + Turret Jammer Pulse',
+    traits: ['Phase-3 Sub-Boss', 'Bio-Shield Regen', 'Jammer Pulse (-30% ROF)'],
+    tacticalTip:
+      'Refreshes a 420+ Bio-Shield while jamming nearby turret fire rates—crack it quickly with EMP or long-range snipers.',
+    color: '#c084fc',
+    shape: 'boss_sovereign_disruptor',
+    isBoss: true,
+    isSubBoss: true,
+    isMinion: true,
+    bossSectorTag: 'S-10 · PHASE 3',
+    bossMusicTier: 'B3',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'bio_shield_regen',
+        intervalSec: 6.4,
+        telegraphSec: 0.8,
+        durationSec: 3.6,
+        shieldAmount: 420,
+      },
+      {
+        kind: 'jammer_pulse',
+        intervalSec: 5.8,
+        telegraphSec: 0.8,
+        durationSec: 2.4,
+        radius: 160,
+        turretFireRateMult: 0.70,
+      },
+    ],
+  },
+  {
+    id: 'boss_sovereign_herald',
+    code: 26,
+    name: 'Sovereign Herald',
+    classification: 'Sector 10 Phase-3 Sub-Boss · War-Horn Bulwark',
+    hp: 2100,
+    speed: 29,
+    armor: 0.40,
+    flatArmor: 8,
+    burnResistance: 0.25,
+    frontalReduction: 0,
+    bounty: 90,
+    baseDamage: 7,
+    radius: 14.4,
+    biomassValue: 550,
+    threatPoints: 190,
+    trait: 'Phase-3 Bulwark · Periodic Rally Speed & +14% Armor Aura',
+    traits: ['Phase-3 Sub-Boss', '40% Heavy Armor', 'Escort Rally + Armor Aura'],
+    tacticalTip:
+      'Heaviest Sovereign shard that accelerates and armors nearby stragglers—shred its 40% plating with Railgun or Acid.',
+    color: '#fb923c',
+    shape: 'boss_sovereign_herald',
+    isBoss: true,
+    isSubBoss: true,
+    isMinion: true,
+    bossSectorTag: 'S-10 · PHASE 3',
+    bossMusicTier: 'B3',
+    bossAbility: 'modular',
+    bossModules: [
+      {
+        kind: 'rally_aura',
+        intervalSec: 4.6,
+        durationSec: 3.0,
+        radius: 165,
+        speedMult: 1.34,
+        armorBonus: 0.14,
+      },
+    ],
+  },
 ];
 
 export const SHAMBLER_BASE_EHP = 32;
@@ -403,6 +966,42 @@ export const ESCALATION_ENEMY_IDS: readonly EnemyArchetype[] = [
   'brood_carrier',
   'siphon_leech',
   'reactive_breacher',
+] as const;
+
+/**
+ * Exact 23 Field Manual catalog entries (12 standard/specialist hostiles + 11 primary bosses).
+ * Excludes mid-combat fracture sub-boss children (`isSubBoss: true`), which are documented inside parent Boss Dossiers.
+ */
+export const CATALOG_ENEMY_DEFS: readonly EnemyDef[] = ENEMY_DEFS.filter(
+  (e) => !e.isSubBoss
+);
+
+/**
+ * Exact 11 unique primary Boss IDs (Bootcamp + Sectors 1–10).
+ */
+export const PRIMARY_BOSS_ARCHETYPES: readonly EnemyArchetype[] = ENEMY_DEFS.filter(
+  (e) => e.isBoss && !e.isSubBoss
+).map((e) => e.id);
+
+export const BOSS_ARCHETYPES: EnemyArchetype[] = [...PRIMARY_BOSS_ARCHETYPES];
+
+/**
+ * Late-sector & Apex Endless milestone boss rotation (never emits retired legacy IDs or sub-bosses).
+ */
+export const ENDLESS_BOSS_ROTATION: readonly EnemyArchetype[] = [
+  'boss_plague_vat',
+  'boss_kraken_hull',
+  'boss_sapper_king',
+  'boss_blitz_train',
+  'boss_iron_wall',
+  'boss_split_hydra',
+  'boss_blacksite_sovereign',
+] as const;
+
+export const RETIRED_LEGACY_BOSS_IDS = [
+  'boss_juggernaut',
+  'boss_breach_commander',
+  'boss_siege_walker',
 ] as const;
 
 /**
@@ -427,17 +1026,29 @@ export const ENEMY_BY_CODE: EnemyDef[] = [...ENEMY_DEFS].sort(
   (a, b) => a.code - b.code
 );
 
-export const BOSS_ARCHETYPES: EnemyArchetype[] = ENEMY_DEFS.filter(
-  (e) => e.isBoss
-).map((e) => e.id);
-
 /**
- * Maps legacy v0.5 enemy IDs to the v0.6 military zombie roster during save migration.
+ * Maps legacy v0.5 enemy IDs and retired pre-v0.19 boss IDs to the active v0.19 roster during save migration & lookups.
  */
 export const LEGACY_ENEMY_ID_MAP: Record<string, EnemyArchetype> = {
   swarmer: 'shambler',
   runner: 'sprinter',
   brute: 'armored_brute',
   armored: 'armored_brute',
-  boss: 'boss_juggernaut',
+  boss: 'boss_ironclad_ram',
+  boss_juggernaut: 'boss_ironclad_ram',
+  boss_breach_commander: 'boss_hive_truck',
+  boss_siege_walker: 'boss_plague_vat',
 };
+
+/**
+ * Safely resolves an `EnemyDef` by live ID or retired legacy ID (`boss_juggernaut`, `boss_breach_commander`, `boss_siege_walker`, etc.).
+ */
+export function resolveEnemyDefWithLegacyFallback(id: string): EnemyDef | undefined {
+  if (Object.prototype.hasOwnProperty.call(ENEMY_BY_ID, id)) {
+    return ENEMY_BY_ID[id as EnemyArchetype];
+  }
+  if (Object.prototype.hasOwnProperty.call(LEGACY_ENEMY_ID_MAP, id)) {
+    return ENEMY_BY_ID[LEGACY_ENEMY_ID_MAP[id]];
+  }
+  return undefined;
+}

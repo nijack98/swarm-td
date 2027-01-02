@@ -97,12 +97,20 @@ export class EnemyPool {
   readonly deathBurstMaxTargets: Uint8Array;
   readonly deathBurstMaxDepth: Uint8Array;
 
-  // Boss Bio-Shield, Escalation Mechanics & Unit Ability Scheduler
+  // Boss Bio-Shield, Escalation Mechanics & Modular Boss Ability State (`v0.19.0-alpha`)
   readonly bioShieldHp: Float32Array;
   readonly bioShieldMaxHp: Float32Array;
   readonly bioShieldTimer: Float32Array;
   readonly abilityTimer: Float32Array;
   readonly phaseFlags: Uint8Array;
+  readonly bossPhase: Uint8Array;
+  readonly bossTimerB: Float32Array;
+  readonly bossTimerC: Float32Array;
+  readonly bossStateTimer: Float32Array;
+  readonly bossArmorBonus: Float32Array;
+  readonly bossFrontalBonus: Float32Array;
+  readonly bossSpeedMult: Float32Array;
+  readonly bossOwnerUid: Uint32Array;
   readonly burrowed: Uint8Array;
   readonly burrowTimer: Float32Array;
   readonly empSilenceTimer: Float32Array;
@@ -184,6 +192,14 @@ export class EnemyPool {
     this.bioShieldTimer = new Float32Array(capacity);
     this.abilityTimer = new Float32Array(capacity);
     this.phaseFlags = new Uint8Array(capacity);
+    this.bossPhase = new Uint8Array(capacity);
+    this.bossTimerB = new Float32Array(capacity);
+    this.bossTimerC = new Float32Array(capacity);
+    this.bossStateTimer = new Float32Array(capacity);
+    this.bossArmorBonus = new Float32Array(capacity);
+    this.bossFrontalBonus = new Float32Array(capacity);
+    this.bossSpeedMult = new Float32Array(capacity);
+    this.bossOwnerUid = new Uint32Array(capacity);
     this.burrowed = new Uint8Array(capacity);
     this.burrowTimer = new Float32Array(capacity);
     this.empSilenceTimer = new Float32Array(capacity);
@@ -215,6 +231,14 @@ export class EnemyPool {
   reset(): void {
     this.active.fill(0);
     this.generation.fill(0);
+    this.bossPhase.fill(0);
+    this.bossTimerB.fill(0);
+    this.bossTimerC.fill(0);
+    this.bossStateTimer.fill(0);
+    this.bossArmorBonus.fill(0);
+    this.bossFrontalBonus.fill(0);
+    this.bossSpeedMult.fill(1);
+    this.bossOwnerUid.fill(0);
     this.activeCount = 0;
     this.aliveCount = 0;
     this.freeTop = this.capacity;
@@ -266,6 +290,14 @@ export class EnemyPool {
     this.bioShieldTimer[idx] = 0;
     this.abilityTimer[idx] = 0;
     this.phaseFlags[idx] = 0;
+    this.bossPhase[idx] = 0;
+    this.bossTimerB[idx] = 0;
+    this.bossTimerC[idx] = 0;
+    this.bossStateTimer[idx] = 0;
+    this.bossArmorBonus[idx] = 0;
+    this.bossFrontalBonus[idx] = 0;
+    this.bossSpeedMult[idx] = 1;
+    this.bossOwnerUid[idx] = 0;
     this.burrowed[idx] = 0;
     this.burrowTimer[idx] = 0;
     this.empSilenceTimer[idx] = 0;

@@ -44,12 +44,36 @@ export function getEnemyShortTraitHint(def: EnemyDef): string {
       return 'Front Shield';
     case 'field_medic':
       return 'AoE Healer';
-    case 'boss_juggernaut':
-      return 'Armored Boss';
-    case 'boss_breach_commander':
-      return 'Rally & Summon';
-    case 'boss_siege_walker':
-      return 'Bio-Shield · CBRN';
+    case 'boss_test_rig_mk1':
+      return 'Armor Surge';
+    case 'boss_ironclad_ram':
+      return 'Ram & Front Plate';
+    case 'boss_hive_truck':
+      return 'Drop-Pod Carrier';
+    case 'boss_signal_jammer':
+      return 'EW Jammer Pulse';
+    case 'boss_plague_vat':
+      return 'Caustic Mist · CBRN';
+    case 'boss_kraken_hull':
+      return 'Bio-Shield & Plating';
+    case 'boss_sapper_king':
+      return 'Turret Stun Lob';
+    case 'boss_blitz_train':
+      return 'Overdrive Sprint';
+    case 'boss_iron_wall':
+      return 'Bulwark & Rally';
+    case 'boss_split_hydra':
+      return '50% Twin Split';
+    case 'boss_blacksite_sovereign':
+      return '3-Phase Apex Boss';
+    case 'boss_split_hydra_twin':
+      return 'Split Hydra Core';
+    case 'boss_sovereign_vanguard':
+      return 'Phase-3 Spearhead';
+    case 'boss_sovereign_disruptor':
+      return 'Phase-3 EW Matrix';
+    case 'boss_sovereign_herald':
+      return 'Phase-3 War Herald';
     case 'signal_jammer':
       return 'Jammer Aura';
     case 'tunnel_burrower':

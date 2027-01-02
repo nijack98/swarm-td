@@ -321,15 +321,27 @@ export type EnemyArchetype =
   | 'armored_brute'
   | 'riot_shielder'
   | 'field_medic'
-  | 'boss_juggernaut'
-  | 'boss_breach_commander'
-  | 'boss_siege_walker'
+  | 'boss_test_rig_mk1'
+  | 'boss_ironclad_ram'
+  | 'boss_hive_truck'
   | 'signal_jammer'
   | 'tunnel_burrower'
   | 'brood_carrier'
   | 'siphon_leech'
   | 'reactive_breacher'
-  | 'brood_mite';
+  | 'brood_mite'
+  | 'boss_signal_jammer'
+  | 'boss_plague_vat'
+  | 'boss_kraken_hull'
+  | 'boss_sapper_king'
+  | 'boss_blitz_train'
+  | 'boss_iron_wall'
+  | 'boss_split_hydra'
+  | 'boss_blacksite_sovereign'
+  | 'boss_split_hydra_twin'
+  | 'boss_sovereign_vanguard'
+  | 'boss_sovereign_disruptor'
+  | 'boss_sovereign_herald';
 
 export type EnemyShape =
   | 'triangle'
@@ -338,17 +350,143 @@ export type EnemyShape =
   | 'hexagon'
   | 'shield'
   | 'medic'
-  | 'boss_juggernaut'
-  | 'boss_commander'
-  | 'boss_walker'
   | 'jammer'
   | 'burrower'
   | 'carrier'
   | 'leech'
   | 'breacher'
-  | 'mite';
+  | 'mite'
+  | 'boss_test_rig'
+  | 'boss_ram'
+  | 'boss_hive_truck'
+  | 'boss_ew_jammer'
+  | 'boss_plague_vat'
+  | 'boss_kraken_hull'
+  | 'boss_sapper_king'
+  | 'boss_blitz_train'
+  | 'boss_iron_wall'
+  | 'boss_split_hydra'
+  | 'boss_hydra_twin'
+  | 'boss_sovereign'
+  | 'boss_sovereign_vanguard'
+  | 'boss_sovereign_disruptor'
+  | 'boss_sovereign_herald';
 
-export type BossAbilityKind = 'none' | 'rally_spawn' | 'bioshield_burst';
+export type BossMusicTier = 'B1' | 'B2' | 'B3';
+
+export type BossAbilityKind = 'none' | 'modular';
+
+export type BossAbilityModuleId =
+  | 'armor_surge'
+  | 'frontal_shield'
+  | 'drop_pod_spawn'
+  | 'jammer_pulse'
+  | 'turret_stun_lob'
+  | 'caustic_trail'
+  | 'rally_aura'
+  | 'bio_shield_regen'
+  | 'sprint_overheat'
+  | 'split_on_threshold'
+  | 'multi_phase_controller';
+
+export interface BossAbilityModuleConfig {
+  kind: BossAbilityModuleId;
+  /** Periodic trigger interval in seconds (when periodic). */
+  intervalSec?: number;
+  /** Pre-trigger visual telegraph lead time in seconds. */
+  telegraphSec?: number;
+  /** Active effect duration in seconds. */
+  durationSec?: number;
+  /** Effect radius in world units (aura, jammer ring, stun search radius, trail radius). */
+  radius?: number;
+  /** Temporary armor bonus (+0..0.45) or directional frontal reduction (+0..0.75). */
+  armorBonus?: number;
+  frontalBonus?: number;
+  /** Speed multiplier during sprint/charge or rally buff (e.g. 1.6). */
+  speedMult?: number;
+  /** Incoming damage bonus during exposed overheat/post-telegraph window (e.g. 0.35 = +35%). */
+  vulnBonus?: number;
+  /** Overheat stall / vulnerability window duration after sprint or major telegraph (seconds). */
+  overheatDurationSec?: number;
+  /** Turret fire-rate multiplier inside jammer_pulse (e.g. 0.65 = -35% ROF). */
+  turretFireRateMult?: number;
+  /** Max turrets stunned per turret_stun_lob volley (1..2) & stun duration in seconds (~2.4s). */
+  stunTargetCount?: number;
+  stunDurationSec?: number;
+  /** Bio-Shield base amount (scaled by wave HP ratio). */
+  shieldAmount?: number;
+  /** Escort / pod spawn archetype, per-cycle count, and STRICT active-minion cap. */
+  spawnArchetype?: EnemyArchetype;
+  secondarySpawnArchetype?: EnemyArchetype;
+  spawnCount?: number;
+  maxActiveMinions?: number;
+  /** Whether spawned escorts receive initial rally/shield buff (Sovereign Phase 1). */
+  buffSpawnedMinions?: boolean;
+  /** Ally heal amount per caustic/mist pulse. */
+  allyHealAmount?: number;
+  /** HP fraction threshold (0..1, e.g. 0.5) for split_on_threshold. */
+  hpThreshold?: number;
+  /** Target sub-boss archetype(s) spawned on threshold/fracture split. */
+  splitArchetypes?: readonly EnemyArchetype[];
+}
+
+/** Shared zero-GC bitmask flags stored in `EnemyPool.phaseFlags[idx]`. */
+export const BOSS_FLAG_PHASE_2 = 1 << 0;
+export const BOSS_FLAG_STATIC_ANCHOR = 1 << 1;
+export const BOSS_FLAG_OVERLOAD_INVULN = 1 << 2;
+export const BOSS_FLAG_ARMOR_SURGE = 1 << 3;
+export const BOSS_FLAG_SPRINT_ACTIVE = 1 << 4;
+export const BOSS_FLAG_OVERHEAT_VULN = 1 << 5;
+export const BOSS_FLAG_THRESHOLD_FIRED = 1 << 6;
+export const BOSS_FLAG_TELEGRAPHING = 1 << 7;
+
+export type BossGroundTelegraphKind =
+  | 'drop_pod'
+  | 'jammer_ring'
+  | 'rally_ring'
+  | 'stun_target'
+  | 'orbital_drop'
+  | 'overload_blast'
+  | 'armor_surge';
+
+export interface BossGroundTelegraphItem {
+  active: boolean;
+  kind: BossGroundTelegraphKind;
+  x: number;
+  y: number;
+  radius: number;
+  /** Normalized progress 0 (start) -> 1 (complete). */
+  progress: number;
+}
+
+export interface BossAirborneCanisterItem {
+  active: boolean;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  targetRadius: number;
+  /** Normalized flight progress 0 (launch) -> 1 (impact). */
+  progress: number;
+}
+
+export interface BossTurretDebuffOverlayItem {
+  x: number;
+  y: number;
+  footprintRadius: number;
+  /** Remaining EMP stun seconds (>0 when disabled by Sapper King stun canister). */
+  bossStunTimer?: number;
+  bossStunDuration?: number;
+  /** Remaining fire-rate jammer pulse seconds (>0 when slowed by Boss jammer pulse). */
+  bossJamTimer?: number;
+}
+
+export interface BossTelegraphRenderSnapshot {
+  readonly groundItems: readonly BossGroundTelegraphItem[];
+  readonly groundCount: number;
+  readonly canisters: readonly BossAirborneCanisterItem[];
+  readonly canisterCount: number;
+}
 
 export interface EnemyDef {
   id: EnemyArchetype;
@@ -378,6 +516,24 @@ export interface EnemyDef {
   color: string;
   shape: EnemyShape;
   isBoss?: boolean;
+  /** True for mid-fight boss split children (Hydra Twin Cores & Sovereign Phase-3 Sub-Bosses). */
+  isSubBoss?: boolean;
+  /** Sector / encounter badge shown in Field Manual Boss Intel ('BOOTCAMP', 'S-01'..'S-10'). */
+  bossSectorTag?: string;
+  /** Dedicated OST Boss track tier ('B1' | 'B2' | 'B3'). */
+  bossMusicTier?: BossMusicTier;
+  /** Short tactical weakness summary for Field Manual Boss Dossier. */
+  bossWeakness?: string;
+  /** Recommended turret/mechanic counter tags for Field Manual Boss Dossier. */
+  bossCounters?: string[];
+  /** Multi-phase breakdown lines for Field Manual Boss Dossier. */
+  bossPhases?: string[];
+  /** Spoiler-protected Phase 3 intel revealed once Sovereign fractures (or in Admin Mode). */
+  classifiedPhaseIntel?: string;
+  /** Concise silhouette identity summary for documentation/audits. */
+  bossSilhouetteSummary?: string;
+  /** Modular zero-GC boss ability list (`v0.19.0-alpha`). */
+  bossModules?: readonly BossAbilityModuleConfig[];
   /** Optional explicit Threat Point (TP) budget value anchored to shambler = 1.0 TP. */
   threatPoints?: number;
   /** Optional ability weight multiplier for computed TP formula. */
@@ -1142,6 +1298,14 @@ export interface ActiveBossHudInfo {
   shredded: boolean;
   stunned: boolean;
   extraBossCount: number;
+  /** Multi-phase indicator (1..3 for Black-Site Sovereign & Phase-3 fracture sub-bosses). */
+  phase?: 1 | 2 | 3;
+  totalPhases?: 1 | 3;
+  phaseLabel?: string;
+  armorSurgeActive?: boolean;
+  vulnerableActive?: boolean;
+  overloadTransition?: boolean;
+  bossMusicTier?: BossMusicTier;
 }
 
 export interface HudSnapshot {
